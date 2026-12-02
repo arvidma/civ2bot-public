@@ -1258,7 +1258,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     `agent_explorers`: an agent explores the land as an Explorer does. A Diplomat or a Spy is offered the land
     frontier at the Explorer's worth (`land_explore_worth`) - never a tile the tactics would have it flee from, and
     below a look or an embassy it can walk to; the explorer need (`Needs.explorers`) is met only by a unit that
-    explores for good - an Explorer, or one that kept the task from the last allocation, not a guard given it for a
+    explores for good - an Explorer, or one that has kept the task since an earlier turn, not a guard given it this
     turn nor a ship at sea - and stands only where the frontier is worth more than the unit built for it is worth
     broken up; the needs say that an agent answers it (`Needs.explorer_agents`: the broker's choice); and an agent
     out exploring is not the agent at hand for an embassy wanted.
@@ -2595,15 +2595,13 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     cities = len(belief.world.cities)
     exploring = any(a.task.kind is TaskKind.EXPLORE for a in out.values())
     if agent_explorers:
-        # ... by a unit that explores for good: an Explorer, or one that kept the task from the last allocation. A
-        # guard given the frontier for a turn and called back the next met the need for as long as the two took
-        # turns at it, and a ship exploring the sea met it for the land.
+        # ... by a unit that explores for good: an Explorer, or one that has kept the task since an earlier turn. A
+        # guard given the frontier for a turn and called back the next met the need for as long as two took turns
+        # at it (within a turn too: the plan allocates twice), and a ship exploring the sea met it for the land.
         def explores(a: Assignment) -> bool:
             role = belief.role(by_id[a.unit_id]) if a.unit_id in by_id else None
-            before = previous.get(a.unit_id)
             return a.task.kind is TaskKind.EXPLORE and role is not Role.SHIP and (
-                role is Role.EXPLORER or (before is not None and before.task.kind is TaskKind.EXPLORE
-                                          and before.unit_kind == a.unit_kind))
+                role is Role.EXPLORER or a.since_turn < belief.turn)
         exploring = any(explores(a) for a in out.values())
     # the frontier a new explorer could reach: Nineveh built Warriors to explore, over and over, for a frontier every
     # unit sent to it had been refused - each was broken up at once and the need never went away

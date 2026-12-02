@@ -1548,8 +1548,8 @@ class AllocationTest(unittest.TestCase):
 
     def test_the_explorer_need_is_met_only_by_a_unit_that_explores_for_good(self) -> None:
         """A guard given the frontier for a turn and called back the next met the explorer need for as long as two
-        guards took turns at it. Under `agent_explorers` it is met by an Explorer or by a unit that kept the task from
-        the last allocation; an agent out exploring is not the agent at hand for an embassy wanted."""
+        guards took turns at it. Under `agent_explorers` it is met by an Explorer or by a unit that has kept the task
+        since an earlier turn; an agent out exploring is not the agent at hand for an embassy wanted."""
         wmap = replace(land(), tiles={p: t for p, t in land().tiles.items() if p.x < 30})
         units = [unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED), unit(2, "Warriors", 20, 20)]
         b = belief(world(units=units, cities=[self.rome], wmap=wmap, turn=60))
@@ -1561,9 +1561,12 @@ class AllocationTest(unittest.TestCase):
         self.assertIs(fresh.assignments[scout].task.kind, TaskKind.EXPLORE)
         self.assertEqual(fresh.needs.explorers, 1)                    # ... not here: it may be called back
         self.assertTrue(fresh.needs.explorer_agents)
-        kept = allocate(b, self.strategy, fresh.assignments, agent_explorers=True)
+        again = allocate(b, self.strategy, fresh.assignments, agent_explorers=True)
+        self.assertEqual(again.needs.explorers, 1)                    # the turn's second allocation: still new to it
+        later = belief(world(units=units, cities=[self.rome], wmap=wmap, turn=61), b)
+        kept = allocate(later, self.strategy, again.assignments, agent_explorers=True)
         self.assertIs(kept.assignments[scout].task.kind, TaskKind.EXPLORE)
-        self.assertEqual(kept.needs.explorers, 0)                     # kept from the last allocation
+        self.assertEqual(kept.needs.explorers, 0)                     # kept since an earlier turn
         explorer = belief(world(units=units[:1] + [unit(3, "Explorer", 20, 20)], cities=[self.rome], wmap=wmap, turn=60))
         self.assertEqual(allocate(explorer, self.strategy, {}, agent_explorers=True).needs.explorers, 0)
         # with every tile within two moves of the frontier known to be sea beyond, nothing is worth the unit's shields
