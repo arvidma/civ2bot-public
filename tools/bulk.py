@@ -447,9 +447,10 @@ def point_at(compose: Path, dest: Path) -> dict[str, Any]:
 
 
 def deploy(args: argparse.Namespace) -> int:
-    """The working tree's library to the campaign: copied (copy_library), each running match's bots pointed at the
-    copy and started again. The games and referees go on (a referee takes the copy when its match is next resumed).
-    Copies no compose file names any more are removed."""
+    """The working tree's library to every match the campaign started: copied (copy_library), each running match's
+    bots - the campaign's own and the queue's reprises and targeted pairs (`deploy_names`) - pointed at the copy and
+    started again; a reprise keeps its arms, they are its compose file's environment. The games go on, the referees
+    are made anew to follow them. Copies no compose file names any more are removed."""
     dest = copy_library()
     # the image the bots and referees are made from: its Python and the library it carries beneath the mounted copy -
     # built again (from its cache, as a rule) so that a container made anew takes what changed there too
@@ -462,9 +463,9 @@ def deploy(args: argparse.Namespace) -> int:
     if args.only_new:
         log(f"deployed {dest.parent.name} for the matches started from now on")
         return 0
-    for name, m in load_state()["matches"].items():
+    for name in deploy_names(load_state()["matches"], reprises_started()):
         compose = ROOT / "arena" / f"{name}-compose.json"
-        if m.get("finished") or not compose.exists() or not container_running(f"civ2-{name}-game1"):
+        if not compose.exists() or not container_running(f"civ2-{name}-game1"):
             continue
         spec = point_at(compose, dest)
         seats = sorted(int(s[3:]) for s in spec["services"] if re.fullmatch(r"bot\d", s)
@@ -511,6 +512,20 @@ def deploy(args: argparse.Namespace) -> int:
     log(f"deployed {dest.parent.name}" + (f"; {len(restarted) - len(unconfirmed)} of {len(restarted)} seats confirmed it"
                                           if restarted else ""))
     return 0
+
+
+def reprises_started() -> list[str]:
+    """The queued reprises and targeted pairs this campaign started and has not taken down: the directories holding a
+    REPRISE_MARK (moved aside when the reprise is done)."""
+    return sorted(d.name for d in BULK.iterdir() if (d / REPRISE_MARK).is_file()) if BULK.is_dir() else []
+
+
+def deploy_names(matches: dict[str, dict], reprises: list[str]) -> list[str]:
+    """The matches a deploy reaches, the campaign's first: its matches not finished, then the reprises the queue
+    started (`reprises_started`). c001a / c001b, a targeted pair, stayed on the copy they began on while the
+    campaign's matches took two deploys - the pair's seats without the later experiments' arms and figures."""
+    campaign = [name for name, m in matches.items() if not m.get("finished")]
+    return campaign + [name for name in reprises if name not in matches]
 
 
 def confirm_build(seats: list[tuple[str, int]], build: str, since: float) -> list[tuple[str, int]]:

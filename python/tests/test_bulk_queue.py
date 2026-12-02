@@ -172,6 +172,23 @@ class StartCutShort(unittest.TestCase):
         self.assertFalse((self.bulk.BULK / "h2b" / self.bulk.REPRISE_MARK).exists())   # failed: as before, dropped
 
 
+class DeployReach(unittest.TestCase):
+    def test_a_deploy_reaches_the_queued_reprises_beside_the_campaign(self) -> None:
+        """c001a / c001b (a targeted pair) stayed on the copy they began on across two deploys."""
+        bulk = bulk_tool()
+        with tempfile.TemporaryDirectory() as tmp:
+            bulk.BULK = Path(tmp)
+            for name, mark in (("c001a", bulk.REPRISE_MARK), ("c001b", bulk.REPRISE_MARK),
+                               ("h001a", bulk.REPRISE_MARK + ".done"), ("b001", None)):
+                (Path(tmp) / name).mkdir()
+                if mark:
+                    (Path(tmp) / name / mark).write_text(json.dumps({"started": 1.0}))
+            self.assertEqual(bulk.reprises_started(), ["c001a", "c001b"])     # one done and taken down is not
+        matches = {"b001": {"settings": {}}, "b002": {"settings": {}, "finished": 5.0}, "b003": {"settings": {}}}
+        self.assertEqual(bulk.deploy_names(matches, ["c001a", "c001b"]), ["b001", "b003", "c001a", "c001b"])
+        self.assertEqual(bulk.deploy_names(matches, []), ["b001", "b003"])
+
+
 class RepriseDone(unittest.TestCase):
     def test_a_reprise_is_done_only_while_its_referee_still_runs(self) -> None:
         """Pass 315: a reboot exits every bot with 0 and the referee with them - h314a was taken down at t216 of t240."""
