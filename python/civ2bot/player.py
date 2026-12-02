@@ -217,7 +217,11 @@ _STABLE_KINDS = frozenset({"map", "status", "world", "city"})
 #: the roles the bot server names by the game's object a window draws through (WINDOWS ROLES) that are kinds here
 _ROLE_KINDS = frozenset({"map", "status", "world", "city"})
 _DIALOG_ROLES = frozenset({"dialog", "dialog-below"})
+#: the main window at 1280x960 (the frame 4 px beyond the screen's edges): the sizes below were measured on it, and
+#: scale with the main window on another screen (`_Frame.scaled`) - the same numbers at 1280x960
+REFERENCE_MAIN = (1288, 968)
 MAP_AREA = 600000                         # a window this large with no more than the two zoom buttons is the map
+STATUS_X = 900                            # the status panel stands right of this (an older bot server, no roles)
 ZOOM_BUTTON = 24                          # the map's zoom buttons are at most this wide and high
 #: an advisor's note the game shows beside a dialog (ADVICE.TXT's titles): it goes with the dialog
 _ADVICE_TITLES = frozenset({Line.MILITARY_ADVISOR, Line.DOMESTIC_ADVISOR, Line.SCIENCE_ADVISOR})
@@ -240,6 +244,25 @@ class _Frame:
     chat: set[int]
     dlg_buttons: set[int]
     children: "dict[int, list[WindowInfo]]"
+
+    def scaled(self, measure: int, area: bool = True) -> float:
+        """A size measured at 1280x960 (an area, or a length across) on this screen: in proportion to the main
+        window's (REFERENCE_MAIN; as it is where no main window is listed). The game draws its map and panels to the
+        screen's size, and its own pictures over all of it."""
+        main = next((w["rect"] for w in self.wins if w["class"] == "MSWindowClass" and not w["parent"]), None)
+        if main is None or main[2] <= 0 or main[3] <= 0:
+            return float(measure)
+        across = main[2] / REFERENCE_MAIN[0]
+        return measure * (across * main[3] / REFERENCE_MAIN[1] if area else across)
+
+
+def _picture_sized(frame: _Frame, gw: "GameWindow") -> bool:
+    """Whether a window of no other kind is one of the game's full-screen pictures by its size: over FULL_SCREEN, or
+    - on a smaller screen than 1280x960, where nothing is that large - as large for its screen and bare of text and
+    controls (the black backdrop behind the spaceship picture at a launch); an advisor's report, which keeps its own
+    size whatever the screen, has both."""
+    area = gw.rect[2] * gw.rect[3]
+    return area > FULL_SCREEN or (area > frame.scaled(FULL_SCREEN) and not gw.texts and not gw.controls)
 
 
 TAX_SLIDERS = 3                           # the tax window's sliders: taxes, science, luxuries
@@ -264,7 +287,7 @@ def _map_shaped(w: "WindowInfo", kids: "list[WindowInfo]", frame: "_Frame") -> b
     is the map instead - as large as the map, its only controls small icon buttons (the zoom buttons) and those the
     record's. A dialog's own buttons are wide labelled ones."""
     held = [k for k in kids if k["hwnd"] in frame.dlg_buttons]
-    return w["rect"][2] * w["rect"][3] > MAP_AREA and len(kids) <= 2 and bool(held) \
+    return w["rect"][2] * w["rect"][3] > frame.scaled(MAP_AREA) and len(kids) <= 2 and bool(held) \
         and all(k["rect"][2] <= ZOOM_BUTTON and k["rect"][3] <= ZOOM_BUTTON for k in held)
 
 
@@ -659,12 +682,12 @@ class Player:
                 # city window just opened is as large as the map and its buttons are not labelled yet
                 kind = "city"
                 evidence = Evidence.CITY_BUTTONS if labelled else Evidence.CITY_TITLE
-            elif w["rect"][0] > 900 and (Line.STATUS in all_text or any(t.startswith((Phrase.A_D, Phrase.B_C)) for t in all_text)):
+            elif w["rect"][0] > frame.scaled(STATUS_X, area=False) and (Line.STATUS in all_text or any(t.startswith((Phrase.A_D, Phrase.B_C)) for t in all_text)):
                 # the panel's heading is not always among the texts it has drawn; the year line always is
                 kind, evidence = "status", Evidence.STATUS_TEXT
             elif all_text == {Line.WORLD}:
                 kind, evidence = "world", Evidence.WORLD_TEXT
-            elif w["rect"][2] * w["rect"][3] > MAP_AREA and len(controls) <= 2:
+            elif w["rect"][2] * w["rect"][3] > frame.scaled(MAP_AREA) and len(controls) <= 2:
                 # the map has its two zoom buttons; a just-opened city window, as large, has many not yet labelled
                 kind, evidence = "map", Evidence.MAP_SHAPE
             else:
@@ -1310,7 +1333,7 @@ class Player:
             if gw.kind == "dialog" and not dialog_shown:
                 continue                                # a dialog closing: its buttons already gone
             if gw.kind == "other":
-                kind = LayerKind.PICTURE if is_spaceship_picture(gw.texts) or gw.rect[2] * gw.rect[3] > FULL_SCREEN \
+                kind = LayerKind.PICTURE if is_spaceship_picture(gw.texts) or _picture_sized(frame, gw) \
                     else LayerKind.REPORT
             else:
                 kind = LayerKind[_LAYER_KINDS[gw.kind]]
@@ -1399,7 +1422,7 @@ class Player:
                         role, evidence = WindowRole.HOST_QUIT, Evidence.HOST_QUIT_TITLE
                     elif is_spaceship_picture(gw.texts):
                         role, evidence = WindowRole.PICTURE, Evidence.SPACESHIP_TITLE
-                    elif gw.rect[2] * gw.rect[3] > FULL_SCREEN:
+                    elif _picture_sized(frame, gw):
                         role, evidence = WindowRole.PICTURE, Evidence.PICTURE_SIZE
                     elif shown and title in _ADVICE_TITLES and not labels:
                         role, evidence = WindowRole.ADVICE, Evidence.ADVICE_TITLE
