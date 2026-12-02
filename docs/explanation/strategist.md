@@ -1996,3 +1996,13 @@ strength, risk).
 ```sh
 tools/arena.py start bots/strategist --difficulty chieftain --turns 200
 ```
+
+### Experiments (`experiments.py`)
+
+A change whose effect is to be read from matches is played in some of them and not in others. Each such change is a
+line in `experiments.Experiment`: a name and the environment variable that sets its arm - `on`, `off`, or `ab`
+(the default), which draws the arm from `CIV2BOT_AB_SALT`, a value the starter of a match gives all its seats
+(`tools/arena.py` hands the starter's `CIV2BOT_*` settings to the bots; `tools/bulk.py` sets a new salt for every
+match). Every seat of a match plays the same arm, and each experiment splits the matches its own way. Without a salt
+every experiment is on. A seat says its arms once a run - `experiment: H128 arm on` under the topic `strategy`, with
+the fields `experiment` and `arm` - so a reader of the logs can split the seats.

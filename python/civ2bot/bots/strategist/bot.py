@@ -8,6 +8,7 @@ the action its task calls for, and questions are routed by their topic.
 from __future__ import annotations
 
 import math
+import os
 import time
 from collections import Counter, deque
 from dataclasses import MISSING, fields, replace
@@ -59,6 +60,8 @@ from . import air, convoy, defence, ferry, government, improvements, negotiation
 from . import belief as belief_mod
 from .campaign import Campaign, ClockCarried, Stage
 from .topics import Topic
+from . import experiments
+from .experiments import Experiment
 from .ferry import ColonyReckoning, Ferry
 from .improvements import Job
 from .recent import Recent
@@ -586,8 +589,13 @@ def science_per_point(science_now: float, science_rate: int, realm_trade: float)
     return realm_trade / 100
 
 class StrategistBot(BotBase[Topic]):
+    # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said"}
+
     def __init__(self, player: Player, name: str = "strategist"):
         super().__init__(player, name, Topic)
+        self.experiments = experiments.arms(os.environ)  # the arm of every open experiment this seat plays
+        self.experiments_said = False                    # ... said in the log once a run
         self.shape = TYPED_SHAPE                         # the shape of what is kept (after_recall)
         self.knowledge: Knowledge | None = None
         self.belief: Belief | None = None
@@ -2085,6 +2093,7 @@ class StrategistBot(BotBase[Topic]):
         cpu0 = time.process_time()
         self.trial_seconds, self.trials = 0.0, 0
         self.this_turn = {}
+        self.say_experiments()
         # a city window or advisor left open (by the game or an interrupted step) blocks the menus and map clicks the
         # plan needs
         self.p.turn.close_city()
@@ -5488,6 +5497,14 @@ class StrategistBot(BotBase[Topic]):
         self.conduct_s2(c)
 
     # --- S2: several campaigns, their records driving the allocation (notes/campaigns-design.md, sections 2-3) ----
+    def say_experiments(self) -> None:
+        """Each open experiment's arm, once a run: what a reader splits the seats by."""
+        if self.experiments_said:
+            return
+        self.experiments_said = True
+        for e, arm in self.experiments.lines():
+            self.log.info(Topic.STRATEGY, f"experiment: {e.name} arm {arm}", experiment=e.name, arm=arm)
+
     def beaker_worth(self) -> float:
         """A beaker at the weight of science (as the broker values a Library's), more as the space race presses -
         until the ship's every part can be built: from then on the race is won with gold (review_rates)."""
@@ -10701,7 +10718,8 @@ class StrategistBot(BotBase[Topic]):
                                    trade_outlook=TradeOutlook(
                                        sum(1 for a in (A.RAILROAD, A.FLIGHT) if self.knows(a)),
                                        self.can_build(UnitKey.FREIGHT), self.supplies, self.demands,
-                                       self.beaker_worth(), self.advance_cost()),
+                                       self.beaker_worth() if self.experiments.plays(Experiment.H128) else 0.0,
+                                       self.advance_cost()),
                                    martial=self.martial_law(), weariness=self.weariness(),
                                    embassies=self.embassies_wanted(),
                                    espionage=self.espionage_targets(), spied=self.spied(),
@@ -13857,7 +13875,7 @@ class StrategistBot(BotBase[Topic]):
         if self.size_caps is None:
             rules = self.p.rulebook
             self.size_caps = (rules.aqueduct_size, rules.sewer_size)
-        self.size_works = self.works_by_city()
+        self.size_works = self.works_by_city() if self.experiments.plays(Experiment.H129) else {}
         growing = rapture.growers(self.belief.world.cities, *self.size_caps, self.size_works)
         at_war = self._losing_a_war() or self.strategy.posture in (Posture.DEFEND, Posture.CONQUER)
         trade = sum(t if c.position in self.yields and (t := self.yields[c.position][1].trade) is not None

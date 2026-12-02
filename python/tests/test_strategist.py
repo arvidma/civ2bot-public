@@ -17224,3 +17224,62 @@ class ProgramB1113Pass591Test(unittest.TestCase):
         bot.side_quiet_said -= bot.SIDE_QUIET_EVERY                      # said five turns ago
         bot.say_side_quiet("none")
         self.assertEqual(bot.log.info.call_count, 2)
+
+
+class ExperimentsTest(unittest.TestCase):
+    """experiments.py: the arm of each open experiment, from the settings the seat is started with."""
+
+    def test_the_variable_says_the_arm_and_the_salt_draws_it(self) -> None:
+        from civ2bot.bots.strategist import experiments
+        from civ2bot.bots.strategist.experiments import SALT_ENV, Experiment
+        for e in Experiment:
+            self.assertTrue(experiments.arm_of(e, {}))                               # no salt: the code as written
+            self.assertTrue(experiments.arm_of(e, {e.value: "ab"}))
+            self.assertFalse(experiments.arm_of(e, {e.value: "off"}))
+            self.assertFalse(experiments.arm_of(e, {e.value: " OFF ", SALT_ENV: "4"}))
+            self.assertTrue(experiments.arm_of(e, {e.value: "on", SALT_ENV: "3"}))
+            # by the salt: the same in every seat of a match, about half the matches on each side
+            on = sum(experiments.arm_of(e, {SALT_ENV: str(match)}) for match in range(400))
+            self.assertTrue(150 < on < 250, on)
+            self.assertEqual(experiments.arm_of(e, {SALT_ENV: "7"}), experiments.arm_of(e, {SALT_ENV: "7", e.value: "ab"}))
+        # each experiment splits the matches its own way: every pair of them meets in all four combinations
+        names = [e.name for e in Experiment]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertEqual(len({e.value for e in Experiment}), len(names))
+        self.assertTrue(all(e.value.startswith("CIV2BOT_") for e in Experiment))     # what the arena hands a bot
+        for a in Experiment:
+            for b in Experiment:
+                if a is not b:
+                    met = {(experiments.arm_of(a, {SALT_ENV: str(m)}), experiments.arm_of(b, {SALT_ENV: str(m)}))
+                           for m in range(64)}
+                    self.assertEqual(len(met), 4)
+
+    def test_the_arms_are_said_once_a_run_and_not_remembered(self) -> None:
+        from civ2bot.bots.strategist import experiments
+        from civ2bot.bots.strategist.experiments import SALT_ENV, Arms, Experiment
+        from civ2bot.bots.strategist.topics import Topic
+        self.assertEqual(experiments.arms({}), Arms())
+        self.assertEqual(experiments.arms({e.value: "off" for e in Experiment}).on, frozenset())
+        from civ2bot.bots.strategist.bot import StrategistBot
+        with mock.patch.dict(os.environ, {SALT_ENV: "9", Experiment.H128.value: "off"}):
+            bot = StrategistBot(None)  # type: ignore[arg-type]
+        self.assertFalse(bot.experiments.plays(Experiment.H128))
+        bot.log = mock.MagicMock()
+        bot.say_experiments()
+        bot.say_experiments()
+        self.assertEqual(bot.log.info.call_count, len(Experiment))
+        self.assertIn(mock.call(Topic.STRATEGY, "experiment: H128 arm off", experiment="H128", arm="off"),
+                      bot.log.info.call_args_list)
+        self.assertLessEqual({"experiments", "experiments_said"}, bot.NOT_REMEMBERED)
+
+    def test_a_caravans_research_is_priced_on_its_arm_only(self) -> None:
+        from civ2bot.bots.strategist import bot as bot_mod
+        from civ2bot.bots.strategist.experiments import Arms, Experiment
+        for on in (True, False):
+            seat = mock.MagicMock()
+            seat.experiments = Arms() if on else Arms(frozenset(Experiment) - {Experiment.H128})
+            seat.beaker_worth.return_value = 1.5
+            seat.threat, seat.standings = 0.0, {}
+            with mock.patch.object(bot_mod, "allocate") as allocate:
+                bot_mod.StrategistBot._allocate(seat, {}, frozenset(), {}, None)
+            self.assertEqual(allocate.call_args.kwargs["trade_outlook"].beaker, 1.5 if on else 0.0)

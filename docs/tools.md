@@ -264,7 +264,7 @@ tools/match.py stop
 tools/bulk.py run [--max N] [--reserve-gb G] [--max-seats N] [--reprise-seats R] [--hours H] [--seed S]   # start matches while there is room (new ones within --max-seats less R, kept for the reprise queue), supervise them
 tools/bulk.py status                      # the campaign's matches and the machine's load
 tools/bulk.py queue [NAME --seats N --until T --env K=V -- ARGS]   # a reprise (tools/arena.py start's ARGS) ahead of the next match, within the whole cap (reprises queued on the same save, an on/off pair, start together or not at all); it stops at game turn T (or ARGS' --turns N: N turns from the save) and is taken down once its seats have stopped there
-tools/bulk.py target SPEC [--pairs N]   # on/off pairs of a targeted series (bulk.py TARGETED, e.g. "island": a crowded normal-size world of small land) into the queue: the same settings in both, the arm by its switch; filed in arena/bulk/targeted.json. A pair goes before any new bulk match and its two arms start together
+tools/bulk.py target SPEC [--pairs N]   # on/off pairs of a targeted series (bulk.py TARGETED, e.g. "caravan": a normal-size world with every civilization in play) into the queue: the same settings in both, the arm by its switch; filed in arena/bulk/targeted.json. A pair goes before any new bulk match and its two arms start together
 tools/bulk.py capacity [--days D]         # turns per hour across all matches by seats running: what sets --max-seats
 tools/bulk.py plan [N]                    # the next N settings the campaign would start
 tools/bulk.py turns [--csv FILE]          # every turn's length, and how referee.stall_limit fits them

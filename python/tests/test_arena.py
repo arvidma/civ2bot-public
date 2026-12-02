@@ -83,6 +83,14 @@ class ArenaTest(unittest.TestCase):
             self.assertTrue(bot["read_only"])
             self.assertEqual(bot["cap_drop"], ["ALL"])
             self.assertEqual(game["ports"], [f"127.0.0.1:{6100 + i}:6080"])
+        # The starter's own CIV2BOT_* settings reach the bots (a trial's switch, a match's salt), never its tokens
+        with mock.patch.dict(os.environ, {"CIV2BOT_AB_SALT": "7", "CIV2BOT_TOKEN": "mine", "CIV2BOT_LIBRARY": "/x"}):
+            trial = compose_spec(match, MatchSettings(turns=40, civs=5, save_every=10), mount_opts=",z")["services"]
+        for i in (1, 2, 3):
+            self.assertEqual(trial[f"bot{i}"]["environment"]["CIV2BOT_AB_SALT"], "7")
+            self.assertNotEqual(trial[f"bot{i}"]["environment"]["CIV2BOT_TOKEN"], "mine")
+            self.assertNotIn("CIV2BOT_LIBRARY", trial[f"bot{i}"]["environment"])
+            self.assertNotIn("CIV2BOT_AB_SALT", trial[f"game{i}"]["environment"])
         referee = services["referee"]
         # The referee's own token reaches the games and the referee, and no bot: saving and loading are its business
         umpire = referee["environment"]["CIV2BOT_REFEREE"]

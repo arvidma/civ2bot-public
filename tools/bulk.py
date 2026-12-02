@@ -663,7 +663,7 @@ def run(args: argparse.Namespace) -> int:
             state["matches"][name] = {"settings": s, "slot": slot, "started": time.time(), "starting": True}
             save_state(state)
             with open(BULK / name / "start.log", "w") as f:
-                # (the salt turned A/B arms round match by match; the Strategist reads no arm any more)
+                # the match's salt: the Strategist's open experiments draw their arms from it, match by match
                 code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT,
                                        env={**os.environ, "CIV2BOT_AB_SALT": str(state["next"])})
             last_start = time.time()
@@ -928,20 +928,13 @@ def placement(args: argparse.Namespace) -> int:
 # each pair of matches on the same settings, one with the arm's switch "on", the other "off". The matches go through
 # the queue (started within the cap, taken down when done, like a reprise) and are filed in TARGETED_FILE.
 TARGETED = {
-    # H82 (an island-boxed realm reaches overseas): the user's 2026-11-16 directive - sea combat and overseas expansion
-    # on a crowded world (0 of 18 bulk seats read boxed at t100, pass 355); b869's kind of world (varied, small land)
-    # on a smaller map with every civ in play - a large archipelago boxed no seat (i001: 16-47 cities by t190, each
-    # island settled a home continent, pass 357); a Small world from i007 - on a Normal one i003-i005 boxed no seat
-    # and i006 one, the home land outlasting the boxed reading (pass 383); a Small archipelago with two of our seats
-    # from i009 - the Small varied world with three boxed no seat in i007-i008 (pass 397): smaller home islands, more
-    # AIs to outgrow a seat; one seat of ours from i010 - i009 with two boxed none either (pass 399); back to the Normal
-    # varied world with three seats from i011 - the only spec that boxed a seat (i002, i003, i006), while the Small
-    # worlds of i007-i010 boxed none (i010a: 23 cities and 12 good sites at t288; pass 400)
-    "island": {"hypothesis": "H82", "switch": "CIV2BOT_ISLAND_REACH", "prefix": "i", "seats": 3, "civs": 7,
-               "levels": ["Prince", "King"], "turns": 305,
-               "world": ["--world-size", "Normal", "--land-form", "varied", "--land-mass", "small",
-                         "--climate", "normal", "--temperature", "cool", "--age", "middle",
-                         "--barbarians", "roving-bands"]},
+    # H128 (a caravan's payment counted as research too): worlds where routes pay - a normal-size world with every civ
+    # in play, so that foreign cities stand within a caravan's walk - with two seats of ours
+    "caravan": {"hypothesis": "H128", "switch": "CIV2BOT_CARAVAN_RESEARCH", "prefix": "c", "seats": 2, "civs": 7,
+                "levels": ["Prince", "King"], "turns": 305,
+                "world": ["--world-size", "Normal", "--land-form", "varied", "--land-mass", "normal",
+                          "--climate", "normal", "--temperature", "temperate", "--age", "middle",
+                          "--barbarians", "roving-bands"]},
 }
 TARGETED_FILE = BULK / "targeted.json"          # name → {"spec", "hypothesis", "arm", "difficulty", "settings"}
 TARGET_PORTS = range(8600, 9000, 100)           # the reprises' ports (the loop's targeted range)
@@ -1151,11 +1144,14 @@ def start_queued(max_seats: int, reserve_gb: float) -> bool:
     write_queue([x for x in queued() if x["name"] not in names])
     for e in group:
         with open(BULK / e["name"] / "start.log", "w") as f:
+            # The salt (the experiments' arms other than a pair's own switch) is the pair's: its two halves differ
+            # in that switch alone.
             # Detached, always: an attached start blocks the campaign's loop for as long as the reprise plays (h14k,
             # h14l - and the queue entry outlived the loop's restart, so it was started a second time)
             code = subprocess.call([sys.executable, str(ARENA), "start", "--game-name", e["name"], "-d", *e["args"]],
                                    cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
-                                   env={**os.environ, **e["env"], "CIV2BOT_LIBRARY": str(library())})
+                                   env={**os.environ, "CIV2BOT_AB_SALT": e.get("pair", e["name"]), **e["env"],
+                                        "CIV2BOT_LIBRARY": str(library())})
         log(f"{e['name']}: queued reprise {'started' if code == 0 else f'failed to start ({code})'}"
             + (f" (with {', '.join(x['name'] for x in group if x is not e)})" if len(group) > 1 else ""))
         if code == 0:
