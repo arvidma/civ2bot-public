@@ -171,6 +171,26 @@ class ArenaTest(unittest.TestCase):
         self.assertNotIn("--save", compose_spec(seats([alpha]), MatchSettings())["services"]["referee"]["command"])
         self.assertEqual(spec["services"]["vncgrid"]["ports"][1], "127.0.0.1:5909:5900")   # 5910+ are tools/match.py's
 
+    def test_a_match_screen_reaches_every_game_and_only_them(self) -> None:
+        alpha = self.package("alpha")
+        default = compose_spec(seats([alpha] * 3), MatchSettings())
+        self.assertFalse(any("SCREEN_GEOMETRY" in s.get("environment", {}) for s in default["services"].values()))
+        # the image's own size asked for: the compose file is the default's, byte for byte
+        self.assertEqual(json.dumps(compose_spec(seats([alpha] * 3), MatchSettings(screen="1280x960"))),
+                         json.dumps(default))
+        spec = compose_spec(seats([alpha] * 3), MatchSettings(screen="1600x1200", human=arena.Human.BROWSER))
+        given = {name: s["environment"].get("SCREEN_GEOMETRY") for name, s in spec["services"].items()
+                 if "environment" in s}
+        self.assertEqual({given[g] for g in ("game1", "game2", "game3", "human")}, {"1600x1200x24"})
+        self.assertFalse({name for name, value in given.items() if value} - {"game1", "game2", "game3", "human"})
+
+    def test_a_match_screen_is_4_3_within_the_tested_range(self) -> None:
+        for good in ("640x480", "1024x768", "1600x1200", "1920x1440"):
+            self.assertEqual(MatchSettings(screen=good).screen, good)
+        for bad in ("1920x1080", "956x1076", "512x384", "2048x1536", "1600 x 1200", "1600x1200x24", "big"):
+            with self.assertRaises(ArenaError, msg=bad):
+                MatchSettings(screen=bad)
+
     def test_one_seat_judged_is_a_network_game(self) -> None:
         alpha = self.package("alpha")
         judged = compose_spec(seats([alpha]), MatchSettings(judged=True))["services"]["referee"]["command"]

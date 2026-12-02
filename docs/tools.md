@@ -45,6 +45,8 @@ tools/arena.py start BOT [BOT ...]   # one seat per bot package, 1-7; the same p
                                      # from the person's own copy of the game through the host's game port (4993,
                                      # published on 127.0.0.1), or played in the browser in a game instance with no bot
     [--human-wait SECONDS]           # how long the referee waits for the person before it starts without (900)
+    [--screen WxH]                   # every game's screen: 4:3 from 640x480 to 1920x1440 (default the image's
+                                     # 1280x960); another shape or size is refused
 # seven civilizations on a young, wet world of 40x40 squares with large continents and no spaceships:
 tools/arena.py start --civs 7 --map-size 40x40 --age young --climate wet --land-form continents --land-mass large \
     --rules bloodlust BOT

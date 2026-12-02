@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..botkit import BotError, BotManifest, read_manifest
-from .host import ROOT
+from .host import ROOT, SCREEN
 
 MAX_SEATS = 7                         # the game's network game has seven seats
 MIN_CIVS = 3                          # the fewest civilizations the game's setup offers
@@ -49,6 +49,9 @@ LIBRARY_IN_IMAGE = "/usr/local/lib/python3.13/site-packages/civ2bot"   # where d
 GAME_PORT = 4993                      # the game's own network game (TCP): the one port a joining player's game dials,
                                       # and it dials no other - so it is published under its own number
 LOCALHOST = "127.0.0.1"
+#: a match's screen size (start --screen): 4:3, from the game's documented minimum to the largest the bot API's checks
+#: have passed at (tools/api_test.py --screen; notes: the resolution experiment)
+SCREEN_MIN, SCREEN_MAX = (640, 480), (1920, 1440)
 HUMAN_WAIT = 900.0                    # seconds the referee waits in the lobby for the person, before it starts without
 
 
@@ -208,15 +211,33 @@ class MatchSettings:
     people: str | None = None         # a saved game: the people each seat takes, in seat order ("Spanish,Zulus")
     human: Human | None = None        # one seat more, for a person: from their own game, or in the browser
     human_wait: float = HUMAN_WAIT    # seconds the referee waits for the person in the lobby before it starts without
+    screen: str | None = None         # every game's screen, "1600x1200" (4:3); None = the image's (1280x960)
 
     def __post_init__(self) -> None:
         if self.human_wait < 0:
             raise ArenaError(f"the wait for the person must be 0 or more seconds, not {self.human_wait}")
+        if self.screen is not None:
+            match_screen(self.screen)
 
     @property
     def humans(self) -> int:
         """Seats for people: the referee waits for this many players beside the bots' in the lobby."""
         return 1 if self.human is not None else 0
+
+
+def match_screen(text: str) -> tuple[int, int]:
+    """A match's screen size given as WIDTHxHEIGHT, checked: 4:3 (what the grid lays the games out by) and within
+    SCREEN_MIN..SCREEN_MAX. The width and height."""
+    found = re.fullmatch(r"(\d+)x(\d+)", text)
+    if found is None:
+        raise ArenaError(f"a screen size is WIDTHxHEIGHT, not {text!r}")
+    width, height = int(found[1]), int(found[2])
+    if width * 3 != height * 4:
+        raise ArenaError(f"the screen must be 4:3 (the grid lays the games out so), not {text}")
+    if not (SCREEN_MIN[0] <= width <= SCREEN_MAX[0]):
+        raise ArenaError(f"the screen must be {SCREEN_MIN[0]}x{SCREEN_MIN[1]} to {SCREEN_MAX[0]}x{SCREEN_MAX[1]}, "
+                         f"not {text}")
+    return width, height
 
 
 def seats_for_people(spec: dict[str, Any]) -> int:
@@ -337,6 +358,9 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
     # on python/ reaches a long campaign only when it is deployed - not half-edited, to a bot revived meanwhile
     source = os.environ.get("CIV2BOT_LIBRARY") or str(ROOT / "python/civ2bot")
     library = f"{source}:{LIBRARY_IN_IMAGE}:ro{mount_opts}"
+    # every game of the match at the screen asked for (the entrypoint sets Xvfb and the Wine desktop from it); none
+    # asked for, nothing is set and the image's own (SCREEN) holds
+    screen = {} if settings.screen in (None, SCREEN) else {"SCREEN_GEOMETRY": f"{settings.screen}x24"}
     game = {
         "image": "civ2-base",
         "build": str(ROOT / "docker/civ2-base"),
@@ -379,7 +403,7 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
             "hostname": arena.container(f"game{i}"),
             # Two tokens: the seat's bot, and the referee - who alone may save and load once the game is on the network;
             # and the CIV2BOT_CFG_* overrides of civ2bot.cfg of whoever starts the match (trying a setting in one match)
-            "environment": {**{k: v for k, v in os.environ.items() if k.startswith("CIV2BOT_CFG_")},
+            "environment": {**{k: v for k, v in os.environ.items() if k.startswith("CIV2BOT_CFG_")}, **screen,
                             "CIV2BOT_PORT": "4950", "CIV2BOT_TOKEN": _token(i), "CIV2BOT_REFEREE": _referee_token()},
             "networks": (["lan"] if lan else []) + [f"bot{i}", "view"],
             "ports": [f"127.0.0.1:{arena.novnc_port(i)}:6080"],
@@ -413,7 +437,7 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
             **game,
             "container_name": arena.container("human"),
             "hostname": arena.container("human"),
-            "environment": {**{k: v for k, v in os.environ.items() if k.startswith("CIV2BOT_CFG_")},
+            "environment": {**{k: v for k, v in os.environ.items() if k.startswith("CIV2BOT_CFG_")}, **screen,
                             "CIV2BOT_PORT": "4950", "CIV2BOT_TOKEN": _referee_token()},
             "networks": ["lan", "view"],
             "ports": [f"127.0.0.1:{arena.novnc_port(n + 1)}:6080"],

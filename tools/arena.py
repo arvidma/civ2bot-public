@@ -27,6 +27,7 @@
          --no-scoreboard   (no scoreboard tile in the spectators' grid)
          --seat-library SEAT=DIR   (that seat's bot on a copy of civ2bot of its own: an older bot on its era's library)
          --human | --human-browser  --human-wait SECONDS   (a seat for a person, beside the bots')
+         --screen WxH   (every game's screen, 4:3 from 640x480 to 1920x1440; default 1280x960)
 
   e.g. seven civilizations on a young, wet world of 32x32 squares with large continents and no spaceships:
          start --civs 7 --map-size 32x32 --age young --climate wet --land-form continents --land-mass large \
@@ -710,6 +711,8 @@ def main() -> int:
     s.add_argument("--human-browser", dest="human", action="store_const", const=Human.BROWSER,
                    help="the seat for you is a game instance of the match with no bot, played in the browser at its "
                         "noVNC; no port of the game's is published")
+    s.add_argument("--screen", metavar="WxH",
+                   help="every game's screen size, 4:3 from 640x480 to 1920x1440 (default: the image's, 1280x960)")
     s.add_argument("--human-wait", type=float, default=HUMAN_WAIT, metavar="SECONDS",
                    help=f"with --human or --human-browser: how long the referee waits for you in the lobby (default {HUMAN_WAIT:.0f}); after "
                         "that the game starts without you, and joining it later takes over a civilization of the AI's")
@@ -890,7 +893,7 @@ def main() -> int:
                                  temperature=args.temperature, age=args.age, rules=args.rules,
                                  starting_year=args.starting_year, save_every=args.save_every,
                                  save=save.name if save else None, judged=args.judged, people=args.people,
-                                 human=args.human, human_wait=args.human_wait)
+                                 human=args.human, human_wait=args.human_wait, screen=args.screen)
         spec = compose_spec(match, settings, compose_env()["CIV2_MOUNT_OPTS"], scoreboard=args.scoreboard)
     except ArenaError as e:
         print(f"error: {e}", file=sys.stderr)
