@@ -2309,6 +2309,14 @@ class StrategistBot(BotBase[Topic]):
         figures.update(self.idle_attackers())
         figures["built_retired"], self.built_retired = self.built_retired, 0
         figures["settlers_out"], figures["traders_out"] = came_out[Role.SETTLER], came_out[Role.TRADER]
+        # the exploring: the share of the map drawn on the map window, the peoples the Foreign Minister lists, the
+        # agents and Explorers that came out, the land units exploring and whether one more is wanted
+        figures["explored"] = round(len(world.map.tiles) / max(1, world.map.width * world.map.height // 2), 3)
+        figures["met"] = len({p.civ for p in world.powers} - {BARBARIANS_CIV, self.belief.my_civ})
+        figures["agents_out"], figures["explorers_out"] = came_out[Role.DIPLOMAT], came_out[Role.EXPLORER]
+        figures["land_exploring"] = sum(1 for u in world.units if (a := self.assignments.get(u.id)) is not None
+                                        and a.task.kind is TaskKind.EXPLORE and self.knowledge.role(u.kind) is not Role.SHIP)
+        figures["explorers_wanted"] = self.allocation.needs.explorers if self.allocation else 0
         self.log.info(Topic.METRICS, "metrics: " + " ".join(f"{k}={v}" for k, v in figures.items()), **figures)
         if world.clock.turn <= EARLY_TRACE_TURNS or world.clock.turn % CITY_TRACE_EVERY == 0:
             # the young cities' pace, a line a turn while the realm is young (how fast it compounds: tools/bench.py early-*),
@@ -10741,6 +10749,7 @@ class StrategistBot(BotBase[Topic]):
                                    guard_room=self.room, bound=self.bound_guards(), finding=self.finding(),
                                    search=self.rival_search(), ferried=legs,
                                    founding_risk=True, site_priced=self.experiments.plays(Experiment.H130),
+                                   agent_explorers=self.experiments.plays(Experiment.H132),
                                    nuclear_waits=getattr(self, "nuclear_waits", None),
                                    holds=self.hold_chances(), land_odds=self.stranded_odds(),
                                    new_worker=improvements.Worker(2.0, 2) if self.can_build(UnitKey.ENGINEERS)

@@ -1507,6 +1507,97 @@ class AllocationTest(unittest.TestCase):
                                                     for a in allocate(b, self.strategy, {}).assignments.values()))
         self.assertEqual(shut_needs.explorers, 0)
 
+    def test_an_agent_explores_the_land_frontier_unless_an_errand_is_in_reach(self) -> None:
+        """A realm with unexplored land on its continent and a Diplomat standing idle: under `agent_explorers` the
+        agent walks to the frontier at the Explorer's worth (the zones of control do not hold it), a look or an
+        embassy it can walk to still comes first, and a frontier tile it would flee from is no goal."""
+        from civ2bot.bots.strategist.operations import land_explore_worth
+        wmap = replace(land(), tiles={p: t for p, t in land().tiles.items() if p.x < 30})
+        agent, guard = unit(7, "Diplomat", 20, 20), unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)
+        b = belief(world(units=[agent, guard], cities=[self.rome], wmap=wmap, turn=60))
+        self.assertIsNone(b.zone_reach(agent))                        # an agent ignores zones of control
+        off = allocate(b, self.strategy, {}).assignments.get(7)
+        self.assertFalse(off is not None and off.task.kind is TaskKind.EXPLORE, off)
+        on = allocate(b, self.strategy, {}, agent_explorers=True).assignments[7]
+        self.assertIs(on.task.kind, TaskKind.EXPLORE)
+        assert on.task.target is not None
+        self.assertIn(on.task.target, b.frontier(b.continent(agent.position)))
+        w = self.strategy.weights
+        self.assertEqual(land_explore_worth(b, w, on.task.target, True), 2 * land_explore_worth(b, w, on.task.target, False))
+        # an embassy wanted with a people whose city it can walk to: the errand, not the walk
+        thebes = KnownCity("Thebes", Position(26, 20), 5, 3)
+        egyptians = ForeignPower(5, People(5, "Egyptians", "Egyptian", ""), frozenset({Treaty.CONTACT, Treaty.PEACE}), None)
+        near = belief(world(units=[agent, guard], cities=[self.rome], wmap=wmap, turn=60, known=[thebes],
+                            powers=[egyptians]))
+        errand = allocate(near, self.strategy, {}, agent_explorers=True, embassies={5: 50.0}).assignments[7]
+        self.assertIs(errand.task.kind, TaskKind.LOOK)
+        # ... and one worth less than the agent broken up leaves it as it was: the walk does not outbid the errand
+        for worth in (1.0, 5.0, 50.0):
+            self.assertEqual(allocate(near, self.strategy, {}, agent_explorers=True, embassies={5: worth}).assignments[7].task,
+                             allocate(near, self.strategy, {}, embassies={5: worth}).assignments[7].task)
+        # a hostile unit beside the nearest frontier tile: the agent is not sent where it would flee from
+        from civ2bot.bots.strategist.tactics import FLEE_THREAT
+        catapult = SightedUnit(U("Catapult"), Position(28, 20), 2, False, 0)
+        danger = belief(world(units=[agent, guard], cities=[self.rome], wmap=wmap, turn=60, sighted=[catapult]))
+        assert on.task.target is not None
+        self.assertGreaterEqual(danger.threat(on.task.target, horizon=1), FLEE_THREAT)   # the goal it took before
+        wary = allocate(danger, self.strategy, {}, agent_explorers=True).assignments.get(7)
+        assert wary is not None and wary.task.target is not None
+        self.assertIs(wary.task.kind, TaskKind.EXPLORE)
+        self.assertLess(danger.threat(wary.task.target, horizon=1), FLEE_THREAT)
+
+    def test_the_explorer_need_is_met_only_by_a_unit_that_explores_for_good(self) -> None:
+        """A guard given the frontier for a turn and called back the next met the explorer need for as long as two
+        guards took turns at it. Under `agent_explorers` it is met by an Explorer or by a unit that kept the task from
+        the last allocation; an agent out exploring is not the agent at hand for an embassy wanted."""
+        wmap = replace(land(), tiles={p: t for p, t in land().tiles.items() if p.x < 30})
+        units = [unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED), unit(2, "Warriors", 20, 20)]
+        b = belief(world(units=units, cities=[self.rome], wmap=wmap, turn=60))
+        first = allocate(b, self.strategy, {})
+        scout = next(uid for uid, a in first.assignments.items() if a.task.kind is TaskKind.EXPLORE)
+        self.assertEqual(first.needs.explorers, 0)                    # a guard holding it one turn met the need
+        self.assertFalse(first.needs.explorer_agents)
+        fresh = allocate(b, self.strategy, {}, agent_explorers=True)
+        self.assertIs(fresh.assignments[scout].task.kind, TaskKind.EXPLORE)
+        self.assertEqual(fresh.needs.explorers, 1)                    # ... not here: it may be called back
+        self.assertTrue(fresh.needs.explorer_agents)
+        kept = allocate(b, self.strategy, fresh.assignments, agent_explorers=True)
+        self.assertIs(kept.assignments[scout].task.kind, TaskKind.EXPLORE)
+        self.assertEqual(kept.needs.explorers, 0)                     # kept from the last allocation
+        explorer = belief(world(units=units[:1] + [unit(3, "Explorer", 20, 20)], cities=[self.rome], wmap=wmap, turn=60))
+        self.assertEqual(allocate(explorer, self.strategy, {}, agent_explorers=True).needs.explorers, 0)
+        # with every tile within two moves of the frontier known to be sea beyond, nothing is worth the unit's shields
+        # (the frontier's promise): covered by land_explore_worth against DISBAND_SHARE of the cheapest scout
+        # an embassy wanted that no agent can walk to, and the one agent out exploring: another is wanted
+        agent = belief(world(units=units[:1] + [unit(7, "Diplomat", 20, 20)], cities=[self.rome], wmap=wmap, turn=60))
+        out = allocate(agent, self.strategy, {}, agent_explorers=True, embassies={5: 50.0})
+        self.assertIs(out.assignments[7].task.kind, TaskKind.EXPLORE)
+        self.assertEqual(out.needs.agents, 1)
+        self.assertEqual(allocate(agent, self.strategy, {}, embassies={5: 50.0}).needs.agents, 0)
+
+    def test_an_agent_is_built_to_explore_before_the_cheapest_guard(self) -> None:
+        """b001 s4 built nine Warriors "to explore" in a hundred turns, each a guard again within a turn or two.
+        With `Needs.explorer_agents` the broker chooses an Explorer, else an agent, before the cheapest guard, the
+        build stays wanted while the need stands, and the other cities count it."""
+        from civ2bot.bots.strategist.broker import _unit_candidates, still_needed
+        b = belief(world(cities=[self.rome]))
+        some = {u: st for u, st in KNOWLEDGE.units.items() if u.name in ("Warriors", "Phalanx", "Diplomat")}
+
+        def scout(needs: Needs, units: Mapping[UnitType, UnitStats]) -> str:
+            return next(c for c in _unit_candidates(self.rome, b, self.strategy, needs, units)
+                        if c.purpose is Purpose.EXPLORE).item.name
+        plain, agents = Needs({}, 0, 1, 0), Needs({}, 0, 1, 0, explorer_agents=True)
+        self.assertEqual(scout(plain, some), "Warriors")
+        self.assertEqual(scout(agents, some), "Diplomat")
+        self.assertEqual(scout(agents, KNOWLEDGE.units), "Explorer")
+        self.assertEqual(scout(agents, {u: st for u, st in some.items() if u.name != "Diplomat"}), "Warriors")
+        at = self.rome.position
+        self.assertTrue(still_needed(T("Diplomat"), KNOWLEDGE, agents, at))
+        self.assertFalse(still_needed(T("Diplomat"), KNOWLEDGE, plain, at))
+        self.assertFalse(still_needed(T("Diplomat"), KNOWLEDGE, replace(agents, explorers=0), at))
+        self.assertEqual(remaining_needs(agents, [Purpose.EXPLORE]).explorers, 0)
+
+
 class CampaignTest(unittest.TestCase):
     def setUp(self):
         self.rome = City("Rome", Position(20, 20), 6, T("Legion"), 0, 0)

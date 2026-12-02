@@ -536,9 +536,12 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
         if traders:
             out.append(BuildChoice(traders[0].kind, route.worth, traders[0].cost, Purpose.TRADE_ROUTE,
                                    f"to {route.partner}"))
-    # an explorer
+    # an explorer: one that explores for good - an Explorer, or (`Needs.explorer_agents`) an agent, which walks two
+    # tiles a turn past every zone of control - before the cheapest guard, which its city calls back the turn after
     if needs.explorers > 0:
-        scouts = sorted((s for s in ground.values() if s.role is Role.EXPLORER), key=lambda s: s.cost) or \
+        scouting = (Role.EXPLORER, Role.DIPLOMAT) if needs.explorer_agents else (Role.EXPLORER,)
+        scouts = sorted((s for s in ground.values() if s.role in scouting),
+                        key=lambda s: (s.cost, s.role is not Role.EXPLORER, s.kind.name)) or \
             sorted((s for s in defenders), key=lambda s: s.cost)
         if scouts:
             out.append(BuildChoice(scouts[0].kind, 25.0 * w.expansion, scouts[0].cost, Purpose.EXPLORE))
@@ -1482,7 +1485,8 @@ def still_needed(building: Buildable, knowledge: Knowledge, needs: Needs, city: 
     if role is Role.EXPLORER:
         return needs.explorers > 0
     if role is Role.DIPLOMAT:
-        return needs.agents > 0 or (needs.buyers > 0 and city in needs.buy) or needs.watch.get(city, 0.0) > 0.0
+        return needs.agents > 0 or (needs.buyers > 0 and city in needs.buy) or needs.watch.get(city, 0.0) > 0.0 \
+            or (needs.explorer_agents and needs.explorers > 0)
     if role is Role.SHIP:
         return needs.ships > 0 or (needs.carriers > 0 and stats.hold > 0) \
             or (needs.escorts > 0 and _escort_able(stats))

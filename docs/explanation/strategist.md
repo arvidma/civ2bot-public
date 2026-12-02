@@ -196,7 +196,7 @@ Every unit has one **task** (`operations.py`); a task names a target and is valu
 |---|---|---|
 | Settle a site | walk there → Build New City | the site is taken, the path or site becomes dangerous, a better site turns up, the game refuses to found there |
 | Garrison a city | walk there → fortify; the city's need grows with threat, size and (after the opening) coast | a more valuable garrison slot or a campaign wants the unit |
-| Explore | walk (or sail) to the nearest edge of the known world | nothing is left to explore (the Apollo Program shows every player the whole map) or the unit is needed elsewhere |
+| Explore | walk (or sail) to the nearest edge of the known world; under experiment H132 an agent with no look or embassy within its walk goes too, at the Explorer's worth (`operations.land_explore_worth`) and never to a tile it would flee from, the explorer need is met only by a unit that explores for good (an Explorer, or one that kept the task from the last allocation - not a guard given it for a turn, nor a ship) and stands only for a frontier worth more than the unit built for it broken up, and the broker builds an Explorer or an agent for it before the cheapest guard | nothing is left to explore (the Apollo Program shows every player the whole map) or the unit is needed elsewhere |
 | Improve land | walk to the tile and irrigate, mine or build a road (the improvement plan) | a site or another job is worth more |
 | Retire | walk to a city and join its people, or be broken up there for half the shields | – |
 | Hold | stay where it stands; an idle fighter in the open walks to the nearest city of ours first | any task worth more |
@@ -1978,7 +1978,7 @@ The Strategist writes its records with `self.log` (stream BOT, `civ2bot.logs`), 
 | RESEARCH | the research goal, the advances chosen |
 | GOVERNMENT | the government wanted, revolutions |
 | EVENTS | the game's notices that called for no decision |
-| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn) |
+| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn; `explored`: the share of the map known, `met`: the peoples met, `agents_out` and `explorers_out`: the agents and Explorers that came out, `land_exploring`: the land units exploring, `explorers_wanted`: the explorer need) |
 | STANDING | how we stand as the World menu shows it, every `STANDING_EVERY` (10) turns and at the first: `difficulty`, `civs` (the peoples known), `score`, `score_parts` (by `ScoreItem`), `ranks` and `values` (by `Measure`), `top_cities` and `wonders` (by people), `top_cities_ours`, `wonders_ours`, `cities_seen` (the cities of each people met we know of, by people) and `cities_ours`, `seconds`; and each historian's list (`historian`, `ranking`, `order`, our `place` and `of`). `tools/logs.py standing` follows them |
 | ADVISORS | the other advisors' reports (city status, defence, trade goods), every `ADVISORS_EVERY` (25) turns, read so that each is exercised |
 | TURN | the turn's end, its time, the moves tally, reads that failed |

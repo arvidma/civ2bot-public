@@ -529,6 +529,8 @@ class Needs:
                                       # bound to the coast is built in to explore
     open_sites: tuple[OpenSite, ...] = ()   # the good sites without a settler that are known, each at its worth (a
                                       # plain default: a remembered Needs reads it too); none: not priced by site
+    explorer_agents: bool = False     # an agent built answers `explorers` as an Explorer does (allocate's
+                                      # `agent_explorers`): the broker chooses among them before a guard
 
 
 @dataclass(frozen=True)
@@ -905,6 +907,15 @@ def option_agents(cities: int) -> int:
     return max(OPTION_AGENTS, cities // OPTION_PER_CITIES)
 
 
+def land_explore_worth(belief: Belief, w: Weights, target: Position, dedicated: bool) -> float:
+    """What walking to the land frontier at `target` is worth before the walk: EXPLORE_WORTH by the land expected to be
+    revealed there (Belief.unknown_land_near), tripled in the opening, doubled for a unit that explores for good
+    (`dedicated`: an Explorer, an agent sent out) over a guard that will be wanted back."""
+    early = 3.0 if belief.turn < EARLY_TURNS else 1.0
+    promise = min(2.0, 0.25 + belief.unknown_land_near(target) / 6)   # land expected to be revealed
+    return EXPLORE_WORTH * w.expansion * early * promise * (2.0 if dedicated else 1.0)
+
+
 AGENT_UPKEEP = 0                       # shields a Diplomat, a Spy or a Caravan costs its home city a turn: none - the city
                                      # window's Units Supported shows no shield under it, under a democracy too (game-internals)
 FREE_ROLES = frozenset({Role.DIPLOMAT, Role.TRADER})
@@ -1223,7 +1234,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              search: "campaign_mod.RivalSearch | None" = None,
              ferried: "Mapping[int, Task] | None" = None,
              obsolete_hulls: frozenset[str] = frozenset(),
-             founding_risk: bool = False, site_priced: bool = False,
+             founding_risk: bool = False, site_priced: bool = False, agent_explorers: bool = False,
              nuclear_waits: "Mapping[Position, Mapping[int, Position]] | None" = None,
              holds: "Mapping[int, float] | None" = None,
              land_odds: "Mapping[int, float] | None" = None, arms_prospect: bool = False,
@@ -1243,6 +1254,14 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
 
     `site_priced`: the needs name the open sites and their worth (`Needs.open_sites`), so a city's settler is valued
     by the site it would be sent to (broker).
+
+    `agent_explorers`: an agent explores the land as an Explorer does. A Diplomat or a Spy is offered the land
+    frontier at the Explorer's worth (`land_explore_worth`) - never a tile the tactics would have it flee from, and
+    below a look or an embassy it can walk to; the explorer need (`Needs.explorers`) is met only by a unit that
+    explores for good - an Explorer, or one that kept the task from the last allocation, not a guard given it for a
+    turn nor a ship at sea - and stands only where the frontier is worth more than the unit built for it is worth
+    broken up; the needs say that an agent answers it (`Needs.explorer_agents`: the broker's choice); and an agent
+    out exploring is not the agent at hand for an embassy wanted.
 
     `founding_risk` (H111's arm): a settler's site is worth what it keeps after the chance the new city is lost empty
     in its first turns (`founding_loss`: the hostile threat in reach of the site, the turns before its first guard),
@@ -2087,6 +2106,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         if role is Role.DIPLOMAT:
             # An agent's errand is to go inside and count what the map cannot show. It is worth most where a
             # campaign is about to pick its force, and a little anywhere, because what is learnt keeps.
+            errand = 0.0                              # its best look or embassy within its walk
             for foreign in belief.world.known_cities:
                 if foreign.owner == belief.my_civ or not _reachable(belief, u, foreign.position):
                     continue
@@ -2094,8 +2114,20 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 worth = intelligence.worth_of_looking(belief, foreign, w, marching)
                 worth = max(worth, embassies.get(foreign.owner, 0.0))
                 if worth > 0.0:
-                    offer(u, Task(TaskKind.LOOK, foreign.position, foreign.position),
-                          worth * w.security * w.discount ** _eta(belief, u, foreign.position))
+                    look = worth * w.security * w.discount ** _eta(belief, u, foreign.position)
+                    errand = max(errand, look)
+                    offer(u, Task(TaskKind.LOOK, foreign.position, foreign.position), look)
+            # ... and with none worth more, the unknown land of its continent: it walks two tiles a turn past every
+            # zone of control, where a guard sent out is wanted back in its city the turn after. Never to a tile it
+            # would flee from (tactics.FLEE_THREAT: it cannot defend itself), and an errand in reach - which spends
+            # the agent - is not put off for the walk.
+            if agent_explorers:
+                from .tactics import FLEE_THREAT
+                frontier = [p for p in _frontier(u) if belief.threat(p, horizon=1) < FLEE_THREAT]
+                if frontier:
+                    target = min(frontier, key=lambda p: (belief.distance(u.position, p), p))
+                    worth = land_explore_worth(belief, w, target, True) * w.discount ** _eta(belief, u, target)
+                    offer(u, Task(TaskKind.EXPLORE, target), min(worth, errand * w.discount) if errand > 0.0 else worth)
         if role is Role.DIPLOMAT and espionage:
             # a mission against a rival in the space race (bot.espionage_targets): its ship's yards sabotaged, its
             # advances stolen for the weapons the last resort wants
@@ -2172,9 +2204,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             frontier = _frontier(u)
             if frontier:
                 target = min(frontier, key=lambda p: (belief.distance(u.position, p), p))
-                early = 3.0 if belief.turn < EARLY_TURNS else 1.0
-                promise = min(2.0, 0.25 + belief.unknown_land_near(target) / 6)   # land expected to be revealed
-                worth = EXPLORE_WORTH * w.expansion * early * promise * (2.0 if role is Role.EXPLORER else 1.0)
+                worth = land_explore_worth(belief, w, target, role is Role.EXPLORER)
                 if quiet_start(belief) and (not scouting or u.id in scouting):
                     # nobody about yet: the sites of the next cities are what is worth finding, and a guard standing
                     # in the capital against no one finds none (the first Warriors kept Rome while its settler waited)
@@ -2564,6 +2594,17 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             open_sites.append(OpenSite(p, founded))
     cities = len(belief.world.cities)
     exploring = any(a.task.kind is TaskKind.EXPLORE for a in out.values())
+    if agent_explorers:
+        # ... by a unit that explores for good: an Explorer, or one that kept the task from the last allocation. A
+        # guard given the frontier for a turn and called back the next met the need for as long as the two took
+        # turns at it, and a ship exploring the sea met it for the land.
+        def explores(a: Assignment) -> bool:
+            role = belief.role(by_id[a.unit_id]) if a.unit_id in by_id else None
+            before = previous.get(a.unit_id)
+            return a.task.kind is TaskKind.EXPLORE and role is not Role.SHIP and (
+                role is Role.EXPLORER or (before is not None and before.task.kind is TaskKind.EXPLORE
+                                          and before.unit_kind == a.unit_kind))
+        exploring = any(explores(a) for a in out.values())
     # the frontier a new explorer could reach: Nineveh built Warriors to explore, over and over, for a frontier every
     # unit sent to it had been refused - each was broken up at once and the need never went away
     frontier_left = explore and (any(p not in blocked for ps in frontier_by_continent.values() for p in ps)
@@ -2571,6 +2612,14 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     # ... and one worth more than the unit is worth broken up: Veii, early-b's great city, built Warriors to explore
     # every other turn for twenty turns, each broken up as it came out (retire 15, the frontier's worth less)
     explore_pays = not explore_offer or any(v > retire_offer.get(u, float("-inf")) for u, v in explore_offer.items())
+    if agent_explorers and frontier_left and explore_pays and not exploring:
+        # ... and more than the unit built for it: an Explorer or an agent that came out to a frontier worth less
+        # than its shields would be broken up like Veii's Warriors, at three times their cost
+        scouts = [st.cost for st in belief.knowledge.units.values() if st.role in (Role.EXPLORER, Role.DIPLOMAT)]
+        open_edge = {p for ps in frontier_by_continent.values() for p in ps if p not in blocked} \
+            | {p for c in belief.my_continents for p in belief.frontier(c) if p not in blocked}
+        explore_pays = not scouts or any(land_explore_worth(belief, w, p, True) > DISBAND_SHARE * min(scouts) * w.shields
+                                         for p in sorted(open_edge))
     # while expanding, two thirds of the cities turn out settlers; the rest grow and build
     pump = max(2, cities * 2 // 3) if strategy.posture is Posture.EXPAND else max(1, cities // 2)
     settlers = min(free_sites, pump) if room else 0
@@ -2653,7 +2702,10 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                  and intelligence.worth_of_looking(belief, k, w, campaign is not None and campaign.target == k.position)
                  > intelligence.AGENT_COST)
     # ... and one for an embassy wanted, where no agent stands free at home to be shipped or walked to it
-    if embassies and not looking and not any(belief.role(u) is Role.DIPLOMAT for u in belief.world.units):
+    # (one out exploring is not at hand: `agent_explorers`)
+    away = {uid for uid, a in out.items() if agent_explorers and a.task.kind is TaskKind.EXPLORE}
+    if embassies and not looking and not any(belief.role(u) is Role.DIPLOMAT and u.id not in away
+                                             for u in belief.world.units):
         agents += 1
     elif any(worth >= EMBASSY_BERSERK_WORTH for worth in embassies.values()) and not any(
             a.task.kind is TaskKind.LOOK and (looked := belief.world.known_city_at(a.task.target)) is not None
@@ -2740,6 +2792,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                                  worker_discount=land_discount if industry or land_trade else None,
                                  finding=finding if ships else 0.0, worker_forecast=forecast,
                                  coastal_seas=frozenset(coastal_seas),
-                                 open_sites=tuple(open_sites) if site_priced else ()),
+                                 open_sites=tuple(open_sites) if site_priced else (),
+                                 explorer_agents=agent_explorers),
                       sites, switches_held(previous, out, switch_offers), founding,
                       tuple((p, why, len(ids)) for p, c in sorted(withheld.items()) for why, ids in sorted(c.items())))
