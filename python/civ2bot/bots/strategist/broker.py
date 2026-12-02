@@ -573,20 +573,23 @@ def scout_choice(city: Position, needs: Needs, units: Mapping[UnitType, UnitStat
     if needs.hidden is None or not spots:
         return None
     spot = spots[0]
+    brake = operations.agent_brake(needs.agents_have, needs.agents_wanted)
     best: tuple[float, int, str, UnitStats] | None = None
     for st in units.values():
         if st.role not in (Role.EXPLORER, Role.DIPLOMAT):
             continue
         agent = st.role is Role.DIPLOMAT
         walk = spot.tiles / max(1, st.moves)
-        worth = (spot.plain + operations.explore_worth(spot.opened, needs.hidden, w, st.moves, agent)) \
+        worth = (spot.plain + operations.explore_worth(spot.opened, needs.hidden, w, st.moves, agent, brake)) \
             * w.discount ** walk
         if agent:
             worth += max(needs.errands.get(city, 0.0), needs.watch.get(city, 0.0)) * w.discount ** (2 * walk)
         if best is None or (-worth, st.cost, st.kind.name) < (-best[0], best[1], best[2]):
             best = (worth, st.cost, st.kind.name, st)
-    if best is None or best[0] <= DISBAND_SHARE * best[1] * w.shields:
-        return None                                    # (worth less after this city's walk than broken up as it comes out)
+    if best is None or best[0] <= DISBAND_SHARE * best[1] * max(1.0, w.shields):
+        # (worth less after this city's walk than broken up as it comes out, by the allocator's measure or by the
+        # review's own - `_broken_up`: one chosen between the two was given up at the next review, c001b s1 Veii at 14)
+        return None
     return BuildChoice(best[3].kind, best[0], best[1], Purpose.EXPLORE, f"for the land beyond {spot.spot}")
 
 
@@ -1123,6 +1126,17 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     if not worth_it:
         return None
     i, best = max(worth_it, key=lambda ic: (score(*ic), _order(ic[1].item)))
+    if best.purpose is Purpose.EXPLORE and needs.hidden is not None:
+        # H132: the opening first - where the city would otherwise build a settler for a site, or a guard for itself
+        # standing empty or at risk on the evidence, the scout waits for it: what the unknown holds is still there
+        # the turn after, the site and the city may not be
+        rest = [ic for ic in worth_it if ic[1].purpose is not Purpose.EXPLORE]
+        if rest:
+            j, second = max(rest, key=lambda ic: (score(*ic), _order(ic[1].item)))
+            if second.purpose is Purpose.SETTLE or (
+                    second.purpose is Purpose.DEFEND and second.city == city.position and st is not None
+                    and (st.strength <= 0.0 or st.risk_seen() > 0.0)):
+                i, best = j, second
     if offers_factory:
         INDUSTRY_SEEN[city.position] = (factory.ratio if factory is not None else 0.0, best.ratio, str(best.item))
     under_way = next((c for c in candidates if c.item == city.building), None)
@@ -1629,6 +1643,10 @@ def escort_behind(cities: "Iterable[City]", purposes: Mapping[Position, Purpose]
                      and (escort_turns(c, cost(c), True, sail(c.position)) * ESCORT_KEEP, c.position) > mine)
 
 
+AGENT_PURPOSES = (Purpose.EXPLORE, Purpose.LOOK, Purpose.WATCH, Purpose.BUY)   # what an agent (or an Explorer) is
+                                     # built for: one under way elsewhere counts against the next (operations.agent_brake)
+
+
 def remaining_needs(needs: Needs, purposes_elsewhere: Iterable[Purpose],
                     guards_elsewhere: Iterable[Position] = (), sites_elsewhere: Iterable[Position] = ()) -> Needs:
     """The needs left for one city once what the other cities already build for them is counted. `guards_elsewhere`:
@@ -1645,6 +1663,7 @@ def remaining_needs(needs: Needs, purposes_elsewhere: Iterable[Purpose],
                    explorers=max(0, needs.explorers - count[Purpose.EXPLORE]),
                    scouts={c: spots[count[Purpose.EXPLORE]:] for c, spots in needs.scouts.items()
                            if len(spots) > count[Purpose.EXPLORE]},
+                   agents_have=needs.agents_have + sum(count[p] for p in AGENT_PURPOSES),
                    errands=needs.errands if count[Purpose.LOOK] < needs.agents else {},
                    ships=max(0, needs.ships - count[Purpose.SHIP]),
                    carriers=max(0, needs.carriers - count[Purpose.CARRY]),
