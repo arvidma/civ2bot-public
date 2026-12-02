@@ -14,6 +14,10 @@
   tools/arena.py fetch FILE            fetch a save file from a seat's game directory to saves/
   tools/arena.py put FILE              put one into the running match's game directories
   tools/arena.py start --save FILE ... a new match from a save (saves/ or tools/fixtures/)
+  tools/arena.py start --human BOT ... a match with a seat for you: join it from your own Civilization II MGE
+                                       (Multiplayer Game → Internet Game → Join a Multiplayer Game → 127.0.0.1), or
+                                       with --human-browser play it at the noVNC of a game instance of the match
+                                       (docs/guides/play-against-the-bots.md)
   tools/arena.py down                  stop and remove the match (the referee's saves are kept in saves/ first)
 
   start: --turns N  --world-size Small|Normal|Large  --difficulty Prince ...  --civs N  --barbarians ...
@@ -22,6 +26,7 @@
          --save-every N  --save FILE  --judged  --engine podman|docker  -d  --allow-changed  --port-base PORT
          --no-scoreboard   (no scoreboard tile in the spectators' grid)
          --seat-library SEAT=DIR   (that seat's bot on a copy of civ2bot of its own: an older bot on its era's library)
+         --human | --human-browser  --human-bind ADDRESS  --human-wait SECONDS   (a seat for a person, beside the bots')
 
   e.g. seven civilizations on a young, wet world of 32x32 squares with large continents and no spaceships:
          start --civs 7 --map-size 32x32 --age young --climate wet --land-form continents --land-mass large \
@@ -60,8 +65,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "python"))
 
-from civ2bot.dev.arena import (DEFAULT_PORT_BASE, LIBRARY_IN_IMAGE, MAX_SEATS, Arena, ArenaError,   # noqa: E402
-                               MatchSettings, choose_arena, compose_spec, prepare_data, seats, token_names)
+from civ2bot.dev.arena import (DEFAULT_PORT_BASE, GAME_PORT, HUMAN_WAIT, LIBRARY_IN_IMAGE, LOCALHOST,   # noqa: E402
+                               MAX_SEATS, Arena, ArenaError, Human, MatchSettings, choose_arena, compose_spec,
+                               prepare_data, seats, token_names)
 from civ2bot.dev.host import check_game_dir, compose_env, volume   # noqa: E402  (our code, stdlib only)
 from civ2bot.dev.arena import HEARTBEAT_QUIET, OWN_MOVES_FILE, STATUS_TOKEN, Cure, Look, SeatView, SupervisorTopic, Watch, free_port   # noqa: E402
 from civ2bot.dev import logserver, logstore   # noqa: E402
@@ -683,6 +689,20 @@ def main() -> int:
     s.add_argument("--seat-library", action="append", default=[], metavar="SEAT=DIR",
                    help="the seat's bot runs this copy of civ2bot instead of the match's (an older bot on its era's "
                         "library); the referee and the other seats keep the match's")
+    s.add_argument("--human", dest="human", action="store_const", const=Human.NATIVE,
+                   help="a seat for you beside the bots', waited for in the game's lobby: the host's game port "
+                        f"({GAME_PORT}) is published on this machine's localhost and you join from your own Civilization "
+                        "II MGE (Multiplayer Game, Internet Game, Join a Multiplayer Game, 127.0.0.1)")
+    s.add_argument("--human-browser", dest="human", action="store_const", const=Human.BROWSER,
+                   help="the seat for you is a game instance of the match with no bot, played in the browser at its "
+                        "noVNC; no port of the game's is published")
+    s.add_argument("--human-bind", default=LOCALHOST, metavar="ADDRESS",
+                   help=f"with --human: the address of this machine the game port is published on (default {LOCALHOST}: "
+                        "only programs on this machine reach it). Another address - this machine's on your network, "
+                        "0.0.0.0 for all - lets another computer join; the game asks no password of who does")
+    s.add_argument("--human-wait", type=float, default=HUMAN_WAIT, metavar="SECONDS",
+                   help=f"with --human or --human-browser: how long the referee waits for you in the lobby (default {HUMAN_WAIT:.0f}); after "
+                        "that the game starts without you, and joining it later takes over a civilization of the AI's")
     r = sub.add_parser("restart", parents=[named], help="restart bots after a change in their code; they keep their memory")
     r.add_argument("seats", nargs="*", type=seat_number, metavar="SEAT")
     r.add_argument("--referee", action="store_true",
@@ -859,7 +879,9 @@ def main() -> int:
                                  land_mass=args.land_mass, land_form=args.land_form, climate=args.climate,
                                  temperature=args.temperature, age=args.age, rules=args.rules,
                                  starting_year=args.starting_year, save_every=args.save_every,
-                                 save=save.name if save else None, judged=args.judged, people=args.people)
+                                 save=save.name if save else None, judged=args.judged, people=args.people,
+                                 human=args.human, human_bind=args.human_bind,
+                                 human_wait=args.human_wait)
         spec = compose_spec(match, settings, compose_env()["CIV2_MOUNT_OPTS"], scoreboard=args.scoreboard)
     except ArenaError as e:
         print(f"error: {e}", file=sys.stderr)
@@ -869,10 +891,18 @@ def main() -> int:
         if seat.bot.name in locked and seat.bot.parent == ROOT / "bots" and not args.allow_changed:
             if subprocess.call([sys.executable, str(ROOT / "tools/bots.py"), "verify", seat.bot.name]) != 0:
                 sys.exit(f"{seat.bot.name} has changed since it was locked in bots.lock – review it again (or --allow-changed)")
-    taken = [p for p in arena.ports(len(match)) if not free_port(p)]
+    instances = len(match) + (settings.human is Human.BROWSER)
+    taken = [p for p in arena.ports(instances) if not free_port(p)]
     if taken:
         print(f"error: ports {taken} are in use: give another --port-base (the match needs "
-              f"{arena.grid_vnc_port}, {arena.grid_port}-{arena.novnc_port(len(match))})", file=sys.stderr)
+              f"{arena.grid_vnc_port}, {arena.grid_port}-{arena.novnc_port(instances)})", file=sys.stderr)
+        return 2
+    if settings.human is Human.NATIVE and not free_port(GAME_PORT, settings.human_bind):
+        # the game dials this port and no other, so it cannot be moved: one match with a seat for a person's own game
+        # at a time on an address
+        print(f"error: {settings.human_bind}:{GAME_PORT} cannot be published - the game's own port is in use there "
+              "(another match with --human, or a Civilization II hosting a game on this machine), or the address is "
+              "not this machine's", file=sys.stderr)
         return 2
     check_game_dir(ROOT / "resources/civ2mpg")
     if not (ROOT / "native/out/wsock32.dll").exists():
@@ -896,6 +926,20 @@ def main() -> int:
         print(f"seat {seat.index}: {seat.manifest.name} {seat.manifest.version}  ({seat.bot})  data: {seat.data}"
               + (f"  library: {seat.library}" if seat.library else ""))
     print(f"watch: http://localhost:{arena.grid_port}/ (all seats)" + (f"  match: {arena.name}" if arena.name else ""))
+    if settings.human is Human.NATIVE:
+        where = "127.0.0.1" if settings.human_bind in (LOCALHOST, "0.0.0.0") else settings.human_bind
+        print(f"your seat: when the referee says it is waiting for you (about a minute from now), in your own "
+              f"Civilization II MGE choose Multiplayer Game, Internet Game, Join a Multiplayer Game, give a net name, "
+              f"and the address {where}. It waits {settings.human_wait:.0f} s "
+              "(docs/guides/play-against-the-bots.md)")
+        if settings.open_beyond_this_machine:
+            print(f"NOTE: the game port is published on {settings.human_bind}:{GAME_PORT}: whoever reaches that address "
+                  "can join the game - it asks no password", file=sys.stderr)
+    elif settings.human is Human.BROWSER:
+        print(f"your seat: http://localhost:{arena.novnc_port(instances)}/vnc.html - when the referee says it is "
+              "waiting for you (about a minute from now), choose Multiplayer Game, Network Game, TCP/IP, Join a "
+              f"Multiplayer Game, give a net name and pick the game. It waits {settings.human_wait:.0f} s "
+              "(docs/guides/play-against-the-bots.md)")
     # The images are built once each, one service per image, before anything comes up: `up --build` builds every
     # service's image on its own and in parallel, and six builds of the same civ2-botbox at once raced in the layer
     # store ("Error: committing container for step ...", b065's start).

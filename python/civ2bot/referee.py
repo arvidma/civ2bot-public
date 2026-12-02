@@ -12,6 +12,11 @@ With --watch the referee stays once the game runs: it logs each new turn, saves 
 longer than a turn of this match may be expected to take (`stall_limit`, fitted to measured turns: a minute and a half
 for one seat early on, up to twenty-five for seven seats late in the game; --stall fixes it). A seat of a network game that has lost the host - its game back at the main menu while the match goes
 on, its people under the AI - is joined to the game again (`Lobby.rejoin`), as a player would.
+
+With --humans N the match has seats the referee does not reach: people, who join the host's game from games of
+their own. The referee waits for them in the lobby (--human-wait), then starts the game - without them when they
+have not come: the game is open, and a person who joins it later takes over a civilization of the AI's. It answers
+none of their questions; and a turn waiting on a person's move is not a turn standing.
 """
 from __future__ import annotations
 
@@ -54,6 +59,7 @@ class RefereeTopic(Enum):
     SAVE = "save"                # the referee's saves (fields filename, turn)
     GAME_OVER = "game over"      # the match is over and the referee leaves
     SCORE = "score"              # every civilization's score as the game reckons it (fields turn, scores, seats, final)
+    HUMANS = "humans"            # the people in the match: waited for in the lobby, the civilizations they hold
 
 
 _log = logs.Log(logs.Stream.REFEREE, RefereeTopic)
@@ -115,6 +121,44 @@ def start_single(p: Player, setup: GameSetup) -> None:
                 e = again
         _log.warning(RefereeTopic.SETUP, f"{e.placed} of {e.asked} civilizations placed after {START_TRIES} worlds: "
                      "playing this one", placed=e.placed, asked=e.asked)
+
+
+HUMAN_WORD_EVERY = 60.0              # seconds between the referee's words on a person it is waiting for in the lobby
+
+
+def people_awaited(in_room: int, guests: int, humans: int) -> int:
+    """How many people the lobby still lacks: the waiting room lists every player but the host, the bots' guests
+    among them."""
+    return max(0, humans - max(0, in_room - guests))
+
+
+def wait_for_humans(host: Player, guests: int, humans: int, wait: float) -> int:
+    """Waits in the host's waiting room until `humans` players beside the `guests` (the bots' seats, joined already)
+    are listed, for at most `wait` seconds; how many came. The referee says that it waits, and for how long more."""
+    end, said = time.time() + wait, -math.inf
+    while True:
+        room = host.lobby.waiting_room().players
+        lacking = people_awaited(len(room), guests, humans)
+        if lacking == 0 or time.time() >= end:
+            return humans - lacking
+        if time.time() - said >= HUMAN_WORD_EVERY:
+            said = time.time()
+            _log.important(RefereeTopic.HUMANS, f"waiting for {lacking} human player(s) to join the game "
+                           f"({max(0.0, end - said):.0f} s more; in the waiting room: {list(room)})",
+                           lacking=lacking, seconds=round(max(0.0, end - said)), room=list(room))
+        time.sleep(0.5)
+
+
+def humans_holding(human_civs: int, bot_civs: "set[int] | frozenset[int]") -> tuple[int, ...]:
+    """The civilizations (1-7) held by people: every one the game counts as a human player's that no seat of the
+    referee's plays. `human_civs` is the game's bit mask, which every player's game holds."""
+    return tuple(c for c in range(1, 8) if human_civs >> c & 1 and c not in bot_civs)
+
+
+def waits_on_a_human(moving: int, human_civs: int, bot_civs: "set[int] | frozenset[int]") -> bool:
+    """Whether the move the host shows is a person's: a player's of the game's that no seat of the referee's plays.
+    A person thinks for as long as they like; such a turn is not standing."""
+    return moving in humans_holding(human_civs, bot_civs)
 
 
 STATUS_PORT = 8080                   # inside the referee's container; the match publishes it on the host's localhost
@@ -259,6 +303,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="a saved game: the people each seat takes over, in seat order")
     ap.add_argument("--judged", action="store_true",
                     help="one seat played as a network game: saving and loading are the referee's alone")
+    ap.add_argument("--humans", type=int, default=0, metavar="N",
+                    help="seats for people, who join the host's game from games of their own: waited for in the lobby")
+    ap.add_argument("--human-wait", type=float, default=900, metavar="S",
+                    help="seconds to wait for them in the lobby before the game starts without them (default 900)")
     ap.add_argument("--wait", type=float, default=600)
     ap.add_argument("--watch", action="store_true", help="stay and follow the match once it runs")
     ap.add_argument("--attach", action="store_true", help="follow a match that is already running (with --watch)")
@@ -288,10 +336,11 @@ def main(argv: list[str] | None = None) -> int:
         _log.info(RefereeTopic.SETUP, f"connected to {target}", seat=i + 1)
     # a network save is hosted even for one seat: loaded as a single-player game, it asks for the player's people
     # (and gender, name) where load_game waits for LOADOK
-    network = len(players) > 1 or args.judged or bool(args.save and args.save.lower().endswith(".net"))
+    network = len(players) > 1 or args.judged or args.humans > 0 \
+        or bool(args.save and args.save.lower().endswith(".net"))
     if args.attach:
         _log.info(RefereeTopic.SETUP, "following the running match")
-        return watch(players, args.save_every, args.stall, args.game_name, network, attached=True)
+        return watch(players, args.save_every, args.stall, args.game_name, network, attached=True, humans=args.humans)
     for p in players:                                    # the game starts in the main menu; wait for it
         end = time.time() + args.wait
         while not p.lobby.at_main_menu():
@@ -325,6 +374,16 @@ def main(argv: list[str] | None = None) -> int:
         if time.time() > end:
             raise TimeoutError("not all players entered the waiting room")
         time.sleep(0.3)
+    came = 0
+    if args.humans:
+        came = wait_for_humans(host_player, len(guests), args.humans, args.human_wait)
+        if came < args.humans:
+            _log.important(RefereeTopic.HUMANS, f"{args.humans - came} human player(s) did not join in "
+                           f"{args.human_wait:.0f} s: the game starts without; it is open, and a player who joins it "
+                           "later takes over a civilization of the AI's", came=came, humans=args.humans)
+        else:
+            _log.important(RefereeTopic.HUMANS, "every human player is in the waiting room: the game starts",
+                           came=came, humans=args.humans)
     _log.info(RefereeTopic.SETUP, f"in the waiting room: {host_player.lobby.waiting_room().players}")
     host_player.lobby.start_game()
     takes = seat_takes(len(players), recalled_peoples() if args.save else {}, args.people)
@@ -333,7 +392,9 @@ def main(argv: list[str] | None = None) -> int:
             f"seat {i + 1}: {'row ' + str(i) if t is None else '@' + str(t) if isinstance(t, int) else 'the ' + t.plural}"
             for i, t in enumerate(takes)), takes=[t if t is None or isinstance(t, int) else t.plural for t in takes])
     pending = dict(enumerate(players))
-    end = time.time() + args.wait
+    # a person answers the game's questions of them (gender, tribe, name, city style) in their own time, and the
+    # game begins for everyone when the last player has
+    end = time.time() + args.wait + (args.human_wait if came else 0)
     while pending:
         if time.time() > end:
             raise TimeoutError(f"the game start did not finish for players {sorted(pending)}")
@@ -374,7 +435,8 @@ def main(argv: list[str] | None = None) -> int:
         _log.warning(RefereeTopic.SETUP, f"the world has room for {placed} of the {setup.competition} civilizations asked "
                      f"for (the game places each on land of its own): restart the match for another world, or a larger "
                      "one", placed=placed, asked=setup.competition)
-    return watch(players, args.save_every, args.stall, args.game_name, network) if args.watch else 0
+    return watch(players, args.save_every, args.stall, args.game_name, network, humans=args.humans) \
+        if args.watch else 0
 
 
 def save_due(turn: int, saved: int, save_every: int) -> bool:
@@ -818,13 +880,15 @@ class ScoreKeeper:
 
 
 def watch(players: list[Player], save_every: int, stall: float | None, game_name: str = "civ2bot",
-          network: bool | None = None, attached: bool = False) -> int:
+          network: bool | None = None, attached: bool = False, humans: int = 0) -> int:
     """Follows the running match through one instance - the first, until its player's game is over, then the next
     still playing: the turn number, the saves, and a report of every seat when the turn stands still; seats that lost
     the host are joined again (Rejoiner). Ends when every seat's game is over, or the instance followed no longer
     answers. `attached` (a referee made anew for a running match): the turn's clock a referee before it kept
     (StallClock) goes on; a match started or loaded starts it anew - a resume from a save of the same turn would
-    otherwise be reported standing, and resumed again, at once."""
+    otherwise be reported standing, and resumed again, at once. `humans`: the match has seats for people - the
+    civilizations they hold are told as they change (a person gone, their people under the AI; a person back), and
+    the turn's clock starts anew for as long as the host shows a person's move."""
     seat = 0
     host = players[seat]
     rejoiner = Rejoiner(players, game_name)
@@ -861,6 +925,8 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
     scored: set[int] = set()                         # seats whose closing score has been read
     keeper = ScoreKeeper(players)
     keeper.due = turn                                # a reading at once: a referee made anew starts the record again
+    bot_civs = {civ for civ, _ in recalled_peoples().values()}   # the civilizations the referee's seats play
+    held: tuple[int, ...] | None = None              # the civilizations people hold, as last told
     while True:
         time.sleep(5)
         try:
@@ -904,6 +970,19 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
                 moved, reported, BOARD.stall = time.time(), False, None
                 _keep_stall_clock(StallClock(turn, moved, None, resumes))
             rejoiner.check(host)
+            if humans:
+                bot_civs |= {people[0] for p in players if (people := seat_people(p)) is not None}
+                state = host.view._raw.game()
+                now_held = humans_holding(state.human_civs, bot_civs)
+                if now_held != held:
+                    gone = sorted(set(held or ()) - set(now_held))
+                    _log.important(RefereeTopic.HUMANS, f"human players hold civilization(s) {list(now_held)}"
+                                   + (f"; {gone} no longer (under the AI: a player who joins the game takes the "
+                                      "first civilization no player holds)" if gone else ""),
+                                   held=list(now_held), gone=gone)
+                    held = now_held
+                if waits_on_a_human(state.current_civ, state.human_civs, bot_civs) and not reported:
+                    moved = time.time()              # a person's move: the turn is not standing, however long it takes
             now = host.world.clock().turn
             if now != turn:
                 logs.set_turn(now)

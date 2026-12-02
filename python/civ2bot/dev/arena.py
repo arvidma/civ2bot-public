@@ -5,6 +5,11 @@ a game instance `game<i>`, a sandboxed bot `bot<i>` that reaches only that insta
 `arena/seat<i>/` mounted as `/data` in the bot's container - the bot's log and memory, which outlive the container.
 One seat is a single-player game against the game's AI; several seats are a network game hosted by seat 1.
 
+A match can have one seat more for a person (`Human`, `MatchSettings.human`): a seat with no bot, which the referee
+waits for in the game's lobby. The person plays it from their own copy of the game, joining through the host
+instance's game port published on the machine's localhost, or in the browser, in a game instance of the match that
+has no bot. Either way the bots' sandbox is as it is without one: a bot reaches its own game instance and nothing else.
+
 Several matches can run side by side, each under a name of its own (`Arena`): the name goes into the compose project,
 the containers' names and the data files (`arena/<name>-seat<i>/`, `arena/<name>-compose.json`), and each match has
 its own ports from a port base. The match without a name is the one that has always been: `civ2-arena`, `civ2-game1`,
@@ -14,6 +19,7 @@ Only `read_manifest()` is used on the host: the bots' code is never imported her
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -41,14 +47,25 @@ STATUS_OFFSET = 50                    # the referee's status of the seats: base+
 GRID_VNC_OFFSET = -191                # ... and the picture's raw VNC: base-191 (5909 by default; 5910+ are tools/match.py's)
 _NAME = re.compile(r"[a-z][a-z0-9]{0,15}")
 LIBRARY_IN_IMAGE = "/usr/local/lib/python3.13/site-packages/civ2bot"   # where docker/botbox/Dockerfile puts civ2bot
+GAME_PORT = 4993                      # the game's own network game (TCP): the one port a joining player's game dials,
+                                      # and it dials no other - so it is published under its own number
+LOCALHOST = "127.0.0.1"
+HUMAN_WAIT = 900.0                    # seconds the referee waits in the lobby for the person, before it starts without
 
 
-def free_port(port: int) -> bool:
-    """Whether nothing listens on the port on this machine's localhost (the published ports are bound there)."""
+class Human(Enum):
+    """How the match's seat for a person is played."""
+    NATIVE = "native"                 # from the person's own copy of the game, through the host's published game port
+    BROWSER = "browser"               # in a game instance of the match that has no bot, through its noVNC
+
+
+def free_port(port: int, address: str = LOCALHOST) -> bool:
+    """Whether nothing listens on the port on this machine's localhost (the published ports are bound there), or on
+    another address of the machine's."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            s.bind(("127.0.0.1", port))
+            s.bind((address, port))
         except OSError:
             return False
     return True
@@ -127,7 +144,9 @@ class Arena:
         return self.port_base + STATUS_OFFSET
 
     def ports(self, seats: int) -> list[int]:
-        """Every port the match publishes on the host."""
+        """Every port the match publishes on the host's localhost from its port base, for this many game instances
+        (the bots' seats, and one more for a person playing in the browser). The game port of a match with a seat
+        for a person's own game is not among them: `GAME_PORT`, on the address asked for."""
         return [self.grid_port, self.grid_vnc_port, self.status_port] + [self.novnc_port(i) for i in range(1, seats + 1)]
 
     def ports_free(self, seats: int = MAX_SEATS) -> bool:
@@ -189,6 +208,30 @@ class MatchSettings:
     save: str | None = None           # a save file in the game directory to start from, instead of a new game
     judged: bool = False              # one seat played as a network game: saving and loading the referee's alone
     people: str | None = None         # a saved game: the people each seat takes, in seat order ("Spanish,Zulus")
+    human: Human | None = None        # one seat more, for a person: from their own game, or in the browser
+    human_bind: str = LOCALHOST       # Human.NATIVE: the address of this machine the game port is published on
+    human_wait: float = HUMAN_WAIT    # seconds the referee waits for the person in the lobby before it starts without
+
+    def __post_init__(self) -> None:
+        try:
+            address = ipaddress.ip_address(self.human_bind)
+        except ValueError:
+            address = None
+        if not isinstance(address, ipaddress.IPv4Address):
+            raise ArenaError(f"the address to publish the game port on must be an IPv4 address of this machine, "
+                             f"not {self.human_bind!r}")
+        if self.human_wait < 0:
+            raise ArenaError(f"the wait for the person must be 0 or more seconds, not {self.human_wait}")
+
+    @property
+    def humans(self) -> int:
+        """Seats for people: the referee waits for this many players beside the bots' in the lobby."""
+        return 1 if self.human is not None else 0
+
+    @property
+    def open_beyond_this_machine(self) -> bool:
+        """Whether the game port is published where another computer can reach it (anything but a loopback address)."""
+        return self.human is Human.NATIVE and not ipaddress.ip_address(self.human_bind).is_loopback
 
 
 _API_VERSION = re.compile(r'^API_VERSION = "([^"]+)"', re.M)
@@ -289,7 +332,11 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
     before the match is brought up)."""
     n = len(match)
     arena = match[0].arena if match else Arena()
-    civs = civilizations(n, settings.civs)
+    if n + settings.humans > MAX_SEATS:
+        raise ArenaError(f"{n} bots and a seat for a person are {n + settings.humans} seats: the game has {MAX_SEATS}")
+    if settings.humans and settings.judged:
+        raise ArenaError("--judged is a match of one bot alone in its network game: not with a seat for a person")
+    civs = civilizations(n + settings.humans, settings.civs)
     # CIV2BOT_LIBRARY: a copy of the library to run instead of the working tree (tools/bulk.py deploy), so that work
     # on python/ reaches a long campaign only when it is deployed - not half-edited, to a bot revived meanwhile
     source = os.environ.get("CIV2BOT_LIBRARY") or str(ROOT / "python/civ2bot")
@@ -323,7 +370,9 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
     }
     services: dict[str, Any] = {}
     networks: dict[str, Any] = {"view": {}, "status": {}}    # only to publish ports on the host's localhost
-    if n > 1:
+    browser = settings.human is Human.BROWSER
+    lan = n > 1 or browser
+    if lan:
         networks["lan"] = {"internal": True}     # the game instances among themselves (the game's own network game)
     for seat in match:
         i = seat.index
@@ -336,9 +385,14 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
             # and the CIV2BOT_CFG_* overrides of civ2bot.cfg of whoever starts the match (trying a setting in one match)
             "environment": {**{k: v for k, v in os.environ.items() if k.startswith("CIV2BOT_CFG_")},
                             "CIV2BOT_PORT": "4950", "CIV2BOT_TOKEN": _token(i), "CIV2BOT_REFEREE": _referee_token()},
-            "networks": (["lan"] if n > 1 else []) + [f"bot{i}", "view"],
+            "networks": (["lan"] if lan else []) + [f"bot{i}", "view"],
             "ports": [f"127.0.0.1:{arena.novnc_port(i)}:6080"],
         }
+        if i == 1 and settings.human is Human.NATIVE:
+            # The person's own game dials the host's game port, published like the noVNC ports (through `view`) on the
+            # host machine's localhost - or on the address asked for. `lan` stays internal, and nothing else of the
+            # match is opened: a bot is on its `bot<i>` network alone, which has no way to the host machine.
+            services["game1"]["ports"].append(f"{settings.human_bind}:{GAME_PORT}:{GAME_PORT}")
         services[f"bot{i}"] = {
             **sandbox,
             "container_name": arena.container(f"bot{i}"),
@@ -354,6 +408,19 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
                         f"{arena.coverage(f'seat{i}')}:/coverage:rw{mount_opts}"],
             "networks": [f"bot{i}"],
             "depends_on": [f"game{i}"],
+        }
+    if browser:
+        # A game instance with no bot and on no bot's network: the referee does not reach it, nothing drives it but
+        # the person at its noVNC, who joins the host's game from its menus as any player on the game's network would.
+        # Its bot server listens all the same (the DLL's); the token keeps it shut to what shares `lan` and `view`.
+        services["human"] = {
+            **game,
+            "container_name": arena.container("human"),
+            "hostname": arena.container("human"),
+            "environment": {**{k: v for k, v in os.environ.items() if k.startswith("CIV2BOT_CFG_")},
+                            "CIV2BOT_PORT": "4950", "CIV2BOT_TOKEN": _referee_token()},
+            "networks": ["lan", "view"],
+            "ports": [f"127.0.0.1:{arena.novnc_port(n + 1)}:6080"],
         }
     command = [arg for seat in match for arg in ("--game", f"game{seat.index}:4950")]
     command += ["--world-size", settings.world_size, "--difficulty", settings.difficulty, "--watch"]
@@ -375,6 +442,8 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
         command += ["--judged"]
     if settings.people:
         command += ["--people", settings.people]
+    if settings.humans:
+        command += ["--humans", str(settings.humans), "--human-wait", f"{settings.human_wait:g}"]
     services["referee"] = {
         **sandbox,
         "container_name": arena.container("referee"),
@@ -393,6 +462,8 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
     hardened = {"read_only": True, "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"],
                 "user": "65534:65534"}
     grid_sources = [arg for seat in match for arg in ("--source", f"game{seat.index}=game{seat.index}:5900")]
+    if browser:
+        grid_sources += ["--source", "human=human:5900"]
     if scoreboard:
         # what the bots are telling us, from the match's kept log (read-only); on a network with vncgrid alone and
         # no way out: it reaches no game, no bot and no referee, and nothing reaches it but the grid
@@ -422,7 +493,8 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
         "command": grid_sources,
         "networks": ["view"] + (["scoreboard"] if scoreboard else []),
         "ports": [f"127.0.0.1:{arena.grid_port}:6080", f"127.0.0.1:{arena.grid_vnc_port}:5900"],
-        "depends_on": [f"game{seat.index}" for seat in match] + (["scoreboard"] if scoreboard else []),
+        "depends_on": [f"game{seat.index}" for seat in match] + (["human"] if browser else [])
+        + (["scoreboard"] if scoreboard else []),
     }
     return {"name": arena.project, "services": services, "networks": networks}
 
