@@ -1648,13 +1648,23 @@ class AllocationTest(unittest.TestCase):
         # many are under way as there are frontiers nothing is left to build one for
         spots = needs.scouts[self.rome.position]
         self.assertGreater(len(spots), 1)
-        values = [first.value]
-        for n in range(1, len(spots) + 1):
+        worths = [s.plain + explore_worth(s.opened, needs.hidden, w, 2, True) for s in spots]
+        self.assertEqual(worths, sorted(worths, reverse=True))        # the best frontier first, before the walk
+        for n, spot in enumerate(spots):
             left = scout_choice(self.rome.position, remaining_needs(needs, [Purpose.EXPLORE] * n), KNOWLEDGE.units, w)
-            values.append(left.value if left is not None else 0.0)
-        self.assertEqual(values, sorted(values, reverse=True))
-        self.assertLess(values[-2], values[0])                        # (the last frontier, the farthest walk)
-        self.assertEqual(values[-1], 0.0)
+            assert left is not None
+            self.assertIn(str(spot.spot), left.detail)                # the n-th scout is built for the n-th frontier
+            self.assertLessEqual(left.value, worths[n] + max(needs.errands.get(self.rome.position, 0.0),
+                                                             needs.watch.get(self.rome.position, 0.0)))
+        self.assertIsNone(scout_choice(self.rome.position, remaining_needs(needs, [Purpose.EXPLORE] * len(spots)),
+                                       KNOWLEDGE.units, w))
+        self.assertFalse(still_needed(T("Diplomat"), KNOWLEDGE,
+                                      replace(remaining_needs(needs, [Purpose.EXPLORE] * len(spots)), explorers=0),
+                                      self.rome.position))
+        # ... a frontier that opens less is worth less to the one built for it
+        self.assertLess(scout_choice(self.rome.position, replace(needs, scouts={
+            self.rome.position: (replace(spots[0], opened=spots[0].opened / 4),)}), KNOWLEDGE.units, w).value,   # type: ignore[union-attr]
+            first.value)
         # ... and an agent out at a frontier covers it: the city is offered the others only
         agent = unit(7, "Diplomat", 28, 20)
         out = allocate(belief(world(units=[guard, agent], cities=[self.rome], wmap=half, turn=60)), strategy, {},

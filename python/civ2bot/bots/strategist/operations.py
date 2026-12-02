@@ -69,8 +69,9 @@ GUARD_EN_ROUTE = 2                   # tiles from the city within which a guard 
 SITES_CONSIDERED = 20                 # the sites the allocator values per settler (the best from where it stands)
 EXPLORE_WORTH = 12.0
 EXPLORER_APART = 4                    # tiles between the goals of two units exploring
-SCOUT_SPOTS = 3                       # frontier tiles offered to a unit that explores for good, and named to a city
-                                      # that would build one (the best by what they open; the rest are reckoned no further)
+SCOUT_SPOTS = 3                       # frontier tiles offered to a unit that explores for good, and twice as many of
+                                      # a land named to the cities that would build one (the best by what they open;
+                                      # the rest are reckoned no further)
 HUT_WORTH = 40.0                      # a village in reach: gold, an advance, a unit or a tribe (a settler's worth,
                                       # near enough), tripled in the first turns as exploring is
 HUT_REACH = 10                        # tiles a unit goes out of its way for a village
@@ -540,9 +541,10 @@ class Needs:
                                       # `agent_explorers`): the broker chooses among them before a guard
     hidden: Hidden | None = None      # H132: what the land not yet seen is taken to hold (None: off the arm) ...
     scouts: Mapping[Position, tuple[Scout, ...]] = field(default_factory=dict)   # ... and, by city of ours, the
-                                      # open frontiers on its land no explorer is at, the best first after the walk
-                                      # (`explore_worth`: the allocator's offer to the one built), each apart from
-                                      # the others by an explorer's own window - the next one built takes the next
+                                      # open frontiers on its land no explorer is at, the best first (`explore_worth`:
+                                      # the allocator's offer to the one built; one order for all its cities), each
+                                      # apart from the others by an explorer's own window - the next one built takes
+                                      # the next
     errands: Mapping[Position, float] = field(default_factory=dict)   # H132: city of ours → what an agent built
                                       # there is worth for the best look or embassy nobody walks to within its walk
                                       # (above AGENT_KEPT) - the allocator's offer to the one built
@@ -2878,11 +2880,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 for c in belief.world.cities:
                     if belief.continent(c.position) != mainland or not open_spots:
                         continue
-                    at = c.position
-                    ranked = sorted(open_spots, key=lambda p: (-_scout_worth(p, veiled, moves, True)
-                                                               * w.discount ** (belief.distance(at, p) / moves), p))
-                    scout_needs[at] = tuple(Scout(p, _opened(p), belief.distance(at, p),
-                                                  land_explore_worth(belief, w, p, True)) for p in ranked[:SCOUT_SPOTS])
+                    # (in one order for every city, the best first: the city that builds next is offered the next)
+                    scout_needs[c.position] = tuple(Scout(p, _opened(p), belief.distance(c.position, p),
+                                                          land_explore_worth(belief, w, p, True)) for p in open_spots)
     # the air arm: bombers for a war that has a campaign, fighters where enemy aircraft have been seen near our cities
     aircraft = [flier for u in belief.world.units if (flier := belief.stats(u)) is not None
                 and flier.role is Role.AIR and not flier.is_missile]
