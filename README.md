@@ -1,5 +1,10 @@
 # civ2bot – bot API for Civilization II Multiplayer Gold Edition
 
+[![Five Civilization II game screens from one network game in a three-by-two grid, with the scoreboard as the sixth tile](docs/assets/vncgrid-match.webp)](https://arvidma.github.io/civ2bot-public/)
+
+*One network game, five bots: each seat is a Strategist bot playing against the other four, shown at once in the
+[spectator grid](docs/spectator-mode.md) with the scoreboard as its sixth tile.*
+
 A programmatic API that lets a bot take a human player's seat in Civ2 MGE – in single-player mode or
 in a network game with other bots and humans – with **exactly the information and the possible actions
 that the game's GUI gives a human**.
