@@ -134,7 +134,7 @@ class ArenaTest(unittest.TestCase):
         self.assertTrue(board["read_only"])
         self.assertEqual((board["cap_drop"], board["user"]), (["ALL"], "65534:65534"))
         self.assertEqual(board["command"], ["--match", "sb", "--seats", "5"])
-        self.assertEqual(grid["command"][-2:], ["--source", "scoreboard=scoreboard:5900"])    # the sixth tile: 3x2
+        self.assertEqual(grid["command"][-2:], ["--source", "scoreboard=scoreboard:5900,fit"])    # the sixth tile: 3x2
         self.assertIn("scoreboard", grid["depends_on"])
         bare = compose_spec(seats([a] * 5, named), MatchSettings(), scoreboard=False)
         self.assertNotIn("scoreboard", bare["services"])

@@ -34,6 +34,17 @@ type listFlag []string
 func (l *listFlag) String() string     { return strings.Join(*l, " ") }
 func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
 
+// parseTile reads a -source: "[NAME=]HOST:PORT", with ",fit" after it for a source that is asked to draw its picture
+// at the size of its tile.
+func parseTile(spec string) (name, addr string, fit bool, err error) {
+	base, fit := strings.CutSuffix(spec, ",fit")
+	name, addr, err = parseSource(base)
+	if err != nil || strings.Contains(base, ",") {
+		err = fmt.Errorf("source %q: want [NAME=]HOST:PORT[,fit]", spec)
+	}
+	return name, addr, fit, err
+}
+
 // parseSource reads "[NAME=]HOST:PORT"; the name defaults to the host.
 func parseSource(spec string) (string, string, error) {
 	name, addr, named := strings.Cut(spec, "=")
@@ -91,7 +102,7 @@ func main() {
 
 func run() error {
 	var sources, pins listFlag
-	flag.Var(&sources, "source", "a VNC server to show as a tile: [NAME=]HOST:PORT (repeat; the order gives the tiles' numbers)")
+	flag.Var(&sources, "source", "a VNC server to show as a tile: [NAME=]HOST:PORT[,fit] (repeat; the order gives the tiles' numbers; fit: a server that draws its own picture is asked for one of its tile's size)")
 	flag.Var(&pins, "pin", "a VNC server shown at its own size along an edge: [NAME=]HOST:PORT,EDGE,SIZE (EDGE left/right/top/bottom, SIZE the strip's width or height)")
 	listen := flag.String("listen", ":5900", "address for VNC viewers")
 	httpAddr := flag.String("http", ":6080", "address for noVNC (WebSocket at /websockify and the files in -web); empty: off")
@@ -145,11 +156,13 @@ func run() error {
 	}
 	var tiles []*rfb.Source
 	for _, spec := range sources {
-		n, addr, err := parseSource(spec)
+		n, addr, fit, err := parseTile(spec)
 		if err != nil {
 			return err
 		}
-		tiles = append(tiles, newSource(n, addr))
+		tile := newSource(n, addr)
+		tile.Fit = fit
+		tiles = append(tiles, tile)
 	}
 	var pinned []grid.Pinned
 	for _, spec := range pins {

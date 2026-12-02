@@ -66,6 +66,8 @@ noVNC's files). Its own README (`vncgrid/README.md`) documents all flags.
 - **Watch-only by construction.** The client side of `vncgrid` can put exactly three messages on the wire:
   SetPixelFormat, SetEncodings and FramebufferUpdateRequest. There is no function that could send KeyEvent,
   PointerEvent or ClientCutText, and the unit tests check every message the client sends against that list.
+  One source is told a fourth thing, the size of its tile: the scoreboard (below), which draws a picture of its own
+  and is marked `,fit`. A game instance's source is not, and does not tell its server that it knows how to ask.
 - **The output is VNC, and viewer input stops at the layout.** Viewers connect to `vncgrid`'s own RFB server, so any
   VNC viewer or noVNC works, and they can steer the layout. Their keys and clicks go to the layout code and end
   there: nothing connects the viewer side to the client side except the finished picture.
@@ -140,9 +142,13 @@ strike. What a bot writes at `IMPORTANT` or marks is therefore shown to spectato
   watches it reads nothing, like `vncgrid`, which connects to it only while it has viewers.
 - **Untrusted input.** A seat's records are written in the bot's sandbox: every field is checked for its kind, a
   text has its control characters blanked and is cut, a figure that is not a plausible count is dropped.
+- **Drawn at its tile's size.** `vncgrid` asks it for a picture of exactly the tile it is given, and again when
+  the layout changes the tile; the scoreboard draws the board anew at that size (200x150 to 4096x4096; the text
+  scales with the side that has the least room). Nothing is scaled between the two, so the text is as sharp as
+  it was drawn. What a browser does to the whole canvas after that is the viewer's.
 - **Watch-only.** It serves one picture over RFB (security type None, Raw encoding). After the handshake it sends
-  only FramebufferUpdate; a viewer's keys, clicks and clipboard text are read so the stream stays in step and are
-  then dropped. It opens no connection of its own, and the unit tests (`tests/test_scoreboard.py`) hold it to both.
+  only FramebufferUpdate; the one thing a viewer can ask for is the picture's size. A viewer's keys, clicks and
+  clipboard text are read so the stream stays in step and are then dropped. It opens no connection of its own, and the unit tests (`tests/test_scoreboard.py`) hold it to both.
 - **Placement.** It is on one network, `scoreboard`, which is internal and holds `vncgrid` alone: it reaches no
   game, bot or referee and has no way out, publishes no port and holds no token. Read-only root, no capabilities,
   `no-new-privileges`, uid 65534, 128 MB, a quarter of a CPU, 32 processes.

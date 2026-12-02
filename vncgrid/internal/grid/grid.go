@@ -184,6 +184,9 @@ func (g *Grid) Run(ctx context.Context, interval time.Duration) {
 		g.mu.Lock()
 		l, version := g.layout, g.version
 		g.mu.Unlock()
+		for i, t := range g.Tiles {
+			t.Want(l.Tiles[i].W, l.Tiles[i].H) // a source that draws to fit is told its place's size; others ignore it
+		}
 		all := version != drawnVersion
 		var todo []int
 		for i, s := range sources {
@@ -249,7 +252,7 @@ func fit(sw, sh, bw, bh int, upscale bool) (int, int) {
 }
 
 // drawScaled draws src centred in r, scaled to fit: by averaging when it shrinks (so text stays legible) and by
-// repeating pixels when it grows.
+// repeating pixels when it grows. A source of exactly r's size (one that draws to fit) is copied as it is.
 func drawScaled(dst rfb.Image, r layout.Rect, src rfb.Image, upscale bool) {
 	if r.W <= 0 || r.H <= 0 || src.Width == 0 || src.Height == 0 {
 		return

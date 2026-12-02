@@ -55,16 +55,75 @@ func (d *Demand) State() (bool, <-chan struct{}) {
 // After the handshake (protocol version, security type None, the shared flag) it can put exactly three kinds of
 // message on the wire: SetPixelFormat, SetEncodings and FramebufferUpdateRequest (see watchOnlyWriter). There is no code here that could send KeyEvent, PointerEvent or ClientCutText, so the
 // server it watches never receives input from vncgrid.
+//
+// A source with Fit set is the one exception to "three": it draws a picture of its own (the scoreboard) rather
+// than showing a screen, so it is asked to draw at the size of the place it is given (Want) with a fourth message,
+// SetDesktopSize - and only once the server has said it takes such requests. A source without Fit does not even
+// tell its server that it knows the extension: a game's screen is never resized from here.
 type Source struct {
 	Name, Addr  string
 	MinInterval time.Duration // shortest time between two update requests (the frame rate)
 	Linger      time.Duration // how long to stay connected after the last watcher left
+	Fit         bool          // ask the server for a picture of the size wanted (Want)
 	Logf        func(format string, args ...any)
 
-	mu        sync.Mutex
-	img       Image
-	gen       uint64
-	connected bool
+	mu             sync.Mutex
+	img            Image
+	gen            uint64
+	connected      bool
+	wantW, wantH   int           // the size wanted (Want); 0: none yet
+	askedW, askedH int           // the last size asked of this session's server
+	resizable      bool          // this session's server has said it takes size requests
+	ask            chan struct{} // wakes this session's asker; nil between sessions
+}
+
+// Want says what size the source's picture is shown at. A source with Fit asks its server for exactly that, so
+// nothing has to be scaled; for any other source it does nothing.
+func (s *Source) Want(w, h int) {
+	if !s.Fit || w <= 0 || h <= 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if w != s.wantW || h != s.wantH {
+		s.wantW, s.wantH = w, h
+		s.wakeAsker()
+	}
+}
+
+// wakeAsker tells the session's asker to look again. The caller holds s.mu.
+func (s *Source) wakeAsker() {
+	if s.ask != nil {
+		select {
+		case s.ask <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// askSizes sends the size wanted to the server whenever it is one the server could be asked for and has not been:
+// the server takes requests, the picture is not that size already, and that size was not the last one asked.
+func (s *Source) askSizes(ctx context.Context, w watchOnlyWriter, ask <-chan struct{}) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ask:
+		}
+		s.mu.Lock()
+		width, height := s.wantW, s.wantH
+		due := s.resizable && width > 0 && (width != s.img.Width || height != s.img.Height) &&
+			(width != s.askedW || height != s.askedH)
+		if due {
+			s.askedW, s.askedH = width, height
+		}
+		s.mu.Unlock()
+		if due {
+			if err := w.setDesktopSize(width, height); err != nil {
+				return // the receiving side sees the broken connection too
+			}
+		}
+	}
 }
 
 // Generation changes whenever the picture or the connection state does.
@@ -162,7 +221,7 @@ func (s *Source) session(ctx context.Context, demand *Demand) error {
 
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	r := bufio.NewReaderSize(conn, 1<<16)
-	w := watchOnlyWriter{conn}
+	w := watchOnlyWriter{&lockedWriter{w: conn}}
 	img, err := handshake(r, conn)
 	if err != nil {
 		return err
@@ -171,13 +230,23 @@ func (s *Source) session(ctx context.Context, demand *Demand) error {
 	if err := w.setPixelFormat(RGBX); err != nil {
 		return err
 	}
-	if err := w.setEncodings(encRaw, encCopyRect, encDesktopSize); err != nil {
+	encodings := []int32{encRaw, encCopyRect, encDesktopSize}
+	if s.Fit {
+		encodings = append(encodings, encExtendedDesktopSize)
+	}
+	if err := w.setEncodings(encodings...); err != nil {
 		return err
 	}
+	ask := make(chan struct{}, 1)
 	s.mu.Lock()
 	s.img, s.connected = img, true
+	s.resizable, s.askedW, s.askedH, s.ask = false, 0, 0, ask
 	s.gen++
 	s.mu.Unlock()
+	defer func() { s.mu.Lock(); s.ask = nil; s.mu.Unlock() }()
+	if s.Fit {
+		go s.askSizes(sctx, w, ask)
+	}
 	s.logf("%s: connected to %s (%dx%d)", s.Name, s.Addr, img.Width, img.Height)
 
 	err = s.receive(sctx, r, w)
@@ -361,6 +430,34 @@ func (s *Source) readUpdate(r *bufio.Reader, buf []byte) ([]byte, bool, error) {
 		w, h := int(binary.BigEndian.Uint16(rect[4:])), int(binary.BigEndian.Uint16(rect[6:]))
 		enc := int32(binary.BigEndian.Uint32(rect[8:]))
 		switch enc {
+		case encExtendedDesktopSize:
+			// x is why it is sent (1: our own request), y how a request went (0: done); then the screens' layout
+			screens := make([]byte, 4)
+			if _, err := io.ReadFull(r, screens); err != nil {
+				return buf, resized, err
+			}
+			if _, err := r.Discard(16 * int(screens[0])); err != nil {
+				return buf, resized, err
+			}
+			if !s.Fit {
+				return buf, resized, fmt.Errorf("server sent encoding %d, which was not asked for", enc)
+			}
+			s.mu.Lock()
+			first := !s.resizable
+			s.resizable = true
+			same := w == s.img.Width && h == s.img.Height
+			if first {
+				s.wakeAsker()
+			}
+			s.mu.Unlock()
+			if x == 1 && y != 0 {
+				s.logf("%s: a picture of the size asked for is not served (status %d): scaled instead", s.Name, y)
+				continue
+			}
+			if same {
+				continue
+			}
+			fallthrough
 		case encDesktopSize:
 			if w == 0 || h == 0 || w > MaxDimension || h > MaxDimension {
 				return buf, resized, fmt.Errorf("unreasonable framebuffer size %dx%d", w, h)
@@ -369,6 +466,7 @@ func (s *Source) readUpdate(r *bufio.Reader, buf []byte) ([]byte, bool, error) {
 			s.img = NewImage(w, h) // a new slice: holders of the old snapshot keep a consistent picture
 			s.gen++
 			s.mu.Unlock()
+			s.logf("%s: its picture is now %dx%d", s.Name, w, h)
 			resized = true
 			continue
 		}
@@ -436,9 +534,34 @@ func copyRect(img Image, sx, sy, x, y, w, h int) {
 	}
 }
 
+// lockedWriter lets the receiving side and the asker write whole messages to one connection.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(b)
+}
+
 // watchOnlyWriter is the only way a Source writes to its server. Its methods are the complete list of client
-// messages vncgrid sends to a source; input messages have no method here.
+// messages vncgrid sends to a source; input messages have no method here. Each writes its message in one call.
 type watchOnlyWriter struct{ w io.Writer }
+
+// setDesktopSize asks for a picture of that size, as one screen (sent only by a source with Fit: askSizes).
+func (ww watchOnlyWriter) setDesktopSize(width, height int) error {
+	b := make([]byte, 8+16)
+	b[0] = msgSetDesktopSize
+	binary.BigEndian.PutUint16(b[2:], uint16(width))
+	binary.BigEndian.PutUint16(b[4:], uint16(height))
+	b[6] = 1 // one screen: id 0 at (0, 0), of the whole size, no flags
+	binary.BigEndian.PutUint16(b[16:], uint16(width))
+	binary.BigEndian.PutUint16(b[18:], uint16(height))
+	_, err := ww.w.Write(b)
+	return err
+}
 
 func (ww watchOnlyWriter) setPixelFormat(pf PixelFormat) error {
 	_, err := ww.w.Write(append([]byte{msgSetPixelFormat, 0, 0, 0}, pf.marshal()...))

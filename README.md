@@ -84,7 +84,7 @@ tools/         the development tools and the matches' tools (docs/tools.md); fix
 vncgrid/       spectator mode: several VNC servers as one tiled picture (Go)
 resources/     the game (civ2mpg/, ignored by git) and the Civ2-UI-Additions submodule (reference)
 saves/         saved matches (ignored by git); arena/ a match's data directories and logs (ignored by git)
-notes/         the maintainer's working notes (a private repository, ignored by git; the code's comments cite it)
+notes/         your own private repository of notes and tools, if you keep one (ignored by git; docs/guides/develop-and-debug.md)
 ```
 
 The principles the project keeps - parity with a human player, input like a human, immutable snapshots and pure

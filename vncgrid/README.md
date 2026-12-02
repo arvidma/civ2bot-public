@@ -20,6 +20,12 @@ VNC server N ─┘   (watch-only)   (layout)  └─ ...
 - **Sources.** One RFB client per server. It can send exactly three messages: SetPixelFormat, SetEncodings and
   FramebufferUpdateRequest. There is no code that could send KeyEvent, PointerEvent or ClientCutText, and the tests
   hold the client to that. Security type None only; encodings Raw and CopyRect.
+- **Sources that draw to fit.** A source given as `HOST:PORT,fit` is a server that draws a picture of its own
+  rather than showing a screen (a scoreboard, a status panel). vncgrid asks it for a picture of exactly its tile's
+  size, again whenever the layout changes it, with the protocol's own request for a size (SetDesktopSize of the
+  ExtendedDesktopSize extension), and only once the server has said it takes such requests; the picture is then
+  drawn as it comes, not scaled. A size the server refuses, or a server that does not know the extension, is
+  scaled as any other. A source without `,fit` is never asked for a size.
 - **On demand.** The sources are connected only while at least one viewer is (and `-linger` after the last one
   leaves), so an unwatched vncgrid costs the servers nothing.
 - **Compositor.** Draws each source into its rectangle, scaled to fit with its shape kept (averaging when it
@@ -50,7 +56,7 @@ the same picture, and any of them can change it.
 
 | Flag | Default | |
 |---|---|---|
-| `-source [NAME=]HOST:PORT` | | a tile; repeat, the order gives the numbers |
+| `-source [NAME=]HOST:PORT[,fit]` | | a tile; repeat, the order gives the numbers; `,fit`: asked to draw at its tile's size |
 | `-pin [NAME=]HOST:PORT,EDGE,SIZE` | | a pinned source: EDGE left/right/top/bottom, SIZE the strip's width or height |
 | `-listen` | `:5900` | VNC viewers |
 | `-http` | `:6080` | noVNC: WebSocket at `/websockify`, the files in `-web`, `/` redirects to the viewer; empty: off |

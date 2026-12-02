@@ -181,6 +181,35 @@ class Viewer:
         assert (x, y, w, h, enc) == (0, 0, self.width, self.height, rfb.ENCODING_RAW)
         return kind, recv(self.sock, w * h * 4)
 
+    def rects(self) -> list[tuple[int, int, int, int, int, bytes]]:
+        """The server's next FramebufferUpdate, every rectangle: x, y, width, height, encoding and what follows it
+        (the pixels; an ExtendedDesktopSize's screens)."""
+        assert recv(self.sock, 1)[0] == rfb.FRAMEBUFFER_UPDATE
+        recv(self.sock, 1)
+        out = []
+        for _ in range(struct.unpack(">H", recv(self.sock, 2))[0]):
+            x, y, w, h, enc = struct.unpack(">HHHHi", recv(self.sock, 12))
+            if enc == rfb.ENCODING_RAW:
+                body = recv(self.sock, w * h * 4)
+                self.width, self.height = w, h
+            elif enc == rfb.ENCODING_EXTENDED_DESKTOP_SIZE:
+                body = self._screens()
+            else:
+                body = b""
+            out.append((x, y, w, h, enc, body))
+        return out
+
+    def _screens(self) -> bytes:
+        count = recv(self.sock, 4)[0]
+        return recv(self.sock, 16 * count)
+
+    def encodings(self, *encodings: int) -> None:
+        self.sock.sendall(struct.pack(f">BxH{len(encodings)}i", 2, len(encodings), *encodings))
+
+    def size(self, width: int, height: int) -> None:
+        """SetDesktopSize: one screen of that size."""
+        self.sock.sendall(struct.pack(">BxHHBx", 251, width, height, 1) + struct.pack(">IHHHHI", 0, 0, 0, width, height, 0))
+
     def ask(self, incremental: bool) -> None:
         self.sock.sendall(struct.pack(">BBHHHH", 3, int(incremental), 0, 0, self.width, self.height))
 
@@ -264,8 +293,8 @@ class ServerTest(unittest.TestCase):
             self.assertIsInstance(v.ended[0], rfb.ViewerGone)
 
     def test_the_server_has_no_way_to_anything_but_its_viewer(self) -> None:
-        """Nothing in the server connects anywhere or changes the picture: it listens, reads its viewers, and reads
-        the box. The scoreboard's network holds vncgrid alone (test_arena), so this is the whole of its reach."""
+        """Nothing in the server connects anywhere or draws the picture: it listens, reads its viewers, reads the
+        box and notes there the size a viewer asks for. The scoreboard's network holds vncgrid alone (test_arena), so this is the whole of its reach."""
         tree = ast.parse(Path(rfb.__file__).read_text(encoding="utf-8"))
         called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
         self.assertFalse(called & {"connect", "connect_ex", "create_connection", "put", "urlopen", "system", "Popen",
@@ -273,7 +302,7 @@ class ServerTest(unittest.TestCase):
         session = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "session")
         sends = [n for n in ast.walk(session) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                  and n.func.attr in ("send", "sendall")]
-        self.assertEqual(len(sends), 1)                          # the picture, and only the picture
+        self.assertEqual(len(sends), 1)                          # the picture and its size, and only that
 
     def test_too_many_viewers_are_turned_away(self) -> None:
         server = rfb.Server(self.box, "test", 0, "127.0.0.1")
@@ -293,6 +322,55 @@ class ServerTest(unittest.TestCase):
         finally:
             server.close()
 
+    def test_a_viewer_gets_the_picture_at_the_size_it_asks_for(self) -> None:
+        v = self.viewer()
+        v.encodings(rfb.ENCODING_RAW, rfb.ENCODING_EXTENDED_DESKTOP_SIZE)
+        v.ask(False)
+        said, picture = v.rects()                      # the extension announced, then the picture as it is
+        self.assertEqual(said[:5], (rfb.RESIZE_OTHER, rfb.RESIZE_OK, 4, 2, rfb.ENCODING_EXTENDED_DESKTOP_SIZE))
+        self.assertEqual(picture[2:5], (4, 2, rfb.ENCODING_RAW))
+        v.size(300, 200)
+        v.ask(True)
+        self.assertTrue(self.box.asked.wait(5))        # the service is woken to draw
+        self.assertEqual(self.box.wanted, (300, 200))
+        self.assertTrue(v.silent(0.3))                 # nothing until the picture of that size is there
+        self.box.put(bytes(300 * 200 * 3), (300, 200))
+        said, picture = v.rects()
+        self.assertEqual(said[:5], (rfb.RESIZE_ASKED, rfb.RESIZE_OK, 300, 200, rfb.ENCODING_EXTENDED_DESKTOP_SIZE))
+        self.assertEqual(struct.unpack(">IHHHHI", said[5]), (0, 0, 0, 300, 200, 0))
+        self.assertEqual((picture[2:5], len(picture[5])), ((300, 200, rfb.ENCODING_RAW), 300 * 200 * 4))
+
+    def test_a_size_not_served_is_refused_and_the_picture_stays(self) -> None:
+        v = self.viewer()
+        v.encodings(rfb.ENCODING_EXTENDED_DESKTOP_SIZE)
+        v.size(20, 10)
+        (said,) = v.rects()
+        self.assertEqual(said[:5], (rfb.RESIZE_ASKED, rfb.RESIZE_INVALID, 4, 2, rfb.ENCODING_EXTENDED_DESKTOP_SIZE))
+        self.assertEqual(self.box.wanted, (4, 2))
+        v.size(9000, 9000)
+        self.assertEqual(v.rects()[0][1], rfb.RESIZE_INVALID)
+
+    def test_another_viewer_is_told_the_new_size_or_let_go(self) -> None:
+        knows, plain = self.viewer(), self.viewer()
+        knows.encodings(rfb.ENCODING_RAW, rfb.ENCODING_DESKTOP_SIZE)
+        for v in (knows, plain):
+            v.ask(False)
+            v.rects()
+            v.ask(True)
+        self.box.put(bytes(300 * 200 * 3), (300, 200))
+        said, picture = knows.rects()
+        self.assertEqual(said[:5], (0, 0, 300, 200, rfb.ENCODING_DESKTOP_SIZE))
+        self.assertEqual(picture[2:4], (300, 200))
+        plain.thread.join(5)                           # it listed no way to be told: its session ends
+        self.assertIsInstance(plain.ended[0], rfb.ViewerGone)
+
+    def test_a_size_asked_for_without_the_extension_ends_the_session(self) -> None:
+        v = self.viewer()
+        v.size(300, 200)
+        v.thread.join(5)
+        self.assertIsInstance(v.ended[0], rfb.ViewerGone)
+        self.assertEqual(self.box.wanted, (4, 2))
+
 
 @unittest.skipUnless(os.path.exists("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), "the scoreboard's fonts")
 class PictureTest(unittest.TestCase):
@@ -304,6 +382,8 @@ class PictureTest(unittest.TestCase):
         board = cards.Scoreboard("m", tuple(fold(SeatCard(i), [METRICS, rec("X", "said", Level.IMPORTANT)])
                                             for i in range(1, 8)))
         self.assertEqual(len(draw(board, (800, 600))), 800 * 600 * 3)
+        self.assertEqual(len(draw(board, (958, 1080))), 958 * 1080 * 3)        # a cell of vncgrid's, taller than wide
+        self.assertEqual(len(draw(board, (200, 150))), 200 * 150 * 3)
 
 
 if __name__ == "__main__":

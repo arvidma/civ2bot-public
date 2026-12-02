@@ -19,6 +19,7 @@ const (
 	msgKeyEvent                 = 4
 	msgPointerEvent             = 5
 	msgClientCutText            = 6
+	msgSetDesktopSize           = 251 // the ExtendedDesktopSize extension: a size asked of the server
 )
 
 // Message types, server to client (RFC 6143 §7.6).
@@ -34,6 +35,8 @@ const (
 	encRaw         int32 = 0
 	encCopyRect    int32 = 1
 	encDesktopSize int32 = -223
+	// encExtendedDesktopSize: the framebuffer has a new size, and the server takes requests for one.
+	encExtendedDesktopSize int32 = -308
 )
 
 const (

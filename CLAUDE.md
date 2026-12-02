@@ -43,6 +43,8 @@ mkdocs build --strict     # the documentation site (docs/requirements.txt in a v
 - Add every new capability to `tools/api_test.py`.
 - Run long sessions under `caffeinate -i -s`; if the computer has slept: `podman machine ssh "sudo date -s @$(date +%s)"`.
 - The Podman VM's disk is tight and shared with other projects: only remove images you created yourself.
+- `notes/` is where a developer's private repository of notes and tools is checked out (ignored by git, read in through
+  `CLAUDE.local.md`; `docs/guides/develop-and-debug.md`): nothing public imports from it, and it is committed separately.
 - Commit only when the user asks for it or at clear milestones in an assignment where that has been agreed.
 - The documentation describes the project **as it is**: no history, no dates, no "previously/now". The history
   is in git.
