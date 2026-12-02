@@ -23,6 +23,7 @@ class Experiment(Enum):
     H130 = "CIV2BOT_SETTLER_SITE"        # a settler priced by the site it would be sent to (broker, Needs.open_sites)
     H131 = "CIV2BOT_RAPTURE_GOVERNMENT"  # celebration growth in the choice of a government (government.celebrations)
     H132 = "CIV2BOT_AGENT_EXPLORERS"     # agents explore the land, the need met by one that explores for good (allocate)
+    H133 = "CIV2BOT_FOOD_CITIZEN"        # a food priced at the citizen it grows, as a worker's citizen is (growth_worth)
 
 
 def experiment_salt(name: str, salt: str) -> int:

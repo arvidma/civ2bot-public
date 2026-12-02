@@ -145,13 +145,18 @@ def settler_tiles(city: CityDetail, food_left: float, shields_left: float, taken
     return frozenset({best})
 
 
-def growth_worth(size: int, citizen_yield: float, capped: bool) -> float:
+def growth_worth(size: int, citizen_yield: float, capped: bool, citizen: float = 0.0) -> float:
     """What a food of surplus is worth, in shields: a share of the citizen the box fills to, worth `citizen_yield` a
     turn for `GROWTH_HORIZON` turns - much in a small city, whose box is small, little in a big one; nothing where
     the city cannot grow (an aqueduct or a sewer missing). Weighed at a fixed weight, food lost to shields and trade
     tile by tile, and the realms' cities stood at two and three citizens for three hundred turns: a small city yields
-    too little of everything."""
-    return 0.0 if capped else citizen_yield * GROWTH_HORIZON / (FOOD_ROW * (size + 1))
+    too little of everything.
+    `citizen` (experiments H133; 0: not counted): what that citizen is worth where the citizen a worker or a settler
+    takes is priced (value.citizen_worth: its yield until the city stands at its gate, on the land's discount) - the
+    food is its share of the box where that is more. At the horizon's price alone a city of two weighed a food at
+    2.5 against a unit's shield at 2 and worked a forest before grassland, while the citizen a worker would take
+    from it was priced at twice that a food: one city in seven stood at size 1-2 with its box at rest."""
+    return 0.0 if capped else max(citizen_yield * GROWTH_HORIZON, citizen) / (FOOD_ROW * (size + 1))
 
 
 def worth_trying(city: CityDetail, target: frozenset[TileOffset], weights: Weights, shield_weight: float) -> bool:

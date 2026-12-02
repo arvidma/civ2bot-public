@@ -92,7 +92,7 @@ from .strike import Garrison
 from ...kit import Sighting
 from .image import Deed
 from .tactics import HOLD_ORDERS, Failed, GoTo, Order, Step, act
-from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, Weights, annuity
+from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, Weights, annuity, citizen_worth
 
 GOTO_BALKED_TURNS = 10               # turns a unit whose Go To the game stopped at a treaty walks our own way (b972 #103)
 POCKET_BARS_LOGGED = 8               # foreign tiles named in the line about a pocket of land
@@ -2263,7 +2263,8 @@ class StrategistBot(BotBase[Topic]):
                                       supermarkets=self.supermarket_cities(world) if means.farmland else None,
                                       food_surplus={at: t.food_surplus for at, (when, t) in self.yields.items()
                                                     if t.food_surplus is not None and world.clock.turn - when <= LAND_FOOD_FRESH},
-                                      capped=self.capped_cities(world) - starving)
+                                      capped=self.capped_cities(world) - starving,
+                                      citizen_food=self.experiments.plays(Experiment.H133))
         if starving or gold_short:
             self.log.info(Topic.ECONOMY, f"urgent: starving {sorted(starving)}; gold short: {gold_short}")
         if realm.gold + BANKRUPT_TURNS * self.net_income < 0:
@@ -12739,7 +12740,8 @@ class StrategistBot(BotBase[Topic]):
                                   programme=self.programme_share(at),
                                   gold_price=getattr(self, "gold_worth", GOLD_IN_SHIELDS),
                                   research_share=self.research_left(), held=held,
-                                  staged=self.staged_stacks()) \
+                                  staged=self.staged_stacks(),
+                                  land_discount=self.food_discount(at)) \
                 if watched else None
             if held is not None and choice is not None and choice.item == held.item and choice.detail == held.detail:
                 self.log.info(Topic.BUILD, f"{name}: holds its {held.item} for the campaign"
@@ -13598,7 +13600,7 @@ class StrategistBot(BotBase[Topic]):
         if city is not None and self.size_caps is not None:
             # food is worth the growth it buys: a share of a citizen, by the size of the box (citizens.growth_worth)
             capped = city.size in self.size_caps
-            w = replace(w, food=max(w.food, growth_worth(city.size, CITIZEN_YIELD, capped)))
+            w = replace(w, food=max(w.food, growth_worth(city.size, CITIZEN_YIELD, capped, self.grown_citizen(city))))
         # a city of one building its settler works the tile that has the settler out soonest - the box to grow
         # and the shields to make, the slower of the two (citizens.settler_tiles)
         settler_left: tuple[int, int] | None = None
@@ -16850,6 +16852,23 @@ class StrategistBot(BotBase[Topic]):
         for at in self.landings:
             out[at] = landing
         return out
+
+    def food_discount(self, at: Position) -> float:
+        """The discount a food of the city's growth is reckoned at where it is priced by the citizen it grows
+        (experiments H133): the city's land discount (land_discounts' own measure), 0 on the other arm."""
+        if self.strategy is None or not self.experiments.plays(Experiment.H133):
+            return 0.0
+        st = self.standings.get(at)
+        return improvements.city_land_discount(self.strategy.weights.discount, st.risk_seen() if st is not None else 0.0)
+
+    def grown_citizen(self, city: City) -> float:
+        """What the citizen the city's box fills to is worth, at the price of the one a worker takes from it
+        (value.citizen_worth to the next gate, on `food_discount`); 0 off H133's arm."""
+        discount = self.food_discount(city.position)
+        if discount <= 0 or self.strategy is None or self.size_caps is None:
+            return 0.0
+        gate = min((c for c in self.size_caps if c > city.size), default=city.size)
+        return citizen_worth(city.size, gate, discount, left=self.strategy.weights.turns_left)
 
     def land_discounts(self) -> dict[Position, float]:
         """The discount the jobs on each city's tiles are reckoned at (F1, improvements.city_land_discount): the

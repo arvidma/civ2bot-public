@@ -542,6 +542,14 @@ class ImprovementTest(unittest.TestCase):
         roads = [k for k in posture if k[1] == improvements.ROAD]
         for k in roads:
             self.assertAlmostEqual(lasting[k].gain, posture[k].gain)       # trade is trade
+        # H133: ... and on its arm what the citizen it grows is worth, on the city's own land discount
+        citizen = {(j.position, j.order): j for j in improvements.jobs(
+            b, self.w, Government.MONARCHY, bridges=True, lasting=True, citizen_food=True,
+            city_discount={rome.position: improvements.LAND_SAFE})}
+        for k in irrigations:
+            self.assertGreater(citizen[k].gain, 1.5 * lasting[k].gain)
+        for k in roads:
+            self.assertAlmostEqual(citizen[k].gain, lasting[k].gain)
         self.assertAlmostEqual(improvements.land_discount(0.9, True), 0.95)
         self.assertEqual(improvements.land_discount(0.9, False), 0.9)
         p, q = Position(1, 1), Position(2, 2)
@@ -2939,6 +2947,29 @@ class CitizensTest(unittest.TestCase):
         self.assertGreater(small, 2.0)                  # more than a shield and a half: a small city grows first
         self.assertLess(big, small / 2)
         self.assertEqual(growth_worth(8, 2.5, True), 0.0)
+
+    def test_h133_a_food_is_priced_at_the_citizen_it_grows(self):
+        """One city in seven stood at size 1-2 with its box at rest (b001, c001 at t150): a food at 2.5 against a
+        unit's shield at 2 put a city of two on the forest, while the citizen a worker would take from it was priced
+        at twice that a food. On the arm the food is that citizen's share of the box."""
+        from civ2bot.bots.strategist.citizens import growth_worth
+        from civ2bot.bots.strategist.value import citizen_worth
+        citizen = citizen_worth(2, 8, 0.985)
+        off, on = growth_worth(2, 2.5, False), growth_worth(2, 2.5, False, citizen)
+        self.assertAlmostEqual(on, citizen / 30)                    # a box of thirty at size 2
+        self.assertGreater(on, 1.8 * off)
+        self.assertGreater(2 * on, on + 2 * 2.0)                    # grassland 2/0/0 over forest 1/2/0 at a unit's shield
+        self.assertLess(2 * off, off + 2 * 2.0)                     # ... which the forest won before
+        self.assertEqual(growth_worth(8, 2.5, True, citizen), 0.0)  # no growth: no worth, as before
+        # never under the horizon's price: a posture's steep discount (a war's 0.9) does not make food cheaper
+        self.assertEqual(growth_worth(2, 2.5, False, citizen_worth(2, 8, 0.9)), off)
+        # near its gate the citizen has little time left to pay: about the horizon's price again
+        self.assertLess(growth_worth(7, 2.5, False, citizen_worth(7, 8, 0.985)), 1.2 * growth_worth(7, 2.5, False))
+        city = self.city(2, {(1, 1), (-1, 1)})
+        w = GrandStrategy(Posture.EXPAND, 0).weights
+        self.assertIn(TileOffset(1, -1), choose_tiles(city, replace(w, food=max(w.food, off)), shield_weight=2.0))
+        grown = choose_tiles(city, replace(w, food=max(w.food, on)), shield_weight=2.0)
+        self.assertEqual(grown, frozenset({TileOffset(2, 0), TileOffset(0, 2)}))    # both on the grassland
 
     def city(self, size: int, worked: set[tuple[int, int]]) -> CityDetail:
         terrain = {(1, 1): Terrain.OCEAN, (-1, 1): Terrain.OCEAN, (1, -1): Terrain.FOREST, (-1, -1): Terrain.HILLS,
@@ -17189,6 +17220,16 @@ class ProgramB1113Test(unittest.TestCase):
         wide_v = {c.item: c.value for c in _improvement_candidates(city, wide, s, offered, KNOWLEDGE, False)}
         narrow_v = {c.item: c.value for c in _improvement_candidates(city, narrow, s, offered, KNOWLEDGE, False)}
         self.assertGreater(wide_v.get(T("Harbor"), 0.0), narrow_v.get(T("Harbor"), 0.0))
+        # H133: its food at the citizen it grows, for a city below its gate - one at the gate gains nothing by it
+        small = replace(city, size=3)
+        wide3 = belief(world(cities=[small], wmap=land(water_x=range(21, 40))))
+        off = {c.item: c.value for c in _improvement_candidates(small, wide3, s, offered, KNOWLEDGE, False)}
+        on = {c.item: c.value for c in _improvement_candidates(small, wide3, s, offered, KNOWLEDGE, False,
+                                                               land_discount=0.985)}
+        self.assertGreater(on[T("Harbor")], 1.5 * off[T("Harbor")])
+        gated = {c.item: c.value for c in _improvement_candidates(city, wide, s, offered, KNOWLEDGE, False,
+                                                                  land_discount=0.985)}
+        self.assertAlmostEqual(gated.get(T("Harbor"), 0.0), wide_v.get(T("Harbor"), 0.0))
 
     def test_an_overseas_force_asks_a_spare_for_the_crossing(self) -> None:
         """F6: a force sized at the strike's fewest stalled at the port for one unit sunk or lost on the way."""

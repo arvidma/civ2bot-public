@@ -959,6 +959,9 @@ TARGETED = {
                 "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
     "rapture": {"hypothesis": "H131", "switch": "CIV2BOT_RAPTURE_GOVERNMENT", "prefix": "r", "seats": 1, "civs": 7,
                 "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
+    # H133 (a food priced at the citizen it grows): the same kind of world, one seat a match
+    "growth": {"hypothesis": "H133", "switch": "CIV2BOT_FOOD_CITIZEN", "prefix": "g", "seats": 1, "civs": 7,
+               "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
     "scout": {"hypothesis": "H132", "switch": "CIV2BOT_AGENT_EXPLORERS", "prefix": "x", "seats": 1, "civs": 7,
               "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
 }

@@ -546,7 +546,11 @@ tiles from their terrain and improvements, weighting shields up while the city b
 build is worth having sooner (`build_shield_worth`: a shield more a turn brings the build's worth forward, spread over
 the turns the build then takes; a settler is worth the city at the plan's best site), and food by the growth
 it buys (`growth_worth`: a share of the citizen the food box fills to, worth `CITIZEN_YIELD` a turn for
-`GROWTH_HORIZON` turns - much in a small city, little in a big one, nothing at a size an aqueduct or a sewer gates),
+`GROWTH_HORIZON` turns - much in a small city, little in a big one, nothing at a size an aqueduct or a sewer gates;
+under experiment H133 the citizen at the price of the one a worker or a settler takes from the city where that is
+more - `value.citizen_worth`, its yield until the city stands at its gate, on the city's land discount - so that a
+food in a city of two weighs about twice as much and bare grassland goes before a forest; the land plan's irrigation
+(`improvements.jobs`) and a Harbor's food are weighed the same way),
 and trades tiles back for food until the city is fed; it tries the arrangement with `cities.evaluate()` and commits it only when the
 game's own totals are better. A city of one building a settler instead puts its citizen where the settler comes out
 soonest (`settler_tiles`, `settler_turns`): the box to fill to a second citizen and the shields to make, the slower

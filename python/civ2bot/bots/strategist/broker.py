@@ -30,7 +30,7 @@ from .operations import AGE_GUARD_WORTH, holds_city, CARAVAN_SHIELDS, CONTEMPORA
 from .strategy import GrandStrategy, Posture
 from ...production import build_category
 from . import wonders
-from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, SURPLUS, Weights, annuity, regrow_worth
+from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, SURPLUS, Weights, annuity, citizen_worth, regrow_worth
 from .citizens import growth_worth
 from .prices import estimated_price
 
@@ -789,7 +789,8 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
                             shielded: frozenset[Position] = frozenset(),
                             staged: Mapping[Position, float] | None = None,
                             programme: Mapping[int, float] | None = None,
-                            gold_price: float = 1.0, research_share: float = 1.0) -> list[BuildChoice]:
+                            gold_price: float = 1.0, research_share: float = 1.0,
+                            land_discount: float = 0.0) -> list[BuildChoice]:
     w = strategy.weights
     # a gold of upkeep at what the treasury's state makes it (UPKEEP_PRESS): `deficit`, 0..1, how far it runs short -
     # and at what a gold buys (`gold_price`, shields a gold: bot.gold_worth, the price the rates review sets the taxes
@@ -812,7 +813,10 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
             break
         ahead = min(float(gate), ahead + surplus / (FOOD_ROW * (int(ahead) + 1)))
     grows = ahead / max(1, city.size)                  # what the city's trade and shields grow by, by then
-    food = max(w.food, growth_worth(city.size, CITIZEN_YIELD, city.size >= gate))
+    # H133 (`land_discount` given): ... the citizen at the price of the one a worker takes
+    food = max(w.food, growth_worth(city.size, CITIZEN_YIELD, city.size >= gate,
+                                    citizen_worth(city.size, gate, land_discount, left=w.turns_left)
+                                    if land_discount > 0 else 0.0))
 
     def keep(name: ImprovementKey) -> float:
         """H84's cap on the programme's share: PROGRAMME_UPKEEP_CAP times the work's upkeep at the treasury's price."""
@@ -1059,13 +1063,16 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
                  shielded: frozenset[Position] = frozenset(),
                  programme: Mapping[int, float] | None = None, gold_price: float = 1.0,
                  research_share: float = 1.0, held: BuildChoice | None = None,
-                 staged: Mapping[Position, float] | None = None) -> BuildChoice | None:
+                 staged: Mapping[Position, float] | None = None,
+                 land_discount: float = 0.0) -> BuildChoice | None:
     """The best build for the city among `available` (what its build list offers), or None when nothing is worth it.
     `deficit` (0..1): how far the treasury runs short at the rates there are - a building's upkeep weighs the more.
     `box_counts`: builds are ranked by their worth per shield still to pay, the box counted towards them (`to_pay`).
     `share_capped` (H30): an attacker valued by its share of the campaign is scaled by its strength at most
     ATTACK_SCALE_CAP (`attack_scale`). `lux_beaker` (H41): what a point of the luxury the rate spends is worth as the
     science it would be (0: luxury not priced so) - the calming works and a Marketplace's luxury valued by it.
+    `land_discount` (experiments H133; 0: not played): the discount the city's land is reckoned at - the food a
+    Harbour adds is priced at the citizen it grows (citizens.growth_worth's `citizen`).
     `spare`: the treasury the turn's purchases may draw on - an improvement is worth, besides its value, what buying it
     at once adds (`bought_now`): gold idle above the reserve switches a city to a Library or a University and buys it.
     `race_shield`, `race_turns` (H43): what a part shield a turn is worth in an open race bound by the yards, and the
@@ -1089,7 +1096,8 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
         + _improvement_candidates(city, belief, strategy, available, knowledge, unhappy, standings,
                                   realm, known, yields, mood, rate, short, deficit, needs.fortify,
                                   lux_beaker, race_shield, race_turns, palace, race_yard, relief,
-                                  land_shields, shielded, staged, programme, gold_price, research_share)
+                                  land_shields, shielded, staged, programme, gold_price, research_share,
+                                  land_discount)
     if held is not None and held.item == city.building \
             and not any(c.item == held.item and c.purpose is Purpose.ATTACK for c in raw):
         raw.append(held)
