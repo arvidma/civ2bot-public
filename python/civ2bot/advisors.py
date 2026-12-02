@@ -282,10 +282,13 @@ class Council:
                 numbers = [int(c) for c in cells if c.isdigit()]
                 words = [c for c in cells if not c.isdigit()]
                 progress = next((re.match(r"\((\d+)/(\d+)\)", w) for w in words if re.match(r"\(\d+/\d+\)", w)), None)
-                building = next((w.strip("() ") for w in words if not re.match(r"\(\d+/\d+\)", w)), "")
+                # the rules write Capitalization in brackets of its own: the name as the row has it first
+                building = next((w.strip() for w in words if not re.match(r"\(\d+/\d+\)", w)), "")
+                rules = self._p.rulebook
                 if len(numbers) >= 3 and name not in rows:
                     rows[name] = CityStatus(town(name), size, numbers[0], numbers[1], numbers[2],
-                                            self._p.rulebook.buildable_named(building) if building else None,
+                                            (rules.buildable_named(building) or rules.buildable_named(building.strip("() ")))
+                                            if building else None,
                                             int(progress[1]) if progress else None, int(progress[2]) if progress else None)
         return tuple(rows.values())
 

@@ -1336,7 +1336,7 @@ def t_overflow(m):
     except NotPickable as e:
         assert "top 18" in str(e), e
     # The improvement list holds nine rows; the rest is read by scrolling
-    m.load("Gl_Auto.SAV")
+    m.load("modern.sav")
     p = m.players()[0]
     built = p.cities.improvements("Ormuz")
     assert len(built) == 24 and built[0].name == "Barracks" and built[-1].name == "Port Facility", built
@@ -1350,12 +1350,12 @@ def t_overflow(m):
     assert {c.city.name for c in trade.cities} == names
     assert sum(c.taxes for c in trade.cities) == trade.total_income                 # the game's own totals as the answer key
     assert sum(m.cost for m in trade.maintenance) == trade.total_cost and trade.discovery_turns
-    forces = {u.kind: u for u in p.advisors.defense()}
+    forces = {u.kind.name: u for u in p.advisors.defense()}
     assert forces["Mech. Inf."].active == 57 and forces["Mech. Inf."].defense == 6 and Ability.IGNORES_ZOC in forces["Spy"].kind.abilities
     # The rulebook (what the Civilopedia shows) – with the defense minister's figures as the answer key
     rules = p.rulebook
     for row in forces.values():
-        kind = rules.unit_type(row.kind)
+        kind = rules.unit_type(row.kind.name)
         assert kind and (kind.attack, kind.defense, kind.moves, kind.hit_points, kind.firepower) == \
             (row.attack, row.defense, row.moves, row.hit_points, row.firepower), (row, kind)
     temple, pyramids = rules.improvement_type("Temple"), rules.improvement_type("Pyramids")
@@ -2474,7 +2474,7 @@ def t_settings(m):
     return f"Game Options: {len(before)} settings, {label!r} toggled and restored; password set and the save reloaded"
 
 
-@check("scenarios: the briefing, the powers it offers, and playing one of them (ALEXANDR)")
+@check("scenarios: the briefing, the powers it offers, and playing one of them (ROME.SCN)")
 def t_scenario(m):
     from civ2bot.lobby import Difficulty, GameSetup, Gender
     from civ2bot.plans import PlanRejected
@@ -2491,22 +2491,32 @@ def t_scenario(m):
         time.sleep(1)
     else:
         raise AssertionError("the restarted game never reached the main menu")
+    # ROME.SCN lies in the game's own directory in every copy; the scenario collections' folders do not
     try:
-        p.lobby.begin_scenario(r"SCENARIO\ALEXANDR\Alexandr.scn", power=People.named("Hittites"))
+        p.lobby.begin_scenario("ROME.SCN", power=People.named("Hittites"))
         raise AssertionError("a power the scenario does not offer was accepted")
     except PlanRejected:
         pass
     p._wait_dialog("MAINMENU", 30)
-    scenario = p.lobby.begin_scenario(r"SCENARIO\ALEXANDR\Alexandr.scn",
+    scenario = p.lobby.begin_scenario("ROME.SCN",
                                       GameSetup(difficulty=Difficulty.KING, gender=Gender.FEMALE, leader_name="Botilda"),
-                                      power=People.named("Persians"))
-    assert scenario.title == "Alexander the Great", scenario.title
-    assert any("OBJECT:" in line for line in scenario.briefing), scenario.briefing
-    assert scenario.powers[0].startswith("Macedonian Greeks"), scenario.powers
-    assert p.window("map") is not None and "Persian" in p.window("map").title, p.windows()
+                                      power=People.named("Carthaginians"))
+    assert scenario.title == "The Rise Of Rome", scenario.title
+    assert any(line.startswith("Length:") for line in scenario.briefing), scenario.briefing
+    assert [p_.plural for p_ in scenario.powers[:2]] == ["Romans", "Carthaginians"], scenario.powers
+    seen: list[str] = []
+    end = time.time() + 30
+    while time.time() < end:                 # the powers before ours move first, and the title names what the map
+        playing = p.window("map").title      # shows of them (a city of theirs); ours once our turn is up
+        if playing not in seen:
+            seen.append(playing)
+        if "Carthaginian" in playing:
+            break
+        time.sleep(0.2)
+    assert "Carthaginian" in playing, seen
     # The scenario keeps its own calendar: the status panel writes the scenario's date, not the rulebook's year.
-    assert any("335" in line for line in p.window("status").lines()), p.window("status").lines()
-    return f"{scenario.title}: {len(scenario.powers)} powers, playing {p.window('map').title}"
+    assert any("278 B.C." in line for line in p.window("status").lines()), p.window("status").lines()
+    return f"{scenario.title}: {len(scenario.powers)} powers, playing {playing}"
 
 
 @check("lifecycle: Retire with final score → main menu → rejected setup → new game with choices")
