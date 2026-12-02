@@ -85,16 +85,14 @@ def reaches(mood: CityMood, rate: int) -> bool:
     return bool(mood.margin_at(rate) - MARGIN_GROWING >= civilopedia.happy_to_celebrate(mood.size))
 
 
-def burst_worth(growers: Iterable[City], aqueduct_size: int, sewer_size: int, realm_trade: float, w: Weights,
-                moods: "Mapping[Position, CityMood] | None" = None, rate: int = RAPTURE_LUXURY,
-                works: "Mapping[Position, Works] | None" = None) -> float:
-    """What a burst is expected to bring against what it costs, in shield equivalents: the citizens the cities that
-    stand to grow would gain (each up to the size its works gate (`gate`), a citizen a turn for the turns a burst
-    runs; a city nothing gates is worth as one gated where the burst leaves it), each worth what a citizen of that city is (value.citizen_worth) - counted where the rate reaches
-    the city (`reaches`, by its mood as last read; CELEBRATE_ODDS of the cities whose mood is not known) - against
-    the luxury rate's share of the realm's trade for those turns. b207 ran 40 % luxuries a third of the time from
-    turn 160 for three cities of sixteen that stood to grow; the campaign's realms ran 40 % and more a third of
-    their turns for cities of four trade that the rate gave no face at all."""
+def burst_gain(growers: Iterable[City], aqueduct_size: int, sewer_size: int, w: Weights,
+               moods: "Mapping[Position, CityMood] | None" = None, rate: int = RAPTURE_LUXURY,
+               works: "Mapping[Position, Works] | None" = None) -> float:
+    """What the citizens a burst is expected to grow are worth, in shield equivalents: the cities that stand to grow
+    (each up to the size its works gate (`gate`), a citizen a turn for the turns a burst runs; a city nothing gates
+    is worth as one gated where the burst leaves it), each citizen worth what a citizen of that city is
+    (value.citizen_worth) - counted where the rate reaches the city (`reaches`, by its mood as last read;
+    CELEBRATE_ODDS of the cities whose mood is not known)."""
     gained = 0.0
     for c in growers:
         limit = gate(c, aqueduct_size, sewer_size, (works or {}).get(c.position))
@@ -104,8 +102,30 @@ def burst_worth(growers: Iterable[City], aqueduct_size: int, sewer_size: int, re
         grown = min(cap - c.size, RAPTURE_TURNS - RAPTURE_LOOK)
         gained += grown * odds \
             * citizen_worth(c.size, cap, w.discount, left=w.turns_left) * w.discount ** (RAPTURE_TURNS / 2)
-    cost = rate / 100 * realm_trade * w.trade * RAPTURE_TURNS
-    return gained - cost
+    return gained
+
+
+def burst_cost(realm_trade: float, w: Weights, rate: int = RAPTURE_LUXURY) -> float:
+    """What a burst costs: the luxury rate's share of the realm's trade for the turns it runs."""
+    return rate / 100 * realm_trade * w.trade * RAPTURE_TURNS
+
+
+def burst_worth(growers: Iterable[City], aqueduct_size: int, sewer_size: int, realm_trade: float, w: Weights,
+                moods: "Mapping[Position, CityMood] | None" = None, rate: int = RAPTURE_LUXURY,
+                works: "Mapping[Position, Works] | None" = None) -> float:
+    """What a burst is expected to bring against what it costs, in shield equivalents: the citizens the cities that
+    stand to grow would gain (`burst_gain`) against the luxury rate's share of the realm's trade for those turns
+    (`burst_cost`). b207 ran 40 % luxuries a third of the time from
+    turn 160 for three cities of sixteen that stood to grow; the campaign's realms ran 40 % and more a third of
+    their turns for cities of four trade that the rate gave no face at all."""
+    return burst_gain(growers, aqueduct_size, sewer_size, w, moods, rate, works) - burst_cost(realm_trade, w, rate)
+
+
+def bursts_a_turn(gain: float, realm_trade: float, w: Weights) -> float:
+    """What a realm that celebrates in bursts gains a turn by them, in shield equivalents: a burst's worth where it
+    is worth beginning (`burst_gain` against `burst_cost` on this trade), one burst in the turns of a burst and the
+    pause after it."""
+    return max(0.0, gain - burst_cost(realm_trade, w)) / (RAPTURE_TURNS + RAPTURE_PAUSE)
 
 
 def next_rapture(r: Rapture, turn: int, government: Government | None, posture: Posture, growing: int,

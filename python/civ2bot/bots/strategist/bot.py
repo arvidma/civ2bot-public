@@ -2129,6 +2129,10 @@ class StrategistBot(BotBase[Topic]):
             for u in world.units:
                 if u.id not in self.units_seen:
                     self._bind_built_guard(u, world, world.clock.turn)
+        # ... and the settlers and traders among them, for the turn's figures (what the cities built against the
+        # cities founded and the routes set up)
+        came_out = Counter(self.knowledge.role(u.kind) for u in world.units
+                           if self.units_seen and u.id not in self.units_seen)
         # (those there at the first look came out before it: -1)
         self.unit_born = {u.id: seen if (seen := self.unit_born.get(u.id)) is not None and seen[0] == u.kind
                           else (u.kind, world.clock.turn if self.units_seen else -1) for u in world.units}
@@ -2304,6 +2308,7 @@ class StrategistBot(BotBase[Topic]):
         self.drags_said = drags
         figures.update(self.idle_attackers())
         figures["built_retired"], self.built_retired = self.built_retired, 0
+        figures["settlers_out"], figures["traders_out"] = came_out[Role.SETTLER], came_out[Role.TRADER]
         self.log.info(Topic.METRICS, "metrics: " + " ".join(f"{k}={v}" for k, v in figures.items()), **figures)
         if world.clock.turn <= EARLY_TRACE_TURNS or world.clock.turn % CITY_TRACE_EVERY == 0:
             # the young cities' pace, a line a turn while the realm is young (how fast it compounds: tools/bench.py early-*),
@@ -14006,6 +14011,7 @@ class StrategistBot(BotBase[Topic]):
                                             f"luxury {polity.luxury:.0%}, fragility {polity.fragility:.2f}, danger {polity.danger:.2f}, "
                                             f"anarchy danger {danger:.0f} at fall rate {polity.fall_rate:.3f}, "
                                             f"{polity.wanted_units} units wanted{', glut' if polity.glut else ''}"
+                                            f"{f', a burst of celebration grows {polity.burst_gain:.0f}' if polity.burst_gain > 0 else ''}"
                                             f"{f', {government.counted_turns(polity, self.government_weights().turns_left):.0f} turns counted' if polity.loss_rate > 0 else ''}){seen}",
                           fragility=round(polity.fragility, 3), fall_rate=polity.fall_rate,
                           anarchy_danger=round(danger, 1), fall_charge=round(polity.fragility * polity.fall_rate * danger, 1),
@@ -14013,6 +14019,9 @@ class StrategistBot(BotBase[Topic]):
                           science_made=round(polity.science_made, 2),
                           tax_made=round(polity.tax_made, 2), race_open=polity.race_open,
                           wanted_units=polity.wanted_units, loss_rate=round(polity.loss_rate, 4),
+                          burst_gain=round(polity.burst_gain),
+                          celebrations=round(max((government.celebrations(g, polity, self.government_weights())
+                                                  for g in worth), default=0.0), 1),
                           tithes=None if polity.tithes is None else round(polity.tithes), waived=round(polity.waived),
                           net=polity.net_income,
                           held_view={g.value: [round(r, 3), a] for g, (r, a) in polity.held_view.items()},
@@ -14287,12 +14296,29 @@ class StrategistBot(BotBase[Topic]):
             race_open=not self.launched and not self._bloodlust(),
             idle=self.treasury / max(1, self.purchase_reserve(self.treasury, cities)),
             revolutions=sum(1 for t in self.revolution_turns if turn - t <= government.CHURN_TURNS),
-            loss_rate=self.loss_rate(cities))
+            loss_rate=self.loss_rate(cities),
+            burst_gain=self.burst_gain() if self.experiments.plays(Experiment.H131) else 0.0)
         if self.senate_forecloses():
             # under bloodlust the conquest is the only way to the win: a senate that overrules its wars or forces
             # their cease-fires forecloses the victory (government.conquest_overruled)
             p = government.conquest_overruled(p, self.government_weights())
         return p
+
+    def burst_gain(self) -> float:
+        """What the citizens a burst of celebration would grow are worth to the choice of a government
+        (rapture.burst_gain): the cities that stand to grow by the works they have, where the luxuries reach them by
+        their moods as last read - as `review_rapture` weighs a burst, on the weights a government is valued under.
+        None while a war bars the bursts."""
+        if self.belief is None or self.strategy is None:
+            return 0.0
+        if self._losing_a_war() or self.strategy.posture in (Posture.DEFEND, Posture.CONQUER):
+            return 0.0
+        rules = self.p.rulebook
+        caps = self.size_caps if self.size_caps is not None else (rules.aqueduct_size, rules.sewer_size)
+        growing = rapture.growers(self.belief.world.cities, *caps, self.size_works)
+        moods = {at: m for at, (_, m) in mood.current(self.moods, self.belief.turn, self.government_turn,
+                                                      MOOD_FRESH).items()}
+        return rapture.burst_gain(growing, *caps, self.government_weights(), moods, works=self.size_works)
 
     def loss_rate(self, cities: int) -> float:
         """The share of the realm's cities taken from us a turn over the last LOSS_RATE_TURNS (`lost_turns`: famines

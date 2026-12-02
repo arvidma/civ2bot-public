@@ -4343,6 +4343,39 @@ class TradeAsUnderTest(unittest.TestCase):
         self.assertAlmostEqual(trade_as_under(monarchy, Government.MONARCHY, Government.REPUBLIC, 10), republic, places=6)
 
 
+class GovernmentCelebrationsTest(unittest.TestCase):
+    """H131: the citizens a republic or a democracy grows by celebrating, in the choice of a government."""
+
+    def test_a_celebrating_government_is_credited_with_the_bursts_and_no_other(self) -> None:
+        from civ2bot.bots.strategist import government, rapture
+        from civ2bot.bots.strategist.government import Polity
+        w = Weights()
+        three = [City(f"C{i}", Position(10 + 4 * i, 10), 3, T("Warriors"), 0, 0) for i in range(3)]
+        gain = rapture.burst_gain(three, 8, 12, w)
+        self.assertAlmostEqual(gain - rapture.burst_cost(40.0, w), rapture.burst_worth(three, 8, 12, 40.0, w))
+        plain = Polity(Government.MONARCHY, 3, trade=40.0, shields=12.0, units=4, worth=())
+        grows = replace(plain, burst_gain=gain)
+        for g in (Government.REPUBLIC, Government.DEMOCRACY):
+            trade = government._trade_under(g, plain)
+            credit = (gain - rapture.burst_cost(trade, w)) / (rapture.RAPTURE_TURNS + rapture.RAPTURE_PAUSE)
+            self.assertGreater(credit, 0.0)
+            self.assertAlmostEqual(government.celebrations(g, grows, w), credit)
+            self.assertAlmostEqual(government.value(g, grows, w) - government.value(g, plain, w), credit)
+        for g in (Government.DESPOTISM, Government.MONARCHY, Government.COMMUNISM, Government.FUNDAMENTALISM):
+            self.assertEqual(government.value(g, grows, w), government.value(g, plain, w))
+
+    def test_a_burst_not_worth_its_luxuries_adds_nothing(self) -> None:
+        from civ2bot.bots.strategist import government, rapture
+        from civ2bot.bots.strategist.government import Polity
+        w = Weights()
+        one = [City("C", Position(10, 10), 3, T("Warriors"), 0, 0)]
+        rich = Polity(Government.MONARCHY, 20, trade=600.0, shields=90.0, units=4, worth=(),
+                      burst_gain=rapture.burst_gain(one, 8, 12, w))
+        self.assertEqual(government.celebrations(Government.REPUBLIC, rich, w), 0.0)
+        self.assertEqual(government.value(Government.REPUBLIC, rich, w),
+                         government.value(Government.REPUBLIC, replace(rich, burst_gain=0.0), w))
+
+
 class GovernmentSettlesTest(unittest.TestCase):
     def test_a_government_just_taken_is_kept_while_it_settles(self) -> None:
         from civ2bot.bots.strategist import government

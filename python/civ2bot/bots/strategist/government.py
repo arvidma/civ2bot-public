@@ -38,6 +38,7 @@ from typing import Iterable, Mapping, TypeVar
 
 from ...civilopedia import GOVERNMENT_RULES, Yield, govern
 from ...world import Government
+from .rapture import bursts_a_turn
 from .value import Weights
 
 TRADE_BONUS = 1.6                    # the trade a republic's or a democracy's tiles make against a monarchy's: a trade more
@@ -190,6 +191,9 @@ class Polity:
                                      # keeps its own free support (the city window's "Support"); empty: the free support
                                      # pooled over the realm (off the arm)
     homed: tuple[int, ...] = ()      # H112: for each unit in `worth`, the units its home city supports
+    burst_gain: float = 0.0          # what the citizens a burst of celebration would grow are worth
+                                     # (rapture.burst_gain on the cities that stand to grow, bot.burst_gain); none: the
+                                     # celebrations are left out of the choice
     loss_rate: float = 0.0           # the share of the realm's cities taken from us a turn of late (bot.polity; famines
                                      # left out): the turns of a new government count for the realm left to enjoy them
                                      # each government the realm had before, with what was read under it of the
@@ -441,7 +445,18 @@ def value(g: Government, p: Polity, w: Weights) -> float:
         cost += p.fragility * p.fall_rate * (ANARCHY_TURNS * (made + shields) + anarchy_danger(p, w))
     if p.calibrated and p.race_open and rules.science < 1.0 and g is not p.now:
         cost += way_back(p, w)
-    return made + shields - cost
+    return made + shields + celebrations(g, p, w) - cost
+
+
+def celebrations(g: Government, p: Polity, w: Weights) -> float:
+    """What the bursts of celebration bring a turn under a government whose celebrating cities grow (a republic, a
+    democracy: "We Love the King Day"): the citizens the realm's cities stand to grow by them (`Polity.burst_gain`)
+    against the luxuries a burst takes of the trade the government makes, a burst and its pause at a time
+    (rapture.bursts_a_turn - the reckoning a burst is begun on). The luxuries were priced as a cost alone, so a
+    realm of small cities with room to grow saw in a republic its trade and its bills and not its growth."""
+    if not GOVERNMENT_RULES[g].rapture_growth or p.burst_gain <= 0.0:
+        return 0.0
+    return bursts_a_turn(p.burst_gain, _trade_under(g, p), w)
 
 
 def units_out_cost(g: Government, p: Polity) -> float:

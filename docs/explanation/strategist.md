@@ -635,7 +635,10 @@ the cities that stand to grow would gain, counted where the rate reaches the cit
 `reaches`: half its citizens happy at the rate - and `CELEBRATE_ODDS` of the cities whose mood is not known, each
 worth `value.citizen_worth`, against the luxury rate's share of the realm's trade for the burst), reading the game's own `Celebration` notices to see whether
 the rate reached the cities; the luxuries come down in steps afterwards, and after riots each step is held
-`RIOT_HOLD` turns.
+`RIOT_HOLD` turns. The choice of a government counts the same bursts (`government.celebrations`, experiment
+H131): a republic or a democracy is credited with what a burst is worth on the trade it would make
+(`rapture.bursts_a_turn`: the citizens grown against the luxuries, one burst in the turns of a burst and its pause),
+nothing where a burst is not worth beginning or a war bars it.
 
 **Trade routes** (`trade.py`). A route pays twice: gold when the caravan arrives and trade to both cities every
 turn after, both weighed in the common currency by the formula players worked out for Civ2 (distance, the two
@@ -1975,7 +1978,7 @@ The Strategist writes its records with `self.log` (stream BOT, `civ2bot.logs`), 
 | RESEARCH | the research goal, the advances chosen |
 | GOVERNMENT | the government wanted, revolutions |
 | EVENTS | the game's notices that called for no decision |
-| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`) |
+| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn) |
 | STANDING | how we stand as the World menu shows it, every `STANDING_EVERY` (10) turns and at the first: `difficulty`, `civs` (the peoples known), `score`, `score_parts` (by `ScoreItem`), `ranks` and `values` (by `Measure`), `top_cities` and `wonders` (by people), `top_cities_ours`, `wonders_ours`, `cities_seen` (the cities of each people met we know of, by people) and `cities_ours`, `seconds`; and each historian's list (`historian`, `ranking`, `order`, our `place` and `of`). `tools/logs.py standing` follows them |
 | ADVISORS | the other advisors' reports (city status, defence, trade goods), every `ADVISORS_EVERY` (25) turns, read so that each is exercised |
 | TURN | the turn's end, its time, the moves tally, reads that failed |
