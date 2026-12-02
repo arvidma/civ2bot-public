@@ -24,6 +24,11 @@ from `civ2bot.dev.arena.compose_spec`; the project is named `civ2-arena`. For N 
 | `referee` | `civ2-referee` | sets up the match through the game's menus, then follows it (`--watch`) |
 | `vncgrid` | `civ2-vncgrid` | every seat in one picture ([spectator mode](../spectator-mode.md)) |
 | `scoreboard` | `civ2-scoreboard` | what each seat's bot is telling us, the grid's last tile ([the scoreboard](../spectator-mode.md#the-scoreboard)); left out with `--no-scoreboard` |
+| `human` | `civ2-human` | only with `--human-browser`: a game instance with no bot, for a person to play in the browser ([Play against the bots yourself](../guides/play-against-the-bots.md)) |
+
+A match started with `--human` or `--human-browser` has a seat more than it has bots: the referee is told to wait
+for a person in the game's lobby (`--humans 1 --human-wait SECONDS` in its command). With `--human` no service is
+added: `game1` publishes the game's own port, for the person's own copy of the game to join through.
 
 The bot's volumes: the package at `/bot` (read-only), the seat's data directory `arena/seatN/` at `/data` (writable;
 `CIV2BOT_DATA=/data`) and the library over the image's copy (read-only): the repository's `python/civ2bot`, or the copy
@@ -56,18 +61,21 @@ Compose passes the tokens on: the game instance gets its own as `CIV2BOT_TOKEN` 
 | 5909 | the same over VNC (5910 and up are `tools/match.py`'s instances) |
 | 6101 … 6107 | noVNC for `game1` … `game7` - <http://localhost:6101/vnc.html> |
 | 6150 | the referee's status of the seats (`GET /seats`, with the `CIV2_STATUS` token): what `tools/arena.py supervise` reads; `--port-base` + 50 |
+| 4993 | only with `--human`: the game's own network port of `game1`, the host of the network game, for a person's own copy of the game to join through. The game dials this port and no other, so it is not moved by `--port-base`, and one such match runs at a time on an address. `--human-bind ADDRESS` publishes it on another address of the machine than `127.0.0.1` - the only port of a match that can be |
+| 6100 + bots + 1 | only with `--human-browser`: noVNC for `human`, the person's game instance |
 | 6080/5900/4950 (+1 for the client) | the `single` and `two-player` profiles: noVNC, VNC, bot server |
 
 The bot server's port is **not** published in the arena: only the referee and the bot's own instance reach it, over
-internal networks.
+internal networks. `human`, the person's instance of `--human-browser`, is on no bot's network: neither a bot nor the
+referee reaches its bot server, and it is started with a token no bot holds.
 
 ## Networks
 
 | Network | Members | Property |
 |---|---|---|
-| `lan` | `game1` … `gameN` (two seats or more) | internal; the game's own network play |
+| `lan` | `game1` … `gameN` (two seats or more), `human` | internal; the game's own network play |
 | `bot1` … `botN` | `gameN`, `botN`, the referee | internal; no way out |
-| `view` | the game instances, `vncgrid` | ordinary bridge network, to publish the noVNC ports; `vncgrid` reaches the instances' VNC servers over it |
+| `view` | the game instances, `vncgrid` | ordinary bridge network, to publish the noVNC ports - and `game1`'s game port with `--human`; `vncgrid` reaches the instances' VNC servers over it |
 | `scoreboard` | `scoreboard`, `vncgrid` | internal; `vncgrid` reaches the scoreboard's VNC server, and the scoreboard reaches nothing else |
 | `status` | the referee | ordinary bridge network, only to publish the status port on the host's localhost |
 | `civnet` | `host` (10.22.0.10), `client1` (10.22.0.11) | the `two-player` profile: fixed addresses in 10.22.0.0/24 |

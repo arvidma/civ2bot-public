@@ -927,6 +927,27 @@ What the measures say about a civilization:
 - Dynamic join: an instance that connects to an ongoing open game gets the list "Player N:" and takes over a
   civilization.
 - Several matches in the same container network see each other's games in the game list; join by game name.
+- **Two ways to a game.** *Network Game → TCP/IP* lists the games announced by broadcast on the local network (UDP
+  4994) and needs the host on the same network segment. *Internet Game* opens the same menu (`LAN1`, titled
+  "Internet (TCP/IP)") and its *Join a Multiplayer Game* asks for the net name and then the host's address
+  (`IPOFGAME`, "Please Enter The Game's IP Address"): the joining game dials TCP 4993 at that address and nothing
+  else - no UDP, no connection back from the host. One forwarded TCP port is therefore enough, and address
+  translation on the way does no harm: a client that came in through a port published on the container host's
+  `127.0.0.1` (the host's game saw its own address as the peer's) joined, played, was lost and joined again. A
+  hosting game listens on TCP 4993 and UDP 4994 on every address.
+- After the address the joining game shows `WAITINGFORSERVER` ("We are waiting for the game machine to connect")
+  and the host's waiting room lists its net name. The same dialog stands, with nothing more said, when nothing
+  listens at the address, and when the handshake stops (below). A client waited in the lobby for 15 minutes without
+  either side giving up. In a new game's *Select Your Tribe* the rows other players have taken are greyed (a row
+  is a civilization: its three tribes together) and the first free row is selected.
+- A join into a game in progress that stands still (host `WAITONGAMEXMIT`, client `WAITINGONJOIN`, both quiet)
+  leaves the host in that notice after the joining game is closed too: its player's End of Turn is not taken, and
+  the turn stands. Seen after the host had sent 275 kB to the client, and nothing more either way.
+- **Under Wine a game without the shim does not finish the handshake** even over a plain path: the TCP connection
+  is made, the host logs "New client connection", 64 bytes stand unread in the client's socket, the client never
+  logs "New server connection" and the host's waiting room never lists it (the socket buffers, above).
+- The host's rules are the game's: a joining game whose `RULES.TXT` gave the Settlers three moves joined without a
+  word and held one move for them, the host's, once the game ran.
 - Two players asking each other for a negotiation at once: the first request to arrive stands at the other side as
   `PARLEYREQUEST`, and that side's own Foreign Minister does not come (the menu command waits behind the question).
   Sent at the same moment, the first sender is turned away (`PARLEYGOAWAY`) and the second's Foreign Minister comes

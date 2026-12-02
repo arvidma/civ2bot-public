@@ -14,6 +14,7 @@ All commands are run from the repo root. `ENGINE=docker` switches the container 
 | `tools/space_test.py` | A ship of our own to Alpha Centauri in a single-player game (`landing.sav`): parts bought, the launch, the landing, the closing screens | ~6 min |
 | `tools/duel_test.py` | Both sides of a fight: two seats of our own at war, what the defending side is told | ~1 min |
 | `tools/arena.py` | A match with 1-7 sandboxed bots: start, restart a seat's bot, shell, fetch a save, down | start ~30 s |
+| `tools/human_test.py` | A match with a seat for a person (`arena.py start --human`), tested without one: a game container outside the match joins through the published game port, plays, thinks, leaves and comes back | ~10 min |
 | `tools/logs.py` | The log of every match: follow it, a turn, each turn's summary, a query; what the log server keeps; the log server | immediate |
 | `tools/match.py` | Game instances without bots: start, status, sync check, save, screenshot, stop (1–7 instances) | start ~25–30 s |
 | `tools/coverage.py` | What the matches and the API test have exercised: public functions of the API called, dialogs of the game shown | immediate |
@@ -40,6 +41,11 @@ tools/arena.py start BOT [BOT ...]   # one seat per bot package, 1-7; the same p
     [--seat-library SEAT=DIR]        # that seat's bot on a copy of civ2bot of its own (an older bot on its era's
                                      # library; its package is checked against that copy's bot API)
     [--no-scoreboard]                # no scoreboard tile in the spectators' grid
+    [--human | --human-browser]      # a seat for a person beside the bots', waited for in the game's lobby: joined
+                                     # from the person's own copy of the game through the host's game port (4993,
+                                     # published on 127.0.0.1), or played in the browser in a game instance with no bot
+    [--human-bind ADDRESS]           # with --human: publish the game port on another address of this machine
+    [--human-wait SECONDS]           # how long the referee waits for the person before it starts without (900)
 # seven civilizations on a young, wet world of 40x40 squares with large continents and no spaceships:
 tools/arena.py start --civs 7 --map-size 40x40 --age young --climate wet --land-form continents --land-mass large \
     --rules bloodlust BOT

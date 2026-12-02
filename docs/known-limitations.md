@@ -1,7 +1,7 @@
 # Known limitations
 
-What does not work yet, or not well: the included bot's strength, the bot API's gaps and the environment. The
-[roadmap](ROADMAP.md) says what is planned about them.
+What does not work yet, or not well: the included bot's strength, the bot API's gaps, a person in a match and the
+environment. The [roadmap](ROADMAP.md) says what is planned about them.
 
 ## How strong the Strategist is
 
@@ -68,6 +68,32 @@ What they say:
 - **Snapshots taken while the game works** (another power's turn) can be inconsistent: read when `Attention` says
   the game is waiting.
 - **The wonder movies** are never shown: the container leaves them out.
+
+## A person in a match
+
+[Play against the bots yourself](guides/play-against-the-bots.md) says what works; this is what does not, or is not
+known.
+
+- **Only a game under Wine with the project's DLL has been tried as the person's own game** (a container of the
+  project's image outside the match, `tools/human_test.py`). A game on Windows, on macOS, or under a Wine installed
+  on the computer itself is untested, and so is a game on another computer than the match's (`--human-bind`).
+- **Under Wine the game needs the project's `wsock32.dll`:** without it the join stops in the handshake, the game
+  waiting for ever. The DLL changes the player's own installation by one file.
+- **The game says nothing when the join fails.** "We are waiting for the game machine to connect" stands whether the
+  host has not started, is gone, or the handshake stopped; only the referee's log tells them apart.
+- **One person, one such match at a time.** The game dials port 4993 and no other, so two matches with `--human`
+  cannot publish it on the same address; and `tools/arena.py` makes one seat for a person, not several.
+- **Coming back into a game in progress is unreliable.** The game hands a joining player the first people no
+  player holds, whatever row of its list is chosen (above, and [Roadmap](ROADMAP.md) 2.7), and counts a player who
+  left as holding their people for a while after: a person who presses OK while their own people is greyed gets a
+  civilization of the AI's instead. And the join itself stands still at times, more often on a busy computer - the
+  host in "New Player Receiving Game State", the joining game in "Waiting for others to join the game", nothing on
+  the network - and the host does not come out of it: the match goes on only from a save. Of three such joins by
+  the stand-in for a person's game, one came through. `tools/lan_test.py`'s rejoin meets the same.
+- **`resume` puts the person out of the game:** the match goes again from the referee's latest save and the person
+  joins it anew. Their moves since that save are lost with everyone's, as in any resume. A resume with a person in
+  the match has not been tried.
+- **Nobody holds the person's place while they are away:** the game's AI rules their people, as the game has it.
 
 ## The environment
 

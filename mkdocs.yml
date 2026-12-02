@@ -65,6 +65,7 @@ nav:
       - Your first bot: getting-started/first-bot.md
   - Guides:
       - Running matches: guides/running-matches.md
+      - Play against the bots yourself: guides/play-against-the-bots.md
       - Using other people's bots: guides/using-other-bots.md
       - Sharing a bot: guides/sharing-a-bot.md
       - Develop and debug: guides/develop-and-debug.md
