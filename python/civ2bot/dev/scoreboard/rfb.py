@@ -6,6 +6,11 @@ whole, and again each time the picture changes. What a viewer sends is read so t
 all: a key, a pointer or a clipboard text (`INPUT`) is read and dropped, and the session has nothing it could hand
 it to - it holds the picture's box (`FrameBox`), which it only reads, and the viewer's socket. The server opens no
 connection of its own.
+
+One thing a viewer can ask for is the picture's size (the ExtendedDesktopSize extension: SetDesktopSize): a viewer
+that composes the picture into a cell of its own, like vncgrid, gets it drawn at exactly that size instead of
+scaling it. The size asked for is kept in the box (`FrameBox.wanted`); the service draws the next picture to it. The
+size is the same for every viewer: the last one asked for.
 """
 from __future__ import annotations
 
@@ -23,6 +28,11 @@ PROTOCOL = b"RFB 003.008\n"
 SECURITY_NONE = 1
 FRAMEBUFFER_UPDATE = 0               # the one message sent after the handshake
 ENCODING_RAW = 0
+ENCODING_DESKTOP_SIZE = -223         # pseudo-encoding: the picture has a new size
+ENCODING_EXTENDED_DESKTOP_SIZE = -308    # ... the same, and the viewer may ask for a size (SetDesktopSize)
+MIN_SIZE, MAX_SIZE = (200, 150), (4096, 4096)    # the sizes a picture can be drawn at
+RESIZE_OTHER, RESIZE_ASKED = 0, 1    # an ExtendedDesktopSize's reason: not this viewer's doing; its own request
+RESIZE_OK, RESIZE_INVALID = 0, 3     # ... and the status of a request: done; a size not served
 MAX_VIEWERS = 8                      # connections at once; one more is closed at once
 CUT_TEXT_LIMIT = 1 << 20             # bytes of a viewer's clipboard text read (and dropped) before it is turned away
 HANDSHAKE_TIMEOUT = 10.0             # seconds a viewer has for the handshake, and for the rest of a message begun
@@ -40,6 +50,7 @@ class ClientMessage(IntEnum):
     KEY = 4
     POINTER = 5
     CUT_TEXT = 6
+    SET_DESKTOP_SIZE = 251
 
 
 INPUT = frozenset({ClientMessage.KEY, ClientMessage.POINTER, ClientMessage.CUT_TEXT})   # read and dropped
@@ -62,13 +73,32 @@ class FrameBox:
     def __init__(self, width: int, height: int) -> None:
         self._lock = threading.Lock()
         self._frame = Frame(width, height, bytes(width * height * 3), 0)
+        self._wanted = (width, height)
+        self.asked = threading.Event()   # set when a viewer asks for another size (the service draws at once)
 
-    def put(self, rgb: bytes) -> None:
+    def put(self, rgb: bytes, size: tuple[int, int] | None = None) -> None:
+        """The new picture, of the size it had before or of `size`."""
         with self._lock:
             f = self._frame
-            if len(rgb) != f.width * f.height * 3:
-                raise ValueError(f"a picture of {len(rgb)} bytes for {f.width}x{f.height}")
-            self._frame = Frame(f.width, f.height, rgb, f.generation + 1)
+            width, height = size if size is not None else (f.width, f.height)
+            if len(rgb) != width * height * 3:
+                raise ValueError(f"a picture of {len(rgb)} bytes for {width}x{height}")
+            self._frame = Frame(width, height, rgb, f.generation + 1)
+
+    @property
+    def wanted(self) -> tuple[int, int]:
+        """The size the next picture is to be drawn at: the box's first, or the last a viewer asked for."""
+        with self._lock:
+            return self._wanted
+
+    def want(self, width: int, height: int) -> bool:
+        """A viewer asks for this size; False if no picture is drawn that small or that large."""
+        if not (MIN_SIZE[0] <= width <= MAX_SIZE[0] and MIN_SIZE[1] <= height <= MAX_SIZE[1]):
+            return False
+        with self._lock:
+            self._wanted = (width, height)
+        self.asked.set()
+        return True
 
     def latest(self) -> Frame:
         with self._lock:
@@ -157,21 +187,50 @@ def _handshake(conn: socket.socket, box: FrameBox, name: str) -> None:
     conn.sendall(struct.pack(">HH", f.width, f.height) + DEFAULT_FORMAT.pack() + struct.pack(">I", len(label)) + label)
 
 
+def _desktop_size(width: int, height: int, reason: int, status: int) -> bytes:
+    """An ExtendedDesktopSize rectangle: the picture's size as one screen, why it is sent and how a request went."""
+    return (struct.pack(">HHHHi", reason, status, width, height, ENCODING_EXTENDED_DESKTOP_SIZE)
+            + struct.pack(">B3x", 1) + struct.pack(">IHHHHI", 0, 0, 0, width, height, 0))
+
+
 def session(conn: socket.socket, box: FrameBox, name: str) -> None:
-    """One viewer, until it leaves or breaks the protocol: the picture as it asks for it, and nothing else."""
+    """One viewer, until it leaves or breaks the protocol: the picture as it asks for it - at the size it asks for,
+    if it does - and nothing else."""
     conn.settimeout(HANDSHAKE_TIMEOUT)
     _handshake(conn, box, name)
     fmt = DEFAULT_FORMAT
+    first = box.latest()
+    size = (first.width, first.height)   # the size the viewer knows
     sent: int | None = None          # the generation the viewer has
     waiting = False                  # it asked for the next change
+    encodings: frozenset[int] = frozenset()
+    told = False                     # an ExtendedDesktopSize has said that a size may be asked for
+    own = False                      # the size on its way is this viewer's own request
+    refused = False                  # ... or was one not served, to be said so
     while True:
+        rects = []
+        if refused:                  # said at once, with the picture's size as it stays
+            rects.append(_desktop_size(size[0], size[1], RESIZE_ASKED, RESIZE_INVALID))
+            refused = False
         if waiting:
             frame = box.latest()
             if frame.generation != sent:
-                head = struct.pack(">BxH", FRAMEBUFFER_UPDATE, 1)
-                rect = struct.pack(">HHHHi", 0, 0, frame.width, frame.height, ENCODING_RAW)
-                conn.sendall(head + rect + fmt.encode(frame.rgb))
+                resized = (frame.width, frame.height) != size
+                if ENCODING_EXTENDED_DESKTOP_SIZE in encodings and (resized or not told):
+                    rects.append(_desktop_size(frame.width, frame.height, RESIZE_ASKED if own and resized
+                                               else RESIZE_OTHER, RESIZE_OK))
+                    told = True
+                elif resized and ENCODING_DESKTOP_SIZE in encodings:
+                    rects.append(struct.pack(">HHHHi", 0, 0, frame.width, frame.height, ENCODING_DESKTOP_SIZE))
+                elif resized:
+                    raise ViewerGone("the picture has a new size, which this viewer cannot be told")
+                if resized:
+                    size, own = (frame.width, frame.height), False
+                rects.append(struct.pack(">HHHHi", 0, 0, frame.width, frame.height, ENCODING_RAW) + fmt.encode(frame.rgb))
                 sent, waiting = frame.generation, False
+        if rects:
+            conn.sendall(struct.pack(">BxH", FRAMEBUFFER_UPDATE, len(rects)) + b"".join(rects))
+            continue                 # look again before waiting: a refusal sent leaves the picture still owed
         ready, _, _ = select.select([conn], [], [], CHANGE_POLL if waiting else None)
         if not ready:
             continue
@@ -181,7 +240,16 @@ def session(conn: socket.socket, box: FrameBox, name: str) -> None:
             count = struct.unpack(">H", _recv(conn, 2))[0]
             if count > MAX_ENCODINGS:
                 raise ViewerGone(f"{count} encodings")
-            _recv(conn, 4 * count)
+            encodings = frozenset(struct.unpack(f">{count}i", _recv(conn, 4 * count)))
+        elif kind == ClientMessage.SET_DESKTOP_SIZE:
+            width, height, screens = struct.unpack(">xHHBx", _recv(conn, 7))
+            _recv(conn, 16 * screens)                  # the screens' layout: the picture is one screen whatever it says
+            if ENCODING_EXTENDED_DESKTOP_SIZE not in encodings:
+                raise ViewerGone("asked for a size without saying it knows the extension")
+            if box.want(width, height):
+                own = (width, height) != size
+            else:
+                refused = True
         elif kind == ClientMessage.CUT_TEXT:
             _recv(conn, 3)
             length = struct.unpack(">I", _recv(conn, 4))[0]
@@ -212,7 +280,7 @@ class Server:
         self._listener = socket.create_server((host, port))
         self._lock = threading.Lock()
         self._viewers = 0
-        self.came = threading.Event()    # set when a viewer connects (the service draws at once)
+        self.came = box.asked            # set when a viewer connects or asks for a size (the service draws at once)
 
     @property
     def port(self) -> int:

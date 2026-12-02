@@ -410,7 +410,7 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
             "volumes": [f"{arena.log_dir}:/logs:ro{mount_opts}"],
             "networks": ["scoreboard"],
         }
-        grid_sources += ["--source", "scoreboard=scoreboard:5900"]
+        grid_sources += ["--source", "scoreboard=scoreboard:5900,fit"]     # drawn at its tile's size
     services["vncgrid"] = {            # every seat in one picture; watches the VNC servers and cannot send them input
         "image": "civ2-vncgrid",
         "build": str(ROOT / "vncgrid"),

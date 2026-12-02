@@ -21,12 +21,15 @@ type fakeServer struct {
 	minor   int
 	width   int
 	height  int
-	updates func(w io.Writer, n int) // writes the answer to the n-th update request (0-based)
+	updates func(w io.Writer, n int)             // writes the answer to the n-th update request (0-based)
+	resize  func(w io.Writer, width, height int) // answers a SetDesktopSize; without it the message is an error
 
-	mu       sync.Mutex
-	types    []byte
-	requests []bool // incremental flag of each update request
-	closed   chan struct{}
+	mu        sync.Mutex
+	types     []byte
+	requests  []bool // incremental flag of each update request
+	encodings []int32
+	sizes     [][2]int // the sizes asked for
+	closed    chan struct{}
 }
 
 func newFakeServer(t *testing.T, minor, width, height int) *fakeServer {
@@ -90,7 +93,26 @@ func (f *fakeServer) serveOne() {
 		case msgSetEncodings:
 			b := make([]byte, 3)
 			io.ReadFull(r, b)
-			io.ReadFull(r, make([]byte, 4*int(binary.BigEndian.Uint16(b[1:]))))
+			list := make([]byte, 4*int(binary.BigEndian.Uint16(b[1:])))
+			io.ReadFull(r, list)
+			f.mu.Lock()
+			for i := 0; i < len(list); i += 4 {
+				f.encodings = append(f.encodings, int32(binary.BigEndian.Uint32(list[i:])))
+			}
+			f.mu.Unlock()
+		case msgSetDesktopSize:
+			if f.resize == nil {
+				f.t.Errorf("client sent message type %d", t)
+				return
+			}
+			b := make([]byte, 7)
+			io.ReadFull(r, b)
+			io.ReadFull(r, make([]byte, 16*int(b[5])))
+			width, height := int(binary.BigEndian.Uint16(b[1:])), int(binary.BigEndian.Uint16(b[3:]))
+			f.mu.Lock()
+			f.sizes = append(f.sizes, [2]int{width, height})
+			f.mu.Unlock()
+			f.resize(conn, width, height)
 		case msgFramebufferUpdateRequest:
 			b := make([]byte, 9)
 			io.ReadFull(r, b)
@@ -118,6 +140,18 @@ func rawRect(x, y, w, h int, pixel [4]byte) []byte {
 		b = append(b, pixel[:]...)
 	}
 	return b
+}
+
+// sizeRect is an ExtendedDesktopSize rectangle with one screen.
+func sizeRect(reason, status, w, h int) []byte {
+	b := binary.BigEndian.AppendUint16(nil, uint16(reason))
+	b = binary.BigEndian.AppendUint16(b, uint16(status))
+	b = binary.BigEndian.AppendUint16(b, uint16(w))
+	b = binary.BigEndian.AppendUint16(b, uint16(h))
+	enc := encExtendedDesktopSize
+	b = binary.BigEndian.AppendUint32(b, uint32(enc))
+	b = append(b, 1, 0, 0, 0)
+	return append(b, make([]byte, 16)...)
 }
 
 func update(rects ...[]byte) []byte {
@@ -200,6 +234,113 @@ func TestSourceReceivesAndNeverSendsInput(t *testing.T) {
 			t.Errorf("3.%d: requests %v: want a full one, then incremental ones", minor, f.requests)
 		}
 		f.mu.Unlock()
+	}
+}
+
+func TestFitSourceAsksForTheSizeOfItsPlace(t *testing.T) {
+	f := newFakeServer(t, 8, 8, 4)
+	red, blue := [4]byte{255, 0, 0, 0}, [4]byte{0, 0, 255, 0}
+	f.updates = func(w io.Writer, n int) {
+		if n == 0 { // the server says it takes size requests, then its picture as it is
+			w.Write(update(sizeRect(0, 0, 8, 4), rawRect(0, 0, 8, 4, red)))
+		}
+	}
+	f.resize = func(w io.Writer, width, height int) {
+		if width < 4 { // too small to draw: refused, the picture stays
+			w.Write(update(sizeRect(1, 3, 6, 3)))
+			return
+		}
+		w.Write(update(sizeRect(1, 0, width, height), rawRect(0, 0, width, height, blue)))
+	}
+	go f.serveOne()
+	demand := NewDemand()
+	demand.Add(1)
+	s := &Source{Name: "board", Addr: f.addr(), Linger: time.Second, Fit: true, Logf: t.Logf}
+	s.Want(6, 3) // known before the connection is there
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx, demand); close(done) }()
+	size := func() (w, h int, p [4]byte) {
+		s.Read(func(img Image, connected bool) {
+			if w, h = img.Width, img.Height; len(img.Pix) > 0 {
+				p = pixelAt(img, 0, 0)
+			}
+		})
+		return
+	}
+	waitUntil(t, "the picture at the size wanted", func() bool {
+		w, h, p := size()
+		return w == 6 && h == 3 && p == blue
+	})
+	s.Want(6, 3) // nothing new: not asked again
+	s.Want(2, 2) // refused
+	waitUntil(t, "the second request", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.sizes) == 2
+	})
+	s.Want(2, 2)
+	time.Sleep(50 * time.Millisecond)
+	if w, h, _ := size(); w != 6 || h != 3 {
+		t.Errorf("after a refusal the picture is %dx%d, want it as it was", w, h)
+	}
+	cancel()
+	<-done
+	<-f.closed
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if want := [][2]int{{6, 3}, {2, 2}}; !reflect.DeepEqual(f.sizes, want) {
+		t.Errorf("sizes asked for %v, want %v", f.sizes, want)
+	}
+	if !slicesContain(f.encodings, encExtendedDesktopSize) {
+		t.Errorf("encodings %v: the extension is not among them", f.encodings)
+	}
+}
+
+func slicesContain(list []int32, v int32) bool {
+	for _, e := range list {
+		if e == v {
+			return true
+		}
+	}
+	return false
+}
+
+// A source without Fit - a game's screen - is never asked for a size: it does not even say it knows how.
+func TestSourceWithoutFitNeverAsksForASize(t *testing.T) {
+	f := newFakeServer(t, 8, 8, 4)
+	f.updates = func(w io.Writer, n int) {
+		if n == 0 {
+			w.Write(update(rawRect(0, 0, 8, 4, [4]byte{1, 2, 3, 0})))
+		}
+	}
+	go f.serveOne()
+	demand := NewDemand()
+	demand.Add(1)
+	s := &Source{Name: "game", Addr: f.addr(), Linger: time.Second, Logf: t.Logf}
+	s.Want(6, 3)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx, demand); close(done) }()
+	waitUntil(t, "the second request", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.requests) >= 2
+	})
+	s.Want(5, 5)
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	<-done
+	<-f.closed
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if slicesContain(f.encodings, encExtendedDesktopSize) || len(f.sizes) != 0 {
+		t.Errorf("encodings %v, sizes asked %v: want neither the extension nor a request", f.encodings, f.sizes)
+	}
+	for _, typ := range f.types {
+		if typ != msgSetPixelFormat && typ != msgSetEncodings && typ != msgFramebufferUpdateRequest {
+			t.Errorf("the client sent message type %d", typ)
+		}
 	}
 }
 

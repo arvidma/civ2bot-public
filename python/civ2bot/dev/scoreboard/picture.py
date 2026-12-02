@@ -18,7 +18,8 @@ from .cards import Scoreboard, SeatCard
 TITLE = "What the bots are telling us"
 FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")     # Debian's fonts-dejavu-core
 REGULAR, BOLD = "DejaVuSans.ttf", "DejaVuSans-Bold.ttf"
-BASE_HEIGHT = 600                    # the sizes below are for a picture this high; others scale them
+BASE_WIDTH, BASE_HEIGHT = 800, 600   # the sizes below are for a picture of this size; others scale them by the
+                                     # side with the least room, so a narrow picture's heading still fits
 
 BACKGROUND = (22, 27, 34)
 CARD = (33, 40, 50)
@@ -95,7 +96,7 @@ def draw(board: Scoreboard, size: tuple[int, int], fonts: Fonts = Fonts()) -> by
     """The board as a picture of `size`: three bytes a pixel (R, G, B), row by row."""
     w, h = size
     img = Image.new("RGB", size, BACKGROUND)
-    pen = _Pen(img, fonts, h / BASE_HEIGHT)
+    pen = _Pen(img, fonts, min(w / BASE_WIDTH, h / BASE_HEIGHT))
     margin, gap, top = pen.px(8), pen.px(6), pen.px(40)
     pen.text((pen.px(14), pen.px(9)), TITLE, pen.heading, TEXT)
     turn = f"turn {board.turn}" if board.turn is not None else "waiting for the first turn"

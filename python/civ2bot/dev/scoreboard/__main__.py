@@ -2,6 +2,7 @@
 
     python -m civ2bot.dev.scoreboard --match NAME --seats N [--logs /logs] [--size 800x600] [--port 5900] [--every 5]
 
+--size is the picture's size until a viewer asks for another (vncgrid asks for its cell's: `rfb.py`).
 The match's log folder (`arena/logs/MATCH/`) is mounted read-only at --logs; nothing else is read, and nothing is
 written but the service's own log (stream SCOREBOARD, to stderr). While no viewer is connected the log is not read.
 """
@@ -57,7 +58,8 @@ def main(argv: list[str] | None = None) -> int:
     box = FrameBox(*args.size)
     server = Server(box, f"{args.match} scoreboard", args.port)
     board = match.read()
-    box.put(draw(board, args.size, fonts))
+    drawn = args.size
+    box.put(draw(board, drawn, fonts))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     _log.info(ScoreboardTopic.SERVICE, f"serving the scoreboard of {args.match} ({args.seats} seats) on port "
               f"{server.port}, read from {args.logs}", match=args.match, seats=args.seats, port=server.port,
@@ -69,10 +71,10 @@ def main(argv: list[str] | None = None) -> int:
             if server.viewers == 0:
                 server.came.wait()             # nobody watches: nothing is read or drawn
             server.came.clear()
-            new = match.read()
-            if new != board:
-                board = new
-                box.put(draw(board, args.size, fonts))
+            new, size = match.read(), box.wanted       # the size a viewer asked for, if one did
+            if new != board or size != drawn:
+                board, drawn = new, size
+                box.put(draw(board, drawn, fonts), drawn)
             server.came.wait(args.every)
     finally:
         _log.info(ScoreboardTopic.SERVICE, "stopped")
