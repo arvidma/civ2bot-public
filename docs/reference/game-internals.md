@@ -747,6 +747,21 @@ turns (tools/fixtures/history.sav is a turn before one).
   reports are `STEAL`/`NOSTEAL`, `SABOTAGEONE`/`SABOTAGETWO`/`SABOTAGENO`, `BOND`/`BOND007`/`BONDGLORY`/`NAILED`
   for the agent's own fate, and `INCIDENTWAR`/`PRETEXT` when the act is a cause for war. **Investigate City opens
   the foreign city's own window** - improvements, rates, supplies and demands - and closing it ends the mission.
+- **Counter-espionage: an agent inside foils thefts, and only thefts.** A Diplomat or a Spy of the city's owner
+  standing in the city can foil a foreign agent's Steal Technology: the thief is told `CURSES` ("Espionage attempt
+  foiled by enemy Spy!", naming the kind that foiled it) and the owner `FOILEDAGAIN` ("Our Spy has foiled a ...
+  espionage attempt!"). Measured in the dev game, one mission a load of the same save against a city of an AI people:
+  with a Diplomat inside 15 of 90 thefts were foiled (17 %; by a Diplomat thief 7 of 45, by a Spy 8 of 45), with a
+  Spy inside 36 of 95 (38 %; 19 of 45 and 17 of 50) - the manual's one in five and two in five, whichever kind the
+  thief is; with no agent inside 0 of 12. **Industrial Sabotage and Incite a Revolt are never foiled**: 0 of 30
+  each with a Diplomat inside and 0 of 30 each with a Spy inside (0 of 24 with none). A foiled thief **is not
+  lost**: it stays on its tile beside the city with its move spent, the advance is not taken, and it may try again
+  the next turn. A veteran Spy inside was not measured.
+- **A unit is bribed only where it stands alone.** A Diplomat walking into a lone foreign unit in the open is named
+  its price at once (`DESERT2`, "Japanese Phalanx will desert for 126 gold.", with no menu before it; a Spy gets
+  `SABOTAGEOPTIONS` first). Into a tile with two units - a Phalanx on Settlers, or a Phalanx with a Diplomat of its
+  own people - the step is refused without a word: no offer, no dialog, the agent stays where it was. Any second
+  unit takes the bribe off the table, an agent as well as another.
 - **What a city's defence shows of itself.** **City Walls are drawn** around a walled city, so the map shows them
   to anyone looking (walls that come from the Great Wall are drawn too, but are not in the city's own improvement
   bitmask - the wonder is public in Wonders of the World, which is where that would have to come from). Walls, and

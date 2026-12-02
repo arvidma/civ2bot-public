@@ -108,7 +108,13 @@ WATCH_HORIZON = 20                    # turns a watch is valued over: the threat
 FOIL_DIPLOMAT = 0.2                   # the chance a Diplomat standing in our city foils a foreign agent's theft of an
 FOIL_SPY = 0.4                        # advance there, and a Spy's: the game's rule (Game.txt @FOILEDAGAIN "Our %STRING1
                                      # has foiled a %STRING2 espionage attempt!"; the manual's figures, a veteran Spy's
-                                     # 0.6 not counted). Sabotage and a revolt bought are not foiled by an agent inside.
+                                     # 0.6 not counted), measured on the game (game-internals, "Counter-espionage"): a
+                                     # Diplomat inside foiled 15 of 90 thefts, a Spy 36 of 95, whichever kind the thief;
+                                     # with either inside 0 of 60 sabotages and bought revolts, with none 0 of 36
+                                     # missions. The thief foiled is not lost: it stands where it was with its move
+                                     # spent and may try again the next turn - the share is of attempts.
+WATCH_THEFT = 1 / 3                   # the theft's part of what a city stands to lose to foreign agents (WATCH_STAKE's
+                                     # three acts, taken alike): the only part an agent inside stops
 AGENT_KEPT = 30.0                     # what an agent is worth broken up or kept idle: a city to buy must be worth more
 BRIBE_SHARE = 0.2                     # the chance a turn a hostile agent at hand bribes a lone unit of ours, at full threat
 BRIBE_LOSS = 2.0                      # what a bribed unit costs, in its shields: lost, and turned against us
@@ -1050,6 +1056,13 @@ def foil_share(kind: UnitType) -> float:
     return FOIL_SPY if kind.key is UnitKey.SPY else FOIL_DIPLOMAT
 
 
+def watch_share(kind: UnitType) -> float:
+    """The share of what its city stands to lose to foreign agents (watch_worth's stake) that an agent of ours
+    inside stops: the thefts it foils (`foil_share`) of the theft's part of the stake (WATCH_THEFT) - sabotage and a
+    revolt bought go through whoever stands inside (measured: game-internals, "Counter-espionage")."""
+    return foil_share(kind) * WATCH_THEFT
+
+
 STANDING_BY = frozenset({TaskKind.WATCH, TaskKind.COVER, TaskKind.HOLD, TaskKind.RETIRE})   # the tasks of an agent at
                                      # hand: free for a frontier or an errand the turn one is in its reach
 
@@ -1421,7 +1434,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     needs name, for each city of ours, the open frontiers no such unit is at (`Needs.scouts`, apart by an
     explorer's window, each worth more than the scout broken up): the broker builds for the best and each further
     one for the next, none where the map is known. The agent's other builds follow the same offers: the look or
-    embassy after the walk (`Needs.errands`), the watch at the share of thefts an agent inside foils (`foil_share`),
+    embassy after the walk (`Needs.errands`), the watch at the share of the stake an agent inside stops (`watch_share`: the thefts it foils),
     and the worth of one at hand by the hostile cities in reach of the city it stands in (`opportunity`), one agent a
     city, in place of an option held by the realm's first agents. The explorer need (`Needs.explorers`, the guard's)
     is met only by a unit that explores for good - an Explorer, or one that has kept the task since an earlier
@@ -1562,8 +1575,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     at_hand_new: dict[int, float] = {}           # continent → what the next agent built there is worth at hand
     kept_new: dict[Position, float] = {}         # city of ours → what the next agent out of it is kept for at hand
     if agent_explorers:
-        # H132: the watch at the share of the thefts an agent inside foils (the game's rule: `foil_share`, a
-        # Diplomat's for the one to be built). The option - what one at hand may do later - every agent carries
+        # H132: the watch at the share of the city's stake an agent inside stops (`watch_share`: the thefts it
+        # foils, the game's rule as measured - a Diplomat's for the one to be built). The option - what one at hand may do later - every agent carries
         # wherever it stands while another people is in the game, worth as much again in a city with rivals in its
         # reach (`opportunity`, one agent a city, so the next stands at the next-best place), and less for each
         # agent beyond those the realm has use for (`agent_share`, by age: the oldest hold the whole of it, so nothing
@@ -1600,7 +1613,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         if rivals_left and len(belief.world.cities) >= ESTABLISHED:
             at_hand_new = {cont: agent_option(w) * agent_brake(len(agents_on.get(cont, ())), cont_scale)
                            for cont, cont_scale in scale_of.items()}
-        watch_new = {p: v * FOIL_DIPLOMAT + _on(at_hand_new, belief, p) * (1.0 + at_hand[p]) for p, v in watch.items()}
+        watch_new = {p: v * FOIL_DIPLOMAT * WATCH_THEFT + _on(at_hand_new, belief, p) * (1.0 + at_hand[p]) for p, v in watch.items()}
         # ... and what the next agent out holds of the option as one in service on its city's continent (by age it
         # is the youngest there): a build under way is one of those there are, whatever became of its errand
         if rivals_left:
@@ -2433,7 +2446,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             for c in belief.world.cities:
                 kept_for = watch[c.position] + option_of.get(u.id, 0.0)
                 if agent_explorers:
-                    kept_for = watch[c.position] * foil_share(u.kind) \
+                    kept_for = watch[c.position] * watch_share(u.kind) \
                         + option_of.get(u.id, 0.0) * (1.0 + at_hand[c.position])
                 if kept_for > 0.0 and _reachable(belief, u, c.position):
                     offer(u, Task(TaskKind.WATCH, c.position, c.position),

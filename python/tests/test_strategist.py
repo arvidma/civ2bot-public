@@ -1704,7 +1704,7 @@ class AllocationTest(unittest.TestCase):
         hostile cities within its reach."""
         from civ2bot.bots.strategist.broker import _unit_candidates
         from civ2bot.bots.strategist.operations import (EMBASSY_ANY_WORTH, FOIL_DIPLOMAT, FOIL_SPY, cover_worths,
-                                                         foil_share, opportunity)
+                                                         WATCH_THEFT, foil_share, opportunity, watch_share)
         guard = unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)
         thebes = KnownCity("Thebes", Position(26, 20), 5, 3)
         w = self.strategy.weights
@@ -1732,6 +1732,19 @@ class AllocationTest(unittest.TestCase):
         self.assertGreater(opportunity(war, self.rome), opportunity(b, self.rome))
         self.assertEqual(opportunity(war, self.rome), 1.0)
         self.assertEqual((foil_share(T("Diplomat")), foil_share(T("Spy"))), (FOIL_DIPLOMAT, FOIL_SPY))
+        # measured on the game: a Diplomat inside foiled 15 of 90 thefts, a Spy 36 of 95 - and no sabotage or bought
+        # revolt of 60 each: the agent stops the theft's part of what the city stands to lose, no more
+        self.assertTrue(0.10 <= FOIL_DIPLOMAT <= 0.26 and 0.29 <= FOIL_SPY <= 0.48)       # the measurement's intervals
+        self.assertAlmostEqual(watch_share(T("Spy")), FOIL_SPY * WATCH_THEFT)
+        self.assertLess(watch_share(T("Diplomat")), FOIL_DIPLOMAT / 2)
+        held = unit(9, "Diplomat", 20, 20, UnitOrders.FORTIFIED)
+        watched = belief(world(units=[guard, held], cities=[self.rome], turn=60, known=[thebes], powers=[power(Treaty.WAR)]))
+        stand = allocate(watched, self.strategy, {}, agent_explorers=True,
+                         spied={self.rome.position: 1.0}).assignments[held.id]
+        from civ2bot.bots.strategist.operations import agent_option, watch_worth
+        self.assertEqual(stand.task.kind, TaskKind.WATCH)
+        self.assertAlmostEqual(stand.value, watch_worth(watched, self.rome, w, False, 1.0) * watch_share(T("Diplomat"))
+                               + agent_option(w) * (1.0 + opportunity(watched, self.rome)))
         # a democracy's units are not bribed: no cover is worth an agent
         lone = unit(2, "Legion", 24, 20)
         spy = SightedUnit(U("Diplomat"), Position(25, 20), 5, False, 60)
@@ -1799,10 +1812,10 @@ class AllocationTest(unittest.TestCase):
         walks to - is worth what it is worth however many agents the realm has; what limits it is that each is
         served once: an agent free and in reach takes it, and then nothing is built for it."""
         from civ2bot.bots.strategist.broker import _unit_candidates
-        from civ2bot.bots.strategist.operations import (AGENT_KEPT, EMBASSY_ANY_WORTH, FOIL_DIPLOMAT, agent_brake,
-                                                         agents_wanted, watch_worth)
+        from civ2bot.bots.strategist.operations import (AGENT_KEPT, EMBASSY_ANY_WORTH, agent_brake,
+                                                         agents_wanted, watch_share, watch_worth)
         w = self.strategy.weights
-        rome = replace(self.rome, size=16)
+        rome = replace(self.rome, size=36)        # (a great city: the thefts a Diplomat foils are a small part of the stake)
         thebes = KnownCity("Thebes", Position(26, 20), 5, 3)
         war = ForeignPower(5, People(5, "Egyptians", "Egyptian", ""), frozenset({Treaty.CONTACT, Treaty.WAR}), None)
         guard = unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)
@@ -1815,7 +1828,7 @@ class AllocationTest(unittest.TestCase):
         spied = {rome.position: 1.0}
         short = allocate(b, self.strategy, {}, agent_explorers=True, embassies={5: EMBASSY_ANY_WORTH}, spied=spied,
                          reserved=busy).needs
-        threat = watch_worth(b, rome, w, False, 1.0) * FOIL_DIPLOMAT
+        threat = watch_worth(b, rome, w, False, 1.0) * watch_share(T("Diplomat"))
         self.assertGreater(threat, AGENT_KEPT)
         self.assertAlmostEqual(short.watch[rome.position], threat)                # no option in it, none taken off it
         self.assertEqual(short.agents, 1)
@@ -1838,7 +1851,7 @@ class AllocationTest(unittest.TestCase):
         self.assertEqual((free.needs.agents, dict(free.needs.errands)), (0, {}))
         # ... and the one on the watch is not broken up for the realm's number
         on_watch = next(a for a in free.assignments.values() if a.task.kind is TaskKind.WATCH)
-        self.assertGreaterEqual(on_watch.value, watch_worth(b, rome, w, False, 1.0) * FOIL_DIPLOMAT)
+        self.assertGreaterEqual(on_watch.value, watch_worth(b, rome, w, False, 1.0) * watch_share(T("Diplomat")))
 
     def test_an_agent_at_hand_is_worth_its_option_by_the_agents_on_its_continent(self) -> None:
         """The user's ruling (2026-12-02): being at hand with no errand is a worth only with few or no agents on the
