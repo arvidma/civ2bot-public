@@ -5,8 +5,8 @@ republic or a democracy while it has food to spare - size three to eight in six 
 harbour take thirty. The guides call it the main growth engine of the middle game, and the price is the luxury
 rate: 40-60 % for a few turns, science and taxes halved meanwhile. The realm celebrates in bursts: the rate goes up
 when enough cities stand to grow, the game's own word on who celebrates (the WELOVEKING notices) says whether the
-rate is enough, and it comes down when the cities have reached the size an aqueduct or a sewer gates, or the
-burst has run its course. The pure part is here; the bot reads the game and sets the rate.
+rate is enough, and it comes down when the cities have reached the size they cannot pass without an Aqueduct or a
+Sewer System they lack, or the burst has run its course. The pure part is here; the bot reads the game and sets the rate.
 """
 from __future__ import annotations
 
@@ -50,14 +50,33 @@ class Rapture:
         return self.since is not None
 
 
-def grows(city: City, aqueduct_size: int, sewer_size: int) -> bool:
-    """Whether a celebration would grow the city: size three or more, and not at a size an aqueduct or a sewer
-    gates (the city has the aqueduct when it stands above that size)."""
-    return city.size >= civilopedia.RAPTURE_MIN_SIZE and city.size != aqueduct_size and city.size < sewer_size
+@dataclass(frozen=True)
+class Works:
+    """The works a city has that let it outgrow a size, as its window lists them."""
+    aqueduct: bool = False
+    sewer: bool = False
 
 
-def growers(cities: Iterable[City], aqueduct_size: int, sewer_size: int) -> list[City]:
-    return [c for c in cities if grows(c, aqueduct_size, sewer_size)]
+def gate(city: City, aqueduct_size: int, sewer_size: int, works: Works | None = None) -> int | None:
+    """The size the city cannot pass with the works it has: the aqueduct's without an Aqueduct, the sewer's without
+    a Sewer System, None with both. Where its works are not known they are read from its size: above the
+    aqueduct's size it has the Aqueduct, at it or below it is taken to lack it, and the Sewer System too."""
+    if works is None:
+        return aqueduct_size if city.size <= aqueduct_size else sewer_size
+    if not works.aqueduct:
+        return aqueduct_size
+    return None if works.sewer else sewer_size
+
+
+def grows(city: City, aqueduct_size: int, sewer_size: int, works: Works | None = None) -> bool:
+    """Whether a celebration would grow the city: size three or more, and below the size its works gate."""
+    limit = gate(city, aqueduct_size, sewer_size, works)
+    return city.size >= civilopedia.RAPTURE_MIN_SIZE and (limit is None or city.size < limit)
+
+
+def growers(cities: Iterable[City], aqueduct_size: int, sewer_size: int,
+            works: "Mapping[Position, Works] | None" = None) -> list[City]:
+    return [c for c in cities if grows(c, aqueduct_size, sewer_size, (works or {}).get(c.position))]
 
 
 def reaches(mood: CityMood, rate: int) -> bool:
@@ -67,17 +86,19 @@ def reaches(mood: CityMood, rate: int) -> bool:
 
 
 def burst_worth(growers: Iterable[City], aqueduct_size: int, sewer_size: int, realm_trade: float, w: Weights,
-                moods: "Mapping[Position, CityMood] | None" = None, rate: int = RAPTURE_LUXURY) -> float:
+                moods: "Mapping[Position, CityMood] | None" = None, rate: int = RAPTURE_LUXURY,
+                works: "Mapping[Position, Works] | None" = None) -> float:
     """What a burst is expected to bring against what it costs, in shield equivalents: the citizens the cities that
-    stand to grow would gain (each up to the size its aqueduct or sewer gates, a citizen a turn for the turns a
-    burst runs), each worth what a citizen of that city is (value.citizen_worth) - counted where the rate reaches
+    stand to grow would gain (each up to the size its works gate (`gate`), a citizen a turn for the turns a burst
+    runs; a city nothing gates is worth as one gated where the burst leaves it), each worth what a citizen of that city is (value.citizen_worth) - counted where the rate reaches
     the city (`reaches`, by its mood as last read; CELEBRATE_ODDS of the cities whose mood is not known) - against
     the luxury rate's share of the realm's trade for those turns. b207 ran 40 % luxuries a third of the time from
     turn 160 for three cities of sixteen that stood to grow; the campaign's realms ran 40 % and more a third of
     their turns for cities of four trade that the rate gave no face at all."""
     gained = 0.0
     for c in growers:
-        cap = aqueduct_size if c.size < aqueduct_size else sewer_size
+        limit = gate(c, aqueduct_size, sewer_size, (works or {}).get(c.position))
+        cap = limit if limit is not None else c.size + RAPTURE_TURNS - RAPTURE_LOOK
         mood = (moods or {}).get(c.position)
         odds = (1.0 if reaches(mood, rate) else 0.0) if mood is not None else CELEBRATE_ODDS
         grown = min(cap - c.size, RAPTURE_TURNS - RAPTURE_LOOK)
