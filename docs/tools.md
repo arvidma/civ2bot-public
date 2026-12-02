@@ -137,15 +137,18 @@ tools/quick.py maggie.sav       # another save file from the game directory
 tools/quick.py --menu           # stay in the main menu
 tools/quick.py --no-build
 tools/quick.py --debug          # CIV2BOT_DEBUG=1: raw memory, POST/SEND and the Cheat menu (building fixtures, debugging)
+tools/quick.py --screen 1024x768   # the game's screen at another size than the image's 1280x960
 ```
 
 Container `civ2-dev`: bot port **4940**, noVNC <http://localhost:6070/vnc.html>, VNC 5890.
-Does not collide with the match suite's or the compose file's ports.
+Does not collide with the match suite's or the compose file's ports. `--screen WxH` starts the container anew when
+the one running has another screen size ([`SCREEN_GEOMETRY`](reference/compose.md#the-game-instances-environment));
+without it the container's own size is kept.
 
 ## `tools/api_test.py`
 
 ```sh
-tools/api_test.py [--build] [--keep] [-k TEXT] [-j N] [--coverage]
+tools/api_test.py [--build] [--keep] [-k TEXT] [-j N] [--coverage] [--screen WxH]
 ```
 
 Starts a single-player instance with `tools/fixtures/senior.sav` (the Spanish, turn 112) and runs the checks in order: the player's
@@ -161,7 +164,9 @@ is in progress. `--keep` leaves the instance running.
 
 `-j N` runs N instances side by side (`civ2-t1-0`, `civ2-t2-0` ..., noVNC :6110, :6130 ...); `-j 3` is as fast as
 the suite gets (~2 min against ~6), and each instance is a whole game under Wine. `--coverage` records what the run
-exercised in `arena/coverage/api-test/` (below).
+exercised in `arena/coverage/api-test/` (below). `--screen WxH` runs the instances at another screen size than the
+image's 1280x960 (an instance left running at another size is started anew); the checks pass from 512x384 to
+1920x1440 ([the window layout by screen size](reference/game-internals.md#winecontainer)).
 
 ## `tools/coverage.py`
 

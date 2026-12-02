@@ -93,7 +93,7 @@ referee reaches its bot server, and it is started with a token no bot holds.
 | `CIV2BOT_CFG_<KEY>` | overrides a key of [the configuration file](#the-game-instances-configuration-file) for this instance, e.g. `CIV2BOT_CFG_CPUFIX=off` |
 | `CIV2_KEEP_DAT=1` | `civ2ctl` keeps the game directory's `CIV2.DAT` (the game's options and latest menu choices) at start instead of writing the project's preferences (`civ2dat`) |
 | `CIV2_COPY_EXCLUDE` | patterns not copied to the working directory, case-insensitive (`VIDEO *.AVI`: the container cannot play the movies, and the game hangs in front of them); an empty string copies everything |
-| `SCREEN_GEOMETRY` | the virtual screen's size and colour depth (`1280x960x24`). The Wine desktop gets its size from it when the image is built: change it in the Dockerfile and rebuild |
+| `SCREEN_GEOMETRY` | the virtual screen's size and colour depth (`1280x960x24`, the image's). The entrypoint gives Xvfb's screen and the Wine desktop (`HKCU\Software\Wine\Explorer\Desktops`) that size as the container starts, so another size needs no rebuild (`tools/quick.py --screen`, `tools/api_test.py --screen`, `Match(screen=...)`) |
 
 ## The game instance's configuration file
 

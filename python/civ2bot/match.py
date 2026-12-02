@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import cast
 
 from .client import Civ2Client
-from .dev.host import ENGINE, check_game_dir, volume
+from .dev.host import ENGINE, check_game_dir, container_screen, screen_env, volume
 from .dev.ui import GameUI
 from .lobby import GameSetup
 from .player import Player
@@ -37,10 +37,11 @@ def _run(*cmd: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 class Instance:
     """A game instance in a container."""
 
-    def __init__(self, index: int, slot: int = 0):
+    def __init__(self, index: int, slot: int = 0, screen: str | None = None):
         """`slot` > 0 gives separate names and ports (civ2-t<slot>-<N>, +20 per slot) so that e.g. the test suite can
-        run while a match is in progress."""
+        run while a match is in progress. `screen` (WIDTHxHEIGHT): the game's screen, None = the image's (1280x960)."""
         self.index = index
+        self.screen = screen
         self.name = f"civ2-m{index}" if slot == 0 else f"civ2-t{slot}-{index}"
         self.shift = 20 * slot
         self.port = BOT_PORT + self.shift + index
@@ -50,12 +51,17 @@ class Instance:
     def running(self) -> bool:
         return _run(ENGINE, "inspect", "-f", "{{.State.Running}}", self.name, check=False).stdout.strip() == "true"
 
+    def reusable(self) -> bool:
+        """Running, with the screen asked for: a container with another screen is started anew."""
+        return self.running() and (self.screen is None or container_screen(self.name) == self.screen)
+
     def start(self, game_dir: Path, overlay: Path, view: bool = True) -> None:
-        if self.running():
+        if self.reusable():
             return
         _run(ENGINE, "rm", "-f", self.name, check=False)
         _run(ENGINE, "run", "-d", "--name", self.name, "--hostname", self.name, "--network", NETWORK,
              "-e", f"CIV2_VIEW={int(view)}",             # the viewer stack (VNC/noVNC) costs ~35 MB per instance
+             *screen_env(self.screen),
              "-p", f"127.0.0.1:{self.port}:4950", "-p", f"127.0.0.1:{NOVNC_PORT + self.shift + self.index}:6080",
              "-p", f"127.0.0.1:{VNC_PORT + self.shift + self.index}:5900",
              *volume(game_dir, "/opt/civ2-src", read_only=True), *volume(overlay, "/opt/civ2-overlay", read_only=True),
@@ -101,12 +107,14 @@ class Instance:
 
 
 class Match:
-    def __init__(self, players: int = 2, game_dir: Path | None = None, overlay: Path | None = None, slot: int = 0):
+    def __init__(self, players: int = 2, game_dir: Path | None = None, overlay: Path | None = None, slot: int = 0,
+                 screen: str | None = None):
+        """`screen` (WIDTHxHEIGHT): every instance's screen, None = the image's (1280x960)."""
         if not 1 <= players <= 7:
             raise ValueError("1–7 players")
         self.slot = slot
         self.game_name = "civ2match" if slot == 0 else f"civ2match{slot}"   # several matches can share the network: join by name
-        self.instances = [Instance(i, slot) for i in range(players)]
+        self.instances = [Instance(i, slot, screen) for i in range(players)]
         self.game_dir = game_dir or ROOT / "resources/civ2mpg"
         self.overlay = overlay or ROOT / "native/out"
         self.saves = ROOT / "saves"
@@ -141,7 +149,7 @@ class Match:
         _run(ENGINE, "network", "create", NETWORK, check=False)
         if fresh:
             self.stop(remove_network=False)
-        reuse = [inst.running() for inst in self.instances]
+        reuse = [inst.reusable() for inst in self.instances]
         for inst in self.instances:
             inst.start(self.game_dir, self.overlay, view)
         with ThreadPoolExecutor(len(self.instances)) as pool:

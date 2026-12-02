@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Regression test of the bot API against a single-player instance (senior.sav: the Spanish, turn 112) and the fixtures.
 
-  tools/api_test.py [--build] [--keep] [-k TEXT] [-j N] [--coverage]   ~6 min; --keep leaves the instances running (noVNC :6110)
+  tools/api_test.py [--build] [--keep] [-k TEXT] [-j N] [--coverage] [--screen WxH]
+                                  ~6 min; --keep leaves the instances running (noVNC :6110)
 
 -j N runs the checks in N game instances side by side (slots 1..N, noVNC :6110, :6130, ...): the checks that build
 on each other in the first, the ones with their own fixture shared among all of them, longest first. Each instance
 is a whole game under Wine - mind the Podman machine's CPUs and memory.
 
 Every check goes through the Player API, i.e. the same path a bot uses. --coverage records what the run exercised
-in arena/coverage/api-test/ (tools/coverage.py).
+in arena/coverage/api-test/ (tools/coverage.py). --screen 1024x768 runs the games at another screen size than the
+image's (1280x960); an instance left running with another size is started anew.
 """
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ if "--coverage" in sys.argv:                     # before the library is importe
 
 from civ2bot import Civ2Error, Player          # noqa: E402
 from civ2bot.plans import NotActivated, NotBeside, PlanRejected          # noqa: E402
-from civ2bot.dev.host import ENGINE, build_dll_command   # noqa: E402
+from civ2bot.dev.host import ENGINE, build_dll_command, screen_size   # noqa: E402
 from civ2bot.match import Match          # noqa: E402
 from civ2bot.diplomacy import Attitude          # noqa: E402
 from civ2bot.world import Good, Government, Position, Terrain, Treaty, UnitOrders          # noqa: E402
@@ -354,7 +356,9 @@ def t_census(p):
 
     assert p.client.version() >= ROLES_VERSION, p.client.version()
     c, roles = taken(Awaiting.END_OF_TURN)
-    assert roles == [WindowRole.MAP, WindowRole.STATUS, WindowRole.WORLD], roles
+    # the list is in z-order, and a click on the World window brings it forward (center_on uses it where the map
+    # shows too little, as on a smaller screen): the same three windows, whatever their order
+    assert sorted(roles, key=lambda r: r.value) == [WindowRole.MAP, WindowRole.STATUS, WindowRole.WORLD], roles
     assert all(w.evidence is Evidence.GRAPHICS for w in c.windows if w.role in (WindowRole.MAP, WindowRole.STATUS,
                                                                               WindowRole.WORLD)), c.windows
     seen = [c.describe()]
@@ -391,7 +395,7 @@ def t_census(p):
     p.answer(button="Cancel")
     time.sleep(0.5)
     c, roles = taken(Awaiting.END_OF_TURN)
-    assert roles == [WindowRole.MAP, WindowRole.STATUS, WindowRole.WORLD], roles
+    assert sorted(roles, key=lambda r: r.value) == [WindowRole.MAP, WindowRole.STATUS, WindowRole.WORLD], roles
     return " | ".join(seen)
 
 
@@ -1017,6 +1021,7 @@ def t_no_moves_left(m):
 
 @check("the map view: any tile brought into view (the World window, clicks towards it), the world's edges too; zoom")
 def t_center_on(p):
+    from civ2bot.player import _click_point
     settle(p)
     w, h = p.view.map_size()
     took = []
@@ -1024,7 +1029,9 @@ def t_center_on(p):
         start = time.time()
         p.center_on(x, y)
         took.append(time.time() - start)
-        assert p.client.map_xy(x, y)["visible"], (x, y)
+        # an edge row comes in only as far as the map scrolls, and how much of a bottom row that shows depends on the
+        # view's height (800x600: row h-2 at 64 px stays half below the window): a click lands on what is shown of it
+        assert _click_point(p.client.map_xy(x, y)) is not None, (x, y, p.client.map_xy(x, y))
     # far away in one click on the World window, none on the map (h34g: 94 cities, a third of the time on the view)
     panel = p.world_panel()
     assert panel.tile_px > 0 and panel.point(w // 2, h // 2, w, not p.view.game().flat_world), panel
@@ -1042,7 +1049,6 @@ def t_center_on(p):
     assert p.zoom_to(start - 24, *far) == 3 and p.client.map_xy(*far)["w"] == start - 24
     assert p.zoom_to(start, *far) == -3
     # zoomed out the view scrolls less far towards the edges (b013: the bottom rows out of reach): center_on zooms in
-    from civ2bot.player import _click_point
     normal, zooms = p.client.map_xy(w // 2, h - 2)["w"], 0
     while zooms < 4 and p.can("Zoom Out"):
         p.do("Zoom Out")
@@ -1108,6 +1114,7 @@ def t_terrain_change(m):
     at_work = p.world.survey(with_map=False).unit(worker.id)
     assert at_work.orders is not UnitOrders.NONE, at_work
     from civ2bot.turn import Attention
+    from civ2bot.plans import StaleSnapshot
     last = p.world.clock().turn + turns + 2
     while p.world.clock().turn <= last and p.world.survey().map.get(worker.position).terrain is not into:
         a = p.turn.wait(timeout=30)                                    # the turns go by as a player lets them
@@ -1118,7 +1125,10 @@ def t_terrain_change(m):
         elif a is Attention.WINDOW:
             p.turn.close_window()
         elif a is Attention.UNIT:
-            p.units.commit(p.units.plan().order(UnitAction.SKIP_TURN))
+            try:
+                p.units.commit(p.units.plan().order(UnitAction.SKIP_TURN))
+            except StaleSnapshot:                                      # the unit's turn went on meanwhile: look again
+                pass                                                   # (1600x1200: 3 runs in 6)
         elif a is Attention.END_OF_TURN:
             try:
                 p.turn.end_turn()
@@ -2477,6 +2487,7 @@ def t_settings(m):
 @check("scenarios: the briefing, the powers it offers, and playing one of them (ROME.SCN)")
 def t_scenario(m):
     from civ2bot.lobby import Difficulty, GameSetup, Gender
+    from civ2bot.words import Line
     from civ2bot.plans import PlanRejected
     m.start(save="senior.sav")                                           # reuses a running instance; sets up the UI handle
     m.host.ui.restart()                                                  # a fresh game process stands at the main menu
@@ -2507,7 +2518,9 @@ def t_scenario(m):
     seen: list[str] = []
     end = time.time() + 30
     while time.time() < end:                 # the powers before ours move first, and the title names what the map
-        playing = p.window("map").title      # shows of them (a city of theirs); ours once our turn is up
+        shown = p.window("map")              # shows of them (a city of theirs); ours once our turn is up. The title
+        # is drawn text, and a city's label can stand above it (1024x768: Syracuse at the view's top edge)
+        playing = next((t["text"] for t in shown.texts if t["text"].endswith(" " + Line.MAP)), shown.title)
         if playing not in seen:
             seen.append(playing)
         if "Carthaginian" in playing:
@@ -2770,6 +2783,8 @@ def main() -> int:
     ap.add_argument("-k", metavar="TEXT", default="", help="run only the checks whose function name contains TEXT")
     ap.add_argument("-j", metavar="N", type=int, default=1, help="game instances side by side (default 1)")
     ap.add_argument("--coverage", action="store_true", help="record what the run exercised (tools/coverage.py)")
+    ap.add_argument("--screen", type=screen_size, metavar="WxH",
+                    help="the game's screen size, e.g. 1024x768 (default: the image's, 1280x960)")
     args = ap.parse_args()
     if not 1 <= args.j <= 6:
         ap.error("-j must be 1-6")
@@ -2787,7 +2802,8 @@ def main() -> int:
         if args.k in t.__name__:
             own.put(t)
             selected.append(t)
-    matches = [Match(players=1, slot=1 + n) for n in range(args.j)]   # own names/ports: no clash with a match in progress
+    matches = [Match(players=1, slot=1 + n, screen=args.screen)   # own names/ports: no clash with a match in progress
+               for n in range(args.j)]
 
     def work(m: Match, chain: list) -> None:
         if chain:

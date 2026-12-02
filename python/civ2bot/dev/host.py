@@ -8,7 +8,9 @@ containers). Elsewhere the option is left out: it is not needed there, and a Pod
 from __future__ import annotations
 
 import os
+import re
 import struct
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +36,34 @@ def volume(src: str | os.PathLike[str], dst: str, read_only: bool = False, relab
 def compose_env(relabel: bool | None = None) -> dict[str, str]:
     """Environment for docker/compose.yaml: CIV2_MOUNT_OPTS is appended to every bind mount's options."""
     return {"CIV2_MOUNT_OPTS": ",z" if (selinux_enforcing() if relabel is None else relabel) else ""}
+
+
+#: the game's screen in the image (SCREEN_GEOMETRY in docker/civ2-base/Dockerfile): what a container gets unless asked
+SCREEN = "1280x960"
+_SCREEN_SHAPE = re.compile(r"^([1-9]\d{2,3})x([1-9]\d{2,3})$")
+
+
+def screen_size(text: str) -> str:
+    """A screen size given as WIDTHxHEIGHT ("1024x768"), checked; for argparse's `type`."""
+    if not _SCREEN_SHAPE.match(text):
+        raise ValueError(f"not a screen size WIDTHxHEIGHT: {text!r}")
+    return text
+
+
+def screen_env(screen: str | None) -> list[str]:
+    """`-e` arguments that give a game container its screen: the Xvfb screen and the Wine desktop (the entrypoint
+    sets both from SCREEN_GEOMETRY). None: the image's own, no argument."""
+    return [] if screen is None else ["-e", f"SCREEN_GEOMETRY={screen_size(screen)}x24"]
+
+
+def container_screen(name: str) -> str | None:
+    """The screen a game container was started with (WIDTHxHEIGHT), None when it is not there."""
+    r = subprocess.run([ENGINE, "inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", name],
+                       capture_output=True, text=True)
+    if r.returncode:
+        return None
+    found = [line.split("=", 1)[1] for line in r.stdout.splitlines() if line.startswith("SCREEN_GEOMETRY=")]
+    return found[-1].rsplit("x", 1)[0] if found else SCREEN
 
 
 def build_dll_command() -> list[str]:

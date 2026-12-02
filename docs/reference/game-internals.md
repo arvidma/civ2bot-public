@@ -1055,6 +1055,19 @@ and both stay open, which is what writing a bot wants.
 - The Wine prefix has a virtual desktop the size of the screen (`HKCU\Software\Wine\Explorer`). Without it the window
   manager maximises the main window, and does not always do so in time: the window then stays 608×453, and the
   classification of the map and status windows by size and position (`Player.windows()`) fails.
+- The screen's size (`SCREEN_GEOMETRY`) sets the window layout: the main window fills the Wine desktop, the World and
+  status panels stand at its right edge (262 px wide from 1024 px across, 182 below; World 138-147 px high, status
+  below it to the bottom) and the map takes the rest (0, 45 to the panels). At 640x480 the map is 458x435, at 1280x960
+  1018x915. Dialogs, advisors' reports, the city window and the spaceship picture keep their own sizes whatever the
+  screen. The bot API's checks (`tools/api_test.py --screen`) pass from 512x384 (below the game's documented minimum
+  of 640x480) to 1920x1440, and at other shapes (1920x1080, 956x1076, 956x536). At 320x240 the menu bar wraps to two
+  lines, the status panel is 42 px high and cut off, and the map's view (116x139) has no tile a whole tile clear of
+  its edges at any zoom the API uses, so no map click is made (`_clickable`).
+- The window list's z-order follows the clicks: a click on the World window brings it above the map and the status
+  panel. On a smaller screen the map shows less and `center_on` goes through the World window more often.
+- The map scrolls no further than the world's edge, so how much of a bottom row can be shown depends on the view's
+  height. At 800x600 (view 517 px high, tiles 64 px wide) row h-2 of senior.sav stays half below the window until
+  the map is zoomed in, while at 1280x960 it is shown whole.
 - The Liberation fonts and Wine's font substitution (Times New Roman/Arial/Courier New) are needed; without them the
   dialog text is clipped.
 - The game folder has permissions 700: the container starts as root, copies the game and switches to the user `civ`.
