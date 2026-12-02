@@ -1649,15 +1649,26 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 + explore_worth(_opened(p), veiled, w, moves, agent)
         return scout_worths[p, moves, agent]
 
+    flight: dict[Position, bool] = {}
+
+    def _flees(p: Position) -> bool:
+        """Whether an agent would flee from the tile (tactics.FLEE_THREAT: it cannot defend itself) - asked of the
+        few tiles chosen, not of a whole frontier."""
+        if p not in flight:
+            from .tactics import FLEE_THREAT
+            flight[p] = belief.threat(p, horizon=1) >= FLEE_THREAT
+        return flight[p]
+
     def _scout_spots(u: Unit, frontier: Sequence[Position], moves: int, agent: bool) -> list[Position]:
         """The frontier tiles a unit that explores for good is offered: the best few by what they open after the
-        walk, apart (EXPLORER_APART, the allocator's own room between two explorers)."""
+        walk, apart (EXPLORER_APART, the allocator's own room between two explorers); an agent none it would flee
+        from."""
         if (veiled := hidden) is None:
             return []
         spots: list[Position] = []
         for p in sorted(frontier, key=lambda p: (-_scout_worth(p, veiled, moves, agent)
                                                  * w.discount ** _eta(belief, u, p), p)):
-            if all(belief.distance(p, q) >= EXPLORER_APART for q in spots):
+            if all(belief.distance(p, q) >= EXPLORER_APART for q in spots) and not (agent and _flees(p)):
                 spots.append(p)
                 if len(spots) == SCOUT_SPOTS:
                     break
@@ -2254,9 +2265,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             # hold (`explore_worth`), so an errand worth more comes first and one worth less waits for the walk.
             # Never to a tile it would flee from (tactics.FLEE_THREAT: it cannot defend itself).
             if hidden is not None and stats is not None:
-                from .tactics import FLEE_THREAT
-                frontier = [p for p in _frontier(u) if belief.threat(p, horizon=1) < FLEE_THREAT]
-                for target in _scout_spots(u, frontier, stats.moves, True):
+                for target in _scout_spots(u, _frontier(u), stats.moves, True):
                     offer(u, Task(TaskKind.EXPLORE, target),
                           _scout_worth(target, hidden, stats.moves, True) * w.discount ** _eta(belief, u, target))
         if role is Role.DIPLOMAT and espionage:
@@ -2864,18 +2873,16 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                        and a.unit_id in by_id and belief.role(by_id[a.unit_id]) in (Role.EXPLORER, Role.DIPLOMAT)]
         apart = 2 * campaign_mod.SEARCH_SIGHT + 1
         if kinds and explore:
-            from .tactics import FLEE_THREAT
             moves = max(st.moves for st in kinds)
             least = DISBAND_SHARE * min(st.cost for st in kinds) * w.shields
             for mainland in sorted(belief.my_continents):
                 rim = [p for p in belief.frontier(mainland) if p not in blocked
-                        and belief.threat(p, horizon=1) < FLEE_THREAT
-                        and all(belief.distance(p, q) >= apart for q in explored_at)]
+                       and all(belief.distance(p, q) >= apart for q in explored_at)]
                 open_spots: list[Position] = []
                 for p in sorted(rim, key=lambda p: (-_scout_worth(p, veiled, moves, True), p)):
                     if _scout_worth(p, veiled, moves, True) <= least or len(open_spots) == SCOUT_SPOTS * 2:
                         break
-                    if all(belief.distance(p, q) >= apart for q in open_spots):
+                    if all(belief.distance(p, q) >= apart for q in open_spots) and not _flees(p):
                         open_spots.append(p)
                 for c in belief.world.cities:
                     if belief.continent(c.position) != mainland or not open_spots:
