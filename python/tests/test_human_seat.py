@@ -6,12 +6,14 @@ referee's reckoning of who is awaited and whose move a turn waits on.
 from __future__ import annotations
 
 import tempfile
+import re
 import unittest
 from pathlib import Path
 from typing import Any
 
 from civ2bot import referee
-from civ2bot.dev.arena import (GAME_PORT, Arena, ArenaError, Human, MatchSettings, compose_spec, seats)
+from civ2bot.dev.arena import (GAME_PORT, Arena, ArenaError, Human, MatchSettings, compose_spec, seats,
+                               seats_for_people)
 
 MANIFEST = '[bot]\nname = "{name}"\nversion = "1.0"\nentry = "bot:Bot"\napi = "2"\n'
 
@@ -65,16 +67,25 @@ class HumanSeatTest(unittest.TestCase):
             self.assertEqual(spec["services"]["referee"]["networks"], plain["services"]["referee"]["networks"])
             self.assertEqual(set(spec["networks"]), set(plain["networks"]))
 
-    def test_another_address_is_published_only_when_asked_for(self) -> None:
-        spec = self.spec(1, MatchSettings(human=Human.NATIVE, human_bind="192.168.1.20"))
-        self.assertIn(f"192.168.1.20:{GAME_PORT}:{GAME_PORT}", spec["services"]["game1"]["ports"])
-        self.assertTrue(MatchSettings(human=Human.NATIVE, human_bind="0.0.0.0").open_beyond_this_machine)
-        self.assertFalse(MatchSettings(human=Human.NATIVE).open_beyond_this_machine)
-        self.assertFalse(MatchSettings(human=Human.NATIVE, human_bind="127.0.0.2").open_beyond_this_machine)
-        self.assertFalse(MatchSettings(human=Human.BROWSER, human_bind="0.0.0.0").open_beyond_this_machine)
-        for bad in ("localhost", "::1", "4993", ""):
-            with self.assertRaisesRegex(ArenaError, "IPv4 address"):
-                MatchSettings(human=Human.NATIVE, human_bind=bad)
+    def test_a_match_says_whether_a_person_plays_in_it(self) -> None:
+        # what supervise reads before it would start a match again from a save: never one a person plays in
+        self.assertEqual(seats_for_people(self.spec(2, MatchSettings())), 0)
+        self.assertEqual(seats_for_people(self.spec(2, MatchSettings(human=Human.NATIVE))), 1)
+        self.assertEqual(seats_for_people(self.spec(2, MatchSettings(human=Human.BROWSER))), 1)
+        self.assertEqual(seats_for_people({}), 0)
+        self.assertEqual(seats_for_people({"services": {"referee": {"command": ["--humans"]}}}), 0)
+
+    def test_a_person_s_seat_is_no_seat_of_the_supervisor_s(self) -> None:
+        # supervise's seats are the services game<N> with their bot<N>: the person's game is neither, in either way
+        for how in (Human.NATIVE, Human.BROWSER):
+            services = self.spec(2, MatchSettings(human=how))["services"]
+            self.assertEqual(sorted(s for s in services if re.fullmatch(r"game\d", s)), ["game1", "game2"])
+            self.assertEqual(sorted(s for s in services if re.fullmatch(r"bot\d", s)), ["bot1", "bot2"])
+
+    def test_the_game_port_is_on_the_loopback_address_and_nothing_moves_it(self) -> None:
+        ports = self.spec(2, MatchSettings(human=Human.NATIVE))["services"]["game1"]["ports"]
+        self.assertEqual([p for p in ports if p.endswith(f":{GAME_PORT}")], [f"127.0.0.1:{GAME_PORT}:{GAME_PORT}"])
+        self.assertFalse(hasattr(MatchSettings(), "human_bind"))
 
     def test_one_bot_and_a_person_are_a_network_game(self) -> None:
         native = self.spec(1, MatchSettings(human=Human.NATIVE))

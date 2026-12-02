@@ -26,7 +26,7 @@
          --save-every N  --save FILE  --judged  --engine podman|docker  -d  --allow-changed  --port-base PORT
          --no-scoreboard   (no scoreboard tile in the spectators' grid)
          --seat-library SEAT=DIR   (that seat's bot on a copy of civ2bot of its own: an older bot on its era's library)
-         --human | --human-browser  --human-bind ADDRESS  --human-wait SECONDS   (a seat for a person, beside the bots')
+         --human | --human-browser  --human-wait SECONDS   (a seat for a person, beside the bots')
 
   e.g. seven civilizations on a young, wet world of 32x32 squares with large continents and no spaceships:
          start --civs 7 --map-size 32x32 --age young --climate wet --land-form continents --land-mass large \
@@ -67,7 +67,7 @@ sys.path.insert(0, str(ROOT / "python"))
 
 from civ2bot.dev.arena import (DEFAULT_PORT_BASE, GAME_PORT, HUMAN_WAIT, LIBRARY_IN_IMAGE, LOCALHOST,   # noqa: E402
                                MAX_SEATS, Arena, ArenaError, Human, MatchSettings, choose_arena, compose_spec,
-                               prepare_data, seats, token_names)
+                               prepare_data, seats, seats_for_people, token_names)
 from civ2bot.dev.host import check_game_dir, compose_env, volume   # noqa: E402  (our code, stdlib only)
 from civ2bot.dev.arena import HEARTBEAT_QUIET, OWN_MOVES_FILE, STATUS_TOKEN, Cure, Look, SeatView, SupervisorTopic, Watch, free_port   # noqa: E402
 from civ2bot.dev import logserver, logstore   # noqa: E402
@@ -476,7 +476,13 @@ def supervise(engine: str, arena: Arena, every: float, hung: float,
     whose heartbeat stands still is started again; a seat whose game finds no game to join is started anew on the
     referee's word. Seat 1, the host, is only reported - its loss ends the match - unless `resume_host` (compose
     command and environment) is given: then the match is started again from the referee's latest save (`resume`),
-    as it is when a turn stands twice the referee's limit. Runs until the match is gone or over (the referee has left)."""
+    as it is when a turn stands twice the referee's limit. Runs until the match is gone or over (the referee has left).
+
+    A person's seat (`start --human`, `--human-browser`) is none of its seats: it has no bot, and its game is the
+    person's own, never looked at, revived or restarted here. The bots of such a match are watched and cured as in any
+    match; the match itself is never started again from a save on its own, `resume_host` or not - that takes the
+    host's game down and the person out of theirs - so what would resume it is reported, and left to the person
+    (`tools/arena.py resume`, and they join again)."""
     folder = arena.supervisor_data()
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o777)
@@ -484,14 +490,21 @@ def supervise(engine: str, arena: Arena, every: float, hung: float,
     print(f"supervising; its log: tools/logs.py follow --match {logstore.match_name(arena.name)!r} --source supervisor",
           flush=True)
     try:
-        return _supervise(engine, arena, every, hung, resume_host)
+        people = seats_for_people(json.loads(arena.compose_file.read_text()))
+    except (OSError, ValueError):
+        people = 0
+    if people:
+        _log.important(SupervisorTopic.MATCH, "a person plays in this match: its bots are watched as ever, and the "
+                       "match is not started again from a save on its own", people=people)
+    try:
+        return _supervise(engine, arena, every, hung, None if people else resume_host, people=people)
     except Exception:
         _log.exception(SupervisorTopic.MATCH, "the supervisor failed")
         raise
 
 
 def _supervise(engine: str, arena: Arena, every: float, hung: float,
-               resume_host: tuple[list[str], dict[str, str]] | None) -> int:
+               resume_host: tuple[list[str], dict[str, str]] | None, people: int = 0) -> int:
     # the own-move clocks survive the supervisor's restart (every deploy makes one): Watch.with_own_moves
     clocks = arena.supervisor_data() / OWN_MOVES_FILE
     try:
@@ -538,7 +551,8 @@ def _supervise(engine: str, arena: Arena, every: float, hung: float,
             if v.cure is Cure.RESUME or (v.cure is Cure.REVIVE and v.seat == 1):
                 if resume_host is None:
                     _log.warning(SupervisorTopic.HOST, f"seat 1 (the host) {v.rule}: {v.detail} - start again from the "
-                                 "last save", seat=1, rule=v.rule, detail=v.detail, cure=v.cure)
+                                 "last save" + (" (tools/arena.py resume; the person joins again)" if people else ""),
+                                 seat=1, rule=v.rule, detail=v.detail, cure=v.cure)
                     continue
                 evidence = _keep_evidence(engine, arena, 1)
                 _log.important(SupervisorTopic.RESUME, f"{'seat 1 (the host) ' if v.seat == 1 and v.cure is not Cure.RESUME else ''}"
@@ -696,10 +710,6 @@ def main() -> int:
     s.add_argument("--human-browser", dest="human", action="store_const", const=Human.BROWSER,
                    help="the seat for you is a game instance of the match with no bot, played in the browser at its "
                         "noVNC; no port of the game's is published")
-    s.add_argument("--human-bind", default=LOCALHOST, metavar="ADDRESS",
-                   help=f"with --human: the address of this machine the game port is published on (default {LOCALHOST}: "
-                        "only programs on this machine reach it). Another address - this machine's on your network, "
-                        "0.0.0.0 for all - lets another computer join; the game asks no password of who does")
     s.add_argument("--human-wait", type=float, default=HUMAN_WAIT, metavar="SECONDS",
                    help=f"with --human or --human-browser: how long the referee waits for you in the lobby (default {HUMAN_WAIT:.0f}); after "
                         "that the game starts without you, and joining it later takes over a civilization of the AI's")
@@ -880,8 +890,7 @@ def main() -> int:
                                  temperature=args.temperature, age=args.age, rules=args.rules,
                                  starting_year=args.starting_year, save_every=args.save_every,
                                  save=save.name if save else None, judged=args.judged, people=args.people,
-                                 human=args.human, human_bind=args.human_bind,
-                                 human_wait=args.human_wait)
+                                 human=args.human, human_wait=args.human_wait)
         spec = compose_spec(match, settings, compose_env()["CIV2_MOUNT_OPTS"], scoreboard=args.scoreboard)
     except ArenaError as e:
         print(f"error: {e}", file=sys.stderr)
@@ -897,12 +906,11 @@ def main() -> int:
         print(f"error: ports {taken} are in use: give another --port-base (the match needs "
               f"{arena.grid_vnc_port}, {arena.grid_port}-{arena.novnc_port(instances)})", file=sys.stderr)
         return 2
-    if settings.human is Human.NATIVE and not free_port(GAME_PORT, settings.human_bind):
+    if settings.human is Human.NATIVE and not free_port(GAME_PORT):
         # the game dials this port and no other, so it cannot be moved: one match with a seat for a person's own game
-        # at a time on an address
-        print(f"error: {settings.human_bind}:{GAME_PORT} cannot be published - the game's own port is in use there "
-              "(another match with --human, or a Civilization II hosting a game on this machine), or the address is "
-              "not this machine's", file=sys.stderr)
+        # at a time on a machine
+        print(f"error: {LOCALHOST}:{GAME_PORT} cannot be published - the game's own port is in use (another match "
+              "with --human, or a Civilization II hosting a game on this machine)", file=sys.stderr)
         return 2
     check_game_dir(ROOT / "resources/civ2mpg")
     if not (ROOT / "native/out/wsock32.dll").exists():
@@ -927,14 +935,10 @@ def main() -> int:
               + (f"  library: {seat.library}" if seat.library else ""))
     print(f"watch: http://localhost:{arena.grid_port}/ (all seats)" + (f"  match: {arena.name}" if arena.name else ""))
     if settings.human is Human.NATIVE:
-        where = "127.0.0.1" if settings.human_bind in (LOCALHOST, "0.0.0.0") else settings.human_bind
         print(f"your seat: when the referee says it is waiting for you (about a minute from now), in your own "
               f"Civilization II MGE choose Multiplayer Game, Internet Game, Join a Multiplayer Game, give a net name, "
-              f"and the address {where}. It waits {settings.human_wait:.0f} s "
+              f"and the address {LOCALHOST}. It waits {settings.human_wait:.0f} s "
               "(docs/guides/play-against-the-bots.md)")
-        if settings.open_beyond_this_machine:
-            print(f"NOTE: the game port is published on {settings.human_bind}:{GAME_PORT}: whoever reaches that address "
-                  "can join the game - it asks no password", file=sys.stderr)
     elif settings.human is Human.BROWSER:
         print(f"your seat: http://localhost:{arena.novnc_port(instances)}/vnc.html - when the referee says it is "
               "waiting for you (about a minute from now), choose Multiplayer Game, Network Game, TCP/IP, Join a "

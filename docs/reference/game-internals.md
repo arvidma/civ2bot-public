@@ -897,9 +897,14 @@ What the measures say about a civilization:
 
 - `civ2.exe` does not use DirectPlay: all networking goes via MicroProse's own **`XDaemon.dll`** on top of Winsock.
   The exe file contains 169 message names (`NM_*`).
-- **XDaemon cannot handle socket buffers above `0x2000`.** Wine forces the buffer up to at least 64 KB regardless of `sysctl`,
-  and the handshake then gets stuck at "waiting for the game machine to connect". The shim sets `0x2000` and reports
-  `0x2000` in `getsockopt`.
+- **XDaemon keeps the socket's receive buffer size in 16 bits.** As it makes a socket (`XDaemon.dll` `0x10004F3D`,
+  and `0x10004CE2`, `0x100050AA` for a socket made again and one accepted) it asks `getsockopt(SO_RCVBUF)`, allocates
+  that many bytes, and stores the size as a word (`mov [esi+4], ax`); every `recv` asks for that word's worth
+  (`0x100057E7`). Windows 95's `0x2000` fits. A size whose low word is zero - `0x10000`, the default of Windows 8
+  and later; Wine's sockets are of at least that size - makes every `recv` ask for 0 bytes: the handshake gets stuck at "waiting for the
+  game machine to connect", on a client and on a host alike. It never sets a buffer size itself. The shim sets
+  `0x2000` on every socket and reports `0x2000` in `getsockopt`; Civ2-UI-Additions' `UiaPatchMultiplayer` (MIT) does
+  the same from its own DLL by redirecting XDaemon's six `socket` calls, and is how players' own installations get it.
 - XDaemon receives on its own threads, not via window messages; the game polls the network in the wait loop.
 - **One power moves at a time.** The human players do not move together: every people, human or AI, takes its move
   in the order of the peoples' numbers, and a human player's move begins only when the one before it has ended its
@@ -945,7 +950,8 @@ What the measures say about a civilization:
   the turn stands. Seen after the host had sent 275 kB to the client, and nothing more either way.
 - **Under Wine a game without the shim does not finish the handshake** even over a plain path: the TCP connection
   is made, the host logs "New client connection", 64 bytes stand unread in the client's socket, the client never
-  logs "New server connection" and the host's waiting room never lists it (the socket buffers, above).
+  logs "New server connection" and the host's waiting room never lists it: the client's `recv` asks for 0 bytes
+  (the socket buffers, above). The fault is in the joining game alone, and nothing a host does reaches it.
 - The host's rules are the game's: a joining game whose `RULES.TXT` gave the Settlers three moves joined without a
   word and held one move for them, the host's, once the game ran.
 - Two players asking each other for a negotiation at once: the first request to arrive stands at the other side as

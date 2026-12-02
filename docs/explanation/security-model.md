@@ -92,8 +92,8 @@ No sandbox is airtight. You should know this:
   ([Play against the bots yourself](../guides/play-against-the-bots.md)). The bots' containers and networks are
   the same with it as without: a bot is on its own internal network, which has no route to your computer or to
   that port's published side. What is new is that programs on your computer can reach the game's network code - 1999's,
-  with no password and no encryption - in the *game container*; `--human-bind` with another address than a loopback
-  one extends that to whoever reaches the address, and is yours to choose. `--human-browser` publishes no game port:
+  with no password and no encryption - in the *game container*. The port is bound to the loopback address and to no
+  other: nothing on your network reaches it. `--human-browser` publishes no game port:
   it adds a game instance with no bot, on the game's own network and on none of the bots'.
 - **The development tools are not a sandbox.** `tools/match.py` and `tools/quick.py` start game instances whose bot
   servers the host can reach, for exploring the API by hand and for the tests. They run no bot; bots run only in the arena.

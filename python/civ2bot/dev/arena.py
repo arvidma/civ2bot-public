@@ -19,7 +19,6 @@ Only `read_manifest()` is used on the host: the bots' code is never imported her
 """
 from __future__ import annotations
 
-import ipaddress
 import json
 import os
 import re
@@ -59,13 +58,12 @@ class Human(Enum):
     BROWSER = "browser"               # in a game instance of the match that has no bot, through its noVNC
 
 
-def free_port(port: int, address: str = LOCALHOST) -> bool:
-    """Whether nothing listens on the port on this machine's localhost (the published ports are bound there), or on
-    another address of the machine's."""
+def free_port(port: int) -> bool:
+    """Whether nothing listens on the port on this machine's localhost (the published ports are bound there)."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            s.bind((address, port))
+            s.bind((LOCALHOST, port))
         except OSError:
             return False
     return True
@@ -209,17 +207,9 @@ class MatchSettings:
     judged: bool = False              # one seat played as a network game: saving and loading the referee's alone
     people: str | None = None         # a saved game: the people each seat takes, in seat order ("Spanish,Zulus")
     human: Human | None = None        # one seat more, for a person: from their own game, or in the browser
-    human_bind: str = LOCALHOST       # Human.NATIVE: the address of this machine the game port is published on
     human_wait: float = HUMAN_WAIT    # seconds the referee waits for the person in the lobby before it starts without
 
     def __post_init__(self) -> None:
-        try:
-            address = ipaddress.ip_address(self.human_bind)
-        except ValueError:
-            address = None
-        if not isinstance(address, ipaddress.IPv4Address):
-            raise ArenaError(f"the address to publish the game port on must be an IPv4 address of this machine, "
-                             f"not {self.human_bind!r}")
         if self.human_wait < 0:
             raise ArenaError(f"the wait for the person must be 0 or more seconds, not {self.human_wait}")
 
@@ -228,10 +218,16 @@ class MatchSettings:
         """Seats for people: the referee waits for this many players beside the bots' in the lobby."""
         return 1 if self.human is not None else 0
 
-    @property
-    def open_beyond_this_machine(self) -> bool:
-        """Whether the game port is published where another computer can reach it (anything but a loopback address)."""
-        return self.human is Human.NATIVE and not ipaddress.ip_address(self.human_bind).is_loopback
+
+def seats_for_people(spec: dict[str, Any]) -> int:
+    """How many seats of a match are people's (`start --human`, `--human-browser`), read from its compose file: the
+    referee's `--humans`. Such a match is never started again from a save on its own (tools/arena.py supervise): that
+    takes every game down, the person's connection with them, and their seat is theirs alone to take again."""
+    command = spec.get("services", {}).get("referee", {}).get("command", [])
+    try:
+        return int(command[command.index("--humans") + 1])
+    except (ValueError, IndexError, TypeError):
+        return 0
 
 
 _API_VERSION = re.compile(r'^API_VERSION = "([^"]+)"', re.M)
@@ -392,7 +388,7 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
             # The person's own game dials the host's game port, published like the noVNC ports (through `view`) on the
             # host machine's localhost - or on the address asked for. `lan` stays internal, and nothing else of the
             # match is opened: a bot is on its `bot<i>` network alone, which has no way to the host machine.
-            services["game1"]["ports"].append(f"{settings.human_bind}:{GAME_PORT}:{GAME_PORT}")
+            services["game1"]["ports"].append(f"{LOCALHOST}:{GAME_PORT}:{GAME_PORT}")
         services[f"bot{i}"] = {
             **sandbox,
             "container_name": arena.container(f"bot{i}"),

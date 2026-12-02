@@ -74,15 +74,16 @@ What they say:
 [Play against the bots yourself](guides/play-against-the-bots.md) says what works; this is what does not, or is not
 known.
 
-- **Only a game under Wine with the project's DLL has been tried as the person's own game** (a container of the
-  project's image outside the match, `tools/human_test.py`). A game on Windows, on macOS, or under a Wine installed
-  on the computer itself is untested, and so is a game on another computer than the match's (`--human-bind`).
-- **Under Wine the game needs the project's `wsock32.dll`:** without it the join stops in the handshake, the game
-  waiting for ever. The DLL changes the player's own installation by one file.
+- **The game as shipped joins no network game on Windows 8 and later, nor under Wine** - this match or any other:
+  its network library keeps the socket's receive buffer size in 16 bits, and today's 65 536 bytes read as none
+  ([game internals](reference/game-internals.md#network-games)). Players cure it with Civilization II UI Additions,
+  a community patch; the project puts nothing into a person's installation and does not look at it.
+- **The person's game runs on the computer the match runs on.** The game port is published on `127.0.0.1` and on
+  no other address.
 - **The game says nothing when the join fails.** "We are waiting for the game machine to connect" stands whether the
   host has not started, is gone, or the handshake stopped; only the referee's log tells them apart.
 - **One person, one such match at a time.** The game dials port 4993 and no other, so two matches with `--human`
-  cannot publish it on the same address; and `tools/arena.py` makes one seat for a person, not several.
+  cannot both publish it; and `tools/arena.py` makes one seat for a person, not several.
 - **Coming back into a game in progress is unreliable.** The game hands a joining player the first people no
   player holds, whatever row of its list is chosen (above, and [Roadmap](ROADMAP.md) 2.7), and counts a player who
   left as holding their people for a while after: a person who presses OK while their own people is greyed gets a

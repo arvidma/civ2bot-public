@@ -61,7 +61,7 @@ Compose passes the tokens on: the game instance gets its own as `CIV2BOT_TOKEN` 
 | 5909 | the same over VNC (5910 and up are `tools/match.py`'s instances) |
 | 6101 … 6107 | noVNC for `game1` … `game7` - <http://localhost:6101/vnc.html> |
 | 6150 | the referee's status of the seats (`GET /seats`, with the `CIV2_STATUS` token): what `tools/arena.py supervise` reads; `--port-base` + 50 |
-| 4993 | only with `--human`: the game's own network port of `game1`, the host of the network game, for a person's own copy of the game to join through. The game dials this port and no other, so it is not moved by `--port-base`, and one such match runs at a time on an address. `--human-bind ADDRESS` publishes it on another address of the machine than `127.0.0.1` - the only port of a match that can be |
+| 4993 | only with `--human`: the game's own network port of `game1`, the host of the network game, for a person's own copy of the game to join through. It is published on `127.0.0.1` and on no other address. The game dials this port and no other, so it is not moved by `--port-base`, and one such match runs at a time on a machine |
 | 6100 + bots + 1 | only with `--human-browser`: noVNC for `human`, the person's game instance |
 | 6080/5900/4950 (+1 for the client) | the `single` and `two-player` profiles: noVNC, VNC, bot server |
 
