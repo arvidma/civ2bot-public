@@ -568,6 +568,35 @@ def search_hull_research(knowledge: Knowledge, known: frozenset[Advance], builda
     return opens, min(SEARCH_HULL_BOOST, ships_wanted * worth / negotiation.ADVANCE_WORTH * BOOST_NEAR ** max(0, steps - 1))
 
 
+def scout_research(knowledge: Knowledge, known: frozenset[Advance], needs: Needs, w: Weights) \
+        -> tuple[Advance, float] | None:
+    """H132: the advance that opens the agent who explores for good (Writing, the Diplomat), and what it weighs among
+    the research goals while no such unit can be built: the first scout's own worth as the broker would price it now
+    (broker.scout_choice: the land its frontier opens, the peoples not met and their embassies, `finding`, by the
+    brake on agents - and the errand it is kept for), from the city that would build it best, over the research of
+    the way (negotiation.ADVANCE_WORTH an advance, as the gap's seen term). None off the arm (`needs.hidden`), with
+    an Explorer or an agent buildable or in service (the scout's build answers then, or the frontier is covered),
+    or where no frontier is worth the scout. x001a (Prince, on): Writing at t74 in the plan's order, the scout
+    Diplomat chosen at 327 the turn after against Settlers at 145-161 - 74 turns in which the term could not act
+    and research did not know it, 2-4 Warriors scouting meanwhile (0.036 -> 0.06 of the map in 45 turns)."""
+    if needs.hidden is None or needs.agents_have > 0 or not needs.scouts:
+        return None
+    scouts = [st for st in knowledge.units.values() if st.role in (Role.EXPLORER, Role.DIPLOMAT)]
+    if any(st.requires is None or st.requires in known for st in scouts):
+        return None
+    ways = sorted((wonders.advances_to(st.requires, knowledge, known), st.cost, st.requires.id, st)
+                  for st in scouts if st.role is Role.DIPLOMAT and st.requires is not None)
+    if not ways:
+        return None
+    steps, _, _, agent = ways[0]
+    assert agent.requires is not None
+    worth = max((c.value for city in needs.scouts
+                 if (c := broker.scout_choice(city, needs, {agent.kind: agent}, w)) is not None), default=0.0)
+    if worth <= 0.0:
+        return None
+    return agent.requires, worth / (negotiation.ADVANCE_WORTH * max(1, steps))
+
+
 
 def gap_seen_share(ratio: float) -> float:
     """H65: how much of the military-tech gap counts by the strongest hostile attacker seen over our best guard
@@ -5342,6 +5371,11 @@ class StrategistBot(BotBase[Topic]):
                     self.allocation.needs.ships, self.allocation.needs.coastal_edges, self.finding(),
                     self.belief.hidden_land(self.belief.my_continents))) is not None:
             boosts[hull[0]] = max(boosts.get(hull[0], 0.0), hull[1])
+        # H132: the advance that opens the scout Diplomat, by the first scout's own worth while none can be built
+        if self.allocation is not None and self.strategy is not None \
+                and (scout := scout_research(self.knowledge, self.known or frozenset(), self.allocation.needs,
+                                             self.strategy.weights)) is not None:
+            boosts[scout[0]] = max(boosts.get(scout[0], 0.0), scout[1])
         for advance, gain in self.government_gains().items():
             steps = wonders.advances_to(advance, self.knowledge, self.known or frozenset())
             boosts[advance] = max(boosts.get(advance, 0.0),

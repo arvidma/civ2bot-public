@@ -1697,6 +1697,64 @@ class AllocationTest(unittest.TestCase):
                            explore_worth(20.0, hidden, w, 2, True))   # the same peoples behind less hidden land
         self.assertEqual(explore_worth(20.0, replace(hidden, land=0.0), w, 2, True), 0.0)
 
+    def test_writing_weighs_the_scout_it_opens_while_none_can_be_built(self) -> None:
+        """H132, x001a (Prince, on): Writing came at t74 in the plan's order and the scout Diplomat was chosen at 327
+        the turn after - 74 turns in which the scout's worth could not act and research did not know it. Writing
+        weighs the first scout's own worth (broker.scout_choice) over the research of the way: more with more peoples
+        unmet and more land hidden; nothing with the map known, an agent or Explorer out, Writing known, or off the
+        arm."""
+        from civ2bot.bots.strategist.bot import scout_research
+        from civ2bot.bots.strategist.broker import scout_choice
+        from civ2bot.bots.strategist.strategy import choose_research
+        guard = unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)
+        strategy = GrandStrategy(Posture.EXPAND, 0)
+        w = strategy.weights
+        writing, alphabet = KNOWLEDGE.advance(AdvanceKey.WRITING), KNOWLEDGE.advance(AdvanceKey.ALPHABET)
+        assert writing is not None and alphabet is not None
+        half = replace(land(), tiles={p: t for p, t in land().tiles.items() if p.x < 30})
+
+        def pocket(size: int) -> WorldMap:
+            return replace(land(), tiles={p: t for p, t in land().tiles.items()
+                                          if not (28 <= p.x < 28 + size and 18 <= p.y < 18 + size)})
+
+        def needs_of(wmap: WorldMap, unmet: int, units: Sequence[Unit] = (guard,), on: bool = True) -> Needs:
+            b = belief(world(units=units, cities=[self.rome], wmap=wmap, turn=20))
+            return allocate(b, strategy, {}, agent_explorers=on, peoples_unmet=unmet).needs
+
+        def boost(needs: Needs, known: frozenset[Advance] = frozenset()) -> float | None:
+            got = scout_research(KNOWLEDGE, known, needs, w)
+            if got is None:
+                return None
+            self.assertEqual(got[0], writing)
+            return got[1]
+
+        three = needs_of(half, 3)
+        first = scout_choice(self.rome.position, three, {T("Diplomat"): KNOWLEDGE.units[T("Diplomat")]}, w)
+        assert first is not None
+        # the scout's own worth over the way's research: Alphabet and Writing, then Writing alone
+        self.assertAlmostEqual(boost(three) or 0.0, first.value / (negotiation.ADVANCE_WORTH * 2))
+        self.assertAlmostEqual(boost(three, frozenset({alphabet})) or 0.0, first.value / negotiation.ADVANCE_WORTH)
+        # more with the peoples not met, more with the land hidden
+        self.assertLess(boost(needs_of(half, 0)) or 0.0, boost(three) or 0.0)
+        self.assertLess(boost(three) or 0.0, boost(needs_of(half, 6)) or 0.0)
+        self.assertLess(boost(needs_of(pocket(1), 0)) or 0.0, boost(needs_of(pocket(6), 0)) or 0.0)
+        # nothing hidden, an agent or an Explorer out, Writing known, off the arm: no boost
+        self.assertIsNone(boost(needs_of(land(), 6)))
+        self.assertIsNone(boost(needs_of(half, 3, (guard, unit(7, "Diplomat", 22, 20)))))
+        self.assertIsNone(boost(needs_of(half, 3, (guard, unit(7, "Explorer", 22, 20)))))
+        self.assertIsNone(boost(three, frozenset({alphabet, writing})))
+        self.assertIsNone(boost(needs_of(half, 3, on=False)))
+        # ... and it moves research: with Alphabet known, Writing before the plan's Code of Laws and Bronze Working
+        plan = tuple(a for k in (AdvanceKey.BRONZE_WORKING, AdvanceKey.CODE_OF_LAWS, AdvanceKey.MONARCHY)
+                     if (a := KNOWLEDGE.advance(k)) is not None)
+        offered = tuple(a for k in (AdvanceKey.BRONZE_WORKING, AdvanceKey.CODE_OF_LAWS, AdvanceKey.WRITING,
+                                    AdvanceKey.CEREMONIAL_BURIAL) if (a := KNOWLEDGE.advance(k)) is not None)
+        known = frozenset({alphabet})
+        lifted = scout_research(KNOWLEDGE, known, three, w)
+        assert lifted is not None
+        self.assertEqual(choose_research(offered, plan, KNOWLEDGE.prerequisites, known), plan[0])
+        self.assertEqual(choose_research(offered, plan, KNOWLEDGE.prerequisites, known, {writing: lifted[1]}), writing)
+
     def test_an_agent_is_built_for_the_errand_and_stands_where_something_may_come_up(self) -> None:
         """H132: the agent built "to look inside" is worth the allocator's own offer - the embassy with a people we
         have none with, after the walk - in place of a flat price; the watch counts the thefts an agent inside foils
