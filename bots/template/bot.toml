@@ -1,0 +1,7 @@
+[bot]
+name = "template"
+version = "0.1.0"
+entry = "bot:MyBot"
+api = "2"
+description = "Skeleton to copy: BotBase with the methods a bot fills in."
+author = "your name"

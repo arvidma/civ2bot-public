@@ -1,0 +1,80 @@
+# Known limitations
+
+What does not work yet, or not well: the included bot's strength, the bot API's gaps and the environment. The
+[roadmap](ROADMAP.md) says what is planned about them.
+
+## How strong the Strategist is
+
+`bots/strategist` ([A planning bot, the Strategist](explanation/strategist.md)) is the bot that plays whole games. It
+is a worked example of the API and a test of it, not a finished opponent. The figures below come from about 300
+complete matches played by the Strategist's current code against the game's AI, on randomly drawn settings: world size
+and shape, 3-7 civilizations, barbarians, and with or without the *bloodlust* rule (no spaceships, so conquest is the
+only win). A match was played with one to three Strategist seats, and is counted once, by our best seat: a win by any
+of them is a win, otherwise the best-placed one counts. "First" and "top half" are the place by the game's score when
+the game ended (in the year it ends, or by another people's spaceship); a win counts as first.
+
+| Difficulty | Matches | Won | Won by space / conquest | First (or won) | In the top half | Last or destroyed |
+|---|---:|---:|---|---:|---:|---:|
+| Chieftain | 13 | 46 % | 5 / 1 | 92 % | 100 % | 0 % |
+| Warlord | 67 | 55 % | 33 / 4 | 90 % | 97 % | 3 % |
+| Prince | 125 | 30 % | 33 / 4 | 53 % | 84 % | 6 % |
+| King | 86 | 7 % | 4 / 2 | 15 % | 69 % | 15 % |
+| Emperor | 7 | 0 % | - | 0 % | 57 % | 14 % |
+| Deity | 8 | 0 % | - | 12 % | 50 % | 25 % |
+
+One Strategist alone against the AI, split by the rules:
+
+| Difficulty | Standard rules: matches, won | Bloodlust: matches, won |
+|---|---|---|
+| Chieftain | 4, 100 % | 3, 33 % |
+| Warlord | 23, 74 % | 25, 16 % |
+| Prince | 46, 39 % | 31, 3 % |
+| King | 33, 3 % | 18, 6 % |
+| Emperor | 4, 0 % | 2, 0 % |
+| Deity | 5, 0 % | 1, 0 % |
+
+Read them as a rough picture: the Emperor and Deity rows rest on a handful of matches, and the settings vary.
+The second table is the fairer measure of the bot. In a match with several Strategist seats they play against each
+other as well as the AI, and under bloodlust a conquest win means eliminating the other Strategists too - opponents as
+strong as itself, so in such a match at most one seat can win, and seldom does. The first table's bloodlust matches
+with two or three seats therefore understate what one Strategist does against the AI alone.
+
+What they say:
+
+- **It wins by building, not by fighting.** Nearly every win is a spaceship. Under bloodlust, where only conquest
+  wins, it seldom finishes the job even where it is far ahead (Chieftain and Warlord): its campaigns stall, wait on
+  forces that come late, or end in cease-fires.
+- **Prince is about even; King and above it mostly loses.** From King up it falls behind in the space race and in
+  growth, and it is more often last than first.
+- **It is weakest at war.** Its garrisons are sized for peace, so landings and surprise attacks cost it cities;
+  campaigns overseas depend on ferries that are often late or lost; it does not handle the *simplified combat* rule
+  at all (the API offers it, the Strategist ignores it - do not start it with that rule).
+- **Its own seats at war with each other lose more fights than the rules predict.** When two Strategist seats fight
+  each other, attacks whose odds it reckons at 85 % or better are lost about three times as often as those odds say
+  (206 of 3830 against 68 expected); against the game's AI the same reckoning holds (35 lost of 2777 against 44
+  expected). The terrain, moves, unit kinds, veterancy and fortification it reads are right, and a duel of two seats
+  set up on purpose does not reproduce it. The cause is not found.
+- **It is slow.** A match of one seat takes a few hours, several seats most of a day: the game's own dialogs and
+  animations set the pace, and the Strategist plans every turn anew.
+
+## The bot API
+
+- **Dialogs no match has shown yet** arrive untyped, as `UnknownEvent` and `UnknownQuestion` with the raw dialog;
+  they are typed as they are met.
+- **A seat that rejoins a network game** gets the first people no human holds: a lost seat whose people is not that
+  one cannot come back as itself and stays under the AI ([Roadmap](ROADMAP.md), 2.7).
+- **Clients that lose step with the host** in a network game are revived by `tools/arena.py supervise`, at the cost
+  of the seat's minutes out of the match; the cause is in the game or its network DLL and is not found.
+- **Snapshots taken while the game works** (another power's turn) can be inconsistent: read when `Attention` says
+  the game is waiting.
+- **The wonder movies** are never shown: the container leaves them out.
+
+## The environment
+
+- **Tested hosts:** Fedora x86_64 with rootless Podman (SELinux enforcing) and macOS on Apple Silicon (Podman with a
+  libkrun VM). **Windows hosts and Docker on Linux are untested**; on Windows the tools' `-v` arguments built from
+  `C:\...` paths are expected to fail.
+- **The images are built locally** and are large: the game image is 3.5 GB on arm64 and about 5 GB on amd64. No
+  images are published.
+- **The game files are yours to supply:** Civilization II: Multiplayer Gold Edition 5.4.0f (Patch 3) only. Other
+  versions are refused.

@@ -1,0 +1,1095 @@
+{
+ "windows": [
+  {
+   "hwnd": 10223746,
+   "parent": 7471354,
+   "class": "MSWindowClass",
+   "rect": [
+    195,
+    343,
+    896,
+    280
+   ],
+   "title": "Foreign Minister"
+  },
+  {
+   "hwnd": 23527566,
+   "parent": 10223746,
+   "class": "MSControlClass",
+   "rect": [
+    791,
+    582,
+    291,
+    35
+   ],
+   "title": ""
+  },
+  {
+   "hwnd": 15597708,
+   "parent": 10223746,
+   "class": "MSControlClass",
+   "rect": [
+    204,
+    582,
+    291,
+    35
+   ],
+   "title": ""
+  },
+  {
+   "hwnd": 23134296,
+   "parent": 10223746,
+   "class": "MSControlClass",
+   "rect": [
+    497,
+    582,
+    291,
+    35
+   ],
+   "title": ""
+  },
+  {
+   "hwnd": 7471354,
+   "parent": 0,
+   "class": "MSWindowClass",
+   "rect": [
+    -4,
+    -4,
+    1288,
+    968
+   ],
+   "title": "Civilization II Multiplayer Gold"
+  },
+  {
+   "hwnd": 12845224,
+   "parent": 7471354,
+   "class": "MSWindowClass",
+   "rect": [
+    0,
+    45,
+    1018,
+    915
+   ],
+   "title": ""
+  },
+  {
+   "hwnd": 4915410,
+   "parent": 12845224,
+   "class": "MSControlClass",
+   "rect": [
+    11,
+    54,
+    22,
+    22
+   ],
+   "title": ""
+  },
+  {
+   "hwnd": 9765072,
+   "parent": 12845224,
+   "class": "MSControlClass",
+   "rect": [
+    35,
+    54,
+    22,
+    22
+   ],
+   "title": ""
+  },
+  {
+   "hwnd": 8257716,
+   "parent": 7471354,
+   "class": "MSWindowClass",
+   "rect": [
+    1018,
+    193,
+    262,
+    771
+   ],
+   "title": ""
+  },
+  {
+   "hwnd": 8323254,
+   "parent": 7471354,
+   "class": "MSWindowClass",
+   "rect": [
+    1018,
+    45,
+    262,
+    147
+   ],
+   "title": ""
+  }
+ ],
+ "dialog": {
+  "section": "REPORTFOREIGN",
+  "title": "Foreign Minister",
+  "flags": 33559073,
+  "selected": 2,
+  "text": [
+   "Sire, our power is Supreme and our reputation is Spotless."
+  ],
+  "items": [
+   {
+    "index": 2,
+    "hwnd": 0,
+    "text": "Shogun Tokugawa of the Japanese (Enthusiastic, Peace, No Embassy)"
+   },
+   {
+    "index": 7,
+    "hwnd": 0,
+    "text": "King Genghis Khan of the Mongols (Cordial, Peace, No Embassy)"
+   }
+  ],
+  "checkboxes": [],
+  "buttons": [
+   {
+    "n": 0,
+    "code": 100,
+    "hwnd": 23527566,
+    "text": "Cancel"
+   },
+   {
+    "n": 1,
+    "code": 101,
+    "hwnd": 15597708,
+    "text": "Check Intelligence"
+   },
+   {
+    "n": 2,
+    "code": 102,
+    "hwnd": 23134296,
+    "text": "Send Emissary"
+   }
+  ],
+  "params": {
+   "STRING0": "Supreme",
+   "STRING1": "Spotless"
+  },
+  "self": 1240484
+ },
+ "texts": {
+  "10223746": [
+   {
+    "x": 362,
+    "y": 4,
+    "w": 163,
+    "h": 26,
+    "colour": 8882055,
+    "text": "Foreign Minister"
+   },
+   {
+    "x": 362,
+    "y": 4,
+    "w": 163,
+    "h": 26,
+    "colour": 8882055,
+    "text": "Foreign Minister"
+   },
+   {
+    "x": 10,
+    "y": 36,
+    "w": 561,
+    "h": 26,
+    "colour": 3355443,
+    "text": "Sire, our power is Supreme and our reputation is Spotless."
+   },
+   {
+    "x": 10,
+    "y": 36,
+    "w": 561,
+    "h": 26,
+    "colour": 3355443,
+    "text": "Sire, our power is Supreme and our reputation is Spotless."
+   },
+   {
+    "x": 46,
+    "y": 68,
+    "w": 4,
+    "h": 9,
+    "colour": 0,
+    "text": "3"
+   },
+   {
+    "x": 46,
+    "y": 68,
+    "w": 4,
+    "h": 9,
+    "colour": 0,
+    "text": "3"
+   },
+   {
+    "x": 88,
+    "y": 68,
+    "w": 567,
+    "h": 22,
+    "colour": 16777215,
+    "text": "Shogun Tokugawa of the Japanese (Enthusiastic, Peace, No Embassy)"
+   },
+   {
+    "x": 88,
+    "y": 68,
+    "w": 567,
+    "h": 22,
+    "colour": 16777215,
+    "text": "Shogun Tokugawa of the Japanese (Enthusiastic, Peace, No Embassy)"
+   },
+   {
+    "x": 88,
+    "y": 91,
+    "w": 538,
+    "h": 22,
+    "colour": 0,
+    "text": "King Genghis Khan of the Mongols (Cordial, Peace, No Embassy)"
+   },
+   {
+    "x": 88,
+    "y": 91,
+    "w": 538,
+    "h": 22,
+    "colour": 0,
+    "text": "King Genghis Khan of the Mongols (Cordial, Peace, No Embassy)"
+   },
+   {
+    "x": 51,
+    "y": 101,
+    "w": 4,
+    "h": 9,
+    "colour": 0,
+    "text": "5"
+   },
+   {
+    "x": 51,
+    "y": 101,
+    "w": 4,
+    "h": 9,
+    "colour": 0,
+    "text": "5"
+   }
+  ],
+  "23527566": [
+   {
+    "x": 121,
+    "y": 7,
+    "w": 44,
+    "h": 17,
+    "colour": 8421504,
+    "text": "Cancel"
+   }
+  ],
+  "15597708": [
+   {
+    "x": 84,
+    "y": 7,
+    "w": 118,
+    "h": 17,
+    "colour": 8421504,
+    "text": "Check Intelligence"
+   }
+  ],
+  "23134296": [
+   {
+    "x": 96,
+    "y": 7,
+    "w": 94,
+    "h": 17,
+    "colour": 8421504,
+    "text": "Send Emissary"
+   }
+  ],
+  "7471354": [],
+  "12845224": [
+   {
+    "x": 0,
+    "y": 0,
+    "w": 68,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Seville"
+   },
+   {
+    "x": 0,
+    "y": 0,
+    "w": 68,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Seville"
+   },
+   {
+    "x": 0,
+    "y": 0,
+    "w": 9,
+    "h": 15,
+    "colour": 0,
+    "text": "R"
+   },
+   {
+    "x": 441,
+    "y": 3,
+    "w": 126,
+    "h": 26,
+    "colour": 8882055,
+    "text": "Spanish Map"
+   },
+   {
+    "x": 441,
+    "y": 3,
+    "w": 126,
+    "h": 26,
+    "colour": 8882055,
+    "text": "Spanish Map"
+   },
+   {
+    "x": 426,
+    "y": 76,
+    "w": 9,
+    "h": 15,
+    "colour": 0,
+    "text": "R"
+   },
+   {
+    "x": 426,
+    "y": 76,
+    "w": 9,
+    "h": 15,
+    "colour": 0,
+    "text": "R"
+   },
+   {
+    "x": 481,
+    "y": 107,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "6"
+   },
+   {
+    "x": 481,
+    "y": 107,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "6"
+   },
+   {
+    "x": 453,
+    "y": 124,
+    "w": 71,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Madrid"
+   },
+   {
+    "x": 453,
+    "y": 124,
+    "w": 71,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Madrid"
+   },
+   {
+    "x": 170,
+    "y": 156,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "6"
+   },
+   {
+    "x": 170,
+    "y": 156,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "6"
+   },
+   {
+    "x": 174,
+    "y": 184,
+    "w": 68,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Seville"
+   },
+   {
+    "x": 174,
+    "y": 184,
+    "w": 68,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Seville"
+   },
+   {
+    "x": 268,
+    "y": 196,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "I"
+   },
+   {
+    "x": 268,
+    "y": 196,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "I"
+   },
+   {
+    "x": 656,
+    "y": 241,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "3"
+   },
+   {
+    "x": 656,
+    "y": 241,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "3"
+   },
+   {
+    "x": 788,
+    "y": 256,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "-"
+   },
+   {
+    "x": 788,
+    "y": 256,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "-"
+   },
+   {
+    "x": 637,
+    "y": 264,
+    "w": 103,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Valladolid"
+   },
+   {
+    "x": 637,
+    "y": 264,
+    "w": 103,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Valladolid"
+   },
+   {
+    "x": 371,
+    "y": 336,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "4"
+   },
+   {
+    "x": 371,
+    "y": 336,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "4"
+   },
+   {
+    "x": 428,
+    "y": 356,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "-"
+   },
+   {
+    "x": 428,
+    "y": 356,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "-"
+   },
+   {
+    "x": 359,
+    "y": 364,
+    "w": 99,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Barcelona"
+   },
+   {
+    "x": 359,
+    "y": 364,
+    "w": 99,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Barcelona"
+   },
+   {
+    "x": 531,
+    "y": 376,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "5"
+   },
+   {
+    "x": 531,
+    "y": 376,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "5"
+   },
+   {
+    "x": 525,
+    "y": 404,
+    "w": 87,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Valencia"
+   },
+   {
+    "x": 525,
+    "y": 404,
+    "w": 87,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Valencia"
+   },
+   {
+    "x": 628,
+    "y": 416,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "I"
+   },
+   {
+    "x": 628,
+    "y": 416,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "I"
+   },
+   {
+    "x": 851,
+    "y": 456,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "5"
+   },
+   {
+    "x": 851,
+    "y": 456,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "5"
+   },
+   {
+    "x": 266,
+    "y": 481,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "3"
+   },
+   {
+    "x": 266,
+    "y": 481,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "3"
+   },
+   {
+    "x": 607,
+    "y": 484,
+    "w": 83,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Cordoba"
+   },
+   {
+    "x": 607,
+    "y": 484,
+    "w": 83,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Cordoba"
+   },
+   {
+    "x": 835,
+    "y": 484,
+    "w": 106,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Salamanca"
+   },
+   {
+    "x": 835,
+    "y": 484,
+    "w": 106,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Salamanca"
+   },
+   {
+    "x": 306,
+    "y": 498,
+    "w": 10,
+    "h": 15,
+    "colour": 0,
+    "text": "G"
+   },
+   {
+    "x": 306,
+    "y": 498,
+    "w": 10,
+    "h": 15,
+    "colour": 0,
+    "text": "G"
+   },
+   {
+    "x": 451,
+    "y": 496,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "4"
+   },
+   {
+    "x": 451,
+    "y": 496,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "4"
+   },
+   {
+    "x": 588,
+    "y": 516,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "-"
+   },
+   {
+    "x": 588,
+    "y": 516,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "-"
+   },
+   {
+    "x": 218,
+    "y": 524,
+    "w": 60,
+    "h": 26,
+    "colour": 7330611,
+    "text": "Kyoto"
+   },
+   {
+    "x": 218,
+    "y": 524,
+    "w": 60,
+    "h": 26,
+    "colour": 7330611,
+    "text": "Kyoto"
+   },
+   {
+    "x": 454,
+    "y": 524,
+    "w": 69,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Toledo"
+   },
+   {
+    "x": 454,
+    "y": 524,
+    "w": 69,
+    "h": 26,
+    "colour": 16776960,
+    "text": "Toledo"
+   },
+   {
+    "x": 623,
+    "y": 534,
+    "w": 8,
+    "h": 15,
+    "colour": 0,
+    "text": "F"
+   },
+   {
+    "x": 623,
+    "y": 534,
+    "w": 8,
+    "h": 15,
+    "colour": 0,
+    "text": "F"
+   },
+   {
+    "x": 745,
+    "y": 722,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "2"
+   },
+   {
+    "x": 745,
+    "y": 722,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "2"
+   },
+   {
+    "x": 727,
+    "y": 744,
+    "w": 82,
+    "h": 26,
+    "colour": 12030975,
+    "text": "Bokhara"
+   },
+   {
+    "x": 727,
+    "y": 744,
+    "w": 82,
+    "h": 26,
+    "colour": 12030975,
+    "text": "Bokhara"
+   },
+   {
+    "x": 787,
+    "y": 779,
+    "w": 8,
+    "h": 15,
+    "colour": 0,
+    "text": "F"
+   },
+   {
+    "x": 787,
+    "y": 779,
+    "w": 8,
+    "h": 15,
+    "colour": 0,
+    "text": "F"
+   },
+   {
+    "x": 748,
+    "y": 796,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "I"
+   },
+   {
+    "x": 748,
+    "y": 796,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "I"
+   },
+   {
+    "x": 730,
+    "y": 841,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "5"
+   },
+   {
+    "x": 730,
+    "y": 841,
+    "w": 7,
+    "h": 15,
+    "colour": 0,
+    "text": "5"
+   },
+   {
+    "x": 705,
+    "y": 852,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "-"
+   },
+   {
+    "x": 705,
+    "y": 852,
+    "w": 4,
+    "h": 15,
+    "colour": 0,
+    "text": "-"
+   },
+   {
+    "x": 713,
+    "y": 864,
+    "w": 110,
+    "h": 26,
+    "colour": 12030975,
+    "text": "Karakorum"
+   },
+   {
+    "x": 713,
+    "y": 864,
+    "w": 110,
+    "h": 26,
+    "colour": 12030975,
+    "text": "Karakorum"
+   }
+  ],
+  "4915410": [],
+  "9765072": [
+   {
+    "x": 0,
+    "y": 0,
+    "w": 22,
+    "h": 20,
+    "colour": 16776960,
+    "text": "Seville"
+   }
+  ],
+  "8257716": [
+   {
+    "x": 97,
+    "y": 3,
+    "w": 59,
+    "h": 26,
+    "colour": 8882055,
+    "text": "Status"
+   },
+   {
+    "x": 97,
+    "y": 3,
+    "w": 59,
+    "h": 26,
+    "colour": 8882055,
+    "text": "Status"
+   },
+   {
+    "x": 16,
+    "y": 34,
+    "w": 113,
+    "h": 17,
+    "colour": 3355443,
+    "text": "1,190,000 People"
+   },
+   {
+    "x": 16,
+    "y": 34,
+    "w": 113,
+    "h": 17,
+    "colour": 3355443,
+    "text": "1,190,000 People"
+   },
+   {
+    "x": 16,
+    "y": 50,
+    "w": 60,
+    "h": 17,
+    "colour": 3355443,
+    "text": "A.D. 220"
+   },
+   {
+    "x": 16,
+    "y": 50,
+    "w": 60,
+    "h": 17,
+    "colour": 3355443,
+    "text": "A.D. 220"
+   },
+   {
+    "x": 16,
+    "y": 66,
+    "w": 101,
+    "h": 17,
+    "colour": 3355443,
+    "text": "427 Gold  3.2.5"
+   },
+   {
+    "x": 16,
+    "y": 66,
+    "w": 101,
+    "h": 17,
+    "colour": 3355443,
+    "text": "427 Gold  3.2.5"
+   },
+   {
+    "x": 77,
+    "y": 102,
+    "w": 101,
+    "h": 17,
+    "colour": 16777215,
+    "text": "Viewing Pieces"
+   },
+   {
+    "x": 77,
+    "y": 102,
+    "w": 101,
+    "h": 17,
+    "colour": 16777215,
+    "text": "Viewing Pieces"
+   },
+   {
+    "x": 16,
+    "y": 126,
+    "w": 89,
+    "h": 17,
+    "colour": 3355443,
+    "text": "Loc: (17, 3) 1"
+   },
+   {
+    "x": 16,
+    "y": 126,
+    "w": 89,
+    "h": 17,
+    "colour": 3355443,
+    "text": "Loc: (17, 3) 1"
+   },
+   {
+    "x": 16,
+    "y": 142,
+    "w": 125,
+    "h": 17,
+    "colour": 3355443,
+    "text": "(Grassland, River)"
+   },
+   {
+    "x": 16,
+    "y": 142,
+    "w": 125,
+    "h": 17,
+    "colour": 3355443,
+    "text": "(Grassland, River)"
+   },
+   {
+    "x": 90,
+    "y": 164,
+    "w": 52,
+    "h": 17,
+    "colour": 3355443,
+    "text": "Madrid"
+   },
+   {
+    "x": 90,
+    "y": 164,
+    "w": 52,
+    "h": 17,
+    "colour": 3355443,
+    "text": "Madrid"
+   },
+   {
+    "x": 90,
+    "y": 180,
+    "w": 59,
+    "h": 17,
+    "colour": 3355443,
+    "text": "Fortified"
+   },
+   {
+    "x": 90,
+    "y": 180,
+    "w": 59,
+    "h": 17,
+    "colour": 3355443,
+    "text": "Fortified"
+   },
+   {
+    "x": 32,
+    "y": 185,
+    "w": 7,
+    "h": 14,
+    "colour": 0,
+    "text": "F"
+   },
+   {
+    "x": 32,
+    "y": 185,
+    "w": 7,
+    "h": 14,
+    "colour": 0,
+    "text": "F"
+   },
+   {
+    "x": 90,
+    "y": 196,
+    "w": 56,
+    "h": 17,
+    "colour": 3355443,
+    "text": "Phalanx"
+   },
+   {
+    "x": 90,
+    "y": 196,
+    "w": 56,
+    "h": 17,
+    "colour": 3355443,
+    "text": "Phalanx"
+   },
+   {
+    "x": 16,
+    "y": 718,
+    "w": 86,
+    "h": 17,
+    "colour": 8882055,
+    "text": "End of Turn"
+   },
+   {
+    "x": 16,
+    "y": 718,
+    "w": 86,
+    "h": 17,
+    "colour": 8882055,
+    "text": "End of Turn"
+   },
+   {
+    "x": 16,
+    "y": 734,
+    "w": 111,
+    "h": 17,
+    "colour": 8882055,
+    "text": " (Press ENTER)"
+   },
+   {
+    "x": 16,
+    "y": 734,
+    "w": 111,
+    "h": 17,
+    "colour": 8882055,
+    "text": " (Press ENTER)"
+   }
+  ],
+  "8323254": [
+   {
+    "x": 95,
+    "y": 3,
+    "w": 62,
+    "h": 26,
+    "colour": 8882055,
+    "text": "World"
+   },
+   {
+    "x": 95,
+    "y": 3,
+    "w": 62,
+    "h": 26,
+    "colour": 8882055,
+    "text": "World"
+   }
+  ]
+ }
+}

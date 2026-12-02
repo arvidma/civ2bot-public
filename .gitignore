@@ -1,0 +1,15 @@
+resources/civ2mpg/
+.DS_Store
+native/out/
+tools/ui/lan-test-out/
+__pycache__/
+saves/
+docker/.env
+site/
+*.egg-info/
+.venv/
+arena/
+docker/.env.lock
+docker/.env.tmp
+notes/
+CLAUDE.local.md

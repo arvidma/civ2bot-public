@@ -1,0 +1,71 @@
+#!/bin/bash
+# civ2dat – writes CIV2.DAT, the game's preferences, to stdout; civ2ctl gives every start this file.
+#   civ2dat          the file (516 bytes)
+#   civ2dat --list   the options as "<dialog>|<option>|<0/1>", for checking against what the game shows
+#
+# The game keeps the Game/Graphic/City Report Options and the latest menu choices in CIV2.DAT, and a player's own copy
+# has their choices ("Customize Rules", "Flat World", the Throne Room ...). The UI scripts and the bots rely on known
+# values, so the file is built here: the bytes the game writes with its factory defaults, plus the options below. The
+# bit positions were mapped by toggling one option at a time in the dialogs; tools/api_test.py (t_preferences) reads
+# the dialogs back and compares them with --list.
+set -euo pipefail
+
+SIZE=516
+bytes=()
+for ((i = 0; i < SIZE; i++)); do bytes[i]=0; done
+# The factory defaults outside the options (the latest menu choices and the like; meaning mostly unmapped).
+bytes[0x00]=0x3f; bytes[0x02]=0x02; bytes[0x0a]=0x06; bytes[0x0c]=0x04; bytes[0x16]=0x01; bytes[0x18]=0x02
+bytes[0x48]=0x04; bytes[0xe2]=0x36; bytes[0xe3]=0x30
+
+# <offset> <bit> <polarity: 1 = set bit means ticked, 0 = set bit means unticked> <ticked: 0/1> <dialog>|<option>
+# Where the project deviates from the factory default, the reason is given.
+OPTIONS='
+0x0e 4 1 1 Game Options|Sound Effects
+0x0e 3 1 1 Game Options|Music
+0x0f 6 1 1 Game Options|Always wait at end of turn.
+0x0f 5 1 1 Game Options|Autosave each turn.
+0x0f 4 1 1 Game Options|Show enemy moves.
+0x0f 3 1 0 Game Options|No pause after enemy moves.
+0x0f 2 1 1 Game Options|Fast piece slide.
+0x0f 1 1 1 Game Options|Instant advice.
+0x0f 0 1 0 Game Options|Tutorial help.
+0x0e 7 1 1 Game Options|Move units w/ mouse (cursor arrows).
+0x0e 6 1 1 Game Options|ENTER key closes City Screen.
+0x10 1 1 0 Graphic Options|Throne Room
+0x10 2 1 1 Graphic Options|Diplomacy Screen
+0x10 5 1 1 Graphic Options|Animated Heralds (Requires 16 megabytes RAM)
+0x10 3 1 1 Graphic Options|Civilopedia for Advances
+0x10 4 1 1 Graphic Options|High Council
+0x10 0 1 0 Graphic Options|Wonder Movies
+0x12 0 0 1 City Report Options|Warn when city growth halted (Aqueduct/Sewer System).
+0x12 1 0 1 City Report Options|Show city improvements built.
+0x12 2 0 1 City Report Options|Show non-combat units built.
+0x12 3 0 1 City Report Options|Show invalid build instructions.
+0x12 4 0 1 City Report Options|Announce cities in disorder.
+0x12 5 0 1 City Report Options|Announce order restored in city.
+0x12 6 0 1 City Report Options|Announce "We Love The King Day".
+0x12 7 0 0 City Report Options|Warn when food dangerously low.
+0x13 0 0 1 City Report Options|Warn when new pollution occurs.
+0x13 1 0 0 City Report Options|Warn when changing production will cost shields.
+0x13 2 0 1 City Report Options|"Zoom-to-City" NOT default action.
+'
+# Deviations from the factory defaults:
+#   Always wait at end of turn   on: the end of the turn is a prompt the bot answers, not automatic
+#   Fast piece slide             on: shorter animations
+#   Move units w/ mouse          on
+#   Throne Room                  off: a full-screen picture that waits for a click after some events
+#   Wonder Movies                off: the container cannot play the movies (they are not copied in)
+
+while read -r off bit polarity ticked label; do
+    [ -n "$off" ] || continue
+    if [ "${1:-}" = "--list" ]; then
+        echo "$label|$ticked"
+    elif [ "$polarity" = "$ticked" ]; then
+        bytes[off]=$(( bytes[off] | (1 << bit) ))
+    else
+        bytes[off]=$(( bytes[off] & ~(1 << bit) ))
+    fi
+done <<< "$OPTIONS"
+[ "${1:-}" = "--list" ] && exit 0
+
+for ((i = 0; i < SIZE; i++)); do printf "\\$(printf %03o "${bytes[i]}")"; done

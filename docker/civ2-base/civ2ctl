@@ -1,0 +1,80 @@
+#!/bin/bash
+# civ2ctl – controls the game process inside a running container (run as root via `podman exec`).
+#   civ2ctl start [savefile]    start the game (optionally straight into a .sav/.net in the game directory)
+#   civ2ctl stop                quit the game
+#   civ2ctl restart [savefile]  stop + apply the overlay (new DLL) and the configuration + start; ~2 s
+#   civ2ctl status              exit 0: civ2.exe runs; 3: it is being started; 1: it is not running
+#   civ2ctl view on|off         start/stop the viewer stack (VNC + noVNC); saves ~33 MB when nobody is watching
+set -euo pipefail
+as_civ() { setpriv --reuid=civ --regid=civ --init-groups env HOME=/home/civ "$@"; }
+# What was last asked of the game (starting, started, stopped), so that `status` can tell a game on its way from one
+# that is gone without waiting to see: the entrypoint writes "starting" before it copies the game in.
+STATE=/tmp/civ2.state
+# A Windows game's files come in any case in players' copies (civ2.exe, CIV2.EXE; CIV2.DAT, civ2.dat): the exe is run
+# by the name it has, its process looked for in any case, and a file we put in replaces every spelling of it.
+exe() { basename "$(find "$CIV2_DIR" -maxdepth 1 -iname "$CIV2_EXE" -print -quit)"; }
+replaces() { find "$CIV2_DIR" -maxdepth 1 -iname "$1" ! -name "$1" -delete; }
+
+stop() {
+    pkill -9 -u civ -f winedbg 2>/dev/null || true   # Wine's debugger holds a crashed game's sockets open
+    pkill -u civ -i -f 'civ2\.exe' 2>/dev/null || return 0
+    for _ in $(seq 50); do pgrep -u civ -i -f 'civ2\.exe' >/dev/null || return 0; sleep 0.1; done
+    pkill -9 -u civ -i -f 'civ2\.exe' || true
+}
+
+overlay() {
+    if [ -d "$CIV2_OVERLAY" ] && [ -n "$(ls -A "$CIV2_OVERLAY")" ]; then
+        for f in "$CIV2_OVERLAY"/*; do replaces "$(basename "$f")"; done
+        cp -r "$CIV2_OVERLAY"/. "$CIV2_DIR"/
+        chown -R civ:civ "$CIV2_DIR"
+    fi
+}
+
+# The instance's settings (config/civ2bot.cfg, mounted at $CIV2_CONFIG) go next to civ2.exe, where the DLL reads them
+# as it is loaded; without the mount the DLL runs on its defaults.
+config() {
+    rm -f "$CIV2_DIR/civ2bot.cfg"
+    if [ -f "$CIV2_CONFIG/civ2bot.cfg" ]; then
+        cp "$CIV2_CONFIG/civ2bot.cfg" "$CIV2_DIR/civ2bot.cfg"
+        chown civ:civ "$CIV2_DIR/civ2bot.cfg"
+    fi
+}
+
+start() {
+    # The game keeps its options and the latest menu choices in CIV2.DAT, and the player's own installation brings
+    # their copy along. Every start begins from the project's preferences instead (civ2dat): the UI scripts and the
+    # bots rely on them. CIV2_KEEP_DAT=1 keeps the file.
+    if [ -z "${CIV2_KEEP_DAT:-}" ]; then
+        replaces CIV2.DAT
+        civ2dat > "$CIV2_DIR/CIV2.DAT"
+        chown civ:civ "$CIV2_DIR/CIV2.DAT"
+    fi
+    cd "$CIV2_DIR"
+    as_civ sh -c 'exec wine "$0" "$@" >>/tmp/civ2.log 2>&1 &' "$(exe)" "$@"
+    echo started > "$STATE"
+}
+
+status() {
+    pgrep -u civ -i -af 'civ2\.exe' && return 0
+    if [ "$(cat "$STATE" 2>/dev/null)" = starting ]; then echo "civ2.exe is being started"; exit 3; fi
+    echo "civ2.exe is not running"; exit 1
+}
+
+# The viewer stack: x11vnc (5900) + noVNC via websockify (6080). The game and the bot server do not need it.
+view() {
+    case "$1" in
+        on)  pgrep -u civ x11vnc >/dev/null || as_civ x11vnc -display "${DISPLAY:-:0}" -forever -shared -nopw -quiet -bg -o /tmp/x11vnc.log
+             pgrep -u civ -f websockify >/dev/null || { as_civ websockify --web /usr/share/novnc 6080 localhost:5900 >/tmp/novnc.log 2>&1 & } ;;
+        off) pkill -u civ -f websockify || true; pkill -u civ x11vnc || true ;;
+        *)   echo "usage: civ2ctl view on|off" >&2; exit 2 ;;
+    esac
+}
+
+case "${1:-status}" in
+    start)   shift; echo starting > "$STATE"; overlay; config; start "$@" ;;
+    stop)    stop; echo stopped > "$STATE" ;;
+    restart) shift; echo starting > "$STATE"; stop; overlay; config; start "$@" ;;
+    status)  status ;;
+    view)    view "${2:-on}" ;;
+    *)       echo "usage: civ2ctl start|stop|restart [savefile] | status | view on|off" >&2; exit 2 ;;
+esac

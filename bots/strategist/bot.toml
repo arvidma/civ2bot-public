@@ -1,0 +1,7 @@
+[bot]
+name = "strategist"
+version = "0.1.0"
+entry = "bot:StrategistBot"
+api = "2"
+description = "Plans on three levels: posture and research, operations with reconsidered unit tasks, tactics per unit."
+author = "civ2bot"

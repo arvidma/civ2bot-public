@@ -1,0 +1,7 @@
+[bot]
+name = "simple"
+version = "1.0.0"
+entry = "bot:SimpleBot"
+api = "2"
+description = "Minimal rule bot: founds one city, fortifies the rest, answers with defaults. Good as a starting point."
+author = "civ2bot"

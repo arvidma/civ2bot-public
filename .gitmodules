@@ -1,0 +1,3 @@
+[submodule "resources/Civ2-UI-Additions"]
+	path = resources/Civ2-UI-Additions
+	url = https://github.com/FoxAhead/Civ2-UI-Additions.git

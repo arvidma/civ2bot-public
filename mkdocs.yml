@@ -1,0 +1,101 @@
+site_name: civ2bot
+site_description: Bot API for Civilization II Multiplayer Gold Edition - run matches, use other people's bots, write your own.
+site_url: https://arvidma.github.io/civ2bot-public/
+repo_url: https://github.com/arvidma/civ2bot-public
+repo_name: arvidma/civ2bot-public
+edit_uri: ""
+docs_dir: docs
+exclude_docs: |
+  requirements.txt
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: brown
+      toggle: { icon: material/weather-night, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: brown
+      toggle: { icon: material/weather-sunny, name: Light mode }
+extra_css:
+  - stylesheets/extra.css
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.details
+  - md_in_html
+  - pymdownx.keys
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.highlight: { anchor_linenums: true }
+  - pymdownx.tabbed: { alternate_style: true }
+plugins:
+  - search: { lang: en }
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [python]
+          options:
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: false
+            members_order: source
+            filters: ["!^_"]
+            heading_level: 2
+            show_signature_annotations: true
+            separate_signature: true
+# Diátaxis: learning (getting started) · solving a task (guides) · looking up (reference) · understanding (explanation)
+nav:
+  - Home: index.md
+  - Getting started:
+      - Your first match: getting-started/first-match.md
+      - Your first bot: getting-started/first-bot.md
+  - Guides:
+      - Running matches: guides/running-matches.md
+      - Using other people's bots: guides/using-other-bots.md
+      - Sharing a bot: guides/sharing-a-bot.md
+      - Develop and debug: guides/develop-and-debug.md
+      - The log: guides/logging.md
+  - Reference:
+      - Bot API overview: bot-api.md
+      - API by module:
+          - Player: reference/api/player.md
+          - The world: reference/api/world.md
+          - The turn and decisions: reference/api/turn.md
+          - Units: reference/api/units.md
+          - Cities and builds: reference/api/city.md
+          - The realm: reference/api/realm.md
+          - Diplomacy and chat: reference/api/diplomacy.md
+          - Advisors and science: reference/api/advisors.md
+          - The lobby: reference/api/lobby.md
+          - Plans and errors: reference/api/plans.md
+          - The Civilopedia and the kit: reference/api/civilopedia.md
+          - Bot packages and BotBase: reference/api/botkit.md
+      - Game internals: reference/game-internals.md
+      - Bot package format: reference/bot-package.md
+      - Compose profiles and environment variables: reference/compose.md
+      - Tools and the bot server protocol: tools.md
+  - Explanation:
+      - The security model: explanation/security-model.md
+      - The architecture: explanation/architecture.md
+      - Parity with a human player: explanation/parity.md
+      - The shape of the API: api-design.md
+      - Situations, answers and interruptions: explanation/situations.md
+      - A planning bot, the Strategist: explanation/strategist.md
+      - Spectator mode: spectator-mode.md
+  - Project:
+      - Known limitations: known-limitations.md
+      - Roadmap: ROADMAP.md

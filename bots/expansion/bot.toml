@@ -1,0 +1,7 @@
+[bot]
+name = "expansion"
+version = "1.0.0"
+entry = "bot:ExpansionBot"
+api = "2"
+description = "Expands: seeks city sites with Go To, steers the builds, guards the cities and explores."
+author = "civ2bot"

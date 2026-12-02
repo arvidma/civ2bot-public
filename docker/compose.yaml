@@ -1,0 +1,73 @@
+# Works with both `podman compose` and `docker compose`.
+# Run from the repo root:  podman compose -f docker/compose.yaml --profile single up --build
+# On a host that enforces SELinux (Fedora, RHEL ...) the bind mounts must be relabelled: CIV2_MOUNT_OPTS=,z
+# (tools/lan_test.py sets it automatically).
+name: civ2
+
+x-civ2: &civ2
+  image: civ2-base
+  build: ./civ2-base
+  volumes:
+    - ../resources/civ2mpg:/opt/civ2-src:ro${CIV2_MOUNT_OPTS:-}
+    # Our own DLLs (build first: see docker/build). wsock32.dll is the socket buffer
+    # fix XDaemon requires; without it the connection gets stuck in the handshake.
+    - ../native/out:/opt/civ2-overlay:ro${CIV2_MOUNT_OPTS:-}
+    # The instance's settings (the patches a player may want otherwise); copied next to civ2.exe at every start.
+    - ../config:/opt/civ2-config:ro${CIV2_MOUNT_OPTS:-}
+  # Cap in case the CPU fix in wsock32.dll is missing (then every instance takes a whole core).
+  cpus: 1.5
+  # Empty by default: a lone instance needs no token. With both set, a connection must say which it is - and only
+  # the referee's may save or load once the game is on a network (see botserver.c).
+  environment:
+    CIV2BOT_TOKEN: ${CIV2BOT_TOKEN:-}
+    CIV2BOT_REFEREE: ${CIV2BOT_REFEREE:-}
+
+# The arena (bots in sandboxes, 1-7 seats) is not here: tools/arena.py generates its compose file per match
+# (arena/compose.json, from python/civ2bot/dev/arena.py), one game instance, bot and network per seat.
+
+services:
+  # Builds the DLL (native/out/wsock32.dll) from source:  podman compose -f docker/compose.yaml run --rm build
+  build:
+    image: civ2-build
+    build: ./build
+    profiles: [build]
+    volumes: ["..:/src:rw${CIV2_MOUNT_OPTS:-}"]
+    command: ["make", "-C", "native"]
+
+  # A single instance for manual testing.
+  civ2:
+    <<: *civ2
+    profiles: [single]
+    ports:
+      - "127.0.0.1:6080:6080"   # noVNC: http://localhost:6080/vnc.html
+      - "127.0.0.1:5900:5900"   # VNC
+      - "127.0.0.1:4950:4950"   # bot server (python -m civ2bot)
+
+  # Host + client on their own network with fixed addresses (Phase 0: LAN verification).
+  host:
+    <<: *civ2
+    profiles: [two-player]
+    hostname: civ2-host
+    networks:
+      civnet: { ipv4_address: 10.22.0.10 }
+    ports:
+      - "127.0.0.1:6080:6080"
+      - "127.0.0.1:5900:5900"
+      - "127.0.0.1:4950:4950"
+
+  client1:
+    <<: *civ2
+    profiles: [two-player]
+    hostname: civ2-client1
+    networks:
+      civnet: { ipv4_address: 10.22.0.11 }
+    ports:
+      - "127.0.0.1:6081:6080"
+      - "127.0.0.1:5901:5900"
+      - "127.0.0.1:4951:4950"
+
+networks:
+  civnet:
+    ipam:
+      config:
+        - subnet: 10.22.0.0/24

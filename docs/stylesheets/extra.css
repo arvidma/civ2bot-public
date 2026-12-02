@@ -1,0 +1,71 @@
+/* Landing page hero (docs/index.md) */
+
+.civ2-hero {
+  text-align: center;
+  margin: 1.5rem auto 1.25rem;
+  max-width: 44rem;
+}
+
+.civ2-hero__eyebrow {
+  margin: 0 0 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--md-primary-fg-color);
+}
+
+[data-md-color-scheme="slate"] .civ2-hero__eyebrow {
+  color: var(--md-accent-fg-color);
+}
+
+.md-typeset .civ2-hero h1 {
+  margin: 0 0 0.6rem;
+  font-size: 2.4rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--md-typeset-color);
+}
+
+.civ2-hero__pitch {
+  margin: 0 auto 1.2rem;
+  font-size: 1.05rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .civ2-hero__actions > p {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.md-typeset .civ2-hero__actions .md-button {
+  margin: 0;
+}
+
+.md-typeset figure.civ2-hero__shot {
+  max-width: 100%;
+  margin: 0 auto 2rem;
+}
+
+.md-typeset figure.civ2-hero__shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.3rem;
+  box-shadow: var(--md-shadow-z2);
+}
+
+.md-typeset figure.civ2-hero__shot figcaption {
+  max-width: 40rem;
+  font-size: 0.7rem;
+  color: var(--md-default-fg-color--light);
+}
+
+@media screen and (max-width: 44.9375em) {
+  .md-typeset .civ2-hero h1 {
+    font-size: 1.7rem;
+  }
+}
