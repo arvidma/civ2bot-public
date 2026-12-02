@@ -1991,13 +1991,7 @@ target); `timing` (the campaign's strike verdict); `strikes` (each attack: unit,
 item, why, done); `bought` (city, item, gold, purpose); `rates`; `luxury`; `defence` (the cities most short: need,
 strength, risk).
 
-## Running it
-
-```sh
-tools/arena.py start bots/strategist --difficulty chieftain --turns 200
-```
-
-### Experiments (`experiments.py`)
+## Experiments (`experiments.py`)
 
 A change whose effect is to be read from matches is played in some of them and not in others. Each such change is a
 line in `experiments.Experiment`: a name and the environment variable that sets its arm - `on`, `off`, or `ab`
@@ -2006,3 +2000,9 @@ line in `experiments.Experiment`: a name and the environment variable that sets 
 match). Every seat of a match plays the same arm, and each experiment splits the matches its own way. Without a salt
 every experiment is on. A seat says its arms once a run - `experiment: H128 arm on` under the topic `strategy`, with
 the fields `experiment` and `arm` - so a reader of the logs can split the seats.
+
+## Running it
+
+```sh
+tools/arena.py start bots/strategist --difficulty chieftain --turns 200
+```
