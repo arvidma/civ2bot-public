@@ -26,7 +26,7 @@ from .knowledge import Knowledge, Role, UnitStats
 from . import air, defence, operation, space
 from . import intelligence
 from .defence import REINFORCE_REACH, Standing
-from .operations import AGE_GUARD_WORTH, holds_city, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, expansion_premium
+from .operations import AGE_GUARD_WORTH, holds_city, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, settler_site, expansion_premium
 from .strategy import GrandStrategy, Posture
 from ...production import build_category
 from . import wonders
@@ -103,6 +103,7 @@ class BuildChoice:
     city: Position | None = None     # the city a guard is built for (this one or a neighbour)
     bought_for: int = 0              # the gold its purchase was reckoned at, where buying it weighed in (`bought_now`)
     aim: Position | None = None      # the target of the further campaign an attacker is built for (None: the slot's)
+    site: Position | None = None     # the site a settler is built for, where it was valued by one
 
     @property
     def reason(self) -> str:
@@ -326,18 +327,36 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
         workers = mood.workers if mood is not None and mood.size == city.size else None
         freed = freed_food(yields, city.size, workers)   # the citizen who leaves with it eats no more
         if needs.settlers > 0 and not great:
-            per_turn = 20.0 * 0.3 * w.expansion             # a young city yields about a third of a grown one
             # a city of one must grow before the settler leaves: the turns the growth takes beyond the shields
-            wait = SETTLER_WAIT + growth_wait(city, yields, to_pay(settler.kind, settler.cost, city))
+            growth = growth_wait(city, yields, to_pay(settler.kind, settler.cost, city))
+            sent = settler_site(belief, city.position, needs.open_sites, settler.moves)
+            if sent is not None:
+                # the site it would be sent to (operations.settler_site): the city founded there as the allocator
+                # values it for a settler - the site's own gain on the land's clock, the realm's premium - after the
+                # walk from this city, and the growth it waits for. So the city near a good site builds its settler
+                # and none is built for a site that is poor or far: at one flat price a city ten moves from the
+                # only site left valued its settler as the city beside it did
+                site, there, trip = sent
+                wait = trip + growth
+                founded = there * w.discount ** growth
+                detail = f"at {site.position}"
+            else:
+                # no site known on this city's land (the need is for land still hidden, or across the sea): a young
+                # city yields about a third of a grown one
+                site, trip = None, float(SETTLER_TRIP)
+                wait = SETTLER_WAIT + growth
+                founded = annuity(20.0 * 0.3 * w.expansion, w.discount, start_in=wait, horizon=HORIZON,
+                                  left=w.turns_left) * expansion_premium(len(belief.world.cities))
+                detail = ""
             # ... less the citizen the city gives for it: its yield until the city has grown it back - a box of food at
             # the size it falls to, at the surplus it has (b213: 66 cities of two, each giving its citizens away as
             # fast as it grew them, 140 citizens at turn 250 on Chieftain)
             surplus = max(1, yields.food_surplus or 1) if yields is not None else 2
             citizen = regrow_worth(city.size, w.discount, surplus, start_in=wait, left=w.turns_left) * w.shields
-            worth = annuity(per_turn, w.discount, start_in=wait, horizon=HORIZON, left=w.turns_left) \
-                * expansion_premium(len(belief.world.cities)) - citizen
-            out.append(BuildChoice(settler.kind, worth * fed_share(yields, city.food_stored, eats, SETTLER_TRIP, freed),
-                                   settler.cost, Purpose.SETTLE))
+            worth = founded - citizen
+            out.append(BuildChoice(settler.kind, worth * fed_share(yields, city.food_stored, eats, max(1.0, trip), freed),
+                                   settler.cost, Purpose.SETTLE, detail,
+                                   site=site.position if site is not None else None))
         if needs.workers > 0 and city.size >= 2:      # also while expanding: some settlers are held back for work
             # what the next worker adds to the work in hand over the forecast (operations: improvements.worker_gains),
             # from the turn it is built - an engineer where the city can build one, working twice as fast
@@ -1565,13 +1584,16 @@ def escort_behind(cities: "Iterable[City]", purposes: Mapping[Position, Purpose]
 
 
 def remaining_needs(needs: Needs, purposes_elsewhere: Iterable[Purpose],
-                    guards_elsewhere: Iterable[Position] = ()) -> Needs:
+                    guards_elsewhere: Iterable[Position] = (), sites_elsewhere: Iterable[Position] = ()) -> Needs:
     """The needs left for one city once what the other cities already build for them is counted. `guards_elsewhere`:
-    the cities other cities build a guard for, one entry per guard."""
+    the cities other cities build a guard for, one entry per guard; `sites_elsewhere`: the sites other cities build
+    a settler for."""
     count = Counter(purposes_elsewhere)
     guards = Counter(guards_elsewhere)
+    taken = frozenset(sites_elsewhere)
     defenders = {c: n - guards[c] for c, n in needs.defenders.items() if n - guards[c] > 0}
     return replace(needs, defenders=defenders, settlers=max(0, needs.settlers - count[Purpose.SETTLE]),
+                   open_sites=tuple(s for s in needs.open_sites if s.position not in taken),
                    workers=max(0, needs.workers - count[Purpose.IMPROVE_LAND]),
                    worker_gains=needs.worker_gains[count[Purpose.IMPROVE_LAND]:],
                    explorers=max(0, needs.explorers - count[Purpose.EXPLORE]),

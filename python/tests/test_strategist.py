@@ -2589,6 +2589,69 @@ class NeedsTest(unittest.TestCase):
         left = remaining_needs(needs, [Purpose.EXPLORE, Purpose.EXPLORE, Purpose.SETTLE, Purpose.IMPROVEMENT])
         self.assertEqual((left.settlers, left.explorers, left.workers, left.ships), (1, 0, 1, 1))
 
+    def test_a_settler_is_worth_the_site_it_would_be_sent_to(self) -> None:
+        """At one flat price a city ten moves from the only site left valued its settler as the city beside it did,
+        and a poor site's settler as a rich one's. Priced by the site: the city nearest a site values its settler
+        most, a far or poor site makes a settler worth little, and a site another city builds for is not built for
+        twice."""
+        from civ2bot.bots.strategist.broker import _unit_candidates
+        from civ2bot.bots.strategist.operations import TRAVEL_DISCOUNT, OpenSite, settler_site
+        near = City("Near", Position(20, 20), 3, T("Warriors"), 0, 0, shields_per_turn=3)
+        far = City("Far", Position(40, 20), 3, T("Warriors"), 0, 0, shields_per_turn=3)
+        b = belief(world(cities=[near, far], wmap=land()))
+        strategy = GrandStrategy(Posture.EXPAND, 0)
+        units = {n: s for n, s in KNOWLEDGE.units.items() if n == T("Settlers")}
+        rich, poor = OpenSite(Position(22, 22), 300.0), OpenSite(Position(38, 22), 100.0)
+
+        def settler(city: City, *sites: "OpenSite", yields: CityTotals | None = None) -> BuildChoice:
+            needs = Needs({}, settlers=1, explorers=0, workers=0, open_sites=sites)
+            return next(c for c in _unit_candidates(city, b, strategy, needs, units, yields=yields)
+                        if c.purpose is Purpose.SETTLE)
+
+        # the site it would be sent to: the one worth most after the walk, each turn of it at the allocator's discount
+        sent = settler_site(b, far.position, (rich, poor))
+        assert sent is not None
+        self.assertEqual(sent[0], poor)
+        self.assertAlmostEqual(sent[1], poor.worth * TRAVEL_DISCOUNT ** sent[2])
+        self.assertEqual(sent[2], b.distance(far.position, poor.position))
+        self.assertIsNone(settler_site(b, far.position, ()))
+        # the city beside the site values its settler above the one far from it, and names the site
+        self.assertGreater(settler(near, rich).value, 4 * settler(far, rich).value)
+        self.assertEqual(settler(near, rich).site, rich.position)
+        self.assertIn(str(rich.position), settler(near, rich).reason)
+        # a poor site's settler is worth less than a rich one's from the same walk
+        self.assertLess(settler(near, replace(rich, worth=60.0)).value, settler(near, rich).value / 4)
+        # each city builds for its own: the far city's settler is for the site beside it
+        self.assertEqual(settler(far, rich, poor).site, poor.position)
+        # a city of one waits for its second citizen: the same site is worth less from it
+        one = replace(near, size=1)
+        thin = CityTotals(food_surplus=1)
+        self.assertLess(settler(one, rich, yields=thin).value, settler(near, rich, yields=thin).value)
+        # no site named (the need is for land still hidden, or the pricing is off): the flat price, the same anywhere
+        self.assertAlmostEqual(settler(near).value, settler(far).value)
+        self.assertIsNone(settler(near).site)
+        # a site another city builds its settler for is no longer open to this one
+        left = remaining_needs(Needs({}, settlers=2, explorers=0, workers=0, open_sites=(rich, poor)),
+                               [Purpose.SETTLE], sites_elsewhere=[rich.position])
+        self.assertEqual((left.settlers, left.open_sites), (1, (poor,)))
+
+    def test_the_needs_name_the_open_sites_where_settlers_are_priced_by_them(self) -> None:
+        from civ2bot.bots.strategist import operations
+        from civ2bot.bots.strategist.settlement import SettlementPlan, Site
+        strategy = GrandStrategy(Posture.EXPAND, 0)
+        towns = [City(f"C{i}", Position(6 + 6 * i, 20), 3, T("Warriors"), 0, 0) for i in range(6)]
+        site = Position(22, 26)
+        plan = SettlementPlan((Site(site, 22.0),))
+        b = belief(world(cities=towns, turn=200, wmap=land()))
+        priced = allocate(b, strategy, {}, settlement=plan, site_priced=True).needs
+        self.assertEqual(priced.settlers, 1)
+        w = strategy.weights
+        self.assertEqual([s.position for s in priced.open_sites], [site])
+        self.assertAlmostEqual(priced.open_sites[0].worth, operations.city_value(22.0, w)
+                               * operations.expansion_premium(len(towns)))
+        flat = allocate(b, strategy, {}, settlement=plan).needs
+        self.assertEqual((flat.settlers, flat.open_sites), (1, ()))
+
     def test_a_caravan_or_an_agent_is_bought_only_for_a_purpose_still_there(self):
         """b589 s2 t403-405: Caravans built as the stopgap and bought "for a trade route" where the allocator had no
         route for the city, retired into it two turns later; b600 bought Spies to stand watch while new ones retired."""

@@ -1041,6 +1041,7 @@ class StrategistBot(BotBase[Topic]):
         self.built_retired = 0
         self.purposes: dict[Position, Purpose] = {}      # city → what its current build is for
         self.guard_for: dict[Position, Position] = {}    # city → the city the guard it builds is for
+        self.site_for: dict[Position, Position] = {}     # city → the site the settler it builds is for
         self.rival_wonders: set[ImprovementType] = set()             # wonders another people is about to complete
         self.wonders_gone: set[ImprovementType] = set()              # wonders completed, by anyone, as the notices told
         self.bargained: Advance | None = None            # the advance an exchange we just accepted was for
@@ -10734,7 +10735,7 @@ class StrategistBot(BotBase[Topic]):
                                    reserve=reserve_places(self.standings, self.threat),
                                    guard_room=self.room, bound=self.bound_guards(), finding=self.finding(),
                                    search=self.rival_search(), ferried=legs,
-                                   founding_risk=True,
+                                   founding_risk=True, site_priced=self.experiments.plays(Experiment.H130),
                                    nuclear_waits=getattr(self, "nuclear_waits", None),
                                    holds=self.hold_chances(), land_odds=self.stranded_odds(),
                                    new_worker=improvements.Worker(2.0, 2) if self.can_build(UnitKey.ENGINEERS)
@@ -11503,7 +11504,8 @@ class StrategistBot(BotBase[Topic]):
         build since: whether it was reviewed."""
         needs = self.allocation.needs if self.allocation else None
         at = city.position
-        left = remaining_needs(needs, self._purposes_elsewhere(at), self._guards_elsewhere(at)) \
+        left = remaining_needs(needs, self._purposes_elsewhere(at), self._guards_elsewhere(at),
+                               self._sites_elsewhere(at)) \
             if needs is not None else None
         guards = needs.defenders.get(at, 0) if needs is not None else 0
         if self.belief is not None and not guarded(self.belief, self.assignments, at):
@@ -12489,6 +12491,13 @@ class StrategistBot(BotBase[Topic]):
         return [self.guard_for[c.position] for c in self.belief.world.cities
                 if c.position != at and c.position in self.guard_for and self.purposes.get(c.position) is Purpose.DEFEND]
 
+    def _sites_elsewhere(self, at: Position) -> list[Position]:
+        """The sites the other cities build a settler for, as far as their builds are still settlers for a city."""
+        if self.belief is None:
+            return []
+        return [self.site_for[c.position] for c in self.belief.world.cities
+                if c.position != at and c.position in self.site_for and self.purposes.get(c.position) is Purpose.SETTLE]
+
     def _purposes_elsewhere(self, at: Position) -> list[Purpose]:
         """What the other cities build for, as far as their builds are still the ones the broker chose."""
         if self.belief is None:
@@ -12654,7 +12663,8 @@ class StrategistBot(BotBase[Topic]):
             self.arrange(at, current)
             return
         city = replace(city, building=plan.production.building, shields_stored=plan.production.shields_stored)
-        needs = remaining_needs(self.allocation.needs, self._purposes_elsewhere(at), self._guards_elsewhere(at))
+        needs = remaining_needs(self.allocation.needs, self._purposes_elsewhere(at), self._guards_elsewhere(at),
+                                self._sites_elsewhere(at))
         # A city nobody guards (or is about to) builds its guard before anything else - a city founded this turn
         # too, which the plan of the turn did not know yet and would have given a settler to build.
         watched = guarded(self.belief, self.assignments, at)
@@ -12762,6 +12772,10 @@ class StrategistBot(BotBase[Topic]):
             self.guard_for[at] = choice.city if choice is not None and choice.city else at
         else:
             self.guard_for.pop(at, None)
+        if self.purposes[at] is Purpose.SETTLE and choice is not None and choice.site is not None:
+            self.site_for[at] = choice.site
+        else:
+            self.site_for.pop(at, None)
         self.review_now.discard(at)
         self.unhappy.discard(at)
         seen = broker.INDUSTRY_SEEN.pop(at, None)

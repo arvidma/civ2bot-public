@@ -454,6 +454,16 @@ class WorkerForecast:
 
 
 @dataclass(frozen=True)
+class OpenSite:
+    """A site of the plan no settler walks to, worth a settler over the land's work: where it is, and what its city is
+    worth the turn it is founded - the site's gain as the settlement plan reckons it, on the clock of the land beside
+    it, times the young realm's premium (`city_value`, `expansion_premium`): the allocator's own offer to a settler
+    standing on it."""
+    position: Position
+    worth: float
+
+
+@dataclass(frozen=True)
 class Needs:
     """What the units could not cover and the cities should build."""
     defenders: Mapping[Position, int] # city → defenders missing
@@ -517,6 +527,8 @@ class Needs:
     coastal_seas: frozenset[int] = frozenset()   # the open seas whose unexplored edge a trireme reaches along the
                                       # coast from a port of ours (`coastal_edges`: any of them) - the ports a ship
                                       # bound to the coast is built in to explore
+    open_sites: tuple[OpenSite, ...] = ()   # the good sites without a settler that are known, each at its worth (a
+                                      # plain default: a remembered Needs reads it too); none: not priced by site
 
 
 @dataclass(frozen=True)
@@ -1143,6 +1155,23 @@ def settlers_still_wanted(wanted: int, idle: int) -> int:
     return max(0, wanted - idle)
 
 
+def settler_site(belief: Belief, city: Position, sites: Sequence[OpenSite], moves: int = 1) -> \
+        "tuple[OpenSite, float, float] | None":
+    """The open site a settler built in `city` would be sent to, what it is worth from there and the turns of the walk:
+    the site on the city's continent worth most after the walk, each turn of it at TRAVEL_DISCOUNT - the order and the
+    measure the allocator offers a settler its sites by. None: no open site on the city's land."""
+    here = belief.continent(city)
+    best: tuple[float, Position, OpenSite, float] | None = None
+    for s in sites:
+        if here is None or belief.continent(s.position) != here:
+            continue
+        eta = belief.distance(city, s.position) / max(1, moves)
+        worth = s.worth * TRAVEL_DISCOUNT ** eta
+        if best is None or (-worth, s.position) < (-best[0], best[1]):
+            best = (worth, s.position, s, eta)
+    return (best[2], best[0], best[3]) if best is not None else None
+
+
 def _reachable(belief: Belief, unit: Unit, target: Position) -> bool:
     here = belief.continent(unit.position)
     if here is None:                                  # at sea (aboard a ship) or in an unknown spot: only the tile itself
@@ -1194,7 +1223,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              search: "campaign_mod.RivalSearch | None" = None,
              ferried: "Mapping[int, Task] | None" = None,
              obsolete_hulls: frozenset[str] = frozenset(),
-             founding_risk: bool = False,
+             founding_risk: bool = False, site_priced: bool = False,
              nuclear_waits: "Mapping[Position, Mapping[int, Position]] | None" = None,
              holds: "Mapping[int, float] | None" = None,
              land_odds: "Mapping[int, float] | None" = None, arms_prospect: bool = False,
@@ -1211,6 +1240,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
 
     `holds`: each people's chance a city taken or bought from it is held (bot.hold_chance) - a purchase's worth
     (buy_worth) is held by it; 1 where none is given.
+
+    `site_priced`: the needs name the open sites and their worth (`Needs.open_sites`), so a city's settler is valued
+    by the site it would be sent to (broker).
 
     `founding_risk` (H111's arm): a settler's site is worth what it keeps after the chance the new city is lost empty
     in its first turns (`founding_loss`: the hostile threat in reach of the site, the turns before its first guard),
@@ -2517,16 +2549,19 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         land = belief.continent(j.position)
         best_job[land] = max(best_job.get(land, 0.0), JOB_WEIGHT * j.marginal(1))
     free_sites = 0
+    open_sites: list[OpenSite] = []
     for p, v in sites:
         home = [c.position for c in belief.world.cities if belief.continent(c.position) == belief.continent(p)]
         if not home:
             continue
         walk = min(belief.distance(c, p) for c in home)       # settlers move one tile a turn
-        if city_value(v, w, site_clocks.get(p)) * premium * TRAVEL_DISCOUNT ** walk <= max(improve, best_job.get(belief.continent(p), 0.0)):
+        founded = city_value(v, w, site_clocks.get(p)) * premium
+        if founded * TRAVEL_DISCOUNT ** walk <= max(improve, best_job.get(belief.continent(p), 0.0)):
             continue
         if all(belief.distance(p, q) >= MIN_CITY_DISTANCE for q in claimed_sites):
             claimed_sites.append(p)
             free_sites += 1
+            open_sites.append(OpenSite(p, founded))
     cities = len(belief.world.cities)
     exploring = any(a.task.kind is TaskKind.EXPLORE for a in out.values())
     # the frontier a new explorer could reach: Nineveh built Warriors to explore, over and over, for a frontier every
@@ -2704,6 +2739,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                                  campaigns=side_needs, campaign_force=campaign.force if campaign else 0,
                                  worker_discount=land_discount if industry or land_trade else None,
                                  finding=finding if ships else 0.0, worker_forecast=forecast,
-                                 coastal_seas=frozenset(coastal_seas)),
+                                 coastal_seas=frozenset(coastal_seas),
+                                 open_sites=tuple(open_sites) if site_priced else ()),
                       sites, switches_held(previous, out, switch_offers), founding,
                       tuple((p, why, len(ids)) for p, c in sorted(withheld.items()) for why, ids in sorted(c.items())))
