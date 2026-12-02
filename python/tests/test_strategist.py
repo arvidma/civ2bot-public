@@ -1785,6 +1785,127 @@ class AllocationTest(unittest.TestCase):
         off = allocate(belief(world(units=off_units, cities=[self.rome], turn=120, powers=[peace])), self.strategy, {})
         self.assertIsNot(off.assignments[100].task.kind, TaskKind.WATCH)
 
+    def test_the_brake_is_on_exploring_alone_and_an_active_need_is_served_once(self) -> None:
+        """The user's correction (2026-12-02): the brake for new agents applies to the worth of exploring only. An
+        active need - a city under the threat of foreign agents with nobody on watch, an embassy or a look nobody
+        walks to - is worth what it is worth however many agents the realm has; what limits it is that each is
+        served once: an agent free and in reach takes it, and then nothing is built for it."""
+        from civ2bot.bots.strategist.broker import _unit_candidates
+        from civ2bot.bots.strategist.operations import (AGENT_KEPT, EMBASSY_ANY_WORTH, FOIL_DIPLOMAT, agent_brake,
+                                                         agents_wanted, watch_worth)
+        w = self.strategy.weights
+        rome = replace(self.rome, size=16)
+        thebes = KnownCity("Thebes", Position(26, 20), 5, 3)
+        war = ForeignPower(5, People(5, "Egyptians", "Egyptian", ""), frozenset({Treaty.CONTACT, Treaty.WAR}), None)
+        guard = unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)
+        many = int(agents_wanted(1, WIDTH * HEIGHT // 2)) + 2
+        agents = [unit(100 + k, "Diplomat", 20, 20, UnitOrders.FORTIFIED) for k in range(many)]
+        b = belief(world(units=[guard] + agents, cities=[rome], turn=120, known=[thebes], powers=[war]))
+        self.assertEqual(agent_brake(many, agents_wanted(1, WIDTH * HEIGHT // 2)), 0.0)    # beyond the scale
+        # every agent away on an errand of its own (reserved): the watch and the embassy stand at their whole worth
+        busy = frozenset(a.id for a in agents)
+        spied = {rome.position: 1.0}
+        short = allocate(b, self.strategy, {}, agent_explorers=True, embassies={5: EMBASSY_ANY_WORTH}, spied=spied,
+                         reserved=busy).needs
+        threat = watch_worth(b, rome, w, False, 1.0) * FOIL_DIPLOMAT
+        self.assertGreater(threat, AGENT_KEPT)
+        self.assertAlmostEqual(short.watch[rome.position], threat)                # no option in it, none taken off it
+        self.assertEqual(short.agents, 1)
+        walk = distance(rome.position, thebes.position, WIDTH) / 2
+        errand = max(EMBASSY_ANY_WORTH * w.security * w.discount ** walk, short.errands[rome.position])
+        self.assertAlmostEqual(short.errands[rome.position], errand)
+        # ... in the city's review too, whatever the other cities have under way for the frontiers
+        left = remaining_needs(short, [Purpose.EXPLORE] * 3)
+        some = {u: st for u, st in KNOWLEDGE.units.items() if u.name in ("Warriors", "Diplomat")}
+        built = {c.purpose: c.value for c in _unit_candidates(rome, b, self.strategy, left, some)}
+        self.assertAlmostEqual(built[Purpose.WATCH], threat)
+        self.assertAlmostEqual(built[Purpose.LOOK], errand)
+        self.assertNotIn(Purpose.EXPLORE, built)                                  # the map is known: no scout
+        # the agents free and in reach: one stands the watch, one walks to the embassy, nothing is built for either
+        free = allocate(b, self.strategy, {}, agent_explorers=True, embassies={5: EMBASSY_ANY_WORTH}, spied=spied)
+        kinds = [a.task.kind for a in free.assignments.values()]
+        self.assertIn(TaskKind.WATCH, kinds)
+        self.assertIn(TaskKind.LOOK, kinds)
+        self.assertNotIn(rome.position, free.needs.watch)
+        self.assertEqual((free.needs.agents, dict(free.needs.errands)), (0, {}))
+        # ... and the one on the watch is not broken up for the realm's number
+        on_watch = next(a for a in free.assignments.values() if a.task.kind is TaskKind.WATCH)
+        self.assertGreaterEqual(on_watch.value, watch_worth(b, rome, w, False, 1.0) * FOIL_DIPLOMAT)
+
+    def test_an_agent_at_hand_is_worth_its_option_by_the_agents_on_its_continent(self) -> None:
+        """The user's ruling (2026-12-02): being at hand with no errand is a worth only with few or no agents on the
+        continent. Each continent counts its own - against its part of the realm's scale, our cities on it and its
+        land: one with none of our agents holds the whole option for the next though another holds many, and one
+        with several values a further one at nothing; the surplus on the crowded one is what is broken up."""
+        from civ2bot.bots.strategist.operations import ESTABLISHED, agent_option, agents_wanted
+        w = self.strategy.weights
+        two = land(water_x=[x for x in range(WIDTH) if x >= 40 or x < 2 or 20 <= x < 24])    # west and east of a strait
+        west = [City(f"W{k}", Position(4 + 2 * (k % 2), 4 + 4 * k), 3, T("Temple"), 0, 0) for k in range(ESTABLISHED)]
+        east = City("East", Position(30, 20), 3, T("Temple"), 0, 0)
+        peace = ForeignPower(5, People(5, "Egyptians", "Egyptian", ""), frozenset({Treaty.CONTACT, Treaty.WAR}), None)
+        thebes = KnownCity("Thebes", Position(36, 20), 5, 3)             # a rival beside the eastern city alone
+        guards = [unit(k + 1, "Warriors", c.position.x, c.position.y, UnitOrders.FORTIFIED)
+                  for k, c in enumerate(west + [east])]
+        probe = belief(world(units=guards, cities=west + [east], wmap=two, turn=120, powers=[peace], known=[thebes]))
+        self.assertNotEqual(probe.continent(west[0].position), probe.continent(east.position))
+        scale = max(1.0, agents_wanted(len(west), sum(1 for c in probe.continents.values()
+                                                      if c == probe.continent(west[0].position))))
+        crowd = [unit(100 + k, "Diplomat", west[0].position.x, west[0].position.y, UnitOrders.FORTIFIED)
+                 for k in range(int(6 * scale) + 1)]
+        b = belief(world(units=guards + crowd, cities=west + [east], wmap=two, turn=120, powers=[peace], known=[thebes]))
+        out = allocate(b, self.strategy, {}, agent_explorers=True)
+        # the continent with none: one more at hand in full, to build and as it comes out
+        self.assertAlmostEqual(out.needs.agent_at_hand[east.position], agent_option(w))
+        self.assertGreaterEqual(out.needs.watch[east.position], 2 * agent_option(w))   # (beside a rival: twice)
+        # the crowded one: a further agent at hand is worth nothing to build, and the youngest there are broken up
+        self.assertFalse(any(c.position in out.needs.watch for c in west))
+        self.assertLess(out.needs.agent_at_hand[west[0].position], 15.0)
+        retired = [a.unit_id for a in out.assignments.values() if a.task.kind is TaskKind.RETIRE]
+        self.assertTrue(retired)
+        self.assertTrue(all(uid >= 100 + scale for uid in retired), retired)
+        # ... and with a few there, within the continent's number, each keeps the whole of it
+        few = crowd[:max(1, int(scale))]
+        calm = allocate(belief(world(units=guards + few, cities=west + [east], wmap=two, turn=120, powers=[peace], known=[thebes])),
+                        self.strategy, {}, agent_explorers=True)
+        self.assertFalse(any(a.task.kind is TaskKind.RETIRE for a in calm.assignments.values()))
+
+    def test_an_agent_under_way_is_not_given_up_the_turn_its_errand_goes_to_another(self) -> None:
+        """c001a s2 t275-278: Telloh began a Diplomat for a watch at 31 and Ebla one for a frontier at 56; the turn
+        another agent came out or took the errand the review named them none, the Diplomat was not in the running and
+        an improvement took the yard, half the box lost - 36-60 % of the agents and explorers chosen were given up
+        within three turns. One under way is an agent the realm has: in the running at what it is kept for as it
+        comes out, so it is given up only for a build worth more with the box lost counted."""
+        from civ2bot.bots.strategist.broker import agent_under_way
+        from civ2bot.bots.strategist.operations import DISBAND_SHARE, agent_option
+        w = self.strategy.weights
+        guard = unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)
+        peace = ForeignPower(5, People(5, "Egyptians", "Egyptian", ""), frozenset({Treaty.CONTACT, Treaty.PEACE}), None)
+        b = belief(world(units=[guard], cities=[self.rome], turn=120, powers=[peace]))
+        offer = frozenset({T("Diplomat"), T("Warriors"), T("Library"), T("Temple"), T("MarketPlace")})
+        yard = replace(self.rome, building=T("Diplomat"), shields_stored=10, shields_per_turn=5)
+        needs = allocate(b, self.strategy, {}, agent_explorers=True).needs
+        self.assertEqual((needs.agents, dict(needs.watch), dict(needs.scouts)), (0, {}, {}))   # no errand named
+        self.assertAlmostEqual(needs.agent_at_hand[self.rome.position], agent_option(w))   # ... but one more is kept
+        gone = choose_build(yard, b, self.strategy, replace(needs, agent_at_hand={}), offer)
+        assert gone is not None
+        self.assertNotEqual(gone.item, T("Diplomat"))                             # the flicker: the box given up
+        kept = choose_build(yard, b, self.strategy, needs, offer)
+        assert kept is not None
+        self.assertEqual((kept.item, kept.purpose), (T("Diplomat"), Purpose.WATCH))
+        self.assertAlmostEqual(kept.value, agent_option(w))
+        # nothing in the box, nothing to keep; and none where the one built would be broken up as it came out
+        self.assertIsNone(agent_under_way(replace(yard, shields_stored=0), needs, KNOWLEDGE.units))
+        crowded = replace(needs, agent_at_hand={self.rome.position: DISBAND_SHARE * 30 - 1.0})
+        away = choose_build(yard, b, self.strategy, crowded, offer)
+        self.assertFalse(away is not None and away.item == T("Diplomat"))
+        # no other people in the game: at hand for nothing
+        lone = allocate(belief(world(units=[guard], cities=[self.rome], turn=120)), self.strategy, {},
+                        agent_explorers=True).needs
+        self.assertEqual(dict(lone.agent_at_hand), {})
+        # off the arm: the option is the established realm's first agents'
+        off = allocate(b, self.strategy, {}).needs
+        self.assertEqual(dict(off.agent_at_hand), {})
+
     def test_the_first_scouts_carry_the_whole_unknown_and_keep_their_frontier(self) -> None:
         """The user's directive (2026-12-02): building Diplomats to explore is extremely attractive where part of the
         map is unseen and few or no agents are in service - several times a Library or a second guard, not on par -

@@ -550,6 +550,11 @@ class Needs:
                                       # the next
     agents_have: int = 0              # H132, the brake (`agent_brake`): the agents and Explorers in service - with those
     agents_wanted: float = 0.0        # the other cities build - against what the realm has use for (`agents_wanted`)
+    agent_at_hand: Mapping[Position, float] = field(default_factory=dict)   # city of ours → what the next agent
+                                      # out of it is kept for with no errand named: the option as the allocator
+                                      # would hold it for one more on that continent (`agent_share`; off the arm the
+                                      # realm's first `option_agents`) - the worth of one under way in a city whose
+                                      # errand went to another (broker.agent_under_way)
     errands: Mapping[Position, float] = field(default_factory=dict)   # H132: city of ours → what an agent built
                                       # there is worth for the best look or embassy nobody walks to within its walk
                                       # (above AGENT_KEPT) - the allocator's offer to the one built
@@ -981,6 +986,12 @@ def explore_worth(opened: float, hidden: Hidden, w: Weights, moves: int, agent: 
     found = hidden.peoples + (hidden.embassies if agent else 0.0)
     share = max(land / hidden.land, brake * min(1.0, opened / TILES_PER_SITE))
     return min(land / TILES_PER_SITE, hidden.sites) * hidden.site + share * found
+
+
+def _on(by_continent: Mapping[int, float], belief: Belief, at: Position) -> float:
+    """The value `by_continent` holds for the continent `at` lies on (0 at sea or where it holds none)."""
+    land = belief.continent(at)
+    return by_continent.get(land, 0.0) if land is not None else 0.0
 
 
 def agents_wanted(cities: int, map_tiles: int) -> float:
@@ -1524,7 +1535,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     wanted_agents = 0.0                          # the brake's scale (`agents_wanted`), and each unit's share by it:
     brake_of: dict[int, float] = {}              # a unit that explores for good → what the unknown holds for it
     scouts_kept = 0
-    at_hand_new = 0.0                            # what the next agent built would be worth at hand anywhere
+    at_hand_new: dict[int, float] = {}           # continent → what the next agent built there is worth at hand
+    kept_new: dict[Position, float] = {}         # city of ours → what the next agent out of it is kept for at hand
     if agent_explorers:
         # H132: the watch at the share of the thefts an agent inside foils (the game's rule: `foil_share`, a
         # Diplomat's for the one to be built). The option - what one at hand may do later - every agent carries
@@ -1535,16 +1547,44 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         # turn it was made nothing where no hostile city was in reach (c001a s1 six, c001b s2 four).
         rivals_left = peoples_unmet > 0 or any(p.civ not in (belief.my_civ, BARBARIANS) for p in belief.world.powers)
         wanted_agents = agents_wanted(len(belief.world.cities), belief.width * belief.height // 2)
-        option_of = {uid: agent_option(w) * agent_share(rank, wanted_agents) if rivals_left else 0.0
-                     for rank, uid in enumerate(agent_ids)}
+        # At hand with no errand named is a worth only on a continent with few or no agents of ours (the user,
+        # 2026-12-02): each continent's agents share the option against that continent's part of the scale - our
+        # cities on it and its land (`agents_wanted` of the two) - by age among those standing on it, and the next
+        # one built there is worth what one more adds to them (`agent_brake`). An agent overseas takes nothing off
+        # the worth at home; a continent of ours with none has the whole of it though the realm is beyond its
+        # number. (One at sea is between two: the realm's own count.)
+        land_of = Counter(belief.continents.values())
+        cities_on = Counter(belief.continent(c.position) for c in belief.world.cities)
+        # (a continent with a city of ours has use for one at least: its first agent holds the whole option)
+        scale_of = {cont: max(1.0 if cities_on[cont] else 0.0, agents_wanted(cities_on[cont], land_of[cont]))
+                    for cont in set(land_of) | set(cities_on) if cont is not None}
+        agents_on: dict[int, list[int]] = {}
+        for agent_rank, agent_unit in enumerate(sorted((u for u in belief.world.units if belief.role(u) is Role.DIPLOMAT),
+                                                       key=lambda u: u.id)):
+            agent_cont = belief.continent(agent_unit.position)
+            if agent_cont is None:
+                held_share = agent_share(agent_rank, wanted_agents)
+            else:
+                agents_on.setdefault(agent_cont, []).append(agent_unit.id)
+                held_share = agent_share(len(agents_on[agent_cont]) - 1, scale_of.get(agent_cont, 0.0))
+            option_of[agent_unit.id] = agent_option(w) * held_share if rivals_left else 0.0
         scout_ids = sorted(u.id for u in belief.world.units if belief.role(u) in (Role.DIPLOMAT, Role.EXPLORER))
         scouts_kept = len(scout_ids)
         brake_of = {uid: agent_brake(rank, wanted_agents) for rank, uid in enumerate(scout_ids)}
         at_hand = {c.position: opportunity(belief, c) for c in belief.world.cities}
         # (one built to stand by only in an established realm: b218's four cities of one and two built two)
         if rivals_left and len(belief.world.cities) >= ESTABLISHED:
-            at_hand_new = agent_option(w) * agent_brake(agents_kept, wanted_agents)
-        watch_new = {p: v * FOIL_DIPLOMAT + at_hand_new * (1.0 + at_hand[p]) for p, v in watch.items()}
+            at_hand_new = {cont: agent_option(w) * agent_brake(len(agents_on.get(cont, ())), cont_scale)
+                           for cont, cont_scale in scale_of.items()}
+        watch_new = {p: v * FOIL_DIPLOMAT + _on(at_hand_new, belief, p) * (1.0 + at_hand[p]) for p, v in watch.items()}
+        # ... and what the next agent out holds of the option as one in service on its city's continent (by age it
+        # is the youngest there): a build under way is one of those there are, whatever became of its errand
+        if rivals_left:
+            kept_new = {c.position: agent_option(w) * agent_share(len(agents_on.get(city_cont, ())),
+                                                                  scale_of.get(city_cont, 0.0))
+                        for c in belief.world.cities if (city_cont := belief.continent(c.position)) is not None}
+    elif agents_kept < option_cap:
+        kept_new = {c.position: agent_option(w) for c in belief.world.cities}
     covers = cover_worths(belief, w, min((spied or {}).values(), default=0.0))
     switch_offers: dict[int, tuple[float, float, Position]] = {}   # unit → its best charged switch: offer, charge, aim
     explore_offer: dict[int, float] = {}         # unit → its best offer to explore, and to retire: whether exploring
@@ -2933,7 +2973,10 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                  > intelligence.AGENT_COST)
     # ... and one for an embassy wanted, where no agent stands free at home to be shipped or walked to it
     # (one out exploring is not at hand: `agent_explorers`)
-    away = {uid for uid, a in out.items() if agent_explorers and a.task.kind is TaskKind.EXPLORE}
+    # ... nor one on an errand of its own or held by an operation: only an agent standing by serves it, and how
+    # many agents the realm has does not answer an embassy wanted (the brake is on exploring alone)
+    away = {u.id for u in belief.world.units if agent_explorers
+            and (u.id in reserved or (u.id in out and out[u.id].task.kind not in STANDING_BY))}
     if embassies and not looking and not any(belief.role(u) is Role.DIPLOMAT and u.id not in away
                                              for u in belief.world.units):
         agents += 1
@@ -3024,10 +3067,10 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     watched = {a.task.city for a in out.values() if a.task.kind is TaskKind.WATCH}
     # ... and the best cover nobody stands, by the same reckoning (cover_worths)
     covered = {a.task.target for a in out.values() if a.task.kind is TaskKind.COVER}
-    new_option = at_hand_new if agent_explorers else agent_option(w) if agents_kept < option_cap else 0.0
+    flat_option = agent_option(w) if not agent_explorers and agents_kept < option_cap else 0.0
     wanted_watches = {p: v for p, v in watch_new.items() if p not in watched and v > AGENT_KEPT}
-    wanted_watches.update({p: v + new_option for p, v in covers.items()
-                           if p not in covered and v + new_option > AGENT_KEPT})
+    wanted_watches.update({p: v + flat_option + _on(at_hand_new, belief, p) for p, v in covers.items()
+                           if p not in covered and v + flat_option + _on(at_hand_new, belief, p) > AGENT_KEPT})
     watch_wanted = agent_watches(belief, w, wanted_watches)
     # (the escort named is the one walking there, where one was assigned: else the guard at hand the reading assumed)
     walking_escort = {a.task.target: uid for uid, a in out.items() if a.task.kind is TaskKind.PICKET
@@ -3066,6 +3109,6 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                                  coastal_seas=frozenset(coastal_seas),
                                  open_sites=tuple(open_sites) if site_priced else (),
                                  explorer_agents=agent_explorers, hidden=hidden, scouts=scout_needs, errands=errands,
-                                 agents_have=scouts_kept, agents_wanted=wanted_agents),
+                                 agents_have=scouts_kept, agents_wanted=wanted_agents, agent_at_hand=kept_new),
                       sites, switches_held(previous, out, switch_offers), founding,
                       tuple((p, why, len(ids)) for p, c in sorted(withheld.items()) for why, ids in sorted(c.items())))

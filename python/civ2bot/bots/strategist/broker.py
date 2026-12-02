@@ -1067,6 +1067,9 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     if held is not None and held.item == city.building \
             and not any(c.item == held.item and c.purpose is Purpose.ATTACK for c in raw):
         raw.append(held)
+    at_hand = agent_under_way(city, needs, units)
+    if at_hand is not None and not any(c.item == at_hand.item for c in raw):
+        raw.append(at_hand)
     factory = next((c for c in raw if isinstance(c.item, ImprovementType) and c.item.key is I.FACTORY), None)
     offers_factory = as_built(I.FACTORY, available) is not None
     INDUSTRY_SEEN.pop(city.position, None)
@@ -1148,6 +1151,23 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     if buying[i][1] <= 0:
         return best
     return replace(best, bought_for=buying[i][1], detail=f"{best.detail}, bought now".lstrip(", "))
+
+
+def agent_under_way(city: City, needs: Needs, units: Mapping[UnitType, UnitStats]) -> BuildChoice | None:
+    """The agent `city` has under way with shields in its box, at what it is kept for as it comes out whatever
+    became of the errand it was begun for (`Needs.agent_at_hand`: the option an agent in service holds, the
+    allocator's own offer to it) - in the running where this review names the city no errand, so the build is given
+    up only for one worth more by the score and by `switch_gain`, the box lost counted, and not because the need
+    went to another for a turn. A look, a watch and a frontier are named a city while nobody has them and no longer
+    the turn an agent at hand takes them or another comes out: c001a s2's Telloh began a Diplomat for a watch at 31
+    (t275) and turned it to a MarketPlace three turns later, 5 of 10 shields lost, Ebla's for a frontier to an
+    Aqueduct in two, 6 of 12 lost; 36-60 % of the agents and explorers chosen in eight seats were given up within
+    three turns, b002's Diplomat chosen 13 times and never built. None where the one built would be broken up."""
+    st = units.get(city.building) if isinstance(city.building, UnitType) else None
+    if st is None or st.role is not Role.DIPLOMAT or city.shields_stored <= 0 \
+            or needs.agent_at_hand.get(city.position, 0.0) <= DISBAND_SHARE * st.cost:
+        return None                              # (worth no more than broken up as it comes out: `_broken_up`)
+    return BuildChoice(st.kind, needs.agent_at_hand[city.position], st.cost, Purpose.WATCH, "at hand as it comes out, its box in it")
 
 
 def switch_gain(current: BuildChoice, other: BuildChoice, city: City, discount: float) -> float:
