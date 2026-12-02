@@ -10572,6 +10572,14 @@ class StrategistBot(BotBase[Topic]):
             self.rivals_read = (self.belief.turn, rivals)
         return rivals
 
+    def unmet_peoples(self) -> int:
+        """The peoples in the game we have not met: those the game was set up with (`rivals_in_game`) less the
+        Foreign Minister's list - what the land not yet seen may hold (operations.Hidden)."""
+        if self.belief is None:
+            return 0
+        met = {p.civ for p in self.belief.world.powers} - {BARBARIANS_CIV, self.belief.world.my_civ}
+        return max(0, self.rivals_in_game() - len(met))
+
     def isolated_search(self) -> float:
         """H110: what the sea's search is worth to a realm boxed in on its land outside bloodlust -
         SEARCH_PEOPLE_WORTH for each people in the game not yet found or met with no city seen (campaign.search_worth
@@ -10750,6 +10758,7 @@ class StrategistBot(BotBase[Topic]):
                                    search=self.rival_search(), ferried=legs,
                                    founding_risk=True, site_priced=self.experiments.plays(Experiment.H130),
                                    agent_explorers=self.experiments.plays(Experiment.H132),
+                                   peoples_unmet=self.unmet_peoples(),
                                    nuclear_waits=getattr(self, "nuclear_waits", None),
                                    holds=self.hold_chances(), land_odds=self.stranded_odds(),
                                    new_worker=improvements.Worker(2.0, 2) if self.can_build(UnitKey.ENGINEERS)

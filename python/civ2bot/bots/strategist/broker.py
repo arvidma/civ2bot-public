@@ -24,7 +24,7 @@ from .mood import RIOT_COST, STEP_LUXURIES, CityMood, calming_worth
 from .belief import Belief
 from .knowledge import Knowledge, Role, UnitStats
 from . import air, defence, operation, space
-from . import intelligence
+from . import intelligence, operations
 from .defence import REINFORCE_REACH, Standing
 from .operations import AGE_GUARD_WORTH, holds_city, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, settler_site, expansion_premium
 from .strategy import GrandStrategy, Posture
@@ -494,10 +494,13 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
             # (H67 (d): under bloodlust the search for the rivals' cities we have not seen - needs.finding)
             out.append(BuildChoice(boats[0].kind, max(worth, needs.finding), boats[0].cost, Purpose.SHIP))
     # an agent to walk into a foreign city and count what the map does not show
-    if needs.agents > 0:
+    # (H132, `needs.hidden`: worth the errand the one built here would be offered, `needs.errands` - the look or the
+    # embassy after its walk; the flat price only where no city of ours has one in its walk, the embassy overseas)
+    if needs.agents > 0 and (needs.hidden is None or not needs.errands or city.position in needs.errands):
         agents = sorted((s for s in ground.values() if s.role is Role.DIPLOMAT), key=lambda s: s.cost)
         if agents:
-            out.append(BuildChoice(agents[0].kind, intelligence.AGENT_COST * 1.5 * w.security,
+            out.append(BuildChoice(agents[0].kind, needs.errands.get(city.position,
+                                                                     intelligence.AGENT_COST * 1.5 * w.security),
                                    agents[0].cost, Purpose.LOOK))
     # an agent to stand watch in a city of ours: what it stops there and what it may do later (operations.watch_worth)
     # (needs.watch: per city of ours, what one built there is kept for - the realm's best watch elsewhere was built
@@ -538,14 +541,48 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
                                    f"to {route.partner}"))
     # an explorer: one that explores for good - an Explorer, or (`Needs.explorer_agents`) an agent, which walks two
     # tiles a turn past every zone of control - before the cheapest guard, which its city calls back the turn after
-    if needs.explorers > 0:
-        scouting = (Role.EXPLORER, Role.DIPLOMAT) if needs.explorer_agents else (Role.EXPLORER,)
+    # H132 (`needs.hidden`): the one that explores for good is built for an open frontier of the city's land no
+    # explorer is at, worth what the land it would open is taken to hold after the walk (operations.explore_worth:
+    # the allocator's offer to the one built) and, for an agent, the errand or the watch it would then be kept for,
+    # the walk out and back later; the kind worth most, the cheaper at a tie. Each further one built is offered the
+    # next frontier (`remaining_needs`), and none where the map is known.
+    scout = scout_choice(city.position, needs, ground, w)
+    if scout is not None:
+        out.append(scout)
+    elif needs.explorers > 0:
+        scouting = (Role.EXPLORER, Role.DIPLOMAT) if needs.explorer_agents and needs.hidden is None else (Role.EXPLORER,)
         scouts = sorted((s for s in ground.values() if s.role in scouting),
                         key=lambda s: (s.cost, s.role is not Role.EXPLORER, s.kind.name)) or \
             sorted((s for s in defenders), key=lambda s: s.cost)
         if scouts:
             out.append(BuildChoice(scouts[0].kind, 25.0 * w.expansion, scouts[0].cost, Purpose.EXPLORE))
     return out
+
+
+def scout_choice(city: Position, needs: Needs, units: Mapping[UnitType, UnitStats], w: "Weights") -> BuildChoice | None:
+    """The unit a city builds to explore for good, and what it is worth (H132): for the best open frontier of the
+    city's land (`needs.scouts`), each kind at `operations.explore_worth` after its walk - an agent with what it is
+    kept for afterwards beside (`needs.errands`, `needs.watch`: the allocator's offers to it, put off by the walk out
+    and back). None off the arm, with no frontier left for this city, or with neither kind to build."""
+    spots = needs.scouts.get(city, ())
+    if needs.hidden is None or not spots:
+        return None
+    spot = spots[0]
+    best: tuple[float, int, str, UnitStats] | None = None
+    for st in units.values():
+        if st.role not in (Role.EXPLORER, Role.DIPLOMAT):
+            continue
+        agent = st.role is Role.DIPLOMAT
+        walk = spot.tiles / max(1, st.moves)
+        worth = (spot.plain + operations.explore_worth(spot.opened, needs.hidden, w, st.moves, agent)) \
+            * w.discount ** walk
+        if agent:
+            worth += max(needs.errands.get(city, 0.0), needs.watch.get(city, 0.0)) * w.discount ** (2 * walk)
+        if best is None or (-worth, st.cost, st.kind.name) < (-best[0], best[1], best[2]):
+            best = (worth, st.cost, st.kind.name, st)
+    if best is None:
+        return None
+    return BuildChoice(best[3].kind, best[0], best[1], Purpose.EXPLORE, f"for the land beyond {spot.spot}")
 
 
 PLANT_ADVANCES = frozenset({AdvanceKey.REFINING, AdvanceKey.ELECTRONICS})   # a Power or a Hydro Plant to be had
@@ -1458,7 +1495,7 @@ def purpose_holds(purpose: Purpose, needs: Needs, city: Position) -> bool:
     if purpose is Purpose.HELP_WONDER:
         return bool(needs.wonders)
     if purpose is Purpose.LOOK:
-        return needs.agents > 0
+        return needs.agents > 0 and (needs.hidden is None or not needs.errands or city in needs.errands)
     if purpose is Purpose.BUY:
         return needs.buyers > 0 and city in needs.buy
     if purpose is Purpose.WATCH:
@@ -1483,10 +1520,10 @@ def still_needed(building: Buildable, knowledge: Knowledge, needs: Needs, city: 
     if role is Role.SETTLER:
         return needs.settlers > 0 or needs.workers > 0
     if role is Role.EXPLORER:
-        return needs.explorers > 0
+        return needs.explorers > 0 or bool(needs.scouts.get(city))
     if role is Role.DIPLOMAT:
         return needs.agents > 0 or (needs.buyers > 0 and city in needs.buy) or needs.watch.get(city, 0.0) > 0.0 \
-            or (needs.explorer_agents and needs.explorers > 0)
+            or (needs.explorer_agents and needs.explorers > 0 and needs.hidden is None) or bool(needs.scouts.get(city))
     if role is Role.SHIP:
         return needs.ships > 0 or (needs.carriers > 0 and stats.hold > 0) \
             or (needs.escorts > 0 and _escort_able(stats))
@@ -1601,6 +1638,9 @@ def remaining_needs(needs: Needs, purposes_elsewhere: Iterable[Purpose],
                    workers=max(0, needs.workers - count[Purpose.IMPROVE_LAND]),
                    worker_gains=needs.worker_gains[count[Purpose.IMPROVE_LAND]:],
                    explorers=max(0, needs.explorers - count[Purpose.EXPLORE]),
+                   scouts={c: spots[count[Purpose.EXPLORE]:] for c, spots in needs.scouts.items()
+                           if len(spots) > count[Purpose.EXPLORE]},
+                   errands=needs.errands if count[Purpose.LOOK] < needs.agents else {},
                    ships=max(0, needs.ships - count[Purpose.SHIP]),
                    carriers=max(0, needs.carriers - count[Purpose.CARRY]),
                    escorts=max(0, needs.escorts - count[Purpose.ESCORT]),
