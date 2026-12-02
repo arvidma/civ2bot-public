@@ -113,3 +113,34 @@ the network game, the negotiation, the duel, the space race - are in [Tools](../
 `POST`/`SEND` and allows the Cheat and Editor menus. This is needed to build test fixtures - never in a match.
 `tools/match.py start --debug` does the same for a set of instances without bots and is required for the sync check
 (`tools/match.py sync`). Addresses and structures in the game's memory are listed in [Game internals](../reference/game-internals.md).
+
+## Private notes and tools: `notes/`
+
+What you keep to yourself while working on the project - working notes, measurement series, one-off analysis tools,
+instructions for your coding agent - goes in a repository of your own, checked out as `notes/` in the root of this
+one:
+
+```sh
+git clone <your private repository> notes      # or: git init notes
+echo '@notes/CLAUDE.md' > CLAUDE.local.md       # the agent reads your instructions after the project's own
+```
+
+Both `notes/` and `CLAUDE.local.md` are ignored by git, so the two repositories are committed separately and nothing
+of yours follows a push of this one. The convention is the same for everyone:
+
+| Path | Holds |
+|---|---|
+| `notes/CLAUDE.md` | your own instructions and workflow, added to the project's `CLAUDE.md` through `CLAUDE.local.md` |
+| `notes/*.md` | notes, designs, evaluations |
+| `notes/tools/` | tools of your own, run from this repository's root (`notes/tools/NAME.py`) |
+| `notes/tests/` | their unit tests: `python3 -m unittest discover -s notes/tests` |
+
+- Paths inside `notes/` are written from this repository's root (`notes/tools/NAME.py`, `tools/logs.py`), as the
+  tools are run from there.
+- The dependency goes one way: a tool in `notes/` imports `civ2bot` as the tools in `tools/` do (the root's `python/`
+  on `sys.path`) and reads the matches' data in `arena/`; nothing in this repository imports from `notes/` or needs
+  it to build, to test or to run.
+- A comment in the code may cite a note as the source of a decision (`notes/campaigns-design.md, section 2`); those
+  are the maintainer's notes, which are not published - the comment has to stand without them. The documentation
+  never sends a reader into `notes/`.
+- A tool that has proved useful to others moves to `tools/`, with its documentation in [Tools](../tools.md).
