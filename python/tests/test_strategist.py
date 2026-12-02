@@ -1605,7 +1605,7 @@ class AllocationTest(unittest.TestCase):
         to explore outbids a Library and a second guard in a safe city, the settler of the opening still first; with
         the whole map known it is not built to explore; with agents out at every frontier it is not either. The
         brake is the frontier itself: each further scout is offered the next one, a larger unknown has more."""
-        from civ2bot.bots.strategist.broker import choose_build, scout_choice, still_needed
+        from civ2bot.bots.strategist.broker import _unit_candidates, choose_build, scout_choice, still_needed
         from civ2bot.bots.strategist.operations import Hidden, explore_worth
         guard = unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)
         half = replace(land(), tiles={p: t for p, t in land().tiles.items() if p.x < 30})
@@ -1661,6 +1661,11 @@ class AllocationTest(unittest.TestCase):
         self.assertFalse(still_needed(T("Diplomat"), KNOWLEDGE,
                                       replace(remaining_needs(needs, [Purpose.EXPLORE] * len(spots)), explorers=0),
                                       self.rome.position))
+        # ... one too far off to be worth more than the scout broken up is not built for, nor a flat-priced Explorer
+        far = replace(needs, explorers=1, scouts={self.rome.position: (replace(spots[0], tiles=200),)})
+        self.assertIsNone(scout_choice(self.rome.position, far, KNOWLEDGE.units, w))
+        self.assertFalse(any(c.purpose is Purpose.EXPLORE
+                             for c in _unit_candidates(self.rome, b, strategy, far, KNOWLEDGE.units)))
         # ... a frontier that opens less is worth less to the one built for it
         self.assertLess(scout_choice(self.rome.position, replace(needs, scouts={
             self.rome.position: (replace(spots[0], opened=spots[0].opened / 4),)}), KNOWLEDGE.units, w).value,   # type: ignore[union-attr]

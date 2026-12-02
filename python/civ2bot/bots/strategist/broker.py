@@ -546,10 +546,13 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
     # the allocator's offer to the one built) and, for an agent, the errand or the watch it would then be kept for,
     # the walk out and back later; the kind worth most, the cheaper at a tie. Each further one built is offered the
     # next frontier (`remaining_needs`), and none where the map is known.
+    # ... and where no frontier pays for one, none is built at the flat price either: a guard explores only for a
+    # realm with neither kind to build.
     scout = scout_choice(city.position, needs, ground, w)
+    priced = needs.hidden is not None and any(s.role in (Role.EXPLORER, Role.DIPLOMAT) for s in ground.values())
     if scout is not None:
         out.append(scout)
-    elif needs.explorers > 0:
+    elif needs.explorers > 0 and not priced:
         scouting = (Role.EXPLORER, Role.DIPLOMAT) if needs.explorer_agents and needs.hidden is None else (Role.EXPLORER,)
         scouts = sorted((s for s in ground.values() if s.role in scouting),
                         key=lambda s: (s.cost, s.role is not Role.EXPLORER, s.kind.name)) or \
@@ -563,7 +566,9 @@ def scout_choice(city: Position, needs: Needs, units: Mapping[UnitType, UnitStat
     """The unit a city builds to explore for good, and what it is worth (H132): for the best open frontier of the
     city's land (`needs.scouts`), each kind at `operations.explore_worth` after its walk - an agent with what it is
     kept for afterwards beside (`needs.errands`, `needs.watch`: the allocator's offers to it, put off by the walk out
-    and back). None off the arm, with no frontier left for this city, or with neither kind to build."""
+    and back). None off the arm, with no frontier left for this city, with neither kind to build, or where the one
+    built would be worth no more than broken up (c001b s2's Telloh built one at 9 for a frontier 11 turns off and
+    broke it up as it came out)."""
     spots = needs.scouts.get(city, ())
     if needs.hidden is None or not spots:
         return None
@@ -580,8 +585,8 @@ def scout_choice(city: Position, needs: Needs, units: Mapping[UnitType, UnitStat
             worth += max(needs.errands.get(city, 0.0), needs.watch.get(city, 0.0)) * w.discount ** (2 * walk)
         if best is None or (-worth, st.cost, st.kind.name) < (-best[0], best[1], best[2]):
             best = (worth, st.cost, st.kind.name, st)
-    if best is None:
-        return None
+    if best is None or best[0] <= DISBAND_SHARE * best[1] * w.shields:
+        return None                                    # (worth less after this city's walk than broken up as it comes out)
     return BuildChoice(best[3].kind, best[0], best[1], Purpose.EXPLORE, f"for the land beyond {spot.spot}")
 
 
@@ -1520,7 +1525,7 @@ def still_needed(building: Buildable, knowledge: Knowledge, needs: Needs, city: 
     if role is Role.SETTLER:
         return needs.settlers > 0 or needs.workers > 0
     if role is Role.EXPLORER:
-        return needs.explorers > 0 or bool(needs.scouts.get(city))
+        return (needs.explorers > 0 and needs.hidden is None) or bool(needs.scouts.get(city))
     if role is Role.DIPLOMAT:
         return needs.agents > 0 or (needs.buyers > 0 and city in needs.buy) or needs.watch.get(city, 0.0) > 0.0 \
             or (needs.explorer_agents and needs.explorers > 0 and needs.hidden is None) or bool(needs.scouts.get(city))
