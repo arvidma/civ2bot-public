@@ -122,6 +122,7 @@ class _Unit:
     hp: int                          # remaining combat hit points (10 per Civilopedia hit point)
     fortified: bool | None = None
     shown: float = 1.0               # `Defender.shown`
+    listed: int = 0                  # which of the garrison's defenders it is; the one more of the last kind: one past
 
 
 def _strengths(a: Attacker, d: _Unit, g: Garrison, walls: bool, coastal: bool, sam: bool) -> tuple[Fighter, Fighter]:
@@ -161,16 +162,24 @@ def simulate(g: Garrison, attacks: Sequence[Attacker], runs: int = RUNS, seed: i
         return Outcome(0.0, 0.0, 0.0, g.expected)
     rng = random.Random(seed)
     taken = killed = lost = left = 0.0
+    # A battle is weighed once: the same attacker meets the same defender in the same state run after run (a plan's
+    # force is copies of one unit), and what the game weighs turns on nothing else. Keyed by the attacker (equal
+    # ones share), which of the garrison's defenders it meets, whether that one is a veteran, its hit points left
+    # and the city's defences in this run.
+    alike: dict[Attacker, int] = {}
+    kind = [alike.setdefault(a, len(alike)) for a in attacks]
+    weighed: dict[tuple[int, int, bool, int, bool, bool, bool], tuple[Fighter, Fighter, float]] = {}
     for _ in range(runs):
         walls = rng.random() < g.walls
         coastal = rng.random() < g.coastal
         sam = rng.random() < g.sam
         sdi = rng.random() < g.sdi
         inside = [_Unit(d.stats, rng.random() < d.veteran, max(1, d.stats.hit_points * 10 - d.damage), d.fortified,
-                        d.shown) for d in g.defenders]
+                        d.shown, j) for j, d in enumerate(g.defenders)]
         if g.defenders and rng.random() < g.more:
             last = g.defenders[-1]
-            inside.append(_Unit(last.stats, rng.random() < last.veteran, last.stats.hit_points * 10, shown=last.shown))
+            inside.append(_Unit(last.stats, rng.random() < last.veteran, last.stats.hit_points * 10, shown=last.shown,
+                                listed=len(g.defenders)))
         elif g.more < 0.0 and inside and rng.random() < -g.more:
             inside.pop()                                 # the last listed, the most worn, is not there
         dead_here = 0
@@ -186,8 +195,18 @@ def simulate(g: Garrison, attacks: Sequence[Attacker], runs: int = RUNS, seed: i
                     dead_here += len(inside)
                     inside = []
             else:
-                k = _defender_for(a, inside, g, walls, coastal, sam)
-                att, dfd = _strengths(a, inside[k], g, walls, coastal, sam)
+                # the game's choice (`_defender_for`): the defender this attacker is least likely to beat, the
+                # first of equals
+                k, chance = 0, 2.0
+                for j, d in enumerate(inside):
+                    key = (kind[i], d.listed, d.veteran, d.hp, walls, coastal, sam)
+                    battle = weighed.get(key)
+                    if battle is None:
+                        att, dfd = _strengths(a, d, g, walls, coastal, sam)
+                        battle = weighed[key] = (att, dfd, attack_odds(att, dfd))
+                    if battle[2] < chance:
+                        k, chance, chosen = j, battle[2], battle
+                att, dfd, _ = chosen
                 won, _, d_hp = fight_out(rng, att, dfd)
                 if won and g.stack:
                     dead_here += len(inside)       # in the open the whole stack dies with its defender

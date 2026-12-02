@@ -12198,6 +12198,37 @@ class StrikeTest(unittest.TestCase):
     def force(self, *kinds):
         return [self.strike.Attacker(i + 1, k) for i, k in enumerate(kinds)]
 
+    def test_a_battle_is_weighed_once_and_the_assault_comes_out_the_same(self):
+        """The simulation weighs each battle - this attacker against this defender in this state behind these
+        defences - once and fights it out run after run on that (a late war's planning spent most of its time
+        weighing the same battles again). The outcomes are those of weighing every battle anew, to the last digit:
+        a mixed line against a mixed garrison with every chance in play, a plan's copies of one unit, a stack in
+        the open."""
+        from unittest import mock
+        strike = self.strike
+        pikemen = replace(_stats("Pikemen", 1, 2, hp=1, cost=20),
+                          abilities=frozenset({Ability.DOUBLE_DEFENSE_VS_HORSE}))
+        musketeers = _stats("Musketeers", 3, 3, cost=30)
+        knights = _stats("Knights", 4, 2, hp=1, cost=40, moves=2)
+        g = strike.Garrison((strike.Defender(musketeers, veteran=0.5), strike.Defender(pikemen, damage=3),
+                             strike.Defender(musketeers, fortified=False, shown=1.5)),
+                            more=0.4, walls=0.5, sam=0.5, terrain=Terrain.HILLS, river=True)
+        mixed = [strike.Attacker(1, self.cannon), strike.Attacker(2, knights, veteran=True),
+                 strike.Attacker(3, self.bomber), strike.Attacker(4, self.cannon, damage=5),
+                 strike.Attacker(5, knights, moves=2 / 3), strike.Attacker(6, self.cannon)]
+        self.assertEqual(strike.simulate(g, mixed),
+                         strike.Outcome(0.0033333333333333335, 0.8566666666666667, 243.06666666666666,
+                                        2.486666666666667))
+        self.assertEqual(strike.simulate(replace(g, stack=True, more=-0.3), mixed[:3]),
+                         strike.Outcome(0.7133333333333334, 1.9433333333333334, 113.33333333333333,
+                                        0.8066666666666666))
+        copies = [strike.Attacker(0, self.cannon)] * 7
+        with mock.patch.object(strike, "_strengths", wraps=strike._strengths) as weighed:
+            self.assertEqual(strike.simulate(g, copies, runs=120),
+                             strike.Outcome(0.15833333333333333, 1.225, 224.0, 2.158333333333333))
+        # 120 runs of up to 7 attacks on up to 4 defenders: far fewer battles weighed than fought
+        self.assertLess(weighed.call_count, 400)
+
     def test_a_ground_unit_with_less_than_a_move_strikes_tired(self):
         """Civ2 scales the attack of a land unit with less than a whole move left by that fraction (2/3 of a move
         after a road's step, 2/3 of the attack); the strike planned every attacker whole (pass 689: b1221 s1's city
