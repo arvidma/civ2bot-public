@@ -962,8 +962,11 @@ def target(args: argparse.Namespace) -> int:
                      "--civs", str(spec["civs"]), *spec["world"]]
             entry: dict = {}
             for base in TARGET_PORTS:
-                entry = {"name": name, "seats": spec["seats"], "env": {spec["switch"]: arm},
-                         "pair": f"{spec['prefix']}{n + k:03d}", "args": [*start, "--port-base", str(base), *["bots/strategist"] * spec["seats"]]}
+                pair = f"{spec['prefix']}{n + k:03d}"
+                # the pair's salt filed with the entry: the two halves draw every other experiment alike, whichever
+                # run starts them
+                entry = {"name": name, "seats": spec["seats"], "env": {spec["switch"]: arm, "CIV2BOT_AB_SALT": pair},
+                         "pair": pair, "args": [*start, "--port-base", str(base), *["bots/strategist"] * spec["seats"]]}
                 if ports_clash(entry, entries) is None:
                     break
             else:
