@@ -326,11 +326,29 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
         kept = GREAT_WORKER if great else 1.0
         workers = mood.workers if mood is not None and mood.size == city.size else None
         freed = freed_food(yields, city.size, workers)   # the citizen who leaves with it eats no more
-        if needs.settlers > 0 and not great:
+        # ... and the settler under way with shields in its box where the count of settlers wanted is used up by what
+        # the other cities build or fell since it was begun (`needs.settlers` 0 for this city): it stays in the
+        # running at what the allocator would offer it as it comes out - the best open site no other city builds
+        # for, after the walk, or else kept for the site to come (`needs.settler_kept`, the allocator's hold) - so
+        # it is given up only for a build worth more with the box lost counted (the score, `switch_gain`), not
+        # because the count went to another yard for a turn (b002 s1 Rome t404-406: Settlers at 69 for a site,
+        # a Caravan at 8 the turn the plan's sites fell from 9 to 4, Settlers again the turn after)
+        # (not where it is offered as one more worker: that worth is the allocator's too)
+        begun = needs.settlers <= 0 and not (needs.workers > 0 and city.size >= 2) and city.shields_stored > 0 \
+            and isinstance(city.building, UnitType) and city.building in units \
+            and units[city.building].role is Role.SETTLER
+        if begun and isinstance(city.building, UnitType):
+            settler = units[city.building]
+        if (needs.settlers > 0 or begun) and not great:
             # a city of one must grow before the settler leaves: the turns the growth takes beyond the shields
             growth = growth_wait(city, yields, to_pay(settler.kind, settler.cost, city))
             sent = settler_site(belief, city.position, needs.open_sites, settler.moves)
-            if sent is not None:
+            if sent is None and begun:
+                site, trip = None, float(SETTLER_TRIP)
+                wait = growth
+                founded = needs.settler_kept * w.discount ** growth
+                detail = "kept for a site to come, its box in it"
+            elif sent is not None:
                 # the site it would be sent to (operations.settler_site): the city founded there as the allocator
                 # values it for a settler - the site's own gain on the land's clock, the realm's premium - after the
                 # walk from this city, and the growth it waits for. So the city near a good site builds its settler
@@ -492,7 +510,15 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
         if boats:
             worth = (60.0 if belief.isolated else 25.0) * w.expansion
             # (H67 (d): under bloodlust the search for the rivals' cities we have not seen - needs.finding)
-            out.append(BuildChoice(boats[0].kind, max(worth, needs.finding), boats[0].cost, Purpose.SHIP))
+            # ... less, for a ship that can attack, what its city pays in unhappiness while it is out under a
+            # republic or a democracy (needs.weary_away: the allocator's own charge on the task it would be given -
+            # c001's Caravels built "to explore the sea" at 32 and offered the sea at -107 to -162): the hull that
+            # costs no mood where there is one, none where the exploring is not worth the mood
+            weary_cost = needs.weary_away.get(city.position, 0.0)
+            hull = min(boats, key=lambda s: weary_cost if s.attack > 0 else 0.0)   # (the first of the order at a tie)
+            net = max(worth, needs.finding) - (weary_cost if hull.attack > 0 else 0.0)
+            if net > 0.0:
+                out.append(BuildChoice(hull.kind, net, hull.cost, Purpose.SHIP))
     # an agent to walk into a foreign city and count what the map does not show
     # (H132, `needs.hidden`: worth the errand the one built here would be offered, `needs.errands` - the look or the
     # embassy after its walk; the flat price only where no city of ours has one in its walk, the embassy overseas)

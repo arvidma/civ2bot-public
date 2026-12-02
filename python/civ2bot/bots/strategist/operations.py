@@ -174,6 +174,8 @@ EXPANSION_HORIZON = 25                # ... falling evenly to nothing at this ma
 
 
 SHELTER_HOLD = "shelter"              # the HOLD task's leg of an idle fighter sent from the open to a city of ours
+PORT_HOLD = "port"                    # ... and of a ship called into a port of ours from the sea, where it makes its
+                                      # home city unhappy (`weary`)
 
 
 def fills(st: Standing, stats: UnitStats | None, veteran: bool) -> bool:
@@ -555,6 +557,13 @@ class Needs:
                                       # would hold it for one more on that continent (`agent_share`; off the arm the
                                       # realm's first `option_agents`) - the worth of one under way in a city whose
                                       # errand went to another (broker.agent_under_way)
+    settler_kept: float = 0.0         # what the allocator holds a settler at with no site or job in its reach, for the
+                                      # site to come (SETTLER_WAIT by the premium beyond one; 0: no room for a city) -
+                                      # the worth of one under way whose site went to another (broker)
+    weary_away: Mapping[Position, float] = field(default_factory=dict)   # city of ours → what a unit of it that
+                                      # makes it unhappy out of our cities is charged for a task there (`weary`:
+                                      # the weariness a turn over WEARY_TURNS, `offer`'s own charge) - a ship that
+                                      # can attack built to explore is worth that much less (broker)
     errands: Mapping[Position, float] = field(default_factory=dict)   # H132: city of ours → what an agent built
                                       # there is worth for the best look or embassy nobody walks to within its walk
                                       # (above AGENT_KEPT) - the allocator's offer to the one built
@@ -1331,6 +1340,21 @@ def weary(belief: Belief, unit: Unit) -> bool:
     return role in (Role.ATTACKER, Role.DEFENDER) or (role is Role.SHIP and unit.kind.attack > 0)
 
 
+def home_port(belief: Belief, ship: Unit) -> Position | None:
+    """The nearest city of ours on the sea `ship` sails - for a ship bound to the coast, the nearest it reaches along
+    it. None: no port of ours on its waters."""
+    waters = belief.seas_at(ship.position)
+    ports = sorted((c.position for c in belief.world.cities if belief.seas_at(c.position) & waters),
+                   key=lambda p: (belief.distance(ship.position, p), p))
+    if not ports or Ability.STAYS_NEAR_LAND not in ship.kind.abilities:
+        return ports[0] if ports else None
+    stats = belief.stats(ship)
+    reach = max(1, stats.moves if stats is not None else 1)
+    harbours = frozenset(ports)
+    way = belief.coastal_path(ship.position, harbours.__contains__, reach, ferry.COAST_SEARCH)
+    return way[-1] if way else None
+
+
 def as_worker(belief: Belief, unit: Unit) -> "improvements.Worker":
     stats = belief.stats(unit)
     return improvements.Worker(2.0 if unit.kind.key is UnitKey.ENGINEERS else 1.0, stats.moves if stats else 1)
@@ -1658,7 +1682,10 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 margin = CAMPAIGN_MARGIN if prev.task.kind in (TaskKind.ATTACK, TaskKind.ESCORT) \
                     else CARAVAN_MARGIN if prev.task.kind is TaskKind.DELIVER \
                     else SETTLE_MARGIN if prev.task.kind is TaskKind.SETTLE else MARGIN
-                held = value * (1 + margin) + travelled * 0.5
+                # (the margin by the worth's size: of a task worth less than nothing - a weary ship's, every offer
+                # out there charged its city's unhappiness - a factor made the task kept the worse one, and the unit
+                # changed it every turn: c001a s1's Triremes between contact and explore at -107 to -162)
+                held = value + abs(value) * margin + travelled * 0.5
         elif task.kind is TaskKind.ATTACK and prev is not None and prev.unit_kind == unit.kind \
                 and prev.task.kind is TaskKind.ATTACK and prev.task.aim is not None and task.aim != prev.task.aim:
             # From one campaign's attack to another's: the switch puts the former strike off by the turn it takes to
@@ -2126,6 +2153,13 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 worth = max(EXPLORE_WORTH * (3.0 if belief.isolated else 1.0), finding)
                 for target in goals:
                     offer(u, Task(TaskKind.EXPLORE, target, leg=leg), worth * w.discount ** _eta(belief, u, target))
+            if weariness and u.home_city in weariness and weary(belief, u) and u.position not in city_tiles:
+                # ... and into port from the sea, where it makes its city unhappy: every task out there is charged
+                # that (`offer`), the stay at sea too, so a ship with no port offered took the least bad of them at
+                # worth below nothing. In a port of ours it costs no mood and waits as any idle ship does.
+                port = home_port(belief, u)
+                if port is not None:
+                    offer(u, Task(TaskKind.HOLD, port, port, leg=PORT_HOLD), HOLD_WORTH * w.discount ** _eta(belief, u, port))
         prev = previous.get(u.id)
         enlisted = prev is not None and prev.task.kind in (TaskKind.ATTACK, TaskKind.ESCORT)
         # A city's last guard leaves it for a campaign only where the campaign is worth more than the danger it leaves
@@ -3109,6 +3143,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                                  coastal_seas=frozenset(coastal_seas),
                                  open_sites=tuple(open_sites) if site_priced else (),
                                  explorer_agents=agent_explorers, hidden=hidden, scouts=scout_needs, errands=errands,
-                                 agents_have=scouts_kept, agents_wanted=wanted_agents, agent_at_hand=kept_new),
+                                 agents_have=scouts_kept, agents_wanted=wanted_agents, agent_at_hand=kept_new,
+                                 settler_kept=SETTLER_WAIT * (premium - 1.0) if room else 0.0,
+                                 weary_away={c: v * WEARY_TURNS for c, v in (weariness or {}).items()}),
                       sites, switches_held(previous, out, switch_offers), founding,
                       tuple((p, why, len(ids)) for p, c in sorted(withheld.items()) for why, ids in sorted(c.items())))

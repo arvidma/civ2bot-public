@@ -3116,6 +3116,57 @@ class NeedsTest(unittest.TestCase):
                                [Purpose.SETTLE], sites_elsewhere=[rich.position])
         self.assertEqual((left.settlers, left.open_sites), (1, (poor,)))
 
+    def test_a_settler_under_way_stays_in_the_running_when_the_count_goes_to_another_yard(self) -> None:
+        """b002 s1 Rome t404-406: Settlers at 69 for a site, the plan's sites fell from 9 to 4 the turn after and
+        another city's settler took the count - the review offered Rome's no candidate at all, a Caravan at 8 took
+        the yard, and Settlers came back the turn after. One with shields in its box stays in the running at what
+        the allocator would offer it as it comes out: the best open site no other city builds for, or the hold for
+        a site to come - given up for a build worth more, the box counted, and where it would be broken up."""
+        from civ2bot.bots.strategist.broker import _unit_candidates
+        from civ2bot.bots.strategist.operations import OpenSite
+        near = City("Near", Position(20, 20), 3, T("Settlers"), 12, 0, shields_per_turn=3)
+        b = belief(world(units=[unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)], cities=[near], wmap=land()))
+        strategy = GrandStrategy(Posture.EXPAND, 0)
+        units = {n: s for n, s in KNOWLEDGE.units.items() if n == T("Settlers")}
+        rich, poor = OpenSite(Position(22, 22), 300.0), OpenSite(Position(24, 24), 100.0)
+
+        def settler(city: City, needs: Needs) -> "BuildChoice | None":
+            return next((c for c in _unit_candidates(city, b, strategy, needs, units) if c.purpose is Purpose.SETTLE), None)
+
+        wanted = Needs({}, settlers=1, explorers=0, workers=0, open_sites=(rich, poor))
+        first = settler(near, wanted)
+        assert first is not None
+        # another city's settler takes the count and the rich site: this one is for the site left, not for nothing
+        left = remaining_needs(wanted, [Purpose.SETTLE], sites_elsewhere=[rich.position])
+        self.assertEqual((left.settlers, left.open_sites), (0, (poor,)))
+        kept = settler(near, left)
+        assert kept is not None
+        self.assertEqual(kept.site, poor.position)
+        self.assertLess(kept.value, first.value)
+        self.assertIsNone(settler(replace(near, shields_stored=0), left))          # nothing in the box: nothing kept
+        self.assertIsNone(settler(replace(near, building=T("Warriors")), left))    # ... nor for another build's box
+        # no site left at all: kept for the site to come, at the allocator's hold - and at nothing with no room
+        none = replace(left, open_sites=(), settler_kept=60.0)
+        held = settler(near, none)
+        assert held is not None
+        self.assertIsNone(held.site)
+        self.assertIn("kept for a site to come", held.reason)
+        self.assertLess(held.value, 60.0)                                          # less the citizen it takes
+        full = settler(near, replace(none, settler_kept=0.0))
+        assert full is not None
+        self.assertLess(full.value, 0.0)
+        # in the review: the box is not given up for a lesser build, and is for nothing to come
+        offer = frozenset({T("Settlers"), T("Warriors"), T("Temple")})
+        choice = choose_build(near, b, strategy, left, offer)
+        assert choice is not None
+        self.assertEqual((choice.item, choice.site), (T("Settlers"), poor.position))
+        gone = choose_build(near, b, strategy, replace(none, settler_kept=0.0), offer)
+        self.assertFalse(gone is not None and gone.item == T("Settlers"))
+        # the allocator's hold is the needs' own
+        from civ2bot.bots.strategist import operations
+        got = allocate(b, strategy, {}).needs
+        self.assertAlmostEqual(got.settler_kept, operations.SETTLER_WAIT * (operations.expansion_premium(1) - 1.0))
+
     def test_the_needs_name_the_open_sites_where_settlers_are_priced_by_them(self) -> None:
         from civ2bot.bots.strategist import operations
         from civ2bot.bots.strategist.settlement import SettlementPlan, Site
@@ -5660,6 +5711,67 @@ class UnitsAwayRemedyTest(unittest.TestCase):
         self.assertTrue(weary(b, self.trireme))
         self.assertFalse(weary(b, self.galleon))
         self.assertFalse(weary(b, unit(3, "Settlers", 20, 20)))
+
+    def test_a_task_worth_less_than_nothing_is_kept_by_its_margin_not_given_up_for_it(self) -> None:
+        """c001a s1's Triremes, c001b s2's Caravel #289: at sea under a republic every offer is charged the home
+        city's unhappiness, and the margin for the task kept - a factor - made the kept one the worse of two below
+        nothing: contact one turn, explore or the stay at sea the next, at -107 to -162."""
+        inland = City("Corduba", Position(20, 20), 3, T("Warriors"), 0, 30)       # no port of ours on the ship's sea
+        thebes = KnownCity("Thebes", Position(40, 20), 5, 3)                       # a people seen, not met
+        ship = replace(unit(1, "Caravel", 30, 20), home_city=inland.position)
+        b = belief(world(units=[ship], cities=[inland], known=[thebes], wmap=self.wmap))
+        strategy = GrandStrategy(Posture.EXPAND, 0)
+        wear = {inland.position: 30.0}
+        first = allocate(b, strategy, {}, weariness=wear).assignments[1]
+        self.assertIs(first.task.kind, TaskKind.CONTACT)
+        self.assertLess(first.value, 0.0)                                          # the least bad out there
+        again = allocate(b, strategy, {1: first}, weariness=wear).assignments[1]
+        self.assertIs(again.task.kind, TaskKind.CONTACT)                           # kept, not swapped for the stay
+        self.assertGreater(again.value, first.value)                               # the margin is for the kept task
+
+    def test_a_weary_ship_at_sea_is_called_into_port_and_none_is_built_to_explore(self) -> None:
+        """A ship that can attack makes its city unhappy at sea under a republic or a democracy: where that costs
+        more than its task is worth it sails into the nearest port of ours and waits there, not the least bad task
+        at a worth below nothing; a ship of no attack sails on. And no such ship is built to explore the sea at a
+        worth the allocator would not give its task - the hull that costs no mood is, where there is one."""
+        from civ2bot.bots.strategist import tactics
+        from civ2bot.bots.strategist.broker import _unit_candidates
+        from civ2bot.bots.strategist.operations import PORT_HOLD, WEARY_TURNS, home_port
+        thebes = KnownCity("Thebes", Position(40, 20), 5, 3)
+        b = belief(world(units=[self.trireme, self.galleon], cities=[self.hispalis], known=[thebes], wmap=self.wmap))
+        strategy = GrandStrategy(Posture.EXPAND, 0)
+        wear = {self.hispalis.position: 15.0}
+        self.assertEqual(home_port(b, self.trireme), self.hispalis.position)
+        out = allocate(b, strategy, {}, weariness=wear)
+        home = out.assignments[1]
+        self.assertEqual((home.task.kind, home.task.target, home.task.leg),
+                         (TaskKind.HOLD, self.hispalis.position, PORT_HOLD))
+        self.assertGreater(home.value, 0.0)
+        self.assertIs(out.assignments[2].task.kind, TaskKind.CONTACT)              # the galleon costs no mood
+        self.assertEqual(allocate(b, strategy, {}).assignments[1].task.kind, TaskKind.CONTACT)   # nor a monarchy's ship
+        # the ship sails for the port, and rests once in it
+        acts = tactics.act(home.task, self.trireme, {UnitAction.SKIP_TURN}, b)
+        self.assertNotEqual(acts[0], Order(UnitAction.SKIP_TURN))                  # a step or a Go To, then the rest
+        self.assertEqual(acts[-1], Order(UnitAction.SKIP_TURN))
+        docked = replace(self.trireme, position=self.hispalis.position)
+        self.assertEqual(tactics.act(home.task, docked, {UnitAction.SLEEP, UnitAction.SKIP_TURN}, b)[0],
+                         Order(UnitAction.SLEEP))
+        # the build: the allocator's charge is the needs' own, and a ship that can attack is worth that much less
+        self.assertEqual(dict(out.needs.weary_away), {self.hispalis.position: 15.0 * WEARY_TURNS})
+        port = replace(self.hispalis, shields_per_turn=5)
+        armed, plain = KNOWLEDGE.units[T("Trireme")], replace(KNOWLEDGE.units[T("Trireme")], kind=self.galleon.kind, attack=0)
+        needs = replace(out.needs, ships=1, open_seas=b.seas_at(port.position), coastal_seas=b.seas_at(port.position))
+
+        def ship(kinds: "dict[UnitType, UnitStats]", n: Needs) -> "BuildChoice | None":
+            return next((c for c in _unit_candidates(port, b, strategy, n, kinds) if c.purpose is Purpose.SHIP), None)
+
+        self.assertIsNone(ship({armed.kind: armed}, needs))                        # worth less than its mood
+        calm = ship({armed.kind: armed}, replace(needs, weary_away={}))
+        assert calm is not None
+        self.assertEqual(calm.item, armed.kind)
+        both = ship({armed.kind: armed, plain.kind: plain}, needs)
+        assert both is not None
+        self.assertEqual((both.item, both.value), (plain.kind, calm.value))
 
     def test_h69_a_ferry_pays_for_the_explorer_it_takes_off_the_sea(self) -> None:
         """H69 (b785): the explorer went to every ferry leg at a fixed worth over its EXPLORE task. On the arm a plan

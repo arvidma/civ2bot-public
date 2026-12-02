@@ -458,7 +458,12 @@ attackers go to the fastest yards whatever the order the cities are reviewed in.
 its box, for a campaign still short of attackers and within its walk, stays in the running where a review no longer
 offers it (`held_attacker`, the "holds its ... for the campaign" line): at the worth it was ordered at, at most the
 campaign's worth per attacker, so it is given up only for a build worth more than the box lost and the campaign's
-wait - the campaign's prospect counts every yard on an attacker. A campaign asks the yards for more
+wait - the campaign's prospect counts every yard on an attacker. A settler under way with shields in its box
+stays in the running too where the count of settlers wanted has gone to the other cities' builds: at the best open
+site no other city builds for, after its walk, or at what the allocator holds a settler for a site to come
+(`Needs.settler_kept`), less the citizen it takes - the allocator's own offers to it as it comes out, so the
+box is weighed against the build that would take the yard and one worth less than its break-up is still given up.
+A campaign asks the yards for more
 than its shortfall (`operation.refill`, the "REFILL" line): a spare `REFILL_SHARE` of its force (one at least) while
 it marches or assaults, so the attackers its strikes spend are replaced while the war goes on, and, once it has stood
 `STALL_GRACE` turns without coming on, its tagged attackers not beside the city again - they hold its slots and do
@@ -621,6 +626,11 @@ republic or a democracy it is the other way round: a unit in the field makes its
 panel's unit row, `CityMood.from_units`), and `weariness` prices a turn of it - an entertainer where the city is
 short of its margin, the riot it cannot prevent, `WEARY_CALM` of an entertainer where it is not - which the
 allocator takes off any task away from our cities over `WEARY_TURNS` and offers as a place in the nearest city.
+A ship that can attack is such a unit at sea (`weary`): it is offered the nearest port of ours on its waters
+(`home_port`, a hold there), and a city prices one built to explore the sea less that charge
+(`Needs.weary_away`) - the hull that costs no mood is built where there is one, none where the exploring is not
+worth the mood. The margin for the task a unit already has is by the size of its worth, so a task worth less than
+nothing is kept by it as any other is.
 Under martial law `calming_worth` also counts each citizen martial law holds content at `held_worth`: the better
 government (a republic, a democracy) the realm would be worth a turn without the luxuries it needs, against the one it
 has, shared out over every such citizen - so the temples that bring that government nearer are built under a

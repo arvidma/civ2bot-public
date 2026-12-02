@@ -1127,6 +1127,9 @@ def act(task: Task, unit: Unit, offered: Offered, belief: Belief, moves_left: in
         # h290b's two Triremes given up mid-voyage, six refusals each every turn for 40 turns)
         rests: tuple[UnitAction, ...] = (UnitAction.SLEEP, UnitAction.SKIP_TURN) if belief.my_city_at(unit.position) is not None \
             else (UnitAction.SKIP_TURN,)
+        if task.target is not None and unit.position != task.target:
+            # called into a port of ours from the sea (operations.PORT_HOLD)
+            return (_walk(unit, task.target, belief), Order(UnitAction.SKIP_TURN))
         return tuple(Order(o) for o in rests if o in offered) or (Order(UnitAction.SKIP_TURN),)
     if task.target is not None and unit.position != task.target:
         # an idle fighter sent from the open to wait in a city of ours (operations.SHELTER_HOLD)
