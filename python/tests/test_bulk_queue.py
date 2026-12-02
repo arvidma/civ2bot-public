@@ -134,7 +134,8 @@ class StartCutShort(unittest.TestCase):
                   "civ2-h257b-referee": "running", "civ2-h257b-game1": "created"}      # h257b: no bot yet
         done = self.bulk.reconcile_reprises(states)
         self.assertEqual(done, [("h257a", "adopted"), ("h257b", "queued again")])
-        self.assertEqual(self.mark("h257a"), {"started": 5.0})
+        self.assertEqual(self.mark("h257a")["started"], 5.0)
+        self.assertEqual(self.mark("h257a")["entry"]["name"], "h257a")    # kept: its result is filed from it
         self.assertFalse((self.bulk.BULK / "h257b" / self.bulk.REPRISE_MARK).exists())
         self.assertEqual([e["name"] for e in self.bulk.queued()], ["h257b", "h260a"])
         self.assertEqual(self.downs, ["h257b"])                  # its half-made containers taken down first
@@ -168,7 +169,7 @@ class StartCutShort(unittest.TestCase):
         self.assertTrue(self.bulk.start_queued(14, 2.0))         # h3 still waits
         self.assertEqual(seen[0][0], ["h3"])                     # both arms out before the first start
         self.assertIn("starting", seen[1][1])                    # h2b marked while h2a started
-        self.assertEqual(set(self.mark("h2a")), {"started"})
+        self.assertEqual(set(self.mark("h2a")), {"started", "entry"})
         self.assertFalse((self.bulk.BULK / "h2b" / self.bulk.REPRISE_MARK).exists())   # failed: as before, dropped
 
 
@@ -203,3 +204,66 @@ class RepriseDone(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QueuedResults(unittest.TestCase):
+    """A queued match files its result like a campaign match: c001a / c001b ended with no row, and their places were
+    read from the referee's score by hand."""
+    def setUp(self) -> None:
+        self.bulk = bulk_tool()
+
+    def test_the_start_arguments_read_as_a_matchs_settings(self) -> None:
+        s = self.bulk.start_settings(["--turns", "305", "--save-every", "5", "--difficulty", "Prince", "--civs", "7",
+                                      "--world-size=Normal", "--port-base", "8600", "--judged", "bots/strategist",
+                                      "bots/strategist"])
+        self.assertEqual((s["difficulty"], s["civs"], s["world_size"], s["turns"], s["judged"]),
+                         ("Prince", 7, "Normal", 305, True))
+        self.assertEqual(s["bots"], ["bots/strategist"] * 2)
+        self.assertNotIn("save", s)
+
+    def test_a_targeted_match_is_booked_with_its_series_and_arm(self) -> None:
+        start = ["--turns", "305", "--difficulty", "King", "--civs", "7"]
+        entry = {"name": "c002a", "seats": 2, "pair": "c002", "args": [*start, "bots/strategist", "bots/strategist"],
+                 "env": {"CIV2BOT_CARAVAN_RESEARCH": "on", "CIV2BOT_AB_SALT": "c002"}}
+        filed = {"spec": "caravan", "hypothesis": "H128", "arm": "on", "difficulty": "King", "settings": start}
+        books = self.bulk.books_of({"started": 100.0, "entry": entry, "finished": 900.0}, filed, None)
+        s = books["settings"]
+        self.assertEqual(s["targeted"], {"spec": "caravan", "hypothesis": "H128", "arm": "on"})
+        self.assertEqual((s["difficulty"], s["civs"], s["stopped_at"], len(s["bots"])), ("King", 7, 305, 2))
+        self.assertEqual((books["started"], books["finished"], books["queued"]), (100.0, 900.0, True))
+        # a mark written before the entry was kept in it: the series' row says the settings, the seats are the series'
+        old = self.bulk.books_of({"started": 100.0}, filed, 950.0)
+        self.assertEqual((old["settings"]["difficulty"], len(old["settings"]["bots"]), old["finished"]),
+                         ("King", 2, 950.0))
+        self.assertEqual(old["settings"]["targeted"]["arm"], "on")
+        self.assertNotIn("finished", self.bulk.books_of({"started": 100.0, "entry": entry}, filed, None))
+
+    def test_a_reprise_from_a_save_is_no_new_world(self) -> None:
+        books = self.bulk.books_of({"started": 5.0, "entry": entry("h1", "b812-auto-t250.net")}, None, 9.0)
+        self.assertEqual(books["settings"]["save"], "b812-auto-t250.net")
+        self.assertNotIn("stopped_at", books["settings"])       # --turns counts from the save's turn
+        self.assertNotIn("targeted", books["settings"])
+        self.assertIsNone(self.bulk.books_of({"started": 5.0}, None, 9.0))   # nothing says how it was started
+
+    def test_a_queued_match_taken_down_files_its_rows_once(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            bulk, root = self.bulk, Path(d)
+            bulk.BULK, bulk.RESULTS, bulk.STATE = root, root / "results.jsonl", root / "campaign.json"
+            bulk.TARGETED_FILE = root / "targeted.json"
+            bulk.TARGETED_FILE.write_text(json.dumps({"c001a": {"spec": "caravan", "hypothesis": "H128", "arm": "on",
+                                                                "difficulty": "Prince", "settings": ["--turns", "305"]}}))
+            (root / "c001a").mkdir()
+            (root / "c001a" / bulk.REPRISE_DONE).write_text(json.dumps({"started": 1.0}))
+            (root / "c001b").mkdir()
+            (root / "c001b" / bulk.REPRISE_MARK).write_text(json.dumps({"started": 1.0}))
+            filed: list[tuple[str, dict]] = []
+            bulk.file_results = lambda name, m: filed.append((name, m))
+            self.assertEqual(sorted(bulk.all_books()), ["c001a"])       # c001b: no series row, no entry in its mark
+            self.assertEqual(bulk.file_queued(bulk.argparse.Namespace(matches=[])), 0)
+            bulk.print = lambda *a, **k: None
+            self.assertEqual([n for n, _ in filed], ["c001a"])
+            self.assertEqual(filed[0][1]["settings"]["targeted"]["hypothesis"], "H128")
+            bulk.RESULTS.write_text(json.dumps({"match": "c001a", "seat": "seat1"}) + "\n")
+            bulk.file_queued(bulk.argparse.Namespace(matches=[]))
+            self.assertEqual(len(filed), 1)                             # filed already
+

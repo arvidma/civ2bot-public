@@ -171,6 +171,18 @@ class SeatResultTest(unittest.TestCase):
                            "Spaceship: (100 possible)", "Total Score: 1419"])
         self.assertEqual(results.from_records("b376", "seat1", landing + [early], finished=True).end, End.WON)
 
+    def test_a_seat_that_played_to_the_turn_it_was_started_for_is_stopped(self) -> None:
+        """c001a: a targeted match's seats stop at their --turns with no close - nothing was cut off."""
+        row = results.from_records("c001a", "seat1", [metrics(304, 37, 60, "democracy")], "Prince", finished=True,
+                                   settings={"targeted": {"spec": "caravan", "hypothesis": "H128", "arm": "on"}})
+        self.assertEqual(row.end, results.End.CUT_OFF)
+        self.assertEqual(results.stopped_as_asked(row, 305).end, results.End.STOPPED)
+        self.assertEqual(results.stopped_as_asked(row, None).end, results.End.CUT_OFF)
+        early = results.from_records("c001a", "seat1", [metrics(120, 9, 20, "monarchy")], "Prince", finished=True)
+        self.assertEqual(results.stopped_as_asked(early, 305).end, results.End.CUT_OFF)
+        self.assertIn("targeted caravan H128 on", results.row(row))
+        self.assertNotIn("targeted", results.row(early))
+
     def test_a_turn_not_reached_has_no_advances_counted(self) -> None:
         r = results.from_records("b1", "seat1", [metrics(170, 4, 18, "monarchy"), metrics(200, 5, 22, "monarchy")])
         self.assertEqual(r.techs_at, {175: 18})

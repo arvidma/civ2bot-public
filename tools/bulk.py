@@ -89,6 +89,7 @@ QUEUE = BULK / "queue.json"                  # reprises to start ahead of the ne
 PAUSED = BULK / "paused.json"
 UNPAUSE_GRACE_S = 180.0              # after unpausing, before the match is supervised again: the turn under way moves on
 REPRISE_MARK = "queued-reprise.json"         # in a reprise's directory once the queue started it: taken down when done
+REPRISE_DONE = REPRISE_MARK + ".done"        # the mark of one taken down: its result is filed (file_results)
 CODE = BULK / "code"                 # the library the campaign's bots run: a copy per deploy (see deploy)
 DEPLOYED = CODE / "deployed"         # every copy the campaign was given, one name a line (a bench's copies are not)
 RESULTS = BULK / "results.jsonl"     # how each seat of each archived match ended (civ2bot.dev.results)
@@ -875,7 +876,7 @@ def file_results(name: str, m: dict) -> None:
 
 def report(args: argparse.Namespace) -> int:
     """How each seat of the matches over ended (or of the matches named, running or not), with a summary by level."""
-    matches = load_state()["matches"]
+    matches = all_books()
     since = time.time() - args.hours * 3600
     names = args.matches or sorted((n for n, m in matches.items() if m.get("finished", 0) >= since
                                     and not m.get("failed")), key=lambda n: matches[n]["finished"])
@@ -900,7 +901,7 @@ def placement(args: argparse.Namespace) -> int:
     """The tertiary goal's baseline over the filed rows (RESULTS): our place among each match's civilizations at the
     end, for the seats not won, per level and per period of the match's start; rows filed before the placement was
     read get it from the logs (--write files it into them, keeping the old file as .bak)."""
-    books = load_state()["matches"]
+    books = all_books()
     rows, filled = [], 0
     lines = RESULTS.read_text().splitlines()
     out_lines = []
@@ -1183,7 +1184,7 @@ def start_queued(max_seats: int, reserve_gb: float) -> bool:
         log(f"{e['name']}: queued reprise {'started' if code == 0 else f'failed to start ({code})'}"
             + (f" (with {', '.join(x['name'] for x in group if x is not e)})" if len(group) > 1 else ""))
         if code == 0:
-            (BULK / e["name"] / REPRISE_MARK).write_text(json.dumps({"started": time.time()}))
+            (BULK / e["name"] / REPRISE_MARK).write_text(json.dumps({"started": time.time(), "entry": e}))
         else:
             (BULK / e["name"] / REPRISE_MARK).unlink(missing_ok=True)
     return bool(queued())
@@ -1313,7 +1314,7 @@ def reconcile_reprises(states: dict[str, str] | None = None) -> list[tuple[str, 
             continue
         entry = m["entry"]
         if start_whole(d.name, int(entry["seats"]), states):
-            mark.write_text(json.dumps({"started": m["starting"]}))
+            mark.write_text(json.dumps({"started": m["starting"], "entry": entry}))
             done.append((d.name, "adopted"))
         else:
             if any(n.startswith(f"civ2-{d.name}-") for n in states):
@@ -1367,7 +1368,99 @@ def take_down_done_reprises() -> None:
             code = subprocess.call([sys.executable, str(ARENA), "down", "--game-name", name], cwd=ROOT,
                                    stdout=f, stderr=subprocess.STDOUT)
         log(f"{name}: queued reprise done, its seats stopped - {'taken down' if code == 0 else f'take-down failed ({code})'}")
-        (BULK / name / REPRISE_MARK).rename(BULK / name / (REPRISE_MARK + ".done"))
+        mark = BULK / name / REPRISE_MARK
+        try:
+            mark.write_text(json.dumps(json.loads(mark.read_text()) | {"finished": time.time()}))
+        except (OSError, ValueError):
+            pass
+        mark.rename(BULK / name / REPRISE_DONE)
+        books = queued_books(name)
+        if books is not None:
+            file_results(name, books)
+
+
+def start_settings(start: list[str]) -> dict:
+    """arena.py start's arguments as a campaign match's settings (`settings`' keys, where given): what the result rows
+    and their summaries are told about a match."""
+    out: dict = {"bots": bots_given(start)}
+    names = {"--difficulty": "difficulty", "--civs": "civs", "--world-size": "world_size", "--map-size": "map_size",
+             "--land-form": "land_form", "--land-mass": "land_mass", "--climate": "climate",
+             "--temperature": "temperature", "--age": "age", "--barbarians": "barbarians", "--rules": "rules",
+             "--save": "save", "--turns": "turns"}
+    i = 0
+    while i < len(start):
+        flag, eq, value = start[i].partition("=")
+        if flag in names and (eq or i + 1 < len(start)):
+            out[names[flag]] = value if eq else start[i + 1]
+        i += 1 if eq or flag in ARENA_FLAGS or not flag.startswith("-") else 2
+    for key in ("civs", "turns"):
+        if str(out.get(key, "")).isdigit():
+            out[key] = int(out[key])
+    out["judged"] = "--judged" in start
+    return out
+
+
+def books_of(mark: dict, filed: dict | None, done_at: float | None) -> dict | None:
+    """A queued match's entry as the campaign's books hold one for a match of its own (settings, started, finished),
+    from its mark (REPRISE_MARK: when it started, the queue's entry, when it was taken down) and its row among the
+    targeted series (TARGETED_FILE), where it has one: the settings say `targeted` - the series, its hypothesis and
+    the arm - and `stopped_at`, the turn a new world's seats were started to stop at. `done_at`: when the mark was
+    moved aside, for a mark that does not say. None: nothing says how it was started."""
+    entry = mark.get("entry") or {}
+    start = list(entry.get("args") or (filed or {}).get("settings") or [])
+    if not start and filed is None:
+        return None
+    s = start_settings(start)
+    if filed is not None:
+        s.setdefault("difficulty", filed.get("difficulty"))
+        s["targeted"] = {"spec": filed.get("spec"), "hypothesis": filed.get("hypothesis"), "arm": filed.get("arm")}
+        if not s["bots"]:                    # the row files the start without its bots: the series' seats
+            s["bots"] = ["bots/strategist"] * int((TARGETED.get(str(filed.get("spec"))) or {}).get("seats") or 0)
+    if entry.get("env"):
+        s["env"] = dict(entry["env"])
+    if "turns" in s and not s.get("save"):
+        s["stopped_at"] = s["turns"]
+    books = {"settings": s, "started": mark.get("started") or (filed or {}).get("queued"), "queued": True}
+    finished = mark.get("finished") or done_at
+    return books | ({"finished": finished} if finished else {})
+
+
+def queued_books(name: str) -> dict | None:
+    """`books_of` the queued match `name`, from its directory: running, or taken down."""
+    for file, done in ((BULK / name / REPRISE_MARK, False), (BULK / name / REPRISE_DONE, True)):
+        try:
+            mark = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        return books_of(mark, targeted().get(name), file.stat().st_ctime if done else None)   # the rename's time
+    return None
+
+
+def all_books() -> dict[str, dict]:
+    """Every match's entry: the campaign's own (STATE) and the queued ones (`queued_books`)."""
+    books = dict(load_state()["matches"])
+    if BULK.is_dir():
+        for d in sorted(BULK.iterdir()):
+            if d.name not in books and (got := queued_books(d.name)) is not None:
+                books[d.name] = got
+    return books
+
+
+def file_queued(args: argparse.Namespace) -> int:
+    """The result rows of queued matches taken down, filed where they are not (RESULTS): the matches named, or every
+    one over. `run` files each as it takes it down; this is for those a run before that took down."""
+    have = {json.loads(line)["match"] for line in RESULTS.read_text().splitlines()} if RESULTS.exists() else set()
+    books = {n: m for n, m in all_books().items() if m.get("queued")}
+    for name in args.matches or sorted(n for n, m in books.items() if m.get("finished")):
+        if name not in books:
+            print(f"{name}: not a queued match")
+        elif not books[name].get("finished"):
+            print(f"{name}: not taken down yet")
+        elif name in have:
+            print(f"{name}: filed already")
+        else:
+            file_results(name, books[name])
+    return 0
 
 
 def campaigns_tally(args: argparse.Namespace) -> int:
@@ -1518,6 +1611,8 @@ def main() -> int:
     bt = sub.add_parser("builds", help="what changing builds costs in these matches, by H20's arm")
     bt.add_argument("matches", nargs="+", metavar="MATCH")
     bt.add_argument("--since", type=float, default=0.0, help="from this time on (seconds since the epoch)")
+    fq = sub.add_parser("file", help="the result rows of queued matches taken down, where none is filed")
+    fq.add_argument("matches", nargs="*", help="queued matches (default: every one taken down)")
     pl = sub.add_parser("placement", help="the seats not won: our place among the civilizations at the end")
     pl.add_argument("--periods", default="", metavar="YYYY-MM-DD,...", help="split by the match's start at these days")
     pl.add_argument("--reprises", action="store_true", help="matches started from a save too")
@@ -1537,7 +1632,7 @@ def main() -> int:
     args = ap.parse_args()
     return {"run": run, "status": status, "plan": plan, "turns": turns, "deploy": deploy,
             "report": report, "campaigns": campaigns_tally, "builds": builds_tally, "capacity": capacity_report, "queue": queue,
-            "placement": placement, "target": target, "pause": pause, "unpause": unpause}[args.cmd](args)
+            "placement": placement, "file": file_queued, "target": target, "pause": pause, "unpause": unpause}[args.cmd](args)
 
 
 if __name__ == "__main__":

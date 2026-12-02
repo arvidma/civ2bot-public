@@ -47,6 +47,7 @@ class End:
     CONQUERED = "conquered"                # every rival destroyed: the game won by conquest
     UNSCORED = "unscored"                  # over without closing screens (a reprise, a host gone)
     CUT_OFF = "cut off"                    # the match ended without the seat's game ending (a referee gone)
+    STOPPED = "stopped"                    # at the turn its seats were started to stop at (a targeted match)
     RUNNING = "running"                    # no end logged yet
 
 
@@ -282,7 +283,26 @@ def seat_results(match: str, books: Mapping[str, object], deployed: Sequence[str
         if any(r.about(Topic.METRICS) for r in records):           # a Strategist's seat
             out.append(from_records(match, seat, records, level if isinstance(level, str) else None, versions,
                                     settings, isinstance(finished, (int, float)), scores))
-    return [won_by_landing(r, peoples.get(r.seat), landed) for r in out]
+    return [stopped_as_asked(won_by_landing(r, peoples.get(r.seat), landed), settings.get("stopped_at")) for r in out]
+
+
+#: a seat started to stop at turn N (arena.py's --turns) says its last figures a turn or two before it
+STOPPED_WITHIN = 2
+
+
+def stopped_as_asked(row: SeatResult, stopped_at: object) -> SeatResult:
+    """A seat of a match started to stop at a turn (the settings' `stopped_at`: a targeted match) that played to it:
+    stopped, not cut off - nothing went wrong, and its place is the reading at that turn."""
+    if row.end == End.CUT_OFF and isinstance(stopped_at, int) and row.turn is not None \
+            and row.turn >= stopped_at - STOPPED_WITHIN:
+        return replace(row, end=End.STOPPED)
+    return row
+
+
+def targeted_word(r: SeatResult) -> str:
+    """How a targeted match's row is marked: its series, hypothesis and arm (the settings' `targeted`), or ""."""
+    t = r.settings.get("targeted")
+    return f"targeted {t.get('spec')} {t.get('hypothesis')} {t.get('arm')}" if isinstance(t, Mapping) else ""
 
 
 def won_by_landing(row: SeatResult, people: str | None, landed: "Set[str]") -> SeatResult:
@@ -315,6 +335,7 @@ def row(r: SeatResult) -> str:
             f"{opt(r.rating):>3}%  {ranks:13}  place {place:5} cities {r.cities:2}/{r.cities_max:<2} lost {r.lost:2}  "
             f"citizens {r.citizens:3} ({per}/city)  techs t{TECH_TURNS[0]}/t{TECH_TURNS[1]} {techs:7}  "
             f"errors {r.errors:3}  code {first}+{max(0, len(r.versions) - 1)}  {govs}"
+            + (f"  {targeted_word(r)}" if targeted_word(r) else "")
             + ("  SPOILED (left out of the summaries)" if r.spoiled else ""))
 
 
@@ -330,7 +351,7 @@ def summary(rows: Sequence[SeatResult]) -> list[str]:
                    f"{sum(r.end == End.CONQUERED for r in mine)} conquered, "
                    f"{sum(r.end == End.OUTRACED for r in mine)} outraced, {sum(r.end == End.DESTROYED for r in mine)} destroyed, "
                    f"{sum(r.end == End.SURVIVED for r in mine)} survived, {sum(r.end == End.UNSCORED for r in mine)} "
-                   f"unscored, {sum(r.end == End.CUT_OFF for r in mine)} cut off; median score {statistics.median(scores) if scores else '-'}, "
+                   f"unscored, {sum(r.end == End.STOPPED for r in mine)} stopped, {sum(r.end == End.CUT_OFF for r in mine)} cut off; median score {statistics.median(scores) if scores else '-'}, "
                    f"median cities lost {statistics.median(r.lost for r in mine)}")
     return out
 

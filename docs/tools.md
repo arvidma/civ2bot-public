@@ -271,6 +271,7 @@ tools/bulk.py turns [--csv FILE]          # every turn's length, and how referee
 tools/bulk.py deploy [--only-new]         # the working tree's library to the running matches' bots and referees, and to the matches started next
 tools/bulk.py campaigns MATCH ... [--since T]   # how the campaigns went: begun, dropped, good and bad changes
 tools/bulk.py report [MATCH ...] [--hours H] [--level L]   # how each seat of the matches over ended, and a summary by level
+tools/bulk.py file [MATCH...]   # the result rows of queued matches taken down, filed where none is (run files each as it takes it down)
 tools/bulk.py placement [--periods YYYY-MM-DD,...] [--reprises] [--bloodlust] [--write]   # the seats not won: our place among the civilizations at the end, per level and period
 tools/harvest.py [--live] [--new] [--all] [--json FILE]   # what the matches ran into, grouped by signature
 tools/bench.py cases | run --version V [--cases A,B] [--replicates N] [--max N] | compare V1 V2 ... | show V
@@ -285,8 +286,8 @@ running bot and referee anew on the copy, and waits until each bot has said in i
 `native/out` when its process starts: `deploy` says which games run an older one (a resume from the match's save
 takes it up). Every eighth match goes on from a late save of an earlier one,
 where the rare things happen. When a match ends, `run` files one row for each Strategist seat in
-`arena/bulk/results.jsonl` and says it in its own log; `report` reads the same rows from the log store
-(`civ2bot.dev.results`): how the game ended (won - its spaceship landed -, conquered - every rival destroyed -, outraced by another's landing, survived, destroyed, unscored, cut off), the closing score, the ranks in
+`arena/bulk/results.jsonl` and says it in its own log - a queued match's too when it is taken down, a targeted one's marked with its series, hypothesis and arm (`file` files the rows of queued matches taken down with none); `report` reads the same rows from the log store
+(`civ2bot.dev.results`): how the game ended (won - its spaceship landed -, conquered - every rival destroyed -, outraced by another's landing, survived, destroyed, unscored, cut off, or stopped - at the turn a targeted match's seats were started to stop at), the closing score, the ranks in
 population and manufactured goods (the demographics that compare against the AI), cities at the end and at most, cities
 lost, citizens per city, advances at turns 175 and 300, the governments and when they came, the bot kit's errors and
 the copies of the library it ran (`arena/bulk/code/deployed` names every copy the campaign was given), and our place
