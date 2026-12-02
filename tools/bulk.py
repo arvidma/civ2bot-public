@@ -942,14 +942,24 @@ def placement(args: argparse.Namespace) -> int:
 # Targeted series (`target`): an A/B arm whose situation random worlds rarely make, measured on worlds made for it -
 # each pair of matches on the same settings, one with the arm's switch "on", the other "off". The matches go through
 # the queue (started within the cap, taken down when done, like a reprise) and are filed in TARGETED_FILE.
+_TARGET_WORLD = ["--world-size", "Normal", "--land-form", "varied", "--land-mass", "normal",
+                 "--climate", "normal", "--temperature", "temperate", "--age", "middle",
+                 "--barbarians", "roving-bands"]
 TARGETED = {
     # H128 (a caravan's payment counted as research too): worlds where routes pay - a normal-size world with every civ
     # in play, so that foreign cities stand within a caravan's walk - with two seats of ours
     "caravan": {"hypothesis": "H128", "switch": "CIV2BOT_CARAVAN_RESEARCH", "prefix": "c", "seats": 2, "civs": 7,
                 "levels": ["Prince", "King"], "turns": 305,
-                "world": ["--world-size", "Normal", "--land-form", "varied", "--land-mass", "normal",
-                          "--climate", "normal", "--temperature", "temperate", "--age", "middle",
-                          "--barbarians", "roving-bands"]},
+                "world": _TARGET_WORLD},
+    # H130 (a settler priced by the site it would be sent to), H131 (celebration growth in the choice of a government)
+    # and H132 (agents explore the land): the arm's missing side on the levels the goal names, on the same kind of
+    # world - one seat a match, so that a pair fits beside the campaign's matches within the seats kept for the queue
+    "settler": {"hypothesis": "H130", "switch": "CIV2BOT_SETTLER_SITE", "prefix": "s", "seats": 1, "civs": 7,
+                "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
+    "rapture": {"hypothesis": "H131", "switch": "CIV2BOT_RAPTURE_GOVERNMENT", "prefix": "r", "seats": 1, "civs": 7,
+                "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
+    "scout": {"hypothesis": "H132", "switch": "CIV2BOT_AGENT_EXPLORERS", "prefix": "x", "seats": 1, "civs": 7,
+              "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
 }
 TARGETED_FILE = BULK / "targeted.json"          # name → {"spec", "hypothesis", "arm", "difficulty", "settings"}
 TARGET_PORTS = range(8600, 9000, 100)           # the reprises' ports (the loop's targeted range)
