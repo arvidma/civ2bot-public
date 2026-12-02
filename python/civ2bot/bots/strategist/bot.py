@@ -5502,6 +5502,12 @@ class StrategistBot(BotBase[Topic]):
         gap = self.military_gap()
         return w.science * self.research_left() * (1.0 + (0.0 if parts_known else race) + gap) + moved
 
+    def advance_cost(self) -> float:
+        """The beakers an advance costs at the present pace: the science advisor's turns per discovery at the beakers
+        the cities' windows show (infinite where either is not read - no science made, no report yet)."""
+        made = self.beakers_now()
+        return self.research_turns * made if made > 0.0 and self.research_turns > 0.0 else math.inf
+
     def research_left(self) -> float:
         """What the research still open is worth, as a share of a beaker's weight: 1 while any advance besides Future
         Technology is unknown, FUTURE_TECH_SHARE once only Future Technology is left - it buys no unit, work or rule,
@@ -10694,7 +10700,8 @@ class StrategistBot(BotBase[Topic]):
                                    revolt_per_size=self.revolt_per_size, prizes=self.prizes(),
                                    trade_outlook=TradeOutlook(
                                        sum(1 for a in (A.RAILROAD, A.FLIGHT) if self.knows(a)),
-                                       self.can_build(UnitKey.FREIGHT), self.supplies, self.demands),
+                                       self.can_build(UnitKey.FREIGHT), self.supplies, self.demands,
+                                       self.beaker_worth(), self.advance_cost()),
                                    martial=self.martial_law(), weariness=self.weariness(),
                                    embassies=self.embassies_wanted(),
                                    espionage=self.espionage_targets(), spied=self.spied(),

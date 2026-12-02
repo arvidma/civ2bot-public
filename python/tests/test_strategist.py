@@ -10959,6 +10959,26 @@ class TradeWorthTest(unittest.TestCase):
         self.assertAlmostEqual(trade.worth(r, w, 0.0), expected)
         self.assertLess(trade.worth(r, w, 10.0), trade.worth(r, w, 0.0))          # a long walk is worth less
 
+    def test_the_payment_is_research_too_up_to_the_advance_under_way(self) -> None:
+        from civ2bot.bots.strategist import trade
+        from civ2bot.bots.strategist.value import Weights
+        r = trade.Route(20, home_trade=8.0, partner_size=6, foreign=True, demanded=0.0)
+        w, paid = Weights(), trade.payment(r)
+        # the game pays "Revenue: N gold" and N beakers: at a beaker's price the route is worth that much more ...
+        self.assertAlmostEqual(trade.research(r), paid)
+        self.assertAlmostEqual(trade.worth(r, w, 0.0, beaker=1.2) - trade.worth(r, w, 0.0), paid * 1.2)
+        self.assertAlmostEqual(trade.worth(r, w, 0.0, beaker=0.0), trade.worth(r, w, 0.0))
+        # ... discounted over the walk like the gold,
+        self.assertAlmostEqual(trade.worth(r, w, 10.0, beaker=1.2) - trade.worth(r, w, 10.0),
+                               paid * 1.2 * w.discount ** 10)
+        # and no further than the advance: the box is emptied when it comes, and how full it stands is not known
+        self.assertAlmostEqual(trade.research(r, advance=paid), paid / 2)
+        self.assertAlmostEqual(trade.research(r, advance=paid / 4), paid / 8)
+        self.assertAlmostEqual(trade.research(r, advance=paid * 10), paid * (1 - 1 / 20))
+        self.assertLess(trade.research(r, advance=paid * 10), paid)
+        self.assertEqual(trade.research(r, advance=0.0), 0.0)
+        self.assertGreater(trade.worth(r, w, 0.0, beaker=1.2), trade.worth(r, w, 0.0, beaker=1.2, advance=paid))
+
     def test_what_the_other_city_wants(self) -> None:
         from civ2bot.bots.strategist import trade
         self.assertEqual(trade.demand_chance(None, frozenset({"Salt"})), trade.DEMAND_CHANCE)

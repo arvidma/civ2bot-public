@@ -649,6 +649,10 @@ turns (tools/fixtures/history.sav is a turn before one).
   passengers; they disembark with an ordinary move next turn.
 - Caravan into an own city → `CARAVANMENU` ("Keep moving." / "Establish trade route."; "Help build wonder" when the city
   is building a wonder). In a foreign city the trade route is established directly (`CARAVAN`).
+  The report's "Revenue: N gold" is paid twice: N gold into the treasury and N beakers into the research under way
+  (the civilization's `beakers`), one for one in every delivery measured (4 gold between two cities of
+  one people; 12, 32, 44 and 48 gold to a foreign city). The delivery itself discovers nothing: the advance comes at
+  the next turn's reckoning, and the box is then emptied - what it held beyond the advance's cost is lost.
 - Diplomat into a foreign city → `SPYMENU`; a new embassy opens the intelligence report directly. Pillage →
   `PILLAGEWHAT` when the tile has several improvements.
 - Airlift: `Airlift` → `AIRLIFTSELECT` (cities with an airport) → acknowledgement `AIRLIFT`; costs the unit's move.
