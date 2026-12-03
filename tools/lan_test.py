@@ -164,6 +164,7 @@ def lost_seat_check(hp, client: GameUI) -> list:
     from civ2bot.events import ConnectionLost, PlayerJoined
     from civ2bot.raw import RawState
     from civ2bot.turn import Attention
+    from civ2bot.words import HOLDING_SECTIONS
 
     cp = Player(client.client)
     people = cp.rulebook.people(cp.view.me().leader)
@@ -177,7 +178,12 @@ def lost_seat_check(hp, client: GameUI) -> list:
     def host_plays() -> None:
         while not stop.is_set():
             try:
+                noticed = hp.client.dialog()[2] in HOLDING_SECTIONS
                 a = hp.turn.attention()
+                if noticed and a is not Attention.WAITING and hp.client.dialog()[2] in HOLDING_SECTIONS:
+                    # "New Player Receiving Game State" goes only when the host's game has had no input for 20 s:
+                    # a host that acts under it keeps the joining seat out for good
+                    acted_under_notice.append(a)
                 if a is Attention.DECISION:
                     d = hp.decisions.pending()
                     if d is not None and not d.topic.startswith("WAIT") and d.buttons:
@@ -195,6 +201,7 @@ def lost_seat_check(hp, client: GameUI) -> list:
             time.sleep(0.3)
 
     player = threading.Thread(target=host_plays, daemon=True)
+    acted_under_notice: list = []
     player.start()
     problems: list = []
     try:
@@ -231,6 +238,8 @@ def lost_seat_check(hp, client: GameUI) -> list:
             problems.append(f"the host was not told the seat is back: {events}")
         if cp.view.game().my_civ != civ or not host_state.game().human_civs >> civ & 1:
             problems.append(f"the seat did not get its people back: civ {cp.view.game().my_civ}, not {civ}")
+        if acted_under_notice:
+            problems.append(f"the host was read as wanting input under the joining seat's notice: {acted_under_notice[:5]}")
     finally:
         stop.set()
         player.join(timeout=5)

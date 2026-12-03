@@ -84,13 +84,14 @@ known.
   host has not started, is gone, or the handshake stopped; only the referee's log tells them apart.
 - **One person, one such match at a time.** The game dials port 4993 and no other, so two matches with `--human`
   cannot both publish it; and `tools/arena.py` makes one seat for a person, not several.
-- **Coming back into a game in progress is unreliable.** The game hands a joining player the first people no
-  player holds, whatever row of its list is chosen (above, and [Roadmap](ROADMAP.md) 2.7), and counts a player who
+- **Coming back into a game in progress, the game chooses the people.** It hands a joining player the first people
+  no player holds, whatever row of its list is chosen (above, and [Roadmap](ROADMAP.md) 2.7), and counts a player who
   left as holding their people for a while after: a person who presses OK while their own people is greyed gets a
-  civilization of the AI's instead. And the join itself stands still at times, more often on a busy computer - the
-  host in "New Player Receiving Game State", the joining game in "Waiting for others to join the game", nothing on
-  the network - and the host does not come out of it: the match goes on only from a save. Of three such joins by
-  the stand-in for a person's game, one came through. `tools/lan_test.py`'s rejoin meets the same.
+  civilization of the AI's instead.
+- **A host that is given input while a player joins a game in progress keeps that player out.** The host's notice
+  goes only after 20 seconds without a key or a click ([game internals](reference/game-internals.md#network-games)).
+  The library reads the game as waiting under it (`Screen.holding`); a tool that sends input past that - or a person
+  at the host's own screen - still holds it up.
 - **`resume` puts the person out of the game:** the match goes again from the referee's latest save and the person
   joins it anew. Their moves since that save are lost with everyone's, as in any resume. A resume with a person in
   the match has not been tried.

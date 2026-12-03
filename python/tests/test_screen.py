@@ -25,6 +25,14 @@ class ScreenTest(unittest.TestCase):
         self.assertIs(Screen(PANELS).state, State.WAITING)
         self.assertTrue(Screen(PANELS).allows(Gesture.MAP_CLICK) and Screen(PANELS).allows(Gesture.MENU))
 
+    def test_a_notice_the_game_takes_down_itself_holds_everything(self) -> None:
+        # "New Player Receiving Game State" on a host: no button, gone after 20 seconds without input - whatever the
+        # turn shows under it (a unit up, the End of Turn prompt) is not acted on, and no gesture is let through
+        for under in (Screen(PANELS, unit_waiting=True, holding=True), Screen(PANELS, end_of_turn=True, holding=True),
+                      Screen((layer(LayerKind.DIALOG), *PANELS), "WAITONGAMEXMIT", holding=True)):
+            self.assertIs(under.state, State.WAITING)
+            self.assertFalse(any(under.allows(g) for g in Gesture))
+
     def test_a_windows_file_box_comes_first(self) -> None:
         s = Screen((layer(LayerKind.FILE_DIALOG), layer(LayerKind.DIALOG), *PANELS), "SAVEOK")
         self.assertIs(s.state, State.FILE_DIALOG)

@@ -32,7 +32,7 @@ tools/duel_test.py        # two seats of our own at war: what the defending side
 tools/space_test.py       # a ship of our own to Alpha Centauri in a single-player game, to the closing screens (~6 min)
 tools/fixture.py NAME     # a test fixture from a recipe: an earlier fixture changed with the Cheat menu (--list)
 tools/lan_test.py         # network game host + client, a seat lost and rejoined (~1 min) – run after changes to the DLL
-tools/human_test.py       # a match with a seat for a person (arena.py start --human): a game outside the match joins through the published game port (~10 min)
+tools/human_test.py       # a match with a seat for a person (arena.py start --human): a game outside the match joins through the published game port (~7 min)
 tools/match.py start|sync|status|save|screenshot|stop
 tools/arena.py start BOT...|restart SEAT|shell SEAT|fetch|down   # 1-7 bots, ALWAYS in a sandbox; tools/bots.py add|list|show|verify
 tools/logs.py follow|turn|summary|query|rules   # THE way to read a match's log (docs/guides/logging.md)

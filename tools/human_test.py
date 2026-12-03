@@ -20,8 +20,9 @@ the game's network code needs the DLL's socket buffer fix to get through the han
 What it checks: the game port is published on 127.0.0.1 and nowhere else, and the bot is on its own network alone;
 the referee waits for the person in the lobby and starts the game when they are in; the stand-in gets a people of
 its own and the turns go on with the bot playing; a move the stand-in thinks about for minutes is not reported as a
-stall and the bot stays; a stand-in whose game dies is told of by the referee (its people under the AI), and joining
-again by the same address hands it its people back.
+stall and the bot stays; under `tools/arena.py supervise` the bot, its container killed, is started again while the person's seat is
+left as it was and the match is not resumed from a save; a stand-in whose game dies is told of by the referee (its
+people under the AI), and joining again by the same address hands it its people back.
 
 Podman only (the stand-in's network is pasta's). Its match is named `humantest`, on ports 9300-9360 and 9109.
 """
@@ -39,7 +40,7 @@ sys.path.insert(0, str(ROOT / "python"))
 
 from civ2bot import Civ2Error, Player, logs                # noqa: E402
 from civ2bot.dev import logstore                           # noqa: E402
-from civ2bot.dev.arena import GAME_PORT, Arena, free_port  # noqa: E402
+from civ2bot.dev.arena import GAME_PORT, Arena, SupervisorTopic, free_port  # noqa: E402
 from civ2bot.dev.host import check_game_dir, volume        # noqa: E402
 from civ2bot.dev.ui import GameUI                          # noqa: E402
 from civ2bot.lobby import GameSetup                        # noqa: E402
@@ -163,6 +164,60 @@ def play_a_turn(p: Player, timeout: float = 300) -> None:
     raise TimeoutError(f"the stand-in's move did not come to its end in {timeout:.0f} s (attention {p.turn.attention()})")
 
 
+def supervisor_said(since: float) -> list[logs.Record]:
+    """The supervisor's records since `since`, from the match's log."""
+    said = logstore.read(logstore.Query(logstore.match_name(NAME), "supervisor", logs.Level.INFO,
+                                        logs.Stream.SUPERVISOR, since=since))
+    return [e.record for e in said]
+
+
+def supervised_check(me: Player, civ: int, lap) -> list[str]:
+    """The match under `tools/arena.py supervise --resume` with the person in it: the bot's container is killed, the
+    supervisor starts the bot again, and the person's seat is as it was - the same game process in the game, the
+    same civilization, never reported gone - and the match is not started again from a save."""
+    problems: list[str] = []
+    bot = ARENA.container("bot1")
+    started_at = lambda: sh(ENGINE, "inspect", bot, "--format", "{{.State.StartedAt}}").strip()   # noqa: E731
+    running = lambda: subprocess.run([ENGINE, "inspect", bot, "--format", "{{.State.Running}}"],   # noqa: E731
+                                     capture_output=True, text=True).stdout.strip() == "true"
+    since, first_start = time.time(), started_at()
+    idle_before = me.view.game().turn
+    supervisor = subprocess.Popen([sys.executable, str(ROOT / "tools/arena.py"), "supervise", "--game-name", NAME,
+                                   "--resume", "--every", "10"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        wait_for("the supervisor's word that a person plays in the match",
+                 lambda: [r for r in supervisor_said(since) if r.about(SupervisorTopic.MATCH) and "people" in r.data],
+                 120, 2.0)
+        sh(ENGINE, "kill", bot)
+        wait_for("the supervisor to start the killed bot again",
+                 lambda: running() and started_at() != first_start, 300, 2.0)
+        said = supervisor_said(since)
+        if not [r for r in said if r.about(SupervisorTopic.BOT) and r.data.get("seat") == 1]:
+            problems.append(f"the supervisor did not say it started the bot again: {[r.text for r in said]}")
+        acted_otherwise = [r.text for r in said if r.about(SupervisorTopic.RESUME) or r.about(SupervisorTopic.REVIVE)]
+        if acted_otherwise:
+            problems.append(f"the supervisor did more than start the bot again: {acted_otherwise}")
+        # the person's seat: the same game, still in the match as the same civilization, never told of as gone
+        if not me.lobby.in_game() or me.view.game().my_civ != civ:
+            problems.append(f"the person's seat changed under the supervisor: in the game {me.lobby.in_game()}, "
+                            f"civilization {me.view.game().my_civ}, not {civ}")
+        gone = [r.text for r in referee_said(RefereeTopic.HUMANS, since) if civ in r.data.get("gone", [])]
+        if gone:
+            problems.append(f"the referee told of the person as gone while the bot was started again: {gone}")
+        turn = me.view.game().turn
+        play_a_turn(me)
+        wait_for("the turn to move on with the bot started again", lambda: me.view.game().turn > turn, 600)
+        lap(f"under supervise: the bot killed and started again, the person's seat untouched (turn {idle_before} → "
+            f"{me.view.game().turn}), no resume")
+    finally:
+        supervisor.terminate()
+        try:
+            supervisor.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            supervisor.kill()
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keep", action="store_true", help="leave the match and the stand-in up afterwards")
@@ -255,6 +310,8 @@ def main() -> int:
         play_a_turn(me)
         wait_for("the turn to move on after the thinking", lambda: me.view.game().turn > turn, 300)
         lap(f"{args.think:.0f} s of thinking on one move: waited for, no stall reported, the bot still there")
+
+        errors += supervised_check(me, civ, lap)
 
         if not args.no_return:
             # the person's game dies; the referee says so; joining again by the same address hands the people back

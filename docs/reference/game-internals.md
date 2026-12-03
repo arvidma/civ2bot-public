@@ -945,9 +945,19 @@ What the measures say about a civilization:
   listens at the address, and when the handshake stops (below). A client waited in the lobby for 15 minutes without
   either side giving up. In a new game's *Select Your Tribe* the rows other players have taken are greyed (a row
   is a civilization: its three tribes together) and the first free row is selected.
-- A join into a game in progress that stands still (host `WAITONGAMEXMIT`, client `WAITINGONJOIN`, both quiet)
-  leaves the host in that notice after the joining game is closed too: its player's End of Turn is not taken, and
-  the turn stands. Seen after the host had sent 275 kB to the client, and nothing more either way.
+- **A join into a game in progress: the host holds for 20 seconds without input, then sends.** The joining game
+  sends its choice (message `0x2E`) and waits in `WAITINGONJOIN` for the host's go-ahead (`0x04`; `0x0B`/`0x0C`
+  refuse). The host's handler (`0x47F345`) tells every game to hold (`0x65`: theirs show `WAITONGAMEXMIT` until
+  `0x66`), shows its own `WAITONGAMEXMIT` - "New Player Receiving Game State", modal, **no button** - and only when
+  that notice is taken down sends the go-ahead and the game state, then `0x16` (the joining game leaves its second
+  `WAITINGONJOIN`) and `0x66`. The host's notice is taken down by its idle callback (`0x48237D`) once the dialog
+  clock (`0x6CEC80`, 60 ticks a second) is 1 200 ticks old - and **every key and mouse message to the game restarts
+  that clock** (the dialog's input handlers, `0x5A3E56`, `0x5A407F`, `0x5A49C2`), as does a dialog shown or closed.
+  A host that goes on getting input - a bot ordering the unit it sees under the notice, pressing End of Turn again
+  and again - holds the notice up for good, with nothing on the network either way and the joining game waiting;
+  measured: a Shift key every 20 s kept it up until 20 s after the last one. The notice has no button, so
+  `Player.dialog()` does not report it; `Screen.holding` does, and `Attention` is `WAITING` under it
+  (`words.HOLDING_SECTIONS`).
 - **Under Wine a game without the shim does not finish the handshake** even over a plain path: the TCP connection
   is made, the host logs "New client connection", 64 bytes stand unread in the client's socket, the client never
   logs "New server connection" and the host's waiting room never lists it: the client's `recv` asks for 0 bytes

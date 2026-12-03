@@ -508,6 +508,9 @@ class Section(StrEnum):
 #: the game's dialogs that wait - for the network, another player, the AI's moves - with Cancel alone: Enter on one is
 #: Cancel, and it goes by itself (every section of GAME.TXT whose name begins WAIT)
 WAIT_SECTIONS = frozenset({Section.WAITAIMOVES, Section.WAITHUMANMOVES, Section.WAITINGFORCONNECT, Section.WAITINGFORSERVER, Section.WAITINGJOINLAN, Section.WAITINGONFULLGAMESTATE, Section.WAITINGONJOIN, Section.WAITONGAMEXMIT, Section.WAITPRODUCTION, Section.WAITTOJOIN})
+#: the notice among them that stands with no button on a host and goes only when the game has had no input for 20
+#: seconds ("New Player Receiving Game State"): every key and click meant for the game under it keeps it up
+HOLDING_SECTIONS = frozenset({Section.WAITONGAMEXMIT})
 
 
 @game_words(Fit.LINE)

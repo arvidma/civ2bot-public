@@ -207,6 +207,7 @@ class TurnKeeper:
         self._counted = False                       # ... and whether the game counts them at all
         self._look_due = True                       # something changed since the last full look
         self._others_turn = False                   # what the last attention() found: another power moves
+        self._holding = False                       # ... or a notice that goes by itself stood (Screen.holding)
         self._transfer_since: float | None = None   # when a client was first told to wait for the host's transfer
         self._handed: tuple[int, int, float] | None = None   # (turn, active unit or -1, when) of our last End press
         from .census import StallGuard
@@ -257,12 +258,13 @@ class TurnKeeper:
         nothing has moved for STALL_SECONDS it takes the census of every window, logs it, and hands on what that found
         where it differs from this quick reading."""
         a = self._attention()
-        if self._others_turn or a is Attention.GAME_OVER or not self.guard_stalls:
-            return a
+        if self._others_turn or self._holding or a is Attention.GAME_OVER or not self.guard_stalls:
+            return a                                 # (a notice that goes by itself is no stall: Screen.holding)
         return self._guard.observe(a)
 
     def _attention(self) -> Attention:
         self._others_turn = self._someone_elses_turn()
+        self._holding = False
         if self._others_turn:
             # The game can open a window for us during another power's turn (an intelligence report after an
             # exchange of embassies) and wait until we close it. The cheap question cannot see such a window, so the
@@ -274,6 +276,7 @@ class TurnKeeper:
             return Attention.WINDOW if self._p.situation() == "window" else Attention.WAITING
         screen = self._p.screen()
         state = screen.state
+        self._holding = screen.holding
         if state is State.DIALOG:
             d = self._p.dialog()
             if d is not None and (d.section in GAME_ENDED or d.section == "?" and any(

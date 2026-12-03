@@ -29,7 +29,7 @@ from .world import CityRef, Position, Town, TownLookup, World, city_position, di
 from .screen import ControlKind
 from .census import Awaiting, Census, Evidence, SeenWindow, WindowRole, verdict
 from .questions import Answer
-from .words import Line, Phrase, Section
+from .words import HOLDING_SECTIONS, Line, Phrase, Section
 
 if TYPE_CHECKING:
     from .raw import City as RawCity
@@ -1344,6 +1344,10 @@ class Player:
             layers.insert(0, Layer(LayerKind.DIALOG, 0, frame.dlg.get("title", ""), (0, 0, 0, 0)))   # a prompt
         self._disabled &= {layer.hwnd for layer in layers}
         section = frame.dlg.get("section") if dialog_shown else None
+        if frame.dlg.get("section") in HOLDING_SECTIONS:
+            # the host's notice while a player joins a game in progress: no button, so no dialog to answer - and it
+            # goes only once the game has had no input for 20 seconds (game-internals, "Network games")
+            return Screen(tuple(layers), section, holding=True)
         if not turn or any(not layer.kind.panel for layer in layers):
             return Screen(tuple(layers), section)
         # Only the map and its panels are open - no dialog, no city window - so the turn's three questions are the

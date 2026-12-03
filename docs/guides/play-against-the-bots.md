@@ -3,20 +3,17 @@
 A match can have a seat for you beside the bots'. You start it with one command and join it from **your own
 Civilization II**, running on your computer as it always does - or, where that does not work, you play in the
 browser, in a game instance of the match that has no bot. Either way you are an ordinary player of the game's own
-network game: the bots see of you what any opponent would, and you of them.
+network game: the bots see of you what any opponent would, and you of them. Joining is joining a network game, as
+you would a friend's: nothing of this project goes into your installation, and nothing of it looks at it.
 
 ## What you need
 
 - The environment of [Your first match](../getting-started/first-match.md), with a match watched once: the images
   built, your copy of the game in `resources/civ2mpg/`.
-- **For your own game: Civilization II Multiplayer Gold Edition 5.4.0f (Patch 3) installed on the computer the match
-  runs on.** Use the same copy you put in `resources/civ2mpg/` - then the version and the rules (`RULES.TXT`) are
-  the same on both sides by construction. The game compares versions when you join and refuses another one
-  ("Host/Client Version Mismatch"); what must match beyond that is in [What must match](#what-must-match).
-- **Under Wine (Linux, macOS): the project's `wsock32.dll` beside your `civ2.exe`.** Without it the game connects
-  and then waits for ever ("We are waiting for the game machine to connect"), on any network: the game's network
-  library assumes the socket buffers of Windows 95, and Wine hands it larger ones. See
-  [Your own game under Wine](#your-own-game-under-wine). On Windows the game needs nothing added.
+- **For your own game: Civilization II Multiplayer Gold Edition 5.4.0f (Patch 3) on the computer the match runs
+  on, able to join a network game.** That is all, and it is the game's own requirement, not the match's: see
+  [If your game cannot join a network game](#if-your-game-cannot-join-a-network-game) - on Windows 8 and later, and
+  under Wine, the game as shipped cannot, and the fix most players already run is a community patch.
 - For the browser way: nothing more.
 
 ## Start the match
@@ -79,8 +76,10 @@ From the referee's "waiting" to the game running takes a few seconds when you ar
   chat reaches you as any player's would.
 - **Do not look at the grid if you want a fair game.** <http://localhost:6100/> shows every bot's screen
   ([spectator mode](../spectator-mode.md)): their maps, their cities, their plans on the scoreboard.
-- Your seat is yours: no bot or tool touches your game. `tools/arena.py restart`, `revive` and `supervise` act on
-  the bots' seats.
+- **Your seat is yours.** No bot or tool touches your game. `tools/arena.py supervise` watches the bots of the
+  match as in any match - a bot that crashes or stands still is started again, a bot's game that dies is brought
+  back into the match - and never your seat; and it never starts the match again from a save on its own while a
+  person plays in it, since that would put you out of the game. The published port is on `127.0.0.1` alone.
 
 ## Leaving and coming back
 
@@ -94,20 +93,16 @@ name **→** `127.0.0.1`. After the profile a game in progress shows a list titl
 the game* while the host sends your game the world, and you are in. The same join is how you enter a match that
 started without you.
 
-!!! warning "Coming back is the weak part"
-    Two things in the game itself, neither of them in the project's hands:
+The wait is the game's own: the host shows *New Player Receiving Game State* to every player for 20 seconds before
+it sends anything, and the bots stand still under it. About half a minute from your name to the map is ordinary.
 
-    - **The game decides which people you get.** The list greys the peoples it takes for held and selects one
-      row itself, and the row it selects is the one it hands you, whatever you click: the first people in its order
-      that no player holds. If you kept the first free row when the game started, that is yours - once the host has
-      let it go. **If your own people is greyed, press Cancel** (you are back at the menu, nothing taken) and try
-      again in a couple of minutes; pressing OK takes over the people selected instead, a civilization of the AI's,
-      and yours stays with the AI.
-    - **The join into a game in progress stands still at times**, more often on a computer that is busy: your
-      game stays at *Waiting for others to join the game*, the host's at *New Player Receiving Game State*, for
-      good, and the match with it - the host does not come out of it even when your game is closed. Then the match
-      goes on only from a save: [Saving and resuming](#saving-and-resuming). Start a match you care about with
-      `--save-every`.
+!!! warning "The game decides which people you get"
+    The list greys the peoples it takes for held and selects one row itself, and the row it selects is the one it
+    hands you, whatever you click: the first people in its order that no player holds. If you kept the first free
+    row when the game started, that is yours - once the host has let it go, which takes it up to two minutes after
+    you left. **If your own people is greyed, press Cancel** (you are back at the menu, nothing taken) and try again
+    in a couple of minutes; pressing OK takes over the people selected instead, a civilization of the AI's, and
+    yours stays with the AI.
 
 ## Saving and resuming
 
@@ -115,10 +110,10 @@ Saving is the host's: in a network game your own *Save Game* is greyed out. Star
 and the referee saves every N turns (`auto-tNNN.net` in the host's game directory); `tools/arena.py down` keeps the
 saves in `saves/`, and `tools/arena.py fetch auto-tNNN.net` fetches one from a running match.
 
-- **The match stands still for good, or the host's game is lost:** `tools/arena.py resume` starts the match again
-  from the latest save, with the same bots and their memory, and the same seat for you: the referee hosts the saved
-  game and waits for you in the lobby again. Close your game's old connection (its Cancel, or the game's notice
-  that the host is lost), and join as at the start.
+- **The host's game is lost, or the match stands still for good:** nothing starts it again by itself while you
+  are in it. `tools/arena.py resume` starts the match again from the latest save, with the same bots and their
+  memory, and the same seat for you: the referee hosts the saved game and waits for you in the lobby again. Close
+  your game's old connection (its Cancel, or the game's notice that the host is lost), and join as at the start.
 - **Another day:** `tools/arena.py down`, and later `tools/arena.py start --human --save NAME-auto-tNNN.net BOT ...`
   with the same bots in the same order. The bots start with empty memory then; the game itself is all there.
 
@@ -126,49 +121,22 @@ A game hosted from a save asks each player which of the saved game's peoples to 
 takes the bots' for them. This path is put together from parts that are each in use - the referee's resume of a
 match of bots, and its wait for a person - and has not been played through with a person in the match.
 
-## What must match
+## If your game cannot join a network game
 
-| | Must it match the match's copy? |
-|---|---|
-| The version, 5.4.0f (Patch 3) | Yes: the game has a refusal for another one ("Host/Client Version Mismatch") |
-| `RULES.TXT` | The game does not compare it, and a join with another one is not refused. The host's rules are the game's: a unit's movement rate changed in the joining game's file read as the host's value once the game ran. Keep them the same all the same - what else of the file a joining game keeps for itself is not charted |
-| Your saved games, `CIV2.DAT`, the movies, the sound | No |
-| The project's DLL | No. Windows needs none; under Wine it is needed for the network code only |
+The game as shipped cannot join - or host - any network game on Windows 8 and later, nor under Wine: it connects,
+waits, and ends with *Connection to the game's machine has failed*. The fault is the game's own, in its network
+library (`XDaemon.dll`): it asks the system how large the socket's receive buffer is and keeps the answer in 16 bits.
+Windows 95's 8 192 bytes fitted; today's default of 65 536 reads as 0, and the game then asks for 0 bytes at a time
+and never hears the host. Nothing on the host's side can cure it.
 
-The tools check the copy in `resources/civ2mpg/` before a match starts. They cannot see the copy you play from:
-play from the same one.
+The fix that players use is **[Civilization II UI Additions](https://github.com/FoxAhead/Civ2-UI-Additions)**
+(FoxAhead, MIT licence), which among much else "enables multiplayer for Windows 8, 10" by setting the buffers to
+8 192 bytes as the game opens a socket: put its `Civ2UIALauncher.exe` and `Civ2UIA.dll` in the game's folder and
+start the game with the launcher. If you already play that way, you have it. Under Wine the same launcher starts the
+game (`wine Civ2UIALauncher.exe`, or `wine Civ2UIALauncher.exe -play` to go straight to the game): measured, the
+same installation that failed to connect as shipped joined and came to the map when started that way.
 
-## Your own game under Wine
-
-The project's DLL is a stand-in for the game's `wsock32.dll` that passes everything on and corrects the socket
-buffer sizes the game's network library relies on. It is built when a match is first started
-(`native/out/wsock32.dll`).
-
-```sh
-cp native/out/wsock32.dll /path/to/your/Civ2/
-cd /path/to/your/Civ2
-WINEDLLOVERRIDES=wsock32=n,b CIV2BOT_PORT=0 wine civ2.exe
-```
-
-`WINEDLLOVERRIDES=wsock32=n,b` makes Wine load the copy beside `civ2.exe`. `CIV2BOT_PORT=0` leaves the DLL's bot
-server off: your game is yours to play, and nothing listens for a bot. The DLL's other corrections come with it and
-are worth having - the game no longer takes a whole processor core while it waits, and Enter works in the text
-fields ([the configuration file](../reference/compose.md#the-game-instances-configuration-file) says which, and
-`config/civ2bot.cfg` copied beside `civ2.exe` switches them).
-
-## From another computer
-
-By default the game port is published on `127.0.0.1`: only programs on the computer the match runs on reach it, so
-your game runs there too. To join from another computer on your network, publish the port on an address of the
-match's computer that the other one reaches, and type that address in your game:
-
-```sh
-tools/arena.py start --human --human-bind 192.168.1.20 bots/strategist
-```
-
-The game asks no password: whoever reaches that address and port can take a seat in the match. `0.0.0.0` publishes
-on every address the computer has; do that only on a network you trust. Nothing else of the match is opened by it,
-and the bots' sandbox is the same ([The security model](../explanation/security-model.md)).
+A game that joins other people's network games joins the match; one that does not, will not join the match either.
 
 ## The browser way
 
@@ -207,13 +175,14 @@ lobby and when nobody answers at the address - it says no more than that. The re
 
 - *The referee says the game starts*, or lists your net name in the waiting room: all is well, the game comes.
 - *The referee is not there yet*, or the match has ended (`podman ps` shows no `civ2-game1`): press Cancel and join
-  again when it says it waits for you. The address is `127.0.0.1` only on the computer the match runs on.
+  again when it says it waits for you. The port is published on `127.0.0.1` alone: your game runs on the computer
+  the match runs on.
 - *The referee keeps waiting for you while your game shows the message:* your game reached the host and the two did
-  not finish their handshake. That is Wine without the project's `wsock32.dll`
-  ([Your own game under Wine](#your-own-game-under-wine)). Press Cancel, quit, and start the game with the DLL.
+  not finish their handshake. That is the game's own fault on Windows 8 and later and under Wine
+  ([If your game cannot join a network game](#if-your-game-cannot-join-a-network-game)).
 
-**"Host/Client Version Mismatch."** Your game is not 5.4.0f (Patch 3), or not the same patch as the copy in
-`resources/civ2mpg/`. Play from that copy.
+**"Host/Client Version Mismatch."** The game compares versions when a player joins, as in any network game: the
+match's game is 5.4.0f (Patch 3), and yours is another.
 
 **I typed the address in "Network Game" and no game is listed.** *Network Game* finds games by a broadcast on the
 local network, which does not reach the match. Use **Internet Game**.
@@ -224,10 +193,8 @@ over the first civilization of the AI's. Or take the match down and start it aga
 **My people is played by the AI.** Your game left the match - quit, crashed, or the connection was cut. Join again;
 [Leaving and coming back](#leaving-and-coming-back) says what to watch for in the list.
 
-**"Waiting for others to join the game" does not go away.** A minute is ordinary: the host is sending the world.
-Several minutes with the referee's log reporting that the turn stands and the host showing *New Player Receiving
-Game State* is the join that stands still: `tools/arena.py resume`
-([Saving and resuming](#saving-and-resuming)).
+**"Waiting for others to join the game" does not go away.** Half a minute is ordinary: the host holds for 20
+seconds, then sends the world. If it stands for minutes, press Cancel and join again.
 
 **My tribe is greyed out in *Select Your Tribe*.** A bot has it, or one of the two others of its colour: each row of
 the list is one civilization, and the bots take the first rows. Take a free one.
@@ -242,16 +209,19 @@ All of it on one computer (Fedora x86_64, rootless Podman), with the person's ga
 under Wine in a container of its own, outside the match and on none of its networks, whose only way to the match was
 `127.0.0.1:4993`:
 
-- **By `tools/human_test.py`, start to end:** the referee waits in the lobby; the stand-in joins by the menus above
-  (with the project's DLL, driven through its bot server), gets a people of its own and plays beside a bot; a move
-  it sits on for minutes is waited for, with no stall reported; its game is stopped, the referee says so, and it
-  joins the game in progress again as its own people. The last step, the join into a game in progress, passed once
-  and stood still once.
-- **By hand, with mouse and keyboard and no bot server in the game:** a game with the project's DLL joined a game
-  in progress up to the list of peoples and through the questions after it, and that join then stood still; the
-  same game without the DLL did not get through the handshake. A game waited 15 minutes in the lobby without either
-  side giving up. The browser way, from the start of the match to the first move in the game (by input to the
-  instance's screen; the picture was not looked at through noVNC itself).
-- **Not tested:** a game on Windows, on macOS, or under a Wine installed on the computer itself; a game on another
-  computer than the match's (`--human-bind`); a version mismatch; a whole game played by a person; resuming a match
+- **By `tools/human_test.py`, start to end, five runs in a row:** the referee waits in the lobby; the stand-in joins
+  by the menus above (driven through the project's bot server, which a person's game does not have), gets a people
+  of its own and plays beside a bot; a move it sits on for minutes is waited for, with no stall reported; under
+  `tools/arena.py supervise` the bot's container is killed and the bot started again, the stand-in's seat untouched
+  and nothing resumed; its game is stopped, the referee says so, and it joins the game in progress again as its own
+  people.
+- **Coming back, apart from that:** eight rejoins in a row between two game instances, and one where the request
+  met the host in its own move with a unit waiting for orders - the host stood still under the notice for its 20
+  seconds and the join came through.
+- **By hand, with mouse and keyboard and no bot server in the game:** a game waited 15 minutes in the lobby without
+  either side giving up. A game under Wine with nothing of this project in it, joining a host of the match's kind by
+  its address: as shipped, *Connection to the game's machine has failed*; started through UI Additions' launcher
+  (1.22.3), into the lobby, through the tribe, and onto the map. The browser way, from the start of the match to the
+  first move in the game (by input to the instance's screen; the picture was not looked at through noVNC itself).
+- **Not tested:** a game on Windows or macOS; a version mismatch; a whole game played by a person; resuming a match
   with a person in it; more than one person in a match.

@@ -14,7 +14,7 @@ All commands are run from the repo root. `ENGINE=docker` switches the container 
 | `tools/space_test.py` | A ship of our own to Alpha Centauri in a single-player game (`landing.sav`): parts bought, the launch, the landing, the closing screens | ~6 min |
 | `tools/duel_test.py` | Both sides of a fight: two seats of our own at war, what the defending side is told | ~1 min |
 | `tools/arena.py` | A match with 1-7 sandboxed bots: start, restart a seat's bot, shell, fetch a save, down | start ~30 s |
-| `tools/human_test.py` | A match with a seat for a person (`arena.py start --human`), tested without one: a game container outside the match joins through the published game port, plays, thinks, leaves and comes back | ~10 min |
+| `tools/human_test.py` | A match with a seat for a person (`arena.py start --human`), tested without one: a game container outside the match joins through the published game port, plays, thinks, has the bot beside it killed and started again by `supervise`, leaves and comes back | ~7 min |
 | `tools/logs.py` | The log of every match: follow it, a turn, each turn's summary, a query; what the log server keeps; the log server | immediate |
 | `tools/match.py` | Game instances without bots: start, status, sync check, save, screenshot, stop (1–7 instances) | start ~25–30 s |
 | `tools/coverage.py` | What the matches and the API test have exercised: public functions of the API called, dialogs of the game shown | immediate |
@@ -240,7 +240,8 @@ out of step.
 Last, a seat is lost and comes back: the client's game is stopped while the host plays on (its notices answered,
 units asleep, turns ended); the host must be told (`ConnectionLost`) and the seat's people leave the human players;
 the client's game is started again and joins the game in progress with its own people (`Lobby.rejoin`), and the
-host must be told (`PlayerJoined`).
+host must be told (`PlayerJoined`). While the host shows "New Player Receiving Game State" its game must read as
+waiting: input under that notice keeps the joining seat out.
 
 Uses `docker/compose.yaml` (profile `two-player`: host 10.22.0.10, bot port 4950; client 10.22.0.11, 4951).
 Tear down with `podman-compose -f docker/compose.yaml --profile two-player down`.
