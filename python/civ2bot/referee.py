@@ -446,7 +446,10 @@ def save_due(turn: int, saved: int, save_every: int) -> bool:
     return save_every > 0 and turn % save_every == 0 and turn != saved
 
 
-START_TURNS = 1               # the turns after the start in which its save may still be made (w002, w003: at t1)
+START_TURNS = 3               # the turns after the start in which its save may still be made: a one-seat game's
+                              # screen is seldom free at the start (w002, w003 at t1; w004 t3, w005 t4, w006-w008 not
+                              # by t1); the first research is chosen at t2 (Alphabet, the root of Writing and Monarchy
+                              # both) and the first advance comes after t5
 
 
 def start_save(turn: int, save_every: int, fresh: bool) -> int | None:
@@ -1014,8 +1017,7 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
                 _keep_stall_clock(StallClock(turn, moved))
                 keeper.turn(now)
                 if due is not None and start_turn is not None and due == start_turn and now > start_turn + START_TURNS:
-                    # a start save not made in time is given up: a later state is no start position (the research
-                    # is first chosen at t2; the start's report keeps the menus closed at t0)
+                    # a start save not made in time is given up: a later state is no start position
                     _log.info(RefereeTopic.SAVE, f"auto-t{due:03d} given up: not made by t{start_turn + START_TURNS}", turn=due)
                     due = None
                 if save_due(now, saved, save_every):
