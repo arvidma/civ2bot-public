@@ -1554,38 +1554,6 @@ class AllocationTest(unittest.TestCase):
         self.assertIs(wary.task.kind, TaskKind.EXPLORE)
         self.assertLess(danger.threat(wary.task.target, horizon=1), FLEE_THREAT)
 
-    def test_an_agent_explores_no_frontier_a_treaty_partner_would_send_it_home_from(self) -> None:
-        """x002a's exploring Diplomats walked into the Mongols' and Germans' land at peace and were returned to Rome
-        44 times. A frontier tile nearer to a city of a people at cease-fire or peace than to any of ours (GAME.TXT
-        @NOEXPEL, the game's own measure) is no scout's goal; at war or allied it is, as before."""
-        wmap = replace(land(), tiles={p: t for p, t in land().tiles.items() if p.x < 30})
-        agent, guard = unit(7, "Diplomat", 26, 34), unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)
-        thebes = KnownCity("Thebes", Position(28, 36), 5, 3)
-
-        def egypt(*treaties: Treaty) -> Belief:
-            power = ForeignPower(5, People(5, "Egyptians", "Egyptian", ""), frozenset({Treaty.CONTACT, *treaties}), None)
-            return belief(world(units=[agent, guard], cities=[self.rome], wmap=wmap, turn=60, known=[thebes],
-                                powers=[power]))
-
-        peace, war, allied = egypt(Treaty.PEACE), egypt(Treaty.WAR), egypt(Treaty.PEACE, Treaty.ALLIANCE)
-        self.assertTrue(peace.expelled_from(Position(28, 34)))
-        self.assertFalse(peace.expelled_from(Position(28, 20)))       # nearer Rome
-        self.assertTrue(egypt(Treaty.CEASE_FIRE).expelled_from(Position(28, 34)))
-        self.assertFalse(war.expelled_from(Position(28, 34)))
-        self.assertFalse(allied.expelled_from(Position(28, 34)))
-        frontier = peace.frontier(peace.continent(agent.position))
-        self.assertTrue(any(peace.expelled_from(p) for p in frontier))
-        at_war = allocate(war, self.strategy, {}, agent_explorers=True).assignments[7]
-        assert at_war.task.target is not None
-        self.assertIs(at_war.task.kind, TaskKind.EXPLORE)
-        self.assertTrue(peace.expelled_from(at_war.task.target))      # the nearest frontier, in their land
-        at_peace = allocate(peace, self.strategy, {}, agent_explorers=True)
-        a = at_peace.assignments.get(7)
-        self.assertFalse(a is not None and a.task.kind is TaskKind.EXPLORE and a.task.target is not None
-                         and peace.expelled_from(a.task.target), a)
-        # ... and no scout is built for such a frontier either
-        self.assertFalse(any(peace.expelled_from(s.spot) for spots in at_peace.needs.scouts.values() for s in spots))
-
     def test_the_explorer_need_is_met_only_by_a_unit_that_explores_for_good(self) -> None:
         """A guard given the frontier for a turn and called back the next met the explorer need for as long as two
         guards took turns at it. Under `agent_explorers` it is met by an Explorer or by a unit that has kept the task
@@ -4886,6 +4854,71 @@ class TacticsTest(unittest.TestCase):
         b = belief(world(units=[legion], sighted=[barbarian]))
         actions = act(Task(TaskKind.HOLD), legion, {UnitAction.FORTIFY}, b)
         self.assertIsInstance(actions[0], Step)
+
+
+    def _expulsion_world(self, *treaties: Treaty, agent_at: Position = Position(34, 20),
+                         sighted: tuple[SightedUnit, ...] = ()) -> Belief:
+        """Rome (10,20) ours; Thebes (40,20) Egyptian, bound to us by `treaties`; a Diplomat of ours at `agent_at`."""
+        rome = City("Rome", Position(10, 20), 3, T("Warriors"), 0, 0)
+        thebes = KnownCity("Thebes", Position(40, 20), 5, 3)
+        egypt = ForeignPower(5, People(5, "Egyptians", "Egyptian", ""), frozenset({Treaty.CONTACT, *treaties}), None)
+        return belief(world(units=[unit(7, "Diplomat", agent_at.x, agent_at.y)], cities=[rome], known=[thebes],
+                            powers=[egypt], sighted=sighted, turn=60))
+
+    def test_an_exploring_agent_ends_its_turn_out_of_a_treaty_partners_reach_where_the_detour_is_worth_it(self):
+        """H132 rev 8 (the user: an agent sent home has lost the walk from home; a night beside a city or a unit of a
+        treaty partner risks it): the walk's end beside Thebes - at peace, far from Rome - gives way to a tile of
+        the turn's moves no unit of theirs reaches, one tile further from the goal against a 0.17 chance of the
+        whole way again from Rome."""
+        from civ2bot.bots.strategist.tactics import _walk, night_stop
+        b = self._expulsion_world(Treaty.PEACE)
+        agent, rome, thebes, goal = b.world.units[0], Position(10, 20), Position(40, 20), Position(44, 20)
+        self.assertGreater(b.expulsion_risk(Position(38, 20)), 0.0)            # beside Thebes: the walk's end
+        stop = night_stop(agent, goal, b, rome, 2)
+        assert stop is not None
+        self.assertEqual(b.expulsion_risk(stop), 0.0)
+        self.assertGreater(b.distance(stop, thebes), 1)
+        self.assertEqual(b.distance(stop, goal), b.distance(Position(38, 20), goal) + 1)
+        acts = act(Task(TaskKind.EXPLORE, goal), agent, {UnitAction.FORTIFY, UnitAction.SKIP_TURN}, b, 2, home=rome)
+        self.assertEqual(acts[-1], Order(UnitAction.SKIP_TURN))
+        self.assertEqual(acts[0], _walk(agent, stop, b))                         # the walk to the stop, not the goal
+        self.assertNotEqual(acts[0], _walk(agent, goal, b))
+        # ... standing there with moves left, it holds the night where it is
+        there = replace(agent, position=stop)
+        self.assertEqual(night_stop(there, goal, b, rome, 1), stop)
+        # off the arm (no home given) the walk goes on as before
+        self.assertEqual(act(Task(TaskKind.EXPLORE, goal), agent, {UnitAction.FORTIFY}, b, 2)[0], GoTo(goal))
+        # at war the night is the tactics' flight's, not an expulsion's
+        self.assertEqual(self._expulsion_world(Treaty.WAR).expulsion_risk(Position(38, 20)), 0.0)
+
+    def test_no_detour_longer_than_the_expected_delay(self):
+        """Sent home to a capital near the goal costs little: the walk's end beside Thebes is kept, a safe tile a tile
+        further from the goal costing more than the 0.17 chance of the short way back."""
+        from civ2bot.bots.strategist.tactics import night_stop
+        b = self._expulsion_world(Treaty.PEACE)
+        self.assertIsNone(night_stop(b.world.units[0], Position(44, 20), b, Position(36, 20), 2))
+
+    def test_a_treaty_partners_land_itself_is_walked_and_slept_in(self):
+        """The user: agents shall move in other countries' territory. A night in their land beyond the reach of every
+        unit of theirs seen and of their cities is no risk; a Warriors of theirs beside the walk's end makes it one."""
+        from civ2bot.bots.strategist.tactics import night_stop
+        rome, goal = Position(10, 20), Position(34, 36)
+        b = self._expulsion_world(Treaty.PEACE, agent_at=Position(26, 30))
+        end = Position(26, 34)                                                  # the walk's end this turn
+        self.assertTrue(b.in_expellers_land(end))
+        self.assertEqual(b.expulsion_risk(end), 0.0)
+        self.assertIsNone(night_stop(b.world.units[0], goal, b, rome, 2))
+        warriors = SightedUnit(U("Warriors"), Position(28, 34), 5, False, 0)
+        watched = self._expulsion_world(Treaty.PEACE, agent_at=Position(26, 30), sighted=(warriors,))
+        self.assertGreater(watched.expulsion_risk(end), 0.0)
+        stop = night_stop(watched.world.units[0], goal, watched, rome, 2)
+        assert stop is not None
+        self.assertEqual(watched.expulsion_risk(stop), 0.0)
+        # ... a cease-fire expels as peace does; an ally does not
+        self.assertGreater(self._expulsion_world(Treaty.CEASE_FIRE, agent_at=Position(26, 30), sighted=(warriors,))
+                           .expulsion_risk(end), 0.0)
+        self.assertEqual(self._expulsion_world(Treaty.PEACE, Treaty.ALLIANCE, agent_at=Position(26, 30),
+                                               sighted=(warriors,)).expulsion_risk(end), 0.0)
 
 
 class CampaignInertiaTest(unittest.TestCase):

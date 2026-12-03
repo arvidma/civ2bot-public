@@ -3781,6 +3781,15 @@ class StrategistBot(BotBase[Topic]):
         else:
             self.speak(f"The {player} {what}. It will be answered.")
 
+    def _expelled_home(self, belief: Belief) -> Position | None:
+        """H132 rev 8: where a treaty partner sends an expelled non-combat unit of ours - the capital (163 of 163
+        expulsions in the round's matches landed there) - for an exploring agent's night stop (tactics.night_stop);
+        None off the arm or with no city."""
+        if not self.experiments.plays(Experiment.H132):
+            return None
+        cities = belief.world.cities
+        return self.capital_at if self.capital_at is not None else (cities[0].position if cities else None)
+
     def city_severity(self, city: City) -> float:
         """What losing this city of ours means to us (image.city_severity), as the turn began."""
         assert self.belief is not None
@@ -15056,7 +15065,7 @@ class StrategistBot(BotBase[Topic]):
             return
         refused: list[str] = []
         for action in act(a.task, u, offered, belief, active.whole_moves_left, fuel,
-                          labels=frozenset(o.label for o in active.orders)):
+                          labels=frozenset(o.label for o in active.orders), home=self._expelled_home(belief)):
             if isinstance(action, Failed) and action.boxed:
                 if self._boxed_holds(u, a, action.reason, belief.turn):
                     continue                              # the hold orders that follow

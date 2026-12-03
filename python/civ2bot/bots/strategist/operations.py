@@ -1810,21 +1810,11 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             flight[p] = belief.threat(p, horizon=1) >= FLEE_THREAT
         return flight[p]
 
-    expelled: dict[Position, bool] = {}
-
-    def _expels(p: Position) -> bool:
-        """Whether a scout standing at the frontier tile would be sent home by a treaty partner (`expelled_from`:
-        their territory by the game's measure) - a frontier there is not the scout's to take: x002a's Diplomats walked
-        into the Mongols' and Germans' land at peace and were returned to Rome 44 times."""
-        if p not in expelled:
-            expelled[p] = belief.expelled_from(p)
-        return expelled[p]
-
     def _scout_spots(u: Unit, frontier: Sequence[Position], moves: int, agent: bool) -> list[Position]:
         """The frontier tiles a unit that explores for good is offered: the best few by what they open after the
         walk, apart (EXPLORER_APART, the allocator's own room between two explorers) and outside the room of a
         frontier another such unit holds (`frontier_owner`), so the one at hand is named the frontiers nobody is at;
-        an agent none it would flee from, and none a treaty partner would send it home from (`_expels`)."""
+        an agent none it would flee from."""
         if (veiled := hidden) is None:
             return []
         spots: list[Position] = []
@@ -1832,8 +1822,6 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         for p in sorted(frontier, key=lambda p: (-_scout_worth(p, veiled, moves, agent, brake)
                                                  * w.discount ** _eta(belief, u, p), p)):
             if any(owner != u.id and belief.distance(p, t) < EXPLORER_APART for t, owner in frontier_owner.items()):
-                continue
-            if _expels(p):
                 continue
             if all(belief.distance(p, q) >= EXPLORER_APART for q in spots) and not (agent and _flees(p)):
                 spots.append(p)
@@ -3071,7 +3059,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 for p in sorted(rim, key=lambda p: (-_scout_worth(p, veiled, moves, True, next_brake), p)):
                     if _scout_worth(p, veiled, moves, True, next_brake) <= least or len(open_spots) == SCOUT_SPOTS * 2:
                         break
-                    if all(belief.distance(p, q) >= apart for q in open_spots) and not _flees(p) and not _expels(p):
+                    if all(belief.distance(p, q) >= apart for q in open_spots) and not _flees(p):
                         open_spots.append(p)
                 # ... less one for each such unit at hand on the land - standing watch or by, about to be broken up:
                 # it is offered the frontier before one is built for it (a unit is named SCOUT_SPOTS of them a turn)

@@ -64,6 +64,10 @@ THREATENED = 1.0                     # threat that counts as danger: about one h
 PEACE_HOSTILITY = 0.2                # a power's hostility short of war, by its treaty with us: at peace ...
 CEASE_FIRE_HOSTILITY = 0.4           # ... in a cease-fire just signed ...
 NO_TREATY_HOSTILITY = 0.6            # ... and with none
+EXPEL_NIGHT = 0.17                   # H132 rev 8: the chance a non-combat unit of ours is expelled in a night on a treaty
+                                     # partner's land within a turn's reach of a unit of theirs, measured: 127 expulsions
+                                     # (x002a, x001a, m004a/b) against ~610 agent-nights there that ended in none (the
+                                     # saves' census of agents in their land, 29 of 30 within such reach) - 127 / 736
 NUCLEAR_HOSTILITY = NO_TREATY_HOSTILITY   # ... and at least, whatever it signed, with a power that has used nuclear weapons
 CEASE_FIRE_TURNS = civilopedia.CEASE_FIRE_TURNS   # turns a cease-fire runs before it expires - into war: the
                                      # game's AI attacks the turn it does (b274 t161, b268 t266 and t334)
@@ -302,17 +306,44 @@ class Belief:
         return tuple(c.position for c in self.world.known_cities
                      if c.owner != self.my_civ and c.owner not in allied and self.under_treaty(c.owner))
 
-    def expelled_from(self, position: Position) -> bool:
-        """Whether a non-combat unit of ours (a Diplomat, a Spy, an Explorer) standing on the tile may be sent home by
-        a treaty partner's unit: the tile is that people's territory by the game's own measure (GAME.TXT @NOEXPEL:
-        "nearer to one of your cities than to one of its own"), of the cities we know. x002a's exploring Diplomats
-        were expelled 44 times (t72-258), each walk lost and the agent back in Rome."""
+    def in_expellers_land(self, position: Position) -> bool:
+        """Whether the tile is a treaty partner's territory, where a non-combat unit of ours (a Diplomat, a Spy, an
+        Explorer) may be expelled: by the game's own measure (GAME.TXT @NOEXPEL: "nearer to one of your cities than
+        to one of its own"), of the cities we know."""
         theirs = self._expellers
         if not theirs:
             return False
         nearest_theirs = min(self.distance(position, c) for c in theirs)
         nearest_ours = min((self.distance(position, c.position) for c in self.world.cities), default=None)
         return nearest_ours is None or nearest_theirs < nearest_ours
+
+    @cached_property
+    def _expelling_units(self) -> tuple[tuple[Position, int], ...]:
+        """The treaty partners' units seen now that may walk onto a non-combat unit of ours in their turn, each with
+        its moves (ground units with an attack, as `shelter.night_threats` counts a threat), and their known cities as
+        a unit of one move each (the garrison inside, unseen)."""
+        theirs = set(self._expellers)
+        owners = {c.owner for c in self.world.known_cities if c.position in theirs}
+        out = [(c, 1) for c in self._expellers]
+        for s in self.world.sighted_units:
+            st = self.knowledge.unit(s.kind)
+            if s.owner in owners and st is not None and st.domain is Domain.GROUND and st.attack > 0:
+                out.append((s.position, max(1, st.moves)))
+        return tuple(out)
+
+    def expulsion_risk(self, position: Position) -> float:
+        """H132 rev 8: the chance a non-combat unit of ours spending the night on the tile is sent home to our capital
+        (UPMINE): EXPEL_NIGHT on a treaty partner's land (`in_expellers_land`) within a turn's moves, over the
+        roads (`travel`), of a unit of theirs seen now, or beside it or a city of theirs; nothing elsewhere - an expulsion is
+        a unit of theirs walking onto ours in their turn (GAME.TXT @EXPEL), never on our step (160 of 160 came
+        between our turns) and never outside their land."""
+        if not self.in_expellers_land(position):
+            return 0.0
+        units = self._expelling_units
+        if any(self.distance(position, p) <= 1 for p, _ in units):
+            return EXPEL_NIGHT                       # a step is always allowed a unit with its whole moves
+        reach = self.travel(position, float(max(m for _, m in units)))
+        return EXPEL_NIGHT if any(reach.get(p, float("inf")) <= m for p, m in units) else 0.0
 
     def senate_holds(self, owner: int) -> bool:
         """Whether an attack on the power waits for a treaty broken or a senate overruled: under a treaty, or - not at

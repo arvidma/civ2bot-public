@@ -757,6 +757,19 @@ turns (tools/fixtures/history.sav is a turn before one).
   each with a Diplomat inside and 0 of 30 each with a Spy inside (0 of 24 with none). A foiled thief **is not
   lost**: it stays on its tile beside the city with its move spent, the advance is not taken, and it may try again
   the next turn. A veteran Spy inside was not measured.
+- **A non-combat unit is expelled between turns, in the other people's land.** A Diplomat, Spy or Explorer standing
+  in the territory of a people at cease-fire or peace - "nearer to one of your cities than to one of its own"
+  (`NOEXPEL`) - may be walked onto by one of their units: a human player is asked `EXPEL`
+  (Expel / Attack / Never mind), and an AI expels. The unit's owner reads `UPMINE` ("The Mongols have expelled our
+  Diplomat ... has been returned to Rome."): the unit is **put in its owner's capital**, not its home city (163 of 163
+  expulsions in bulk matches, the agents built all over the realm), unharmed, its walk lost, and no war follows.
+  **It comes in the other people's turn, never on our own step**: 160 of 160 `UPMINE` notices (five
+  matches, Diplomats exploring) came after our End of Turn - passing beside their cities and units costs nothing,
+  where the unit stands when our turn ends is what counts. How often: a census of the saves (every 25th turn) found
+  30 of our agents in such land after a night that kept them - 5 beside a city of theirs, 9 beside a unit, 15 more
+  within three times a unit's moves of one (a road's reach), 1 beyond - against 127 expelled in the same spans:
+  about one night in six (0.17) in their land ended with the agent sent home, and a night beside a city or a unit of
+  theirs was no certainty (14 such kept).
 - **A unit is bribed only where it stands alone.** A Diplomat walking into a lone foreign unit in the open is named
   its price at once (`DESERT2`, "Japanese Phalanx will desert for 126 gold.", with no menu before it; a Spy gets
   `SABOTAGEOPTIONS` first). Into a tile with two units - a Phalanx on Settlers, or a Phalanx with a Diplomat of its

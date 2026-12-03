@@ -410,6 +410,42 @@ def _foreign_near(belief: Belief, p: Position, reach: int) -> bool:
     return any(belief.distance(q, p) <= reach for q in belief.foreign_occupied)
 
 
+def night_stop(unit: Unit, target: Position, belief: Belief, home: Position,
+               moves_left: int | None = None) -> Position | None:
+    """H132 rev 8: where an exploring non-combat unit (a Diplomat, a Spy, an Explorer) walking to `target` ends this
+    turn, where that is not where its walk would. The walk is free to pass beside a treaty partner's cities and units
+    - an expulsion comes only in their turn, never on our step - so only the night is priced: the walk's end (the
+    tile of its moves this turn nearest the target, over the roads) is sent home to `home` with the chance
+    `Belief.expulsion_risk`, the rest of the way then from there; a tile of the turn's moves with no such chance is
+    taken instead where its way left is shorter than the walk's expected one - (1 - risk) x the walk's end's way
+    left + risk x the way from home, in tiles. None: the walk ends where it would (no risk there, or no safe tile
+    worth the delay)."""
+    stats = belief.stats(unit)
+    moves = float(moves_left if moves_left is not None else max(1, stats.moves if stats else 1))
+    land = belief.continent(unit.position)
+    ends = []
+    for q, m in belief.travel(unit.position, moves).items():
+        t = belief.tile(q)
+        if t is None or not t.terrain.is_land or belief.continent(q) != land \
+                or q != unit.position and q in belief.foreign_occupied:
+            continue
+        ends.append((belief.distance(q, target), -m, q))
+    if not ends:
+        return None
+    left, _, end = min(ends)
+    risk = belief.expulsion_risk(end)
+    if risk <= 0.0:
+        return None
+    expected = (1.0 - risk) * left + risk * belief.distance(home, target)
+    # the safe tiles nearest the target first, of those the fewest moves away: a stop reached holds there
+    for d, m, q in sorted((d, -m, q) for d, m, q in ends):
+        if d >= expected:
+            break
+        if belief.expulsion_risk(q) <= 0.0:
+            return q
+    return None
+
+
 def _walk(unit: Unit, target: Position, belief: Belief, moves_left: int | None = None) -> Action:
     if Ability.STAYS_NEAR_LAND in unit.kind.abilities:
         return _along_the_coast(unit, target, belief, moves_left)
@@ -927,10 +963,12 @@ def boxed_in(task: Task, unit: Unit, belief: Belief) -> str | None:
 
 
 def act(task: Task, unit: Unit, offered: Offered, belief: Belief, moves_left: int | None = None,
-        fuel_left: int | None = None, labels: Collection[str] = ()) -> tuple[Action, ...]:
+        fuel_left: int | None = None, labels: Collection[str] = (), home: Position | None = None) -> tuple[Action, ...]:
     """The actions to try, best first. `moves_left`: the unit's whole moves this turn, where known (a trireme
     crosses open water only with the moves to reach the far coast); `fuel_left`: an aircraft's moves aloft;
-    `labels`: the Orders menu's lines as it writes them (a change of terrain is ordered by its whole label)."""
+    `labels`: the Orders menu's lines as it writes them (a change of terrain is ordered by its whole label);
+    `home`: where an expelled non-combat unit of ours lands, our capital - H132's night stop for an exploring agent
+    (`night_stop`); None: no such stop."""
     role = belief.role(unit)
     if task.voyage is not None:                       # carried for its task: the ferry's leg is what it does now
         return _ferry(task.voyage, unit, offered, belief, moves_left)
@@ -1032,6 +1070,12 @@ def act(task: Task, unit: Unit, offered: Offered, belief: Belief, moves_left: in
             search = campaign.rival_search(belief) if task.leg == campaign.SEARCH_LEG and role is Role.SHIP else None
             if search is not None:
                 target = campaign.search_target(belief, unit.position, rest, unit.kind.moves, search) or target
+        if home is not None and role in (Role.DIPLOMAT, Role.EXPLORER):
+            stop = night_stop(unit, target, belief, home, moves_left)
+            if stop == unit.position:
+                return (Order(UnitAction.SKIP_TURN),)
+            if stop is not None:
+                return (_walk(unit, stop, belief), Order(UnitAction.SKIP_TURN))
         return (_walk(unit, target, belief),) + _hold(offered)
 
     if task.kind is TaskKind.CONTACT:
