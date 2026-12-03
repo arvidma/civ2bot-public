@@ -1554,6 +1554,38 @@ class AllocationTest(unittest.TestCase):
         self.assertIs(wary.task.kind, TaskKind.EXPLORE)
         self.assertLess(danger.threat(wary.task.target, horizon=1), FLEE_THREAT)
 
+    def test_an_agent_explores_no_frontier_a_treaty_partner_would_send_it_home_from(self) -> None:
+        """x002a's exploring Diplomats walked into the Mongols' and Germans' land at peace and were returned to Rome
+        44 times. A frontier tile nearer to a city of a people at cease-fire or peace than to any of ours (GAME.TXT
+        @NOEXPEL, the game's own measure) is no scout's goal; at war or allied it is, as before."""
+        wmap = replace(land(), tiles={p: t for p, t in land().tiles.items() if p.x < 30})
+        agent, guard = unit(7, "Diplomat", 26, 34), unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)
+        thebes = KnownCity("Thebes", Position(28, 36), 5, 3)
+
+        def egypt(*treaties: Treaty) -> Belief:
+            power = ForeignPower(5, People(5, "Egyptians", "Egyptian", ""), frozenset({Treaty.CONTACT, *treaties}), None)
+            return belief(world(units=[agent, guard], cities=[self.rome], wmap=wmap, turn=60, known=[thebes],
+                                powers=[power]))
+
+        peace, war, allied = egypt(Treaty.PEACE), egypt(Treaty.WAR), egypt(Treaty.PEACE, Treaty.ALLIANCE)
+        self.assertTrue(peace.expelled_from(Position(28, 34)))
+        self.assertFalse(peace.expelled_from(Position(28, 20)))       # nearer Rome
+        self.assertTrue(egypt(Treaty.CEASE_FIRE).expelled_from(Position(28, 34)))
+        self.assertFalse(war.expelled_from(Position(28, 34)))
+        self.assertFalse(allied.expelled_from(Position(28, 34)))
+        frontier = peace.frontier(peace.continent(agent.position))
+        self.assertTrue(any(peace.expelled_from(p) for p in frontier))
+        at_war = allocate(war, self.strategy, {}, agent_explorers=True).assignments[7]
+        assert at_war.task.target is not None
+        self.assertIs(at_war.task.kind, TaskKind.EXPLORE)
+        self.assertTrue(peace.expelled_from(at_war.task.target))      # the nearest frontier, in their land
+        at_peace = allocate(peace, self.strategy, {}, agent_explorers=True)
+        a = at_peace.assignments.get(7)
+        self.assertFalse(a is not None and a.task.kind is TaskKind.EXPLORE and a.task.target is not None
+                         and peace.expelled_from(a.task.target), a)
+        # ... and no scout is built for such a frontier either
+        self.assertFalse(any(peace.expelled_from(s.spot) for spots in at_peace.needs.scouts.values() for s in spots))
+
     def test_the_explorer_need_is_met_only_by_a_unit_that_explores_for_good(self) -> None:
         """A guard given the frontier for a turn and called back the next met the explorer need for as long as two
         guards took turns at it. Under `agent_explorers` it is met by an Explorer or by a unit that has kept the task

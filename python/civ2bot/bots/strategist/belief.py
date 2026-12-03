@@ -294,6 +294,26 @@ class Belief:
         return power is not None and bool({Treaty.CEASE_FIRE, Treaty.PEACE, Treaty.ALLIANCE} & power.treaties) \
             and (not {Treaty.WAR, Treaty.VENDETTA} & power.treaties or owner in self.treaty_shown)
 
+    @cached_property
+    def _expellers(self) -> tuple[Position, ...]:
+        """The known cities of the peoples that may expel our non-combat units from their land: bound to us by a
+        cease-fire or peace (`under_treaty`), not allied - those whose units are sent home under a treaty (UPMINE)."""
+        allied = {p.civ for p in self.world.powers if Treaty.ALLIANCE in p.treaties}
+        return tuple(c.position for c in self.world.known_cities
+                     if c.owner != self.my_civ and c.owner not in allied and self.under_treaty(c.owner))
+
+    def expelled_from(self, position: Position) -> bool:
+        """Whether a non-combat unit of ours (a Diplomat, a Spy, an Explorer) standing on the tile may be sent home by
+        a treaty partner's unit: the tile is that people's territory by the game's own measure (GAME.TXT @NOEXPEL:
+        "nearer to one of your cities than to one of its own"), of the cities we know. x002a's exploring Diplomats
+        were expelled 44 times (t72-258), each walk lost and the agent back in Rome."""
+        theirs = self._expellers
+        if not theirs:
+            return False
+        nearest_theirs = min(self.distance(position, c) for c in theirs)
+        nearest_ours = min((self.distance(position, c.position) for c in self.world.cities), default=None)
+        return nearest_ours is None or nearest_theirs < nearest_ours
+
     def senate_holds(self, owner: int) -> bool:
         """Whether an attack on the power waits for a treaty broken or a senate overruled: under a treaty, or - not at
         war - one our senate has overruled an attack on under this government (`senate_bound`). b829 s1 (Democracy)
