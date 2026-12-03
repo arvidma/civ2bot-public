@@ -30,8 +30,10 @@ def host_quit_wait(windows: "Sequence[GameWindow]") -> str | None:
     """The game's "Host Quit Sequence" box ("Please wait until the current players finish their moves."): "host" when
     the host is closing the game - it does so when a spaceship has arrived, and waits there for seats that have
     already gone back to the main menu, with nothing left to press - "client" when a client is told the host is moving
-    to another machine and is to wait. None when no such box is shown."""
-    box = next((w for w in windows if w.kind == "other" and w.title == Line.HOST_QUIT_SEQUENCE), None)
+    to another machine and is to wait. None when no such box is shown. A bot server that names window roles reports
+    the box as a dialog - it draws through a dialog's graphics object, with no button (b001: the host and three
+    clients stood in it two hours after a spaceship's arrival, the box never recognised)."""
+    box = next((w for w in windows if w.kind in ("other", "dialog") and w.title == Line.HOST_QUIT_SEQUENCE), None)
     if box is None:
         return None
     return "client" if any("transferring" in line for line in box.lines()) else "host"

@@ -69,7 +69,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 ROOT = Path(__file__).resolve().parent.parent
 ARENA = ROOT / "tools" / "arena.py"
@@ -660,7 +660,8 @@ def run(args: argparse.Namespace) -> int:
                 and len(running) < args.max and time.time() - last_start > SETTLE_S
                 and mem_available_gb() - need > args.reserve_gb
                 and (games := games_split()) is not None
-                and campaign_room(*games, len(s["bots"]), args.max_seats, args.reprise_seats))
+                and campaign_room(campaign_games(games[0], running, paused()["matches"]), games[1], len(s["bots"]),
+                                  args.max_seats, args.reprise_seats))
         if room:
             used = {m["slot"] for m in running.values()}
             name = f"b{state['next'] + 1:03d}"
@@ -1113,6 +1114,15 @@ def reprise_turns(start: list[str], until: int | None) -> list[str]:
     if until <= int(at.group(1)):
         raise ValueError(f"--until {until} is not after the save's turn {at.group(1)}")
     return ["--turns", str(until - int(at.group(1)))]
+
+
+def campaign_games(seen: int, running: dict[str, dict], frozen: Iterable[str]) -> int:
+    """The campaign's games for its room: those seen running, or - where more - the seats of its matches not finished
+    and not paused, whose games a resume has down for a minute (b001's resume at 19:51 showed 4 campaign games of 11,
+    and b004 started into the seats it was to take back, leaving the H134 pair queued behind a full cap for hours)."""
+    held = set(frozen)
+    booked = sum(len(m.get("settings", {}).get("bots", [])) for name, m in running.items() if name not in held)
+    return max(seen, booked)
 
 
 def campaign_room(campaign: int, others: int, seats: int, max_seats: int, reserved: int) -> bool:

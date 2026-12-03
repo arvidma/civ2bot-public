@@ -331,7 +331,9 @@ ranges), the IAT entry `0x6E7E04`. The CPU fix replaces all four calls and rests
   client answers an empty message box and drops to the main menu with no score, and the host shows `SERVERQUITWAIT`
   ("Host Quit Sequence: Please wait until the current players finish their moves.") - a buttonless box that stays
   for good, since the seats it waits for are gone. `CLIENTQUITWAIT`, the same title with "The Host is transferring to
-  a new machine", tells a client to wait.
+  a new machine", tells a client to wait. Clients still in their move when the ship lands stand in `CLIENTQUITWAIT`
+  instead, and the host in its box waits on their moves for good. Both boxes draw through a dialog's graphics object
+  with no button: the bot server names them dialogs.
 - **A spaceship scores only when it lands.** The Civilization Score page (Labels.txt: Citizens, Achievements,
   Spaceship, Peace, ...) has no line for parts built: a people whose ship is in flight is shown "Spaceship: (100
   possible)", which the total leaves out (b376's closing page: 989 + 320 + 100 peace + 10 future technology = the

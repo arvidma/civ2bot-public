@@ -191,6 +191,17 @@ class HostQuitWaitTest(unittest.TestCase):
                                                   "Please wait until the current players finish their moves.")]), "client")
         self.assertIsNone(host_quit_wait([self.box("Click mouse to continue...")]))
 
+    def test_the_box_as_a_bot_server_naming_roles_reports_it(self) -> None:
+        # a dialog's graphics object, no button: the role-naming bot server calls it a dialog (b001 t306)
+        from civ2bot.player import GameWindow
+        from civ2bot.turn import host_quit_wait
+        lines = ("Host Quit Sequence", "The Host is transferring to a new machine.",
+                 "Please wait until the current players finish their moves.")
+        texts = [{"x": 10, "y": 20 * i, "w": 200, "h": 16, "colour": 0, "text": t} for i, t in enumerate(lines)]
+        box = GameWindow("dialog", "Host Quit Sequence", (261, 425, 765, 115), texts=texts)  # type: ignore[arg-type]
+        self.assertEqual(host_quit_wait([box]), "client")
+        self.assertIsNone(host_quit_wait([GameWindow("map", "Host Quit Sequence", (0, 0, 1000, 800))]))
+
 if __name__ == "__main__":
     unittest.main()
 

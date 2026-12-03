@@ -991,8 +991,10 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
                                        seat=i + 1, score=board.lines()[1:])
                 except Civ2Error:
                     pass
+            # (the host itself may stand in its own box, "host", while it waits on a seat's move that never comes:
+            # b001 t306, the clients in theirs and the host on the Indians' move, two hours)
             waiting = [host_quit_wait(p.windows()) for p in players if p.turn.attention() is not Attention.GAME_OVER]
-            if waiting and all(w == "client" for w in waiting):
+            if waiting and all(w is not None for w in waiting):
                 transfer_since = transfer_since or time.time()
                 host_gone = players[0].turn.attention() is Attention.GAME_OVER
                 wait = HOST_GONE_WAIT if host_gone else HOST_TRANSFER_WAIT

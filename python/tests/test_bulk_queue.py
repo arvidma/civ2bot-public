@@ -43,6 +43,17 @@ class ReprisesFirst(unittest.TestCase):
         self.assertTrue(room(9, 4, 1, 14, 3))      # ... so 10 campaign seats are the most beside them
         self.assertFalse(room(10, 0, 3, 14, 3))    # no reprise running: still only 11 for the campaign
 
+    def test_a_resumed_match_keeps_its_seats_while_its_games_are_down(self) -> None:
+        """b001's resume showed 4 campaign games of 11 for a minute; b004 started into its seats, and the H134 pair
+        then waited behind a full cap."""
+        games = self.bulk.campaign_games
+        running = {"b001": {"settings": {"bots": ["s"] * 7}}, "b003": {"settings": {"bots": ["s"] * 4}}}
+        self.assertEqual(games(4, running, []), 11)              # b001's games down in its resume
+        self.assertFalse(self.bulk.campaign_room(games(4, running, []), 0, 2, 14, 3))
+        self.assertEqual(games(11, running, ["b001"]), 11)       # b001 paused: its frozen games are not seen
+        self.assertEqual(games(4, running, ["b001"]), 4)
+        self.assertEqual(games(12, running, []), 12)             # more seen than booked: what is seen
+
     def test_an_on_off_pair_on_one_save_starts_together(self) -> None:
         queue = [entry("h252c", "b812-auto-t250.net"), entry("h253a", "b826-auto-t250.net"),
                  entry("h252d", "b812-auto-t250.net")]
