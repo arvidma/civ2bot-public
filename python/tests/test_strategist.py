@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import os
+import random
 import unittest
 from unittest import mock
 
@@ -40,7 +41,7 @@ from civ2bot.bots.strategist.tactics import GoTo, Order, Step, act
 from civ2bot.diplomacy import Attitude, Parley, ParleyAction, ParleyButton
 from civ2bot.bots.strategist import defence, intelligence, wonders
 from civ2bot.units import Battle, UnitAction
-from civ2bot.bots.strategist.value import Weights
+from civ2bot.bots.strategist.value import Weights, annuity
 from civ2bot.bots.strategist.belief import BARBARIANS
 from civ2bot.kit import TerrainModel
 from civ2bot.rulebook import Ability, Advance, AdvanceKey, Domain, ImprovementKey, ImprovementType, People
@@ -3641,9 +3642,57 @@ class NeedsTest(unittest.TestCase):
         # an engineer works twice as fast, and is worth more than a settler as the next one
         engineer = improvements.worker_gains(many, (Worker(),), Worker(2.0, 2), near, cost=5.0)
         self.assertGreater(engineer[0], gains[0])
-        # a job the crew would not reach within the horizon counts for nothing
-        far = improvements.Job(Position(10, 10), improvements.ROAD, 0.0, improvements.FORECAST_TURNS + 1, gain=9.0)
-        self.assertEqual(improvements.forecast_value((far,), (Worker(),), near), 0.0)
+        # a job the crew would not start within the horizon counts for nothing; one it starts and would end beyond
+        # counts the share of its work done by then
+        long = improvements.FORECAST_TURNS + 10
+        far = improvements.Job(Position(10, 10), improvements.ROAD, 0.0, long, gain=9.0)
+        after = improvements.Job(Position(12, 10), improvements.ROAD, 0.0, 4, gain=0.1)
+        self.assertAlmostEqual(improvements.forecast_value((far, after), (Worker(),), near),
+                               improvements.FORECAST_TURNS / long * annuity(9.0, far.discount, start_in=long,
+                                                                            horizon=far.horizon))
+
+    def test_the_next_worker_is_weighed_steadily(self) -> None:
+        """The worker need flipped from plan to plan (84 times in 6632 plans): the forecast gave each job to the worker
+        free soonest and left out a job that would end beyond the horizon, so the next worker's worth - the difference
+        of two such schedules - jumped by a quarter to a half from a turn's small changes in the jobs' gains, and rose
+        and fell with the crew's size. The crew as a pool: the worth moves with its inputs and falls as it grows.
+        (Seeded lists of roads, irrigation, mines and transforms; the lanes: a median change of 13 %, and 6 % of the
+        steps up the crew rising by half.)"""
+        Worker, Job = improvements.Worker, improvements.Job
+        rng = random.Random(11)
+
+        def land(n: int) -> "tuple[tuple[improvements.Job, ...], dict[Position, int]]":
+            jobs = []
+            for k in range(n):
+                turns = rng.choice((2, 2, 4, 5, 5, 10, 10, 15, 24, 24))
+                jobs.append(Job(Position(k, rng.randrange(40)), improvements.ROAD, 0.0, turns,
+                                gain=rng.uniform(0.3, 3.0) * (1 + turns / 10), discount=0.985, horizon=40))
+            return tuple(jobs), {j.position: rng.randrange(5) for j in jobs}
+
+        def gross(js: "tuple[improvements.Job, ...]", crew: "tuple[improvements.Worker, ...]",
+                  walk: "dict[Position, int]") -> float:
+            return improvements.forecast_value(js, crew + (Worker(),), walk) - improvements.forecast_value(js, crew, walk)
+
+        changes = []
+        for _ in range(60):
+            jobs, walk = land(rng.randrange(20, 300))
+            crew = tuple(Worker(rate=rng.choice((1.0, 1.0, 2.0))) for _ in range(rng.randrange(len(jobs) // 12 + 1)))
+            # a turn later: the gains a few per cent off, as the weights move, and one job done
+            later = [replace(j, gain=j.gain * rng.uniform(0.97, 1.03)) for j in jobs]
+            later.pop(rng.randrange(len(later)))
+            before = gross(jobs, crew, walk)
+            if before > 1.0:
+                changes.append(abs(gross(tuple(later), crew, walk) - before) / before)
+        changes.sort()
+        self.assertLess(changes[len(changes) // 2], 0.06, changes)
+        self.assertLess(changes[len(changes) * 9 // 10], 0.25, changes)
+        rising = steps = 0
+        for _ in range(30):
+            jobs, walk = land(rng.randrange(20, 300))
+            worths = [gross(jobs, tuple(Worker() for _ in range(n)), walk) for n in range(16)]
+            steps += len(worths) - 1
+            rising += sum(1 for a, b in zip(worths, worths[1:]) if b > 1.5 * a + 5)
+        self.assertLessEqual(rising, steps // 100, (rising, steps))
 
     def test_the_needs_carry_the_gains_and_the_builds_count_against_them(self):
         rome = City("Rome", Position(20, 20), 5, T("Warriors"), 0, 0)
@@ -8171,8 +8220,10 @@ class FactoryWorthTest(unittest.TestCase):
         self.assertAlmostEqual(one[rome] + one[veii], 3 * (60 - 11) / 60 + 3 * (60 - 22) / 60)
         self.assertNotIn(Position(19, 19), one)
         two = shields_to_come((hill, far_hill, road), (Worker(), Worker()), walk, span=60.0)
-        self.assertAlmostEqual(two[rome], 3 * (60 - 11) / 60)                 # both mines at turn 11
-        self.assertAlmostEqual(two[veii], 3 * (60 - 11) / 60)
+        # two as a pool: each mine starts when the other worker is half through a job like it - -2.75 and 2.75, on
+        # average the turn 0 the two lanes would start them on - and is done 11 turns later
+        self.assertAlmostEqual(two[rome], 3 * (60 - (11 - 2.75)) / 60)
+        self.assertAlmostEqual(two[veii], 3 * (60 - (11 + 2.75)) / 60)
         self.assertEqual(shields_to_come((hill,), (), walk, span=60.0), {})   # no workers: nothing to come
         self.assertEqual(industry_ahead(4, 1.5, 2.45), 4 * 1.5 + 2.45)
         # the broker's Factory and Manufacturing Plant: worth more with the land's shields to come, no worth off the arm

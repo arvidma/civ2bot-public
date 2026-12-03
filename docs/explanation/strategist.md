@@ -435,7 +435,10 @@ is left out of the plan for `BAD_JOB_TURNS`, and the line names everything the m
 
 How many workers are built is a question of what one more adds: the allocator forecasts the plan's work over
 `FORECAST_TURNS` (`improvements.worker_gains`), shares the jobs out among the workers there are (not the settlers
-on their way to found a city), and values a further worker by the forecast with it less the forecast without it,
+on their way to found a city) - the crew as a pool that takes the jobs best first, each job started once the crew
+has worked off those before it, the other workers half through jobs like them, and one that would end beyond the
+forecast counted for the share of it done by then, so that the worth of one more worker moves with its inputs from
+turn to turn and falls as the crew grows - and values a further worker by the forecast with it less the forecast without it,
 less what it costs to keep, the citizen it takes (`operations.worker_citizen`: a citizen's yield for the turns its city, at the realm's mean size, takes to grow back to its gate, and at least until it has grown the citizen back, `value.regrow_worth`; a worker with nothing to do joins a city for the same worth) and, where the jobs' clock is longer than the posture's, the shields of its build (`operations.worker_build`). The needs carry these
 gains, falling, one per further worker. Several settlers can share a job and finish it sooner: the allocator offers
 up to three places per job, each worth what that settler adds. The gains follow the situation: food on the tiles of

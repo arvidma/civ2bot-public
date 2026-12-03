@@ -174,35 +174,49 @@ class Worker:
 
 
 def _schedule(jobs: "tuple[Job, ...]", workers: "tuple[Worker, ...]", walk: "Mapping[Position, int]",
-              horizon: float) -> "list[tuple[Job, float]]":
-    """The jobs `workers` get done within `horizon` turns and the turn each is done on: best first - by what they add
-    per turn of work and walk - each by the worker that is free soonest; a job that would not be done within the
-    horizon is left, and the worker goes on to the next."""
+              horizon: float) -> "list[tuple[Job, float, float]]":
+    """The jobs `workers` get done within `horizon` turns: each with the turn it is done on and the share of its work
+    done within the horizon - best first, by what they add per turn of work and walk, the crew taking them in that
+    order as a pool. A job starts once the crew has worked off the jobs before it - their time over the crew's
+    number, less the k - 1 other workers' jobs still half to do when it is taken up (each half of the mean time of
+    the jobs taken so far and this one; one worker takes the jobs in turn exactly) - and takes its own walk and work
+    at the crew's mean pace. A job that starts within the horizon and ends beyond it counts the share of its work
+    done by then.
+
+    A pool, not a lane per worker: the lanes (each job to the worker free soonest, a job that would not end within
+    the horizon left out) made the worth of one more worker - the difference of two such schedules - jump by a
+    quarter to a half from a turn's small changes in the jobs' gains, and rise and fall with the crew's size, so the
+    worker need flipped from plan to plan (12 times in 956 plans, pass 13 of round 3; 84 times in 6632 plans of
+    21 seats, with 1641 turn pairs of steady inputs moving the next worker's gross by more than 12 % in a quarter
+    of them, pass 23 of round 3). The pool's worth moves with its inputs, and falls as the crew grows."""
     if not workers:
         return []
-    free = [(0.0, i) for i in range(len(workers))]
-    heapq.heapify(free)
+    k = len(workers)
+    rate = max(0.1, sum(w.rate for w in workers) / k)
+    moves = max(1.0, sum(w.moves for w in workers) / k)
     order = sorted(jobs, key=lambda j: (-j.gain / (j.turns + walk.get(j.position, 0)), j.position, j.order))
-    out: list[tuple[Job, float]] = []
-    for job in order:
-        at, i = free[0]
-        w = workers[i]
-        done = at + walk.get(job.position, 0) / max(1, w.moves) + job.turns / max(0.1, w.rate)
-        if done > horizon:
-            continue
-        heapq.heapreplace(free, (done, i))
-        out.append((job, done))
+    times = [walk.get(j.position, 0) / moves + j.turns / rate for j in order]
+    out: list[tuple[Job, float, float]] = []
+    queued = 0.0
+    for i, (job, t) in enumerate(zip(order, times)):
+        # (the other k - 1 workers are each half through a job like those taken so far and this one, on average)
+        start = (queued - (k - 1) * (queued + t) / (i + 1) / 2) / k
+        if start >= horizon:
+            break
+        done = max(0.0, start + t)
+        queued += t
+        out.append((job, done, 1.0 if done <= horizon or t <= 0 else (horizon - start) / t))
     return out
 
 
 def forecast_value(jobs: "tuple[Job, ...]", workers: "tuple[Worker, ...]", walk: "Mapping[Position, int]",
                    horizon: int = FORECAST_TURNS) -> float:
     """What `workers` get done of `jobs` within `horizon` turns, in present value: each job worth what it adds from the
-    turn it is done on (for the job's horizon, as `Job.value` counts it), in the order `_schedule` takes them. `walk`
-    is each job's tile's distance from the nearest city, in tiles (a worker comes from a city, or from the job
-    before, about as far)."""
-    return sum(annuity(job.gain, job.discount, start_in=done, horizon=job.horizon, left=job.left)
-               for job, done in _schedule(jobs, workers, walk, horizon))
+    turn it is done on (for the job's horizon, as `Job.value` counts it), times the share of it done within the
+    horizon, in the order `_schedule` takes them. `walk` is each job's tile's distance from the nearest city, in
+    tiles (a worker comes from a city, or from the job before, about as far)."""
+    return sum(share * annuity(job.gain, job.discount, start_in=done, horizon=job.horizon, left=job.left)
+               for job, done, share in _schedule(jobs, workers, walk, horizon))
 
 
 def job_walks(belief: Belief, jobs: "Iterable[Job]") -> dict[Position, int]:
@@ -218,10 +232,10 @@ def shields_to_come(jobs: "tuple[Job, ...]", crew: "tuple[Worker, ...]", walk: "
     the shields of the jobs on its tiles the crew gets done within the forecast's horizon (`_schedule`), each from
     the turn it is done on - the city's industry as the workers will have made it, where a Factory multiplies it."""
     out: dict[Position, float] = {}
-    for job, done in _schedule(jobs, crew, walk, horizon):
+    for job, done, share in _schedule(jobs, crew, walk, horizon):
         if job.city is None or job.shields <= 0 or done >= span:
             continue
-        out[job.city] = out.get(job.city, 0.0) + job.shields * (span - done) / span
+        out[job.city] = out.get(job.city, 0.0) + share * job.shields * (span - done) / span
     return out
 
 
