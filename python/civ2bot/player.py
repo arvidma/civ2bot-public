@@ -365,6 +365,13 @@ def _click_point(m: "MapXY") -> "tuple[int, int] | None":
     return None
 
 
+def _shown_at_edge(where: "MapXY", moved: bool, same_point: bool) -> bool:
+    """After a click on the World window: whether the tile is in view as far as the map goes - the click moved
+    nothing, or the next would land on the same point of the panel and so move nothing either (the map stands at the
+    world's edge) - and enough of it is shown to be clicked (`_click_point`)."""
+    return (not moved or same_point) and _click_point(where) is not None
+
+
 def _shown_tiles(ref: "MapXY", x: int, y: int, width: int) -> "Callable[[int, int], bool] | None":
     """Which tiles the map window shows, from where one tile (x, y) is drawn: a tile's column moves half a tile
     width per x, its row half a tile height per y, and the world wraps east to west. None where the shim does not
@@ -1027,8 +1034,16 @@ class Player:
             # a tile the panel has scrolled away from (it keeps the view in its middle): its nearest drawn tile
             # first, and the panel, scrolled, then draws it
             point = geometry.point(x, y, w, wraps) or geometry.point(x, y, w, wraps, nearest=True)
-            if point is None or point == clicked:
-                return False                         # the same point again moves nothing: a row by the edge
+            if point is None:
+                return False
+            if point == clicked:
+                # the same point again moves nothing: the map stands at the world's edge. A tile shown as far as it
+                # comes is taken, not clicked towards on a map that no longer scrolls (api_test's t_center_on at
+                # 1280x960: 17 clicks and 9.6 s for four edge tiles, against 4 and 2.6 s at 1600x1200)
+                if not _shown_at_edge(where, moved=False, same_point=True):
+                    return False
+                time.sleep(EDGE_PAUSE)
+                return True
             self._no_dialog_under("a click on the World window")
             self.click_in(panel, *point)
             clicked, moved = point, False
@@ -1043,7 +1058,7 @@ class Player:
             where = self.client.map_xy(x, y)
             if _clickable(where):
                 return True
-            if not moved and _click_point(where) is not None:
+            if _shown_at_edge(where, moved=moved, same_point=False):
                 # centred as far as the view goes: a row by the world's edge, shown as much as it ever is (clicks on
                 # the map, each waited for in vain, took 4.5 s more for senior.sav's bottom row)
                 time.sleep(EDGE_PAUSE)
