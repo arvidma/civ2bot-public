@@ -4,8 +4,7 @@ read from the matches' logs.
 An experiment is a line in `Experiment`: its name and the environment variable that sets its arm - "on", "off", or
 "ab" (the default), which draws the arm from the match's salt (SALT_ENV, a value whoever starts the match gives every
 seat of it): every seat of a match plays the same arm, matches split evenly, and each experiment splits them its own
-way. Without a salt - a bot run by hand, a test - every experiment is on: the Strategist as it is written. An
-experiment in UNDRAWN is not drawn: it plays its own default unless its variable says otherwise.
+way. Without a salt - a bot run by hand, a test - every experiment is on: the Strategist as it is written.
 """
 from __future__ import annotations
 
@@ -24,14 +23,8 @@ class Experiment(Enum):
     H130 = "CIV2BOT_SETTLER_SITE"        # a settler priced by the site it would be sent to (broker, Needs.open_sites)
     H132 = "CIV2BOT_AGENT_EXPLORERS"     # agents explore the land, the need met by one that explores for good (allocate)
     H133 = "CIV2BOT_FOOD_CITIZEN"        # a food priced at the citizen it grows, as a worker's citizen is (growth_worth)
-    H134 = "CIV2BOT_MONARCHY_FIRST"      # no Writing boost for the scout until the first government is held
     H135 = "CIV2BOT_BURST_PAID"          # a burst's luxury cost net of the rate the peace takes anyway (burst_cost)
 
-
-# experiments whose arm is not drawn: what each plays where its variable says nothing ("on" / "off" set it). H134 is
-# the user's controlled test on same-world pairs (Writing or Monarchy first) - no cap until it says which is better
-UNDRAWN: Mapping[Experiment, str] = {Experiment.H134: "off"}
-WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 
 def experiment_salt(name: str, salt: str) -> int:
@@ -43,19 +36,17 @@ def experiment_salt(name: str, salt: str) -> int:
 def arm_of(e: Experiment, environ: Mapping[str, str]) -> bool:
     """Whether the experiment is on with these settings: as its variable says, and by the match's salt where it
     says "ab" or nothing."""
-    said = environ.get(e.value, UNDRAWN.get(e, "ab")).strip().lower()
+    said = environ.get(e.value, "ab").strip().lower()
     if said in ("on", "off"):
         return said == "on"
     salt = environ.get(SALT_ENV, "")
-    if e in UNDRAWN:
-        return UNDRAWN[e] == "on"
     return not salt or experiment_salt(e.name, salt) % 2 == 0
 
 
 @dataclass(frozen=True)
 class Arms:
     """The arm of every open experiment, as this seat plays them."""
-    on: frozenset[Experiment] = WRITTEN
+    on: frozenset[Experiment] = frozenset(Experiment)
 
     def plays(self, e: Experiment) -> bool:
         return e in self.on

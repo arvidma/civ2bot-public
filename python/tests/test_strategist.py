@@ -1755,8 +1755,8 @@ class AllocationTest(unittest.TestCase):
         assert lifted is not None
         self.assertEqual(choose_research(offered, plan, KNOWLEDGE.prerequisites, known), plan[0])
         self.assertEqual(choose_research(offered, plan, KNOWLEDGE.prerequisites, known, {writing: lifted[1]}), writing)
-        # H134 (Monarchy strictly first): no scout boost while despotism (or the anarchy out of it) is held - research
-        # goes the plan's way, as with no boost above; once a government is held, the boost is back
+        # Monarchy strictly first: no scout boost while despotism (or the anarchy out of it) is held - research goes
+        # the plan's way, as with no boost above; once a government is held, the boost is back
         from civ2bot.bots.strategist.bot import scout_waits
         self.assertTrue(scout_waits(None))
         self.assertTrue(scout_waits(Government.DESPOTISM))
@@ -18210,9 +18210,8 @@ class ExperimentsTest(unittest.TestCase):
 
     def test_the_variable_says_the_arm_and_the_salt_draws_it(self) -> None:
         from civ2bot.bots.strategist import experiments
-        from civ2bot.bots.strategist.experiments import SALT_ENV, UNDRAWN, Experiment
-        drawn = [e for e in Experiment if e not in UNDRAWN]
-        for e in drawn:
+        from civ2bot.bots.strategist.experiments import SALT_ENV, Experiment
+        for e in Experiment:
             self.assertTrue(experiments.arm_of(e, {}))                               # no salt: the code as written
             self.assertTrue(experiments.arm_of(e, {e.value: "ab"}))
             self.assertFalse(experiments.arm_of(e, {e.value: "off"}))
@@ -18227,23 +18226,12 @@ class ExperimentsTest(unittest.TestCase):
         self.assertEqual(len(set(names)), len(names))
         self.assertEqual(len({e.value for e in Experiment}), len(names))
         self.assertTrue(all(e.value.startswith("CIV2BOT_") for e in Experiment))     # what the arena hands a bot
-        for a in drawn:
-            for b in drawn:
+        for a in Experiment:
+            for b in Experiment:
                 if a is not b:
                     met = {(experiments.arm_of(a, {SALT_ENV: str(m)}), experiments.arm_of(b, {SALT_ENV: str(m)}))
                            for m in range(64)}
                     self.assertEqual(len(met), 4)
-
-    def test_an_undrawn_experiment_plays_its_default_unless_set(self) -> None:
-        from civ2bot.bots.strategist import experiments
-        from civ2bot.bots.strategist.experiments import SALT_ENV, Experiment
-        e = Experiment.H134                                                          # the user's same-world pairs
-        self.assertFalse(any(experiments.arm_of(e, {SALT_ENV: str(m)}) for m in range(64)))
-        self.assertFalse(experiments.arm_of(e, {}))
-        self.assertFalse(experiments.arm_of(e, {e.value: "ab", SALT_ENV: "2"}))
-        self.assertTrue(experiments.arm_of(e, {e.value: "on", SALT_ENV: "2"}))
-        self.assertTrue(experiments.arm_of(e, {e.value: "on"}))
-        self.assertNotIn(e, experiments.arms({}).on)
 
     def test_the_arms_are_said_once_a_run_and_not_remembered(self) -> None:
         from civ2bot.bots.strategist import experiments

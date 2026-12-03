@@ -598,11 +598,12 @@ def scout_research(knowledge: Knowledge, known: frozenset[Advance], needs: Needs
 
 
 def scout_waits(government: Government | None) -> bool:
-    """H134, Monarchy strictly first: whether the scout's research weight (scout_research) stands off - while no
-    government better than despotism has been held (despotism, or the anarchy of the way out of it). The user's
-    question (2026-12-03), Writing or Monarchy first: x002a (King, H132 rev 6) weighed Writing 4.1 against Monarchy's
-    0.7, learned Writing at t40 and Monarchy at t79; a cap at the government's own weight only made Writing later
-    (pass 18), so the on arm leaves Writing to the plan until the first government is held."""
+    """Monarchy strictly first: whether the scout's research weight (scout_research) stands off - while no government
+    better than despotism has been held (despotism, or the anarchy of the way out of it). Writing first (the scout's
+    weight, 4.1 against Monarchy's 0.7 in x002a, King) learned Writing ~30 turns sooner and Monarchy ~13 later; over 18
+    same-world pairs (Prince, one seat, to t100: H134, the user's controlled test) Monarchy strictly first had more
+    at t100 - the game's score +7.4 (13 worlds of 16 not tied), citizens +3.1, cities +1.0, advances +0.8 - and the
+    map known the same (-0.01)."""
     return (government or Government.DESPOTISM) in (Government.DESPOTISM, Government.ANARCHY)
 
 
@@ -5392,13 +5393,12 @@ class StrategistBot(BotBase[Topic]):
         for advance, gain in self.government_gains().items():
             steps = wonders.advances_to(advance, self.knowledge, self.known or frozenset())
             governing[advance] = GOVERNMENT_BOOST * min(1.0, gain / GOVERNMENT_GAIN_FULL) * BOOST_NEAR ** max(0, steps - 1)
-        # H132: the advance that opens the scout Diplomat, by the first scout's own worth while none can be built
-        # (H134 on: not before the first government is held - Monarchy strictly first)
-        if self.allocation is not None and self.strategy is not None \
+        # H132: the advance that opens the scout Diplomat, by the first scout's own worth while none can be built -
+        # not before the first government is held (Monarchy strictly first, scout_waits)
+        if self.allocation is not None and self.strategy is not None and not scout_waits(self.government_now) \
                 and (scout := scout_research(self.knowledge, self.known or frozenset(), self.allocation.needs,
                                              self.strategy.weights)) is not None:
-            if not (self.experiments.plays(Experiment.H134) and scout_waits(self.government_now)):
-                boosts[scout[0]] = max(boosts.get(scout[0], 0.0), scout[1])
+            boosts[scout[0]] = max(boosts.get(scout[0], 0.0), scout[1])
         for advance, weight in governing.items():
             boosts[advance] = max(boosts.get(advance, 0.0), weight)
         return boosts
