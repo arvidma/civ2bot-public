@@ -25,6 +25,7 @@ class Experiment(Enum):
     H132 = "CIV2BOT_AGENT_EXPLORERS"     # agents explore the land, the need met by one that explores for good (allocate)
     H133 = "CIV2BOT_FOOD_CITIZEN"        # a food priced at the citizen it grows, as a worker's citizen is (growth_worth)
     H134 = "CIV2BOT_MONARCHY_FIRST"      # no Writing boost for the scout until the first government is held
+    H135 = "CIV2BOT_BURST_PAID"          # a burst's luxury cost net of the rate the peace takes anyway (burst_cost)
 
 
 # experiments whose arm is not drawn: what each plays where its variable says nothing ("on" / "off" set it). H134 is

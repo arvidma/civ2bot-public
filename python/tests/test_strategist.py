@@ -7011,6 +7011,22 @@ class RaptureTest(unittest.TestCase):
         self.assertLess(burst_worth(three, 8, 12, 40.0, Weights(), poor), 0.0)
         self.assertGreater(burst_worth(three, 8, 12, 40.0, Weights(), rich), 0.0)
 
+    def test_a_burst_costs_only_the_luxury_beyond_what_the_peace_takes(self) -> None:
+        """H135: the rates review sets the higher of the peace's rate and the burst's, so a realm paying 40 % for its
+        peace pays nothing more for a burst at 40 %, and a burst counts its cities at the rate that will run."""
+        from civ2bot.bots.strategist.rapture import burst_cost, burst_worth
+        self.assertEqual(burst_cost(400.0, Weights(), 40, paid=40), 0.0)
+        self.assertEqual(burst_cost(400.0, Weights(), 40, paid=60), 0.0)
+        self.assertAlmostEqual(burst_cost(400.0, Weights(), 40, paid=30), burst_cost(400.0, Weights(), 10))
+        three = [City(f"C{i}", Position(10 + 4 * i, 10), 3, T("Warriors"), 0, 0) for i in range(3)]
+        self.assertLess(burst_worth(three, 8, 12, 600.0, Weights()), 0.0)                # charged the whole 40 %
+        self.assertGreater(burst_worth(three, 8, 12, 600.0, Weights(), paid=40), 0.0)    # the peace pays it anyway
+        from civ2bot.bots.strategist.mood import CityMood
+        moods = {c.position: CityMood(c.position, 3, 3, margin=0, luxury_per_point=0.1, tile_worth=2.0, output=6.0,
+                                      rate_now=0) for c in three}
+        self.assertLessEqual(burst_worth(three, 8, 12, 600.0, Weights(), moods) + burst_cost(600.0, Weights()),
+                             burst_worth(three, 8, 12, 600.0, Weights(), moods, paid=60))   # reached at 60 %
+
     def test_war_or_an_empty_treasury_ends_a_burst(self) -> None:
         from civ2bot.bots.strategist.rapture import Rapture, next_rapture
         r = Rapture(since=100, rate=40, growing=5)

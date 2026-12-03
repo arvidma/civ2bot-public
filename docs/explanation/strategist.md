@@ -650,7 +650,7 @@ celebrating city grows by one every turn while it has food to spare, so the real
 builds or expands at peace with gold above its reserve, where a burst is worth its cost (`burst_worth`: the citizens
 the cities that stand to grow would gain, counted where the rate reaches the city by its mood as last read -
 `reaches`: half its citizens happy at the rate - and `CELEBRATE_ODDS` of the cities whose mood is not known, each
-worth `value.citizen_worth`, against the luxury rate's share of the realm's trade for the burst), reading the game's own `Celebration` notices to see whether
+worth `value.citizen_worth`, against the luxury rate's share of the realm's trade for the burst - under experiment H135 only the share beyond the rate the peace alone takes, which the rates review sets either way, and the cities counted at the higher of the two rates), reading the game's own `Celebration` notices to see whether
 the rate reached the cities; the luxuries come down in steps afterwards, and after riots each step is held
 `RIOT_HOLD` turns.
 

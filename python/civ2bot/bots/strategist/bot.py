@@ -13987,8 +13987,10 @@ class StrategistBot(BotBase[Topic]):
                     else 1.0 + c.size * 1.2 for c in self.belief.world.cities)
         moods = {at: m for at, (_, m) in mood.current(self.moods, self.belief.turn, self.government_turn,
                                                       MOOD_FRESH).items()}
+        # H135: the rate the peace takes anyway is paid whether or not a burst runs (the rates review sets the higher)
+        paid = self.peace_rate if self.experiments.plays(Experiment.H135) else 0
         worth = rapture.burst_worth(growing, *self.size_caps, trade, self.strategy.weights, moods,
-                                    works=self.size_works)
+                                    works=self.size_works, paid=paid)
         gold = self.p.realm.inspect().gold if self.rapture.on or worth > 0 else 0
         was_on = self.rapture.on
         self.rapture, word = rapture.next_rapture(self.rapture, self.belief.turn, self.government_now,
@@ -13996,7 +13998,7 @@ class StrategistBot(BotBase[Topic]):
                                                   len(self.celebrated & self.burst_growers), at_war,
                                                   gold, GOLD_RESERVE + 3 * len(self.belief.world.cities), worth)
         if word is not None:
-            self.log.info(Topic.CITIES, word)
+            self.log.info(Topic.CITIES, word, worth=round(worth, 1), paid=paid)
             self.arranged.clear()                      # the growing cities are arranged anew, for food or for shields
             if self.rapture.on and not was_on:
                 self.burst_growers = frozenset(c.position for c in growing)

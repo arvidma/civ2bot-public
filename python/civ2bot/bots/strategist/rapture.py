@@ -105,20 +105,25 @@ def burst_gain(growers: Iterable[City], aqueduct_size: int, sewer_size: int, w: 
     return gained
 
 
-def burst_cost(realm_trade: float, w: Weights, rate: int = RAPTURE_LUXURY) -> float:
-    """What a burst costs: the luxury rate's share of the realm's trade for the turns it runs."""
-    return rate / 100 * realm_trade * w.trade * RAPTURE_TURNS
+def burst_cost(realm_trade: float, w: Weights, rate: int = RAPTURE_LUXURY, paid: int = 0) -> float:
+    """What a burst costs: the luxury rate's share of the realm's trade for the turns it runs - beyond `paid`, the rate
+    the peace alone takes (H135): the rates review sets the higher of the two (`Strategist.review_rates`), so what
+    the peace pays anyway is no cost of the burst. Charged whole, a democracy running 40 % for its peace (b001 s1,
+    t167-305, 119 of 139 turns above 0 %, median 40 %) was charged the 40 % again for a burst and began none."""
+    return max(0, rate - paid) / 100 * realm_trade * w.trade * RAPTURE_TURNS
 
 
 def burst_worth(growers: Iterable[City], aqueduct_size: int, sewer_size: int, realm_trade: float, w: Weights,
                 moods: "Mapping[Position, CityMood] | None" = None, rate: int = RAPTURE_LUXURY,
-                works: "Mapping[Position, Works] | None" = None) -> float:
+                works: "Mapping[Position, Works] | None" = None, paid: int = 0) -> float:
     """What a burst is expected to bring against what it costs, in shield equivalents: the citizens the cities that
     stand to grow would gain (`burst_gain`) against the luxury rate's share of the realm's trade for those turns
     (`burst_cost`). b207 ran 40 % luxuries a third of the time from
     turn 160 for three cities of sixteen that stood to grow; the campaign's realms ran 40 % and more a third of
-    their turns for cities of four trade that the rate gave no face at all."""
-    return burst_gain(growers, aqueduct_size, sewer_size, w, moods, rate, works) - burst_cost(realm_trade, w, rate)
+    their turns for cities of four trade that the rate gave no face at all. `paid` (H135): the rate the peace alone
+    takes - the burst runs at the higher of the two, and costs only what it adds (`burst_cost`)."""
+    return burst_gain(growers, aqueduct_size, sewer_size, w, moods, max(rate, paid), works) \
+        - burst_cost(realm_trade, w, rate, paid)
 
 
 def next_rapture(r: Rapture, turn: int, government: Government | None, posture: Posture, growing: int,
