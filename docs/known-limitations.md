@@ -68,6 +68,19 @@ What they say:
 - **Snapshots taken while the game works** (another power's turn) can be inconsistent: read when `Attention` says
   the game is waiting.
 - **The wonder movies** are never shown: the container leaves them out.
+- **On a heavily loaded machine the API is slower, and a few calls give up where the game is slower still.**
+  Measured at a load average of 45 on 6 cores: `tools/api_test.py` takes 1.7 times as long, a Strategist's turns
+  1.3-1.5 times, and `lan_test`, `human_test` and the match pass. What the calls then report, each in its documented
+  way:
+    - a menu command or a click on the map given while the game still carries a unit on its Go To can go
+      unanswered: an advisor's report or a city window does not open within its wait (4-5 s) - `Civ2Error`, the
+      bot reads it another time;
+    - after a Go To, or a step that spends a unit's last move (a missile then lost for want of fuel), the game
+      puts up the next unit a moment later than the call returns: the next order for the old unit is refused with
+      `StaleSnapshot` (read again);
+    - in a network game, where the game never rests for long, a unit picked from a stack is judged spent
+      (`NoMovesLeft`) when another unit stands up for a second after the pick; a seat's game slower than that
+      can have a unit with moves left refused so (in a game of one seat the game's rest decides instead).
 
 ## A person in a match
 

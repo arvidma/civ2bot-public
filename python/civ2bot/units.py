@@ -388,6 +388,7 @@ _ACTIVATE_AND_CLOSE = Line.ACTIVATE_UNIT_AND_CLOSE_CITY_SCREEN
 
 _VIEWING_SETTLED = 1.0                               # s another unit stands up after a click made in viewing mode
                                                      # before it is read as the game's no: no moves left
+_VIEWING_REST_MS = 500                               # ... the game resting this long by then, in a game of one seat
 _FIRST_CLICK = 1.5                                   # s a first click on a unit in the field is waited on: in the
                                                      # bulk (load ~30 on 6 cores) a unit that came up on its first
                                                      # click did so within 1.12 s (p95 0.72 s, 101 of 128)
@@ -818,7 +819,7 @@ class Commander:
                 # ours has no moves left
                 if looking and a is not None and not self._p.viewing_pieces():
                     refused = refused or time.time()
-                    if time.time() - refused >= _VIEWING_SETTLED:
+                    if time.time() - refused >= _VIEWING_SETTLED and self._answered():
                         raise NoMovesLeft(f"{unit.kind} #{unit.id} at {unit.position} has no moves left this turn "
                                           f"({'picked from the stack' if asked else 'clicked in View Pieces'}, "
                                           f"{a.unit.kind} #{a.unit.id} came up instead)")
@@ -834,6 +835,15 @@ class Commander:
         self._p.turn.resume_moving()                 # a click without activation leaves the map in viewing mode
         raise NotActivated(f"could not activate {unit.kind} #{unit.id} at {unit.position} "
                            f"({unpicked or 'no moves left?'})")
+
+    def _answered(self) -> bool:
+        """Whether the game has had its say on the click: in a game of one seat, it has rested _VIEWING_REST_MS since
+        (a network game never rests for long: there the time alone, _VIEWING_SETTLED). On a loaded machine the unit
+        picked comes up seconds after the stack's row was chosen, the one before it up all that while: read on the
+        time alone, a Spy with its moves was refused as spent (load study, t_nuclear at a load of 45)."""
+        if self._p.view._raw.game().multi_type or not self._p.client.knows_when_it_rests():
+            return True
+        return self._p.client.idle_ms() >= _VIEWING_REST_MS
 
     def _through_the_queue(self, unit: Unit, waiting: int, timeout: float) -> ActiveUnit | None:
         """`unit` made the active one by the game's own turn of the units awaiting orders: Wait (`w`) hands the turn
@@ -1127,9 +1137,20 @@ class Commander:
                     self._p.client.settled(still_ms=KEY_REST_MS, timeout=KEY_REST_WAIT)
                 pressed = time.time()
                 self._p.move(step.direction.name)
-                if not self._wait(lambda: self._changed(cur) or (time.time() - pressed >= KEY_LOST_AFTER
-                                                                 and self._key_lost(cur, pressed)), settle) \
-                        or not self._changed(cur):
+                woke = self._wait(lambda: self._changed(cur) or (time.time() - pressed >= KEY_LOST_AFTER
+                                                                 and self._key_lost(cur, pressed)), settle)
+                taken = woke and self._changed(cur)
+                if woke and not taken and not self._key_lost(cur, pressed):
+                    # The wait gave the key up as lost (the game rested since it), and at the next look the game is
+                    # at work or the unit changed: the key is taken late. On a loaded machine its effect comes
+                    # KEY_LOST_AFTER and more after it; read as refused, the step was made all the same and the bot
+                    # took the tile for out of reach (load study: Diplomats' steps under a load of 45).
+                    taken = self._wait(lambda: self._changed(cur), settle)
+                    if taken:
+                        _log.info(logs.ApiTopic.UNITS, f"{kind} #{cur.unit.id} {cur.unit.position}: the "
+                                  f"{step.direction.name} key was taken {time.time() - pressed:.2f} s after it",
+                                  unit=cur.unit.id)
+                if not taken:
                     if not self._key_lost(cur, pressed):
                         return stopped(step, StepRefused(step.direction), cur)
                     focus = self._focus_kind()

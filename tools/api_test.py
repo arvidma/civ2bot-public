@@ -267,16 +267,19 @@ def t_dialog_under_report(p):
     p.do("Foreign Minister")
     p._wait_dialog("REPORTFOREIGN")
     p.clear_for, p.can, p.do = (lambda what: None), (lambda label: True), (lambda label: p.client.command(ids[label]))
+    gave_back = False
     try:
         page("Wonders of the World")
-        raise AssertionError("the page answered the question in its way")
     except QuestionPending:
-        pass
+        gave_back = True
     finally:
         del p.clear_for, p.can, p.do
     p.answer(button="Cancel")                      # a report that opened after the page gave up is closed first
     time.sleep(0.3)
     left = p.screen(turn=False)
+    # (answered before the verdict: a question left standing took the checks after it down with it - a race made on
+    # purpose, which on a loaded machine the report can win: the page then read it)
+    assert gave_back, "the page answered the question in its way"
     assert p.dialog() is None and not left.windows, [l.kind for l in left.layers]
     return f"answered in {took:.1f} s with the report closed first"
 
@@ -1389,6 +1392,7 @@ def t_overflow(m):
 def t_nuclear(m):
     """The fixture nuclear.sav is senior.sav + every advance (Cheat: Edit Technologies) and modern units beside a
     Japanese one we are at war with."""
+    from civ2bot.plans import StaleSnapshot
     from civ2bot.world import Direction
     fixture(m, "nuclear.sav")
     p = m.players()[0]
@@ -1443,7 +1447,12 @@ def t_nuclear(m):
         here = p.world.survey(with_map=False).unit(spare.id)
         if here is None or p.dialog() is not None:
             break
-        p.units.commit(p.units.plan(p.units.activate(here)).move(land if n % 2 == 0 else back))
+        try:
+            p.units.commit(p.units.plan(p.units.activate(here)).move(land if n % 2 == 0 else back))
+        except StaleSnapshot:
+            # its last step spent: on a loaded machine the game takes the missile out of the air a moment after the
+            # step is shown, between this reading and the next activation - looked at again
+            continue
     settle(p)
     lost = p.world.survey(with_map=False).unit(spare.id) is None
     assert lost and any(isinstance(e, OutOfFuel) for e, _ in EVENTS[before:]), (lost, EVENTS[before:])

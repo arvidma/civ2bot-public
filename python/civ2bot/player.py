@@ -1735,8 +1735,11 @@ class Player:
                 self.client.text("\b" * (len(d.edit) + 2))
             self.client.text(text)
             if d.edit is not None:
-                edit = info["edit_hwnd"]
-                self._settle(lambda: self.client.window_text(edit).endswith(text))
+                # the field cleared and typed anew holds the text alone once every key has come: on a loaded machine
+                # they arrive a few at a time, and an OK pressed after a fixed look (0.6 s) can come before the last
+                # of them (load study: a rename "still not named 'Cordoba'" at a load of 45) - waited on for as long
+                # as the field still changes
+                self._typed(info["edit_hwnd"], text)
         if fields is not None:
             boxes = self._dialog_fields(info)
             if len(boxes) != len(fields):
