@@ -930,6 +930,7 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
     _log.info(RefereeTopic.SETUP, f"the match: {len(players)} seat(s), a {width}x{height} map of {tiles} tiles",
               seats=len(players), width=width, height=height, tiles=tiles)   # for stall_limit's fit
     due: int | None = start_save(turn, save_every, fresh)   # the turn whose save is still to be made
+    start_turn = due
     warned = False
     transfer_since: float | None = None              # since when every seat still in the game waits on a new host
     scored: set[int] = set()                         # seats whose closing score has been read
@@ -937,6 +938,11 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
     keeper.due = turn                                # a reading at once: a referee made anew starts the record again
     bot_civs = {civ for civ, _ in recalled_peoples().values()}   # the civilizations the referee's seats play
     held: tuple[int, ...] | None = None              # the civilizations people hold, as last told
+    # one seat: the start saved before its bot's first moves keep the screen busy (w004 of the same-world pairs: not
+    # once free in four turns); a network game's host shows the notices of the start first - it waits as any save
+    if due is not None and not network and _save(host, f"auto-t{due:03d}", multiplayer=network) is None:
+        saved, due = due, None
+        BOARD.saved = saved
     while True:
         time.sleep(5)
         try:
@@ -1001,6 +1007,10 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
                 turn, moved, reported, resumes, BOARD.stall = now, time.time(), False, 0, None
                 _keep_stall_clock(StallClock(turn, moved))
                 keeper.turn(now)
+                if due is not None and due < now and due == start_turn:
+                    # a start save not made before the turn moved is given up: a later state is no start position
+                    _log.info(RefereeTopic.SAVE, f"auto-t{due:03d} given up: the turn moved on first", turn=due)
+                    due = None
                 if save_due(now, saved, save_every):
                     due = now
             # The save goes through the host's menus, so it waits until the host's bot is idle: another seat's
