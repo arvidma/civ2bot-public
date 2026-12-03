@@ -91,7 +91,7 @@ tools/arena.py start bots/strategist bots/strategist bots/strategist bots/strate
 ```
 
 The referee logs every new turn and how long it took (stream `REFEREE`: `tools/logs.py follow --stream REFEREE`), saves every `--save-every` turns once seat 1's bot is idle (`auto-tNNN.net` in seat 1's
-game directory; a world made for the match also has its start saved, `auto-t001`, to play it again from; `tools/arena.py fetch auto-t040.net` copies it to `saves/`) and, when the turn has stood still for
+game directory; a world made for the match also has its start saved, `auto-t000`, to play it again from; `tools/arena.py fetch auto-t040.net` copies it to `saves/`) and, when the turn has stood still for
 longer than a turn of the match should take (`referee.stall_limit`, fitted to measured turns) - logs what every seat
 is waiting for: its attention, its dialog and its windows. Long runs with several
 bots are the best way to find new bugs: a bot that expands until the map is full, wages war and meets barbarians

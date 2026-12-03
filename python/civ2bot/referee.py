@@ -897,8 +897,8 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
     otherwise be reported standing, and resumed again, at once. `humans`: the match has seats for people - the
     civilizations they hold are told as they change (a person gone, their people under the AI; a person back), and
     the turn's clock starts anew for as long as the host shows a person's move. `fresh` (a world made for this
-    match): with saves on, its start is saved at once (auto-t001) - the start position another match can be played
-    from (same-world pairs)."""
+    match): with saves on, its start is saved at once (auto-t000: a new game begins at turn 0) - the start position
+    another match can be played from (same-world pairs)."""
     seat = 0
     host = players[seat]
     rejoiner = Rejoiner(players, game_name)

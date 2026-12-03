@@ -410,7 +410,7 @@ class SaveDueTest(unittest.TestCase):
 
     def test_a_fresh_world_saves_its_start_position(self):
         from civ2bot.referee import start_save
-        self.assertEqual(start_save(1, 5, fresh=True), 1)          # auto-t001: what a same-world pair plays from
+        self.assertEqual(start_save(0, 5, fresh=True), 0)          # auto-t000: what a same-world pair plays from
         self.assertIsNone(start_save(1, 0, fresh=True))            # no saves asked for
         self.assertIsNone(start_save(171, 5, fresh=False))         # a loaded or followed match has its save
 
