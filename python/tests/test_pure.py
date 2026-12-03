@@ -422,6 +422,7 @@ class StackPickTest(unittest.TestCase):
         commander = Commander(p)
         up = lambda: ActiveUnit(state["up"], (), 1)                     # noqa: E731
         with mock.patch.object(Commander, "_active", lambda self, resume: up()), \
+                mock.patch.object(Commander, "_answered", lambda self: True), \
                 mock.patch.object(Commander, "_stack_order", lambda self, pos: [58, 56]), \
                 mock.patch.object(units, "_VIEWING_SETTLED", 0.05), mock.patch.object(units.time, "sleep"):
             start = __import__("time").monotonic()
@@ -649,6 +650,7 @@ class FieldClickTest(unittest.TestCase):
             turn=SimpleNamespace(resume_moving=resume_moving, close_city=lambda: None))
         commander = Commander(p)
         with mock.patch.object(Commander, "_active", look), \
+                mock.patch.object(Commander, "_answered", lambda self: True), \
                 mock.patch.object(Commander, "_stack_order", lambda self, pos: [58]), \
                 mock.patch.object(units, "_VIEWING_SETTLED", 0.05), mock.patch.object(units, "_FIRST_CLICK", 0.05), \
                 mock.patch.object(units.time, "sleep"):
