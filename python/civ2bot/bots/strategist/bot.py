@@ -9233,6 +9233,15 @@ class StrategistBot(BotBase[Topic]):
             # way, or walked into a city the treasury buys as a base
             aboard = ENVOYS_FOR_A_SHIP if self.berserk_people is not None or self.rival_parts or self.launches else 1
             out.append(("embassy", agents[:aboard], envoys))
+        # H132: a unit that explores for good with no frontier left on its land, lifted to the best frontier of a land
+        # no such unit of ours stands on (operations.overseas_frontiers, the allocator's offer there): x002a's agents
+        # had nothing left at home from t190 with 59 % of the map and four peoples unknown. One lift at a time.
+        needs = self.allocation.needs if self.allocation is not None else None
+        if needs is not None and needs.overseas_scouting and not any(f.purpose == ferry.EXPLORE
+                                                                     for f in self.ferries.values()):
+            scouts = [u for u in free if u.id in needs.stranded_scouts and u.id not in sent]
+            if scouts:
+                out.append((ferry.EXPLORE, scouts[:1], list(needs.overseas_scouting)))
         # A defender for a city across the sea short of defence, from a city that has one to spare
         # - never the last of a city's defenders: two taken from a city of two left it short, and its own
         # reinforcement came back for it (i002a seat3 t202-t205)
@@ -9396,6 +9405,8 @@ class StrategistBot(BotBase[Topic]):
             carried = [u for f in self.ferries.values() if f.purpose == "work"
                        for u in b.world.units if u.id in f.passengers]
             return self.work_targets(carried)
+        if purpose == ferry.EXPLORE:
+            return list(self.allocation.needs.overseas_scouting) if self.allocation is not None else []
         sites = b.candidate_sites(self.strategy.weights, self.colony_lands(riders), GOOD_SITE)
         # (the ferry's own settlers, on the clock of their own land: the first colony ferry's count valued every one)
         hold = len(riders) or next((len(f.passengers) for f in self.ferries.values() if f.purpose == "colony"), 1)

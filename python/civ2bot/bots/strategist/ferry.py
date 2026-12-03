@@ -40,6 +40,7 @@ SEA_RISK_REACH = 4                   # tiles from the crossing (its ends and its
 KILLER_REACH = 8                     # tiles from a lost ship's last place a hostile warship or aircraft seen is named
 KILLER_TURNS = 3                     # ... within these turns before the loss (the sinking line: what a player saw there)
 SEA_DISCOUNT = 0.9                   # per turn at sea, on top of the site's own value
+EXPLORE = "explore"                  # the purpose of a lift for a unit that explores for good (H132)
 HOME = "home"                        # the purpose of a ferry home (`home`) ...
 HOME_WORTH = 1.0                     # ... and its worth: below any mission's, so any plan for the ship takes it over
 
@@ -554,7 +555,8 @@ def carried_for(f: Ferry, unit: Unit, belief: Belief) -> Task:
     """What a unit of the ferry is carried for - its task, which the ferry's legs serve: the ship carries; a war
     ferry's attackers attack its city (their rally the landing), its defenders escort them and its agent goes to meet
     the people; a colony's settlers found the site; a beachhead's agent buys the city; an envoy meets the people; a
-    defender garrisons the city; a worker works the job's tile; a ferry home brings the unit home to hold."""
+    defender garrisons the city; a worker works the job's tile; an explorer explores from the frontier it is
+    lifted to; a ferry home brings the unit home to hold."""
     if unit.id == f.ship:
         return Task(TaskKind.FERRY, f.site)
     role = belief.role(unit)
@@ -574,6 +576,8 @@ def carried_for(f: Ferry, unit: Unit, belief: Belief) -> Task:
         return Task(TaskKind.GARRISON, f.site, f.site)
     if f.purpose == "work":
         return Task(TaskKind.WORK, f.site)
+    if f.purpose == EXPLORE:
+        return Task(TaskKind.EXPLORE, f.site)
     return Task(TaskKind.HOLD)
 
 

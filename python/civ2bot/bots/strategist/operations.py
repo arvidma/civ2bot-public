@@ -573,6 +573,11 @@ class Needs:
     errands: Mapping[Position, float] = field(default_factory=dict)   # H132: city of ours → what an agent built
                                       # there is worth for the best look or embassy nobody walks to within its walk
                                       # (above AGENT_KEPT) - the allocator's offer to the one built
+    overseas_scouting: tuple[tuple[Position, float], ...] = ()   # H132: the ferry lift's targets - the best
+                                      # frontier of each land no unit of ours that explores for good stands on, at
+                                      # its offer there (`overseas_frontiers`) ...
+    stranded_scouts: frozenset[int] = frozenset()   # ... and the units standing by on a land with no frontier left
+                                      # that a lift there would serve better (bot.transport_missions: "explore")
 
 
 @dataclass(frozen=True)
@@ -1001,6 +1006,24 @@ def explore_worth(opened: float, hidden: Hidden, w: Weights, moves: int, agent: 
     found = hidden.peoples + (hidden.embassies if agent else 0.0)
     share = max(land / hidden.land, brake * min(1.0, opened / TILES_PER_SITE))
     return min(land / TILES_PER_SITE, hidden.sites) * hidden.site + share * found
+
+
+def overseas_frontiers(frontiers: "Mapping[int, Sequence[Position]]", worth: "Callable[[Position], float]",
+                       flees: "Callable[[Position], bool]") -> tuple[tuple[Position, float], ...]:
+    """The ferry lift's targets for a unit that explores for good (H132): on each land of `frontiers` (its open
+    frontier tiles), the tile worth most to it (`worth`, the allocator's offer there before the walk) that it would
+    not flee from, where worth anything; one a land - the lift sets it down there and the land's own frontiers are
+    offered to it from then on. The most worth first."""
+    out: list[tuple[Position, float]] = []
+    for land in sorted(frontiers):
+        for p in sorted(frontiers[land], key=lambda q: (-worth(q), q)):
+            v = worth(p)
+            if v <= 0.0:
+                break
+            if not flees(p):
+                out.append((p, v))
+                break
+    return tuple(sorted(out, key=lambda pv: (-pv[1], pv[0])))
 
 
 def _on(by_continent: Mapping[int, float], belief: Belief, at: Position) -> float:
@@ -3033,6 +3056,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         agents += 1
     errands: dict[Position, float] = {}
     scout_needs: dict[Position, tuple[Scout, ...]] = {}
+    overseas: tuple[tuple[Position, float], ...] = ()
+    stranded_scouts: frozenset[int] = frozenset()
     if (veiled := hidden) is not None:
         # H132: the agent's build at the allocator's own offer - the looks and the embassies nobody walks to (one
         # agent a people for its embassy), from each city of ours after the walk
@@ -3073,6 +3098,30 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                     # (in one order for every city, the best first: the city that builds next is offered the next)
                     scout_needs[c.position] = tuple(Scout(p, _opened(p), belief.distance(c.position, p),
                                                           land_explore_worth(belief, w, p, True)) for p in open_spots)
+        # ... and the land beyond the sea, for the ferry lift (bot: the "explore" mission): a unit that explores for
+        # good standing by on a land whose frontier is gone - x002a's agents had nothing left at home from t190 with
+        # 59 % of the map and four peoples unknown - is offered, for a ship to carry it, the best frontier of each
+        # land no such unit of ours stands on, at the offer it would have there (`_scout_worth`, before the
+        # crossing: the ferry's plan discounts the walk and the sea), above what it stands by for now. Reckoned
+        # while one is lifted too (its ferry valued again each turn, `ferried`'s EXPLORE), so the lift is not ended
+        # half way for a target gone from the list.
+        if explore and kinds:
+            idle = [x for x in units if belief.role(x) in (Role.EXPLORER, Role.DIPLOMAT) and x.id in out
+                    and out[x.id].task.kind in STANDING_BY and belief.continent(x.position) is not None
+                    and not _frontier(x)]
+            lifted = [i for i, t in (ferried or {}).items() if t.kind is TaskKind.EXPLORE]
+            if idle or lifted:
+                kept_by = {belief.continent(x.position) for x in belief.world.units
+                           if belief.role(x) in (Role.EXPLORER, Role.DIPLOMAT)
+                           and not (x.id in (ferried or {}) and (ferried or {})[x.id].kind is TaskKind.EXPLORE)}
+                lift_moves = max((lst.moves for x in idle if (lst := belief.stats(x)) is not None), default=moves)
+                lift_brake = max((brake_of.get(i, 0.0) for i in [x.id for x in idle] + lifted), default=0.0)
+                overseas = overseas_frontiers(
+                    {land: [p for p in belief.frontier(land) if p not in blocked]
+                     for land in sorted(set(belief.continents.values()) - kept_by)},
+                    lambda p: _scout_worth(p, veiled, lift_moves, True, lift_brake), _flees)
+                best_there = max((v for _, v in overseas), default=0.0)
+                stranded_scouts = frozenset(x.id for x in idle if out[x.id].value < best_there)
     # the air arm: bombers for a war that has a campaign, fighters where enemy aircraft have been seen near our cities
     aircraft = [flier for u in belief.world.units if (flier := belief.stats(u)) is not None
                 and flier.role is Role.AIR and not flier.is_missile]
@@ -3157,6 +3206,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                                  open_sites=tuple(open_sites) if site_priced else (),
                                  explorer_agents=agent_explorers, hidden=hidden, scouts=scout_needs, errands=errands,
                                  agents_have=scouts_kept, agents_wanted=wanted_agents, agent_at_hand=kept_new,
+                                 overseas_scouting=overseas, stranded_scouts=stranded_scouts,
                                  settler_kept=SETTLER_WAIT * (premium - 1.0) if room else 0.0,
                                  weary_away={c: v * WEARY_TURNS for c, v in (weariness or {}).items()}),
                       sites, switches_held(previous, out, switch_offers), founding,

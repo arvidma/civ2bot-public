@@ -2077,6 +2077,46 @@ class AllocationTest(unittest.TestCase):
         barred = allocate(both, strategy, owned, frozenset({(100, goal)}), agent_explorers=True, peoples_unmet=3).assignments
         self.assertEqual(barred[101].task.target, goal)
 
+    def test_an_agent_with_no_frontier_at_home_is_lifted_to_one_overseas(self) -> None:
+        """H132, the ferry lift: x002a's agents had nothing left at home from t190 with 59 % of the map and four
+        peoples unknown. An agent standing by on a land wholly known is named for a lift to the best frontier of a
+        land beyond the sea (the allocator's own offer there), one a land, none where an agent of ours stands or
+        where nothing is hidden; the ship carries it to explore from there."""
+        from civ2bot.bots.strategist.operations import overseas_frontiers
+        strategy = GrandStrategy(Posture.BUILD_UP, 0)
+        sea = [*range(28, 34), 0, 1, 2, 3]
+        whole = land(water_x=sea)
+        veiled = replace(whole, tiles={p: t for p, t in whole.tiles.items() if p.x < 48})
+        port = City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)
+        guard = unit(1, "Warriors", 26, 20, UnitOrders.FORTIFIED)
+        agent = unit(100, "Diplomat", 26, 20, UnitOrders.FORTIFIED)
+
+        def needs_of(wmap: WorldMap, *more: Unit) -> Needs:
+            b = belief(world(units=[guard, agent, *more], cities=[port], wmap=wmap, turn=200))
+            return allocate(b, strategy, {}, agent_explorers=True, peoples_unmet=3).needs
+
+        lift = needs_of(veiled)
+        self.assertEqual(len(lift.overseas_scouting), 1)                 # one land beyond the sea, one target
+        target, worth = lift.overseas_scouting[0]
+        self.assertTrue(34 <= target.x < 48 and worth > 0.0, lift.overseas_scouting)
+        self.assertEqual(lift.stranded_scouts, frozenset({100}))
+        # nothing hidden: no lift; an agent of ours on that land already: none for it either
+        self.assertEqual(needs_of(whole).overseas_scouting, ())
+        there = needs_of(veiled, unit(101, "Diplomat", 40, 20))
+        self.assertEqual((there.overseas_scouting, there.stranded_scouts), ((), frozenset()))
+        # the ferry: the agent is carried to explore from its target
+        ship = unit(2, "Trireme", 26, 20)
+        b = belief(world(units=[guard, agent, ship], cities=[port], wmap=veiled, turn=200))
+        f = ferry.plan_to(b, strategy.weights, ship, [agent], list(lift.overseas_scouting), ferry.EXPLORE)
+        assert f is not None
+        legs = ferry.tasks(f, b)
+        self.assertEqual((legs[100].kind, legs[100].target), (TaskKind.EXPLORE, target))
+        # the pure choice: the best tile of each land it would not flee from, the most worth first
+        worths = {Position(1, 1): 5.0, Position(3, 1): 9.0, Position(5, 1): 0.0, Position(7, 1): 4.0}
+        self.assertEqual(overseas_frontiers({1: [Position(1, 1), Position(3, 1)], 2: [Position(5, 1)],
+                                             3: [Position(7, 1)]}, worths.__getitem__, Position(3, 1).__eq__),
+                         ((Position(1, 1), 5.0), (Position(7, 1), 4.0)))
+
 
 class CampaignTest(unittest.TestCase):
     def setUp(self):
