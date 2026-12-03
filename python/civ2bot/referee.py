@@ -858,6 +858,7 @@ class ScoreKeeper:
     due: int | None = None
     final_read: bool = False
     off: bool = False
+    landed: bool = False                                     # a spaceship has landed, as last read: the game is over
 
     def turn(self, turn: int) -> None:
         if turn % SCORE_EVERY == 0:
@@ -894,6 +895,7 @@ class ScoreKeeper:
                   + f"; seats' civilizations {seats}" + (" (a scenario: scored by its objectives)" if board.scenario else ""),
                   turn=board.turn, scores=[asdict(s) for s in board.scores], seats=seats, final=final,
                   scenario=board.scenario)
+        self.landed = any(s.landed for s in board.scores)
         if final:
             self.final_read = True
         else:
@@ -995,14 +997,18 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
             # b001 t306, the clients in theirs and the host on the Indians' move, two hours)
             waiting = [host_quit_wait(p.windows()) for p in players if p.turn.attention() is not Attention.GAME_OVER]
             if waiting and all(w is not None for w in waiting):
-                transfer_since = transfer_since or time.time()
+                if transfer_since is None:
+                    transfer_since = time.time()
+                    keeper.due = keeper.due if keeper.due is not None else turn   # a landing shows in the score
                 host_gone = players[0].turn.attention() is Attention.GAME_OVER
-                wait = HOST_GONE_WAIT if host_gone else HOST_TRANSFER_WAIT
+                # no hosting is to move after a spaceship's arrival, nor with the host's own game over
+                wait = HOST_GONE_WAIT if host_gone or keeper.landed else HOST_TRANSFER_WAIT
                 if time.time() - transfer_since > wait:
                     _log.important(RefereeTopic.GAME_OVER, f"every seat still in the game has waited {wait / 60:.0f} "
                                    f"minutes for the host to move to another machine"
-                                   f"{', and the host is out of the game' if host_gone else ''}; the match is over and "
-                                   "the referee leaves", waited=wait, host_gone=host_gone)
+                                   f"{', and the host is out of the game' if host_gone else ''}"
+                                   f"{', and a spaceship has landed' if keeper.landed else ''}; the match is over and "
+                                   "the referee leaves", waited=wait, host_gone=host_gone, landed=keeper.landed)
                     return 0
             else:
                 transfer_since = None

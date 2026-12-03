@@ -308,6 +308,18 @@ class ScoreKeeperTest(unittest.TestCase):
                          [(False, [1]), (True, [1])])
         self.assertIsInstance(logs, Memory)
 
+    def test_a_landed_ship_is_kept_for_the_games_end(self) -> None:
+        """b001 t306: the Germans' ship landed and the boxes of the host's quit stood two hours - a landing read
+        shortens the referee's wait on a hosting that will never move."""
+        from civ2bot.client import CivScore, ScoreBoard
+        flying = ScoreBoard(305, False, (CivScore(3, 716, 600, 0, 0, 0, 0, 0, 0, False),))
+        landed = ScoreBoard(306, False, (CivScore(3, 717, 600, 0, 0, 0, 0, 0, 0, True),))
+        p = self.seat(flying, landed)
+        keeper = referee.ScoreKeeper([p])
+        with mock.patch.object(referee, "seat_people", lambda q: (3, "Germans")):
+            self.assertTrue(keeper.read(p) and not keeper.landed)
+            self.assertTrue(keeper.read(p) and keeper.landed)
+
     def test_a_refusal_or_an_old_bot_server_ends_the_readings(self) -> None:
         from civ2bot.client import ScoreRefused
         for answer in (ScoreRefused("no"), None):
