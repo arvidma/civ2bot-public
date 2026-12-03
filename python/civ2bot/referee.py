@@ -354,7 +354,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             start_single(players[0], setup)
         _log.info(RefereeTopic.SETUP, "the single-player game is running")
-        return watch(players, args.save_every, args.stall, args.game_name, network) if args.watch else 0
+        return watch(players, args.save_every, args.stall, args.game_name, network, fresh=not args.save) \
+            if args.watch else 0
 
     host_player, guests = players[0], players[1:]
     # open to players joining during the game: a seat whose game dies comes back that way (Rejoiner)
@@ -435,14 +436,21 @@ def main(argv: list[str] | None = None) -> int:
         _log.warning(RefereeTopic.SETUP, f"the world has room for {placed} of the {setup.competition} civilizations asked "
                      f"for (the game places each on land of its own): restart the match for another world, or a larger "
                      "one", placed=placed, asked=setup.competition)
-    return watch(players, args.save_every, args.stall, args.game_name, network, humans=args.humans) \
-        if args.watch else 0
+    return watch(players, args.save_every, args.stall, args.game_name, network, humans=args.humans,
+                 fresh=not args.save) if args.watch else 0
 
 
 def save_due(turn: int, saved: int, save_every: int) -> bool:
     """Whether the referee saves on this turn: every turn divisible by `save_every` (10, 20, ... whatever turn the
     match started on), once."""
     return save_every > 0 and turn % save_every == 0 and turn != saved
+
+
+def start_save(turn: int, save_every: int, fresh: bool) -> int | None:
+    """The turn whose save is due as the referee begins to follow the match: a fresh world's first, with saves on
+    (the start position a same-world pair is played from: the user's Writing-or-Monarchy test, 2026-12-03); else
+    none until the turn moves (a loaded or followed match has its save)."""
+    return turn if fresh and save_every > 0 else None
 
 
 HOST_TRANSFER_WAIT = 1200.0   # seconds every seat still in the game may wait on the host's move before the match is over
@@ -880,7 +888,7 @@ class ScoreKeeper:
 
 
 def watch(players: list[Player], save_every: int, stall: float | None, game_name: str = "civ2bot",
-          network: bool | None = None, attached: bool = False, humans: int = 0) -> int:
+          network: bool | None = None, attached: bool = False, humans: int = 0, fresh: bool = False) -> int:
     """Follows the running match through one instance - the first, until its player's game is over, then the next
     still playing: the turn number, the saves, and a report of every seat when the turn stands still; seats that lost
     the host are joined again (Rejoiner). Ends when every seat's game is over, or the instance followed no longer
@@ -888,7 +896,9 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
     (StallClock) goes on; a match started or loaded starts it anew - a resume from a save of the same turn would
     otherwise be reported standing, and resumed again, at once. `humans`: the match has seats for people - the
     civilizations they hold are told as they change (a person gone, their people under the AI; a person back), and
-    the turn's clock starts anew for as long as the host shows a person's move."""
+    the turn's clock starts anew for as long as the host shows a person's move. `fresh` (a world made for this
+    match): with saves on, its start is saved at once (auto-t001) - the start position another match can be played
+    from (same-world pairs)."""
     seat = 0
     host = players[seat]
     rejoiner = Rejoiner(players, game_name)
@@ -919,7 +929,7 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
     logs.set_turn(turn)
     _log.info(RefereeTopic.SETUP, f"the match: {len(players)} seat(s), a {width}x{height} map of {tiles} tiles",
               seats=len(players), width=width, height=height, tiles=tiles)   # for stall_limit's fit
-    due: int | None = None                           # the turn whose save is still to be made
+    due: int | None = start_save(turn, save_every, fresh)   # the turn whose save is still to be made
     warned = False
     transfer_since: float | None = None              # since when every seat still in the game waits on a new host
     scored: set[int] = set()                         # seats whose closing score has been read

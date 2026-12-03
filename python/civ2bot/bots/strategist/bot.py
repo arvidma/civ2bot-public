@@ -597,6 +597,14 @@ def scout_research(knowledge: Knowledge, known: frozenset[Advance], needs: Needs
     return agent.requires, worth / (negotiation.ADVANCE_WORTH * max(1, steps))
 
 
+def monarchy_first(scout: float, governing: Mapping[Advance, float]) -> float:
+    """H134: the scout's research weight (scout_research) while despotism is held, at most the first government's
+    own (`governing`: research_boosts' weight of each advance that opens a better government) - the agent's advance
+    ties the government at best and comes after its prerequisites. The user's question (2026-12-03), Writing or
+    Monarchy first: x002a (King, H132 rev 6) weighed Writing 4.1 against Monarchy's 0.7, learned Writing at t40 and
+    Monarchy at t79."""
+    return min(scout, max(governing.values(), default=0.0))
+
 
 def gap_seen_share(ratio: float) -> float:
     """H65: how much of the military-tech gap counts by the strongest hostile attacker seen over our best guard
@@ -5371,15 +5379,21 @@ class StrategistBot(BotBase[Topic]):
                     self.allocation.needs.ships, self.allocation.needs.coastal_edges, self.finding(),
                     self.belief.hidden_land(self.belief.my_continents))) is not None:
             boosts[hull[0]] = max(boosts.get(hull[0], 0.0), hull[1])
+        governing: dict[Advance, float] = {}
+        for advance, gain in self.government_gains().items():
+            steps = wonders.advances_to(advance, self.knowledge, self.known or frozenset())
+            governing[advance] = GOVERNMENT_BOOST * min(1.0, gain / GOVERNMENT_GAIN_FULL) * BOOST_NEAR ** max(0, steps - 1)
         # H132: the advance that opens the scout Diplomat, by the first scout's own worth while none can be built
         if self.allocation is not None and self.strategy is not None \
                 and (scout := scout_research(self.knowledge, self.known or frozenset(), self.allocation.needs,
                                              self.strategy.weights)) is not None:
-            boosts[scout[0]] = max(boosts.get(scout[0], 0.0), scout[1])
-        for advance, gain in self.government_gains().items():
-            steps = wonders.advances_to(advance, self.knowledge, self.known or frozenset())
-            boosts[advance] = max(boosts.get(advance, 0.0),
-                                  GOVERNMENT_BOOST * min(1.0, gain / GOVERNMENT_GAIN_FULL) * BOOST_NEAR ** max(0, steps - 1))
+            weight = scout[1]
+            if self.experiments.plays(Experiment.H134) \
+                    and (self.government_now or Government.DESPOTISM) is Government.DESPOTISM:
+                weight = monarchy_first(weight, governing)
+            boosts[scout[0]] = max(boosts.get(scout[0], 0.0), weight)
+        for advance, weight in governing.items():
+            boosts[advance] = max(boosts.get(advance, 0.0), weight)
         return boosts
 
     def guard_gap(self) -> tuple[float, float, float]:

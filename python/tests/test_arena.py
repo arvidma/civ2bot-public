@@ -408,6 +408,12 @@ class SaveDueTest(unittest.TestCase):
         self.assertFalse(save_due(20, 20, 10))      # already saved on this turn
         self.assertFalse(save_due(20, 1, 0))        # no saves asked for
 
+    def test_a_fresh_world_saves_its_start_position(self):
+        from civ2bot.referee import start_save
+        self.assertEqual(start_save(1, 5, fresh=True), 1)          # auto-t001: what a same-world pair plays from
+        self.assertIsNone(start_save(1, 0, fresh=True))            # no saves asked for
+        self.assertIsNone(start_save(171, 5, fresh=False))         # a loaded or followed match has its save
+
     def test_the_referee_follows_a_seat_still_playing(self):
         """A destroyed player's instance goes back to the main menu: the turn stood at 65 there, and no save was made
         while the others played on to turn 100."""
