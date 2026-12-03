@@ -13890,6 +13890,57 @@ VIKINGS = People(3, "Vikings", "Viking", "Gunnhild")
 AMERICANS = People(4, "Americans", "American", "Abe Lincoln")
 
 
+class EmbassyKnownTest(unittest.TestCase):
+    """b003 s4: Spies walked into German cities up to 50 times a turn for an embassy the game did not offer - the
+    United Nations gave one with every people, which the Foreign Minister's list showed and the survey did not."""
+
+    def bot(self):  # type: ignore[no-untyped-def]
+        bot = WarCostTest().bot(set())
+        bot.assignments = {}
+        return bot
+
+    def relation(self, people: People, civ: int, embassy: bool):  # type: ignore[no-untyped-def]
+        from civ2bot.diplomacy import Relation
+        return Relation("King", people, Attitude.NEUTRAL, Treaty.PEACE, embassy, 10 if embassy else None, civ)
+
+    def test_the_foreign_ministers_embassy_is_one_we_hold(self) -> None:
+        from types import SimpleNamespace
+        from civ2bot.diplomacy import ForeignAffairs
+        bot = self.bot()
+        self.assertEqual(set(bot.embassies_wanted()), {3, 4})
+        affairs = ForeignAffairs(None, None, (self.relation(VIKINGS, 3, True), self.relation(AMERICANS, 4, False)))
+        bot.p.diplomacy = SimpleNamespace(foreign_minister=lambda: affairs)
+        with mock.patch.object(bot, "after_pending", side_effect=lambda read: read()):
+            bot.read_attitudes(100)
+        self.assertEqual(set(bot.embassies_wanted()), {4})
+        vikings = next(p for p in bot.belief.world.powers if p.civ == 3)
+        self.assertTrue(bot.has_embassy(vikings))
+
+    def test_an_embassy_the_game_does_not_offer_is_not_sought_again_for_a_while(self) -> None:
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from civ2bot.espionage import Mission, MissionResult, NotOfferedHere
+        from civ2bot.bots.strategist import bot as strategist
+        bot = self.bot()
+        trondheim = Position(26, 20)
+        refused = MissionResult(Mission.EMBASSY, "", True, False,
+                                why=NotOfferedHere(Mission.EMBASSY, ("Investigate City (Free)",)))
+        send = mock.Mock(return_value=refused)
+        bot.p.espionage = SimpleNamespace(send=send)
+        spy = unit(7, "Spy", 25, 20)
+        task = Task(TaskKind.LOOK, trondheim, trondheim)
+        self.assertFalse(bot._embassy_first(spy, task))               # refused: the agent looks about instead
+        self.assertFalse(bot._embassy_first(spy, task))               # ... and is not sent for it again
+        self.assertEqual(send.call_count, 1)
+        self.assertNotIn(3, bot.embassies_wanted())
+        self.assertIn(4, bot.embassies_wanted())
+        later = bot.belief.turn + strategist.EMBASSY_REFUSED_TURNS
+        bot.belief = replace(bot.belief, turn=later)
+        self.assertIn(3, bot.embassies_wanted())                       # the refusal is forgotten in time
+        bot.note_embassy_refused(4)
+        self.assertEqual(bot.embassy_refused, {4: later})             # ... and the old one dropped from memory
+
+
 class WarCostTest(unittest.TestCase):
     """What a war of our own choosing costs (war.py): the peoples it brings in, their might, what it puts at stake."""
 

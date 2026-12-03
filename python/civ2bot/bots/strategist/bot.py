@@ -48,7 +48,7 @@ from ...questions import (Answer, AudienceRequest, CaravanArrives, ChooseAdvance
 from ...turn import Attention
 from ...words import Section
 from ...diplomacy import Attitude, Audience, Parley, ParleyButton
-from ...espionage import CityIntelligence, Mission, Payment
+from ...espionage import CityIntelligence, Mission, NotOfferedHere, Payment
 from ...space import Spaceship
 from ...units import ActiveUnit, Delivery, UnitAction, changed_to, terrain_change
 from ...world import AnyGood, City, Direction, ForeignPower, Government, Improvement, KnownCity, Position, Terrain, Town, Treaty, Unit, UnitOrders, World
@@ -329,6 +329,8 @@ WONDER_RIVAL = 0.5                   # what a wonder taken is worth besides its 
                                      # loss of it
 ATTITUDE_EVERY = 3                   # turns between looks at the Foreign Minister's list: each power's attitude towards us
 ATTITUDE_KEPT = 20                   # turns an attitude seen is believed (an emissary's title, the minister's list)
+EMBASSY_REFUSED_TURNS = 10           # turns no agent is sent for an embassy the game did not offer at a people's city
+                                     # (b003 s4: Spies walked into German cities up to 50 times a turn for it)
 SUE_IN_TRUCE_EVERY = 8               # ... and in a cease-fire (sixteen turns): each audience may cost an advance demanded,
                                      # every SUE_EVERY once fewer turns than this are left of it: it expires into war
 TYPED_SHAPE = 2                      # what is kept names builds, advances, goods and peoples by the rulebook's objects
@@ -1053,6 +1055,9 @@ class StrategistBot(BotBase[Topic]):
         self.berserk_seas: frozenset[int] = frozenset()  # ... on the staging port's seas
         self.embassy_made: dict[int, int] = {}           # civ → turn an agent of ours made the embassy (two envoys,
                                                          # one turn: the second walked in for nothing, replay2b237)
+        self.embassies_shown: frozenset[int] = frozenset()  # the powers the Foreign Minister's list says we have an
+                                                         # embassy with (has_embassy)
+        self.embassy_refused: dict[int, int] = {}        # civ → the turn the game offered no embassy at its city
         self.delivered: dict[int, int] = {}              # caravan → turn the city's question took its delivery
         self.berserk_seen: tuple[object, ...] = ()         # what the last resort last weighed against our ship, said
         self.berserk_held_for: People | None = None      # the sooner ship the last resort was not turned to, said
@@ -2744,7 +2749,7 @@ class StrategistBot(BotBase[Topic]):
         self.alliances_read = turn
         read = 0
         for power in self.belief.world.powers:
-            if power.intelligence is None:
+            if not self.has_embassy(power):
                 continue
             report = self.read_past_questions(f"the {power.people} intelligence",
                                               lambda: self.p.diplomacy.intelligence(power.people))
@@ -3656,6 +3661,29 @@ class StrategistBot(BotBase[Topic]):
         for r in relations:
             if r.civ is not None and r.attitude is not None:
                 self._note_attitude(r.civ, r.people, r.attitude, turn)
+        self.embassies_shown = frozenset(r.civ for r in relations if r.civ is not None and r.embassy)
+
+    def has_embassy(self, power: ForeignPower) -> bool:
+        """Whether we hold an embassy with the power, as the game shows it: its intelligence in the survey (the
+        embassy's own flag), or the Foreign Minister's list naming one (`embassies_shown`). The list also counts the
+        embassies a wonder gives with every people - the United Nations, Marco Polo's Embassy before it expires -
+        which the survey does not (b003 s4: the Germans' row said "Embassy", the survey none, and the game offered
+        the Spies no embassy there)."""
+        return power.intelligence is not None or power.civ in self.embassies_shown
+
+    def embassy_refused_lately(self, civ: int) -> bool:
+        """Whether the game offered no embassy at the power's city within EMBASSY_REFUSED_TURNS: the agents are
+        not sent for it again meanwhile, whatever the reason the game had."""
+        turn = self.belief.turn if self.belief is not None else 0
+        refused = self.embassy_refused.get(civ)
+        return refused is not None and turn - refused < EMBASSY_REFUSED_TURNS
+
+    def note_embassy_refused(self, civ: int) -> None:
+        """The game offered no embassy at the power's city (`NotOfferedHere`): kept EMBASSY_REFUSED_TURNS, the
+        older refusals forgotten."""
+        turn = self.belief.turn if self.belief is not None else 0
+        self.embassy_refused = {c: t for c, t in self.embassy_refused.items() if turn - t < EMBASSY_REFUSED_TURNS}
+        self.embassy_refused[civ] = turn
 
     def read_wonders(self, turn: int) -> None:
         """Every WONDERS_EVERY turns, the Wonders of the World: which foreign city holds which wonder (what a player
@@ -4705,7 +4733,7 @@ class StrategistBot(BotBase[Topic]):
         racing = {p for p, (_, parts) in self.rival_parts.items() if sum(parts.values()) >= 1} | set(self.launches)
         out = {}
         for power in self.belief.world.powers:
-            if power.intelligence is not None or power.civ == self.belief.world.my_civ:
+            if self.has_embassy(power) or power.civ == self.belief.world.my_civ or self.embassy_refused_lately(power.civ):
                 continue
             out[power.civ] = EMBASSY_BERSERK_WORTH if power.people == self.berserk_people \
                 else EMBASSY_WORTH if power.people in racing else EMBASSY_ANY_WORTH
@@ -15238,7 +15266,7 @@ class StrategistBot(BotBase[Topic]):
         known = self.belief.world.known_city_at(task.target) if self.belief is not None else None
         power = next((w for w in self.belief.world.powers if known is not None and w.civ == known.owner), None) \
             if self.belief is not None else None
-        if power is None or power.intelligence is not None:
+        if power is None or self.has_embassy(power) or self.embassy_refused_lately(power.civ):
             return False
         if self.embassy_made.get(power.civ) == (self.belief.turn if self.belief is not None else -1):
             return False                                   # made this turn by another agent (the world is the turn's)
@@ -15246,6 +15274,8 @@ class StrategistBot(BotBase[Topic]):
             result = self.p.espionage.send(unit, task.target, Mission.EMBASSY)
             if not result.done:
                 self.log.warning(Topic.DIPLOMACY, f"#{unit.id} {unit.kind}: no embassy with the {power.people} ({result.why})")
+                if isinstance(result.why, NotOfferedHere):
+                    self.note_embassy_refused(power.civ)
                 self.assignments.pop(unit.id, None)         # the agent went in: the errand is spent
                 return False
             self.log.info(Topic.DIPLOMACY, f"#{unit.id} {unit.kind}: an embassy with the {power.people} - {result.outcome}")

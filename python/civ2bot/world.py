@@ -467,7 +467,8 @@ class ForeignPower:
     civ: int
     people: People                                # the people it plays: plural, adjective, leader, its number
     treaties: frozenset[Treaty]
-    intelligence: Intelligence | None             # None without an embassy
+    intelligence: Intelligence | None             # None without an embassy made (one a wonder gives every people,
+                                                  # the United Nations', shows in the Foreign Minister's list alone)
 
 
 @dataclass(frozen=True)

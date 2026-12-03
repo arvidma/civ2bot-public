@@ -95,7 +95,10 @@ The fields' offsets are in `python/civ2bot/layout.py`; the same constants are in
   (not `ArrayW`). The tile's index is `y * (width / 2) + x / 2`.
 - "My civilization" holds the host's value for a short while after connecting on a network game client.
 - The civilization's treaty flags: contact `0x01`, cease-fire `0x02`, peace `0x04`, alliance `0x08`, vendetta `0x10`,
-  embassy `0x80`, war `0x2000`.
+  embassy `0x80`, war `0x2000`. The embassy flag is only the embassies made: a wonder that gives one with every
+  people (the United Nations; Marco Polo's Embassy until its owner learns Communism) sets no flag, while the Foreign
+  Minister's list says "Embassy" for each people and a Spy is offered no "Establish Embassy" at their cities (seen
+  on a save at t520 with the United Nations held: the Germans' row "Embassy", our flag towards them clear).
 - Orders (the unit's +0x0F): −1 none, 1 fortifying, 2 fortified, 3 sleeping, 4 fortress, 5 road, 6 irrigation, 7 mine,
   8 transform, 9 pollution cleanup, 10 airbase, 11 and 27 Go To.
 - A tile's improvements byte: 0x04 irrigation, 0x08 mine (both: farmland), 0x10 road, 0x20 railroad (with 0x10),
