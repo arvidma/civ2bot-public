@@ -1,3 +1,4 @@
+import io
 import json
 import socket
 import tempfile
@@ -283,3 +284,40 @@ class AwaitOurMoveTest(unittest.TestCase):
             with mock.patch("civ2bot.botkit.time.sleep"), \
                     mock.patch("civ2bot.botkit.time.monotonic", side_effect=lambda: next(clock)):
                 self.assertEqual(bot.await_our_move(), "timeout")
+
+
+class FreezeTest(unittest.TestCase):
+    """A paused container (tools/bulk.py pause) is no stall and no silence: at the thaw of pass 18 every seat dumped
+    its stacks and one bot died in the dump (b001-bot2, 139)."""
+
+    def test_a_look_a_minute_late_is_a_freeze(self) -> None:
+        self.assertFalse(heartbeat.thawed(2.0 + 30.0, 2.0))          # a loaded machine: late by seconds
+        self.assertTrue(heartbeat.thawed(14 * 3600.0, 2.0))
+
+    def test_the_thaw_restarts_the_stall_clocks(self) -> None:
+        hb = Heartbeat()
+        hb.observe(turn=40, ours=True, changes=7)
+        hb.on_call("READ")
+        hb.progress_at = hb.call_since = time.time() - 3600
+        self.assertIsNotNone(hb.stuck())
+        hb.thaw()
+        self.assertIsNone(hb.stuck())
+
+    def test_the_silence_watch_dumps_after_silence_but_not_after_a_freeze(self) -> None:
+        from civ2bot import run
+        now = [0.0]
+        pulse = run.Pulse(io.StringIO(), clock=lambda: now[0])
+        pulse.watching = True
+
+        def look_after(seconds: float) -> bool:
+            now[0] += seconds
+            return pulse.look()
+
+        looks = int(run.SILENT_DUMP // run.SILENT_LOOK)
+        self.assertEqual([look_after(run.SILENT_LOOK) for _ in range(looks)], [False] * (looks - 1) + [True])
+        self.assertFalse(look_after(run.SILENT_DUMP + 3600))             # frozen past the limit: the silence anew
+        self.assertFalse(look_after(run.SILENT_LOOK))
+        pulse.alive()
+        self.assertFalse(any(look_after(run.SILENT_LOOK) for _ in range(looks - 1)))
+        pulse.watching = False
+        self.assertFalse(look_after(run.SILENT_DUMP))                    # not watching: no silence counted

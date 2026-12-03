@@ -20,8 +20,8 @@ tools/arena.py shell 1                                 # a shell in the bot's co
   and each turn's summary by itself, and all of it is read with `tools/logs.py` - follow it, read one turn, see what
   each turn's time went to ([The log](logging.md)). So are the client's slow replies and reconnections, and a bot's
   stacks: when it has written nothing at `INFO` or above for ten minutes while the game runs (and again every ten
-  minutes while it stays silent), when its watchdog first finds it stuck, before the supervisor starts it
-  again, or at once with `podman kill --signal USR1 civ2-botN`. A hung bot is thus found in
+  minutes while it stays silent; the time its container stood paused is not counted), when its watchdog first
+  finds it stuck, before the supervisor starts it again, or at once with `podman kill --signal USR1 civ2-botN`. A hung bot is thus found in
   its own log, and it keeps playing.
 - **Memory**: a restarted bot is a new process. Whatever it must carry over - plans spanning many turns, what it has
   seen and no longer sees - it keeps with `civ2bot.botkit.BotMemory`, which writes one object to

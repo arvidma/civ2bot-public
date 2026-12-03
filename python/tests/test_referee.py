@@ -367,3 +367,48 @@ class RefereeLogTest(unittest.TestCase):
             self.assertEqual((log.saved, log.stall and log.stall[0], log.rejoin), (1, 11, {3: "no bot"}))
             log.read(host_turn=12)                 # nothing new: the save is not counted twice; the turn moved on
             self.assertEqual((log.saved, log.stall), (1, None))
+
+
+class StartSaveTest(unittest.TestCase):
+    """A new one-seat world's start: the game's first notice (INIT) answered by the referee and the start saved
+    before the bot takes over (w005-w010 missed it with the notice left for the bot); any other dialog is the bot's."""
+
+    def host(self, section: str | None) -> Any:
+        """A host showing `section` until it is answered, then nothing."""
+        dialog = SimpleNamespace(section=section, buttons=["OK"]) if section else None
+        host = mock.Mock()
+        host.dialog.side_effect = lambda: None if host.answer.called else dialog
+        return host
+
+    def test_the_first_notice_answered_then_saved(self) -> None:
+        host = self.host(referee.Section.INIT)
+        self.assertIsNone(referee._start_save(host, 0))
+        host.answer.assert_called_once_with(button="OK")
+        host.save_game.assert_called_once_with("auto-t000.sav")
+
+    def test_another_dialog_is_left_alone(self) -> None:
+        host = self.host("FOUNDED")
+        host.save_game.side_effect = referee.Civ2Error("the game is waiting for a decision")
+        self.assertIsNotNone(referee._start_save(host, 0))
+        host.answer.assert_not_called()
+
+    def test_the_bot_answering_first_is_no_save(self) -> None:
+        host = self.host(referee.Section.INIT)
+        host.answer.side_effect = referee.Civ2Error("no dialog to answer")
+        self.assertIsNotNone(referee._start_save(host, 0))
+        host.save_game.assert_not_called()
+
+    def test_the_historians_first_report_answered_too(self) -> None:
+        host = self.host(referee.Section.INIT)
+        host.dialog.side_effect = [SimpleNamespace(section=s, buttons=["OK"]) if s else None
+                                   for s in (referee.Section.INIT, referee.Section.INIT, referee.Section.HISTORY, None)]
+        self.assertIsNone(referee._start_save(host, 0))
+        self.assertEqual(host.answer.call_count, 2)
+        host.save_game.assert_called_once_with("auto-t000.sav")
+
+    def test_the_save_tried_again_while_the_first_turn_is_set_up(self) -> None:
+        host = self.host(referee.Section.INIT)
+        host.save_game.side_effect = [referee.Civ2Error("no such menu item"), None]
+        with mock.patch.object(referee.time, "sleep"):
+            self.assertIsNone(referee._start_save(host, 0))
+        self.assertEqual(host.save_game.call_count, 2)

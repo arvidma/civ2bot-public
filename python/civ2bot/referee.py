@@ -42,8 +42,9 @@ from .plans import PlanRejected
 from .raw import Game
 from .player import Player
 from .run import connect
+from .heartbeat import thawed
 from .turn import Attention, host_quit_wait
-from .words import Line
+from .words import Line, Section
 
 
 _E = TypeVar("_E", bound=Enum)
@@ -452,6 +453,12 @@ START_TURNS = 3               # the turns after the start in which its save may 
                               # both) and the first advance comes after t5
 
 
+START_NOTICES = (Section.INIT, Section.HISTORY)   # the notices of a new game's start the referee answers before
+                                                  # its start save: In the Beginning, the historian's first report
+START_SAVE_WAIT = 10.0        # seconds the start save is tried again after the referee answered the first notice: the
+                              # bot takes the world over START_CALM (30 s) after the notice has gone
+
+
 def start_save(turn: int, save_every: int, fresh: bool) -> int | None:
     """The turn whose save is due as the referee begins to follow the match: a fresh world's first, with saves on
     (the start position a same-world pair is played from: the user's Writing-or-Monarchy test, 2026-12-03); else
@@ -459,6 +466,7 @@ def start_save(turn: int, save_every: int, fresh: bool) -> int | None:
     return turn if fresh and save_every > 0 else None
 
 
+WATCH_EVERY = 5.0             # seconds between the referee's looks at the match
 HOST_TRANSFER_WAIT = 1200.0   # seconds every seat still in the game may wait on the host's move before the match is over
 HOST_GONE_WAIT = 120.0        # ... when the host's own game is over: nobody is left to move the hosting (b041)
 
@@ -947,13 +955,21 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
     # one seat: the start saved before its bot's first moves keep the screen busy (w004 of the same-world pairs: not
     # once free in four turns); a network game's host shows the notices of the start first - it waits as any save
     if due is not None and not network:
-        if (problem := _save(host, f"auto-t{due:03d}", multiplayer=network)) is None:
+        if (problem := _start_save(host, due)) is None:
             saved, due = due, None
         else:
             _log.info(RefereeTopic.SAVE, f"auto-t{due:03d} not saved at the start ({problem}); trying again", turn=due)
         BOARD.saved = saved
+    looked = time.monotonic()
     while True:
-        time.sleep(5)
+        time.sleep(WATCH_EVERY)
+        at = time.monotonic()
+        slept, looked = at - looked, at
+        if thawed(slept, WATCH_EVERY):
+            # the containers stood paused (tools/bulk.py pause): the frozen time is no turn standing
+            moved += slept - WATCH_EVERY
+            transfer_since = transfer_since and transfer_since + slept - WATCH_EVERY
+            _keep_stall_clock(StallClock(turn, moved, BOARD.stall[1] if BOARD.stall else None, resumes))
         try:
             nxt = following(players, seat)
             if nxt is None:
@@ -1068,6 +1084,35 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
                 _keep_stall_clock(StallClock(turn, moved, BOARD.stall[1], resumes))
                 _log.warning(RefereeTopic.STALL, f"the turn has stood at {turn} for {limit:.0f} s: (the host does not "
                              "answer)", turn=turn, seconds=round(limit), seats=[])
+
+
+def _start_save(host: Player, turn: int) -> str | None:
+    """A new one-seat world's start saved before its bot takes it over; None when it was, else why not. The game's
+    first notice ("In the Beginning", INIT) bars the menu, and its bot answers it only after INIT_CALM and then
+    keeps the screen busy into t4 (w005-w010: the start missed in six of ten worlds), so the referee answers the
+    start's notices here (START_NOTICES, each its one button) - as it does in a world it retires
+    (`Lobby.start_over`) - and saves; the bot takes the world over START_CALM after the first notice has gone
+    (`run.wait_for_game`), and the save is tried meanwhile for START_SAVE_WAIT: the game sets its first turn up
+    behind the notice (ss05: "no such menu item" at once, saved 6 s later) and may show the historian's report
+    (ss06). Any other dialog is left for the bot."""
+    d = host.dialog()
+    if d is None or d.section != Section.INIT:
+        return _save(host, f"auto-t{turn:03d}", multiplayer=False)
+    end = time.time() + START_SAVE_WAIT
+    problem: str | None = None
+    while time.time() < end:
+        d = host.dialog()
+        if d is not None and d.section in START_NOTICES:
+            try:
+                host.answer(button=d.buttons[0] if d.buttons else "OK")
+                host.wait_dialog_gone(d.section)
+            except Civ2Error as e:                       # the bot answered it first: the screen is its own again
+                return str(e)
+            continue
+        if (problem := _save(host, f"auto-t{turn:03d}", multiplayer=False)) is None:
+            return None
+        time.sleep(0.5)
+    return problem
 
 
 def _save(host: Player, name: str, multiplayer: bool) -> str | None:

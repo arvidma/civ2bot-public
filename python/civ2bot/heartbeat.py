@@ -31,6 +31,7 @@ PROGRESS_STUCK = float(os.environ.get("CIV2BOT_PROGRESS_STUCK", "180"))
 NEXT_STEP = 30.0            # seconds after an interruption before the next, if nothing has moved on meanwhile
 WRITE_EVERY = 1.0           # seconds between writes of heartbeat.json
 LOOK_EVERY = 2.0            # seconds between the watchdog's looks
+FROZEN_AFTER = 60.0         # seconds a watch's look may come late before its process counts as having stood frozen
 # told the reason as a stall is first seen, before the interruption: the runner writes the threads' stacks there
 # (run.py) - b853 s2 t346-348 stood 3-6 min a turn in its own reckoning three turns running, and the supervisor's
 # restart (300 s) came before the silent dump (600 s): nothing said where it stood
@@ -38,6 +39,13 @@ ON_STUCK: "Callable[[str], None] | None" = None
 #: the census's ask of the supervisor (census.ON_UNKNOWN, set by the runner): a window it cannot name, read twice -
 #: {"stage": "screenshot" | "last resort", "at": when, "census": its verdict in words}; written into heartbeat.json
 CENSUS_ASK: "dict[str, object] | None" = None
+
+
+def thawed(slept: float, tick: float) -> bool:
+    """Whether a watch's wait of `tick` seconds that took `slept` (time.monotonic) stood frozen meanwhile - its
+    container paused (`tools/bulk.py pause`), the clock going on: the time is nobody's silence or stall, and the
+    clocks timing them start anew. A machine under load makes a look late by seconds, not by a minute."""
+    return slept > tick + FROZEN_AFTER
 
 
 def census_asks(stage: str, words: str) -> None:
@@ -104,6 +112,13 @@ class Heartbeat:
         self.progress_at = time.time()
         self.progressed += 1
 
+    def thaw(self) -> None:
+        """The process stood frozen (`thawed`): the call in flight and our move are timed from now."""
+        now = time.time()
+        self.progress_at = now
+        if self.call is not None:
+            self.call_since = now
+
     def write(self, force: bool = False) -> None:
         now = time.time()
         if self.path is None or (not force and now - self._written < WRITE_EVERY):
@@ -155,7 +170,13 @@ class Watchdog:
         self._stop.set()
 
     def _run(self) -> None:
+        looked = time.monotonic()
         while not self._stop.wait(LOOK_EVERY):
+            at = time.monotonic()
+            slept, looked = at - looked, at
+            if thawed(slept, LOOK_EVERY):
+                self.hb.thaw()                # a pause, not a stall (b001 at the thaw of pass 18)
+                continue
             if self._stalled is not None and self._stalled != self.hb.progress_at:
                 self._stalled = None          # the bot moved on: a later stall is a new one
             reason = self.hb.stuck()
