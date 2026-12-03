@@ -446,6 +446,9 @@ def save_due(turn: int, saved: int, save_every: int) -> bool:
     return save_every > 0 and turn % save_every == 0 and turn != saved
 
 
+START_TURNS = 1               # the turns after the start in which its save may still be made (w002, w003: at t1)
+
+
 def start_save(turn: int, save_every: int, fresh: bool) -> int | None:
     """The turn whose save is due as the referee begins to follow the match: a fresh world's first, with saves on
     (the start position a same-world pair is played from: the user's Writing-or-Monarchy test, 2026-12-03); else
@@ -940,8 +943,11 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
     held: tuple[int, ...] | None = None              # the civilizations people hold, as last told
     # one seat: the start saved before its bot's first moves keep the screen busy (w004 of the same-world pairs: not
     # once free in four turns); a network game's host shows the notices of the start first - it waits as any save
-    if due is not None and not network and _save(host, f"auto-t{due:03d}", multiplayer=network) is None:
-        saved, due = due, None
+    if due is not None and not network:
+        if (problem := _save(host, f"auto-t{due:03d}", multiplayer=network)) is None:
+            saved, due = due, None
+        else:
+            _log.info(RefereeTopic.SAVE, f"auto-t{due:03d} not saved at the start ({problem}); trying again", turn=due)
         BOARD.saved = saved
     while True:
         time.sleep(5)
@@ -1007,9 +1013,10 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
                 turn, moved, reported, resumes, BOARD.stall = now, time.time(), False, 0, None
                 _keep_stall_clock(StallClock(turn, moved))
                 keeper.turn(now)
-                if due is not None and due < now and due == start_turn:
-                    # a start save not made before the turn moved is given up: a later state is no start position
-                    _log.info(RefereeTopic.SAVE, f"auto-t{due:03d} given up: the turn moved on first", turn=due)
+                if due is not None and start_turn is not None and due == start_turn and now > start_turn + START_TURNS:
+                    # a start save not made in time is given up: a later state is no start position (the research
+                    # is first chosen at t2; the start's report keeps the menus closed at t0)
+                    _log.info(RefereeTopic.SAVE, f"auto-t{due:03d} given up: not made by t{start_turn + START_TURNS}", turn=due)
                     due = None
                 if save_due(now, saved, save_every):
                     due = now
