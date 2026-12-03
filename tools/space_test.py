@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A ship of our own to Alpha Centauri in a single-player game, and what the game shows when it lands (~6 min).
 
-  tools/space_test.py [--keep] [--coverage] [--slot N]      --coverage: record what it exercised (tools/coverage.py)
+  tools/space_test.py [--keep] [--coverage] [--slot N] [--screen WxH]   --coverage: record what it exercised
+                                  (tools/coverage.py); --screen: another screen size than the image's 1280x960
 
 From tools/fixtures/landing.sav (tools/fixture.py landing: a late game's Romans with factories and a ship begun,
 30000 gold, no rival ship on its way) in an instance of its own: each turn the parts of the fastest design the treasury affords are bought in the cities that offer
@@ -24,6 +25,7 @@ if "--coverage" in sys.argv:                     # before the library is importe
 
 from civ2bot import Civ2Error, Player                # noqa: E402
 from civ2bot.bots.strategist import space as plan    # noqa: E402
+from civ2bot.dev.host import screen_size          # noqa: E402
 from civ2bot.match import Match                      # noqa: E402
 from civ2bot.plans import ModalWindowOpen, PlanRejected   # noqa: E402
 from civ2bot.questions import ChooseSpaceshipPart, KeepPlaying   # noqa: E402
@@ -132,8 +134,10 @@ def main() -> int:
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--coverage", action="store_true")
     ap.add_argument("--slot", type=int, default=5)
+    ap.add_argument("--screen", type=screen_size, metavar="WxH",
+                    help="the game's screen size, e.g. 1024x768 (default: the image's, 1280x960)")
     args = ap.parse_args()
-    m = Match(players=1, slot=args.slot)
+    m = Match(players=1, slot=args.slot, screen=args.screen)
     m.start(save="landing.sav", fresh=True)
     p = m.players()[0]
     seen: list[str] = []

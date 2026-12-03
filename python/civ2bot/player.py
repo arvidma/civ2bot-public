@@ -217,11 +217,14 @@ _STABLE_KINDS = frozenset({"map", "status", "world", "city"})
 #: the roles the bot server names by the game's object a window draws through (WINDOWS ROLES) that are kinds here
 _ROLE_KINDS = frozenset({"map", "status", "world", "city"})
 _DIALOG_ROLES = frozenset({"dialog", "dialog-below"})
-#: the main window at 1280x960 (the frame 4 px beyond the screen's edges): the sizes below were measured on it, and
-#: scale with the main window on another screen (`_Frame.scaled`) - the same numbers at 1280x960
+#: the main window at 1280x960 (the frame 4 px beyond the screen's edges): STATUS_X and FULL_SCREEN were measured on
+#: it, and scale with the main window on another screen (`_Frame.scaled`) - the same numbers at 1280x960
 REFERENCE_MAIN = (1288, 968)
-MAP_AREA = 600000                         # a window this large with no more than the two zoom buttons is the map
-STATUS_X = 900                            # the status panel stands right of this (an older bot server, no roles)
+# a window this large with no more than the two zoom buttons is the map. Not scaled with the screen: the shape test
+# also meets the windows of no role, and on a small screen the game's own pictures (the spaceship's 640x479 and the
+# backdrop behind it) are that large for the screen - as maps they hid the spaceship report (space_test at 640x480)
+MAP_AREA = 600000
+STATUS_X = 900                            # the status panel stands right of this (a window the bot server names no role)
 ZOOM_BUTTON = 24                          # the map's zoom buttons are at most this wide and high
 #: an advisor's note the game shows beside a dialog (ADVICE.TXT's titles): it goes with the dialog
 _ADVICE_TITLES = frozenset({Line.MILITARY_ADVISOR, Line.DOMESTIC_ADVISOR, Line.SCIENCE_ADVISOR})
@@ -287,7 +290,7 @@ def _map_shaped(w: "WindowInfo", kids: "list[WindowInfo]", frame: "_Frame") -> b
     is the map instead - as large as the map, its only controls small icon buttons (the zoom buttons) and those the
     record's. A dialog's own buttons are wide labelled ones."""
     held = [k for k in kids if k["hwnd"] in frame.dlg_buttons]
-    return w["rect"][2] * w["rect"][3] > frame.scaled(MAP_AREA) and len(kids) <= 2 and bool(held) \
+    return w["rect"][2] * w["rect"][3] > MAP_AREA and len(kids) <= 2 and bool(held) \
         and all(k["rect"][2] <= ZOOM_BUTTON and k["rect"][3] <= ZOOM_BUTTON for k in held)
 
 
@@ -687,7 +690,7 @@ class Player:
                 kind, evidence = "status", Evidence.STATUS_TEXT
             elif all_text == {Line.WORLD}:
                 kind, evidence = "world", Evidence.WORLD_TEXT
-            elif w["rect"][2] * w["rect"][3] > frame.scaled(MAP_AREA) and len(controls) <= 2:
+            elif w["rect"][2] * w["rect"][3] > MAP_AREA and len(controls) <= 2:
                 # the map has its two zoom buttons; a just-opened city window, as large, has many not yet labelled
                 kind, evidence = "map", Evidence.MAP_SHAPE
             else:

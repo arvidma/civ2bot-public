@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from civ2bot.client import DialogInfo, WindowInfo
-from civ2bot.player import FULL_SCREEN, MAP_AREA, STATUS_X, _Frame, _picture_sized
+from civ2bot.player import FULL_SCREEN, STATUS_X, _Frame, _picture_sized
 
 
 def frame(width: int, height: int) -> _Frame:
@@ -29,21 +29,17 @@ class Shown:
 class ScaledTest(unittest.TestCase):
     def test_the_measures_are_the_same_at_1280x960(self) -> None:
         f = frame(1280, 960)
-        self.assertEqual(f.scaled(MAP_AREA), MAP_AREA)
         self.assertEqual(f.scaled(FULL_SCREEN), FULL_SCREEN)
         self.assertEqual(f.scaled(STATUS_X, area=False), STATUS_X)
 
     def test_no_main_window_keeps_the_measure(self) -> None:
         empty = _Frame([], {"items": [], "buttons": []}, set(), set(), {})
-        self.assertEqual(empty.scaled(MAP_AREA), MAP_AREA)
+        self.assertEqual(empty.scaled(FULL_SCREEN), FULL_SCREEN)
 
     def test_the_layout_measured_at_other_sizes_falls_on_the_right_side(self) -> None:
-        # (screen, the map's size, the status panel's x) as the game laid them out (tools/api_test.py --screen)
-        for (w, h), (map_w, map_h), status_x in (((640, 480), (458, 435), 458), ((800, 600), (618, 555), 618),
-                                                ((1024, 768), (762, 723), 762), ((1280, 960), (1018, 915), 1018)):
-            f = frame(w, h)
-            self.assertGreater(map_w * map_h, f.scaled(MAP_AREA), (w, h))
-            self.assertGreater(status_x, f.scaled(STATUS_X, area=False), (w, h))
+        # (screen, the status panel's x) as the game laid them out (tools/api_test.py --screen)
+        for (w, h), status_x in (((640, 480), 458), ((800, 600), 618), ((1024, 768), 762), ((1280, 960), 1018)):
+            self.assertGreater(status_x, frame(w, h).scaled(STATUS_X, area=False), (w, h))
 
 
 class PictureTest(unittest.TestCase):

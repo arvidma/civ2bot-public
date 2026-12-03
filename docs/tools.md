@@ -210,7 +210,7 @@ fighters scrambling to a city's defence (`FightersScrambled`).
 ## `tools/space_test.py`
 
 ```sh
-tools/space_test.py [--keep] [--coverage] [--slot N]
+tools/space_test.py [--keep] [--coverage] [--slot N] [--screen WxH]
 ```
 
 Starts one instance (`civ2-t5-0`) from `tools/fixtures/landing.sav` (`tools/fixture.py landing`: the Romans of a long
@@ -218,7 +218,8 @@ run at turn 105, with factories and a ship begun, 30000 gold, and no rival ship 
 own: each turn the parts of the fastest design the treasury affords are bought (the Strategist's `space.py` plans the
 design and hands the parts out), the ship is launched once complete, and the turns are played on until it lands.
 What the game shows from the launch to the end is logged: the voyage (`CENTAURI`), "Game Over! ... keep playing?"
-(`KeepPlaying`), and the closing screens.
+(`KeepPlaying`), and the closing screens. `--screen WxH` plays it at another screen size than the image's
+1280x960: the spaceship picture keeps its 640x479 on every screen, and the backdrop behind it fills the screen.
 
 ## `tools/lan_test.py`
 
