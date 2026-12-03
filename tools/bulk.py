@@ -952,12 +952,9 @@ TARGETED = {
     "caravan": {"hypothesis": "H128", "switch": "CIV2BOT_CARAVAN_RESEARCH", "prefix": "c", "seats": 2, "civs": 7,
                 "levels": ["Prince", "King"], "turns": 305,
                 "world": _TARGET_WORLD},
-    # H130 (a settler priced by the site it would be sent to), H131 (celebration growth in the choice of a government)
-    # and H132 (agents explore the land): the arm's missing side on the levels the goal names, on the same kind of
+    # H130 (a settler priced by the site it would be sent to) and H132 (agents explore the land): the arm's missing side on the levels the goal names, on the same kind of
     # world - one seat a match, so that a pair fits beside the campaign's matches within the seats kept for the queue
     "settler": {"hypothesis": "H130", "switch": "CIV2BOT_SETTLER_SITE", "prefix": "s", "seats": 1, "civs": 7,
-                "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
-    "rapture": {"hypothesis": "H131", "switch": "CIV2BOT_RAPTURE_GOVERNMENT", "prefix": "r", "seats": 1, "civs": 7,
                 "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
     # H133 (a food priced at the citizen it grows): the same kind of world, one seat a match
     "growth": {"hypothesis": "H133", "switch": "CIV2BOT_FOOD_CITIZEN", "prefix": "g", "seats": 1, "civs": 7,

@@ -121,13 +121,6 @@ def burst_worth(growers: Iterable[City], aqueduct_size: int, sewer_size: int, re
     return burst_gain(growers, aqueduct_size, sewer_size, w, moods, rate, works) - burst_cost(realm_trade, w, rate)
 
 
-def bursts_a_turn(gain: float, realm_trade: float, w: Weights) -> float:
-    """What a realm that celebrates in bursts gains a turn by them, in shield equivalents: a burst's worth where it
-    is worth beginning (`burst_gain` against `burst_cost` on this trade), one burst in the turns of a burst and the
-    pause after it."""
-    return max(0.0, gain - burst_cost(realm_trade, w)) / (RAPTURE_TURNS + RAPTURE_PAUSE)
-
-
 def next_rapture(r: Rapture, turn: int, government: Government | None, posture: Posture, growing: int,
                  celebrated: int, at_war: bool, gold: int, reserve: int,
                  worth: float | None = None) -> tuple[Rapture, str | None]:

@@ -22,10 +22,9 @@ class Experiment(Enum):
     H128 = "CIV2BOT_CARAVAN_RESEARCH"    # a caravan's payment counted as research too (trade.worth's beakers)
     H129 = "CIV2BOT_RAPTURE_WORKS"       # a celebration's growers read by the works each city has (rapture.gate)
     H130 = "CIV2BOT_SETTLER_SITE"        # a settler priced by the site it would be sent to (broker, Needs.open_sites)
-    H131 = "CIV2BOT_RAPTURE_GOVERNMENT"  # celebration growth in the choice of a government (government.celebrations)
     H132 = "CIV2BOT_AGENT_EXPLORERS"     # agents explore the land, the need met by one that explores for good (allocate)
     H133 = "CIV2BOT_FOOD_CITIZEN"        # a food priced at the citizen it grows, as a worker's citizen is (growth_worth)
-    H134 = "CIV2BOT_MONARCHY_FIRST"      # the scout's Writing boost at most the first government's under despotism
+    H134 = "CIV2BOT_MONARCHY_FIRST"      # no Writing boost for the scout until the first government is held
 
 
 # experiments whose arm is not drawn: what each plays where its variable says nothing ("on" / "off" set it). H134 is

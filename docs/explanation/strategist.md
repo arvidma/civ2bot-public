@@ -652,10 +652,7 @@ the cities that stand to grow would gain, counted where the rate reaches the cit
 `reaches`: half its citizens happy at the rate - and `CELEBRATE_ODDS` of the cities whose mood is not known, each
 worth `value.citizen_worth`, against the luxury rate's share of the realm's trade for the burst), reading the game's own `Celebration` notices to see whether
 the rate reached the cities; the luxuries come down in steps afterwards, and after riots each step is held
-`RIOT_HOLD` turns. The choice of a government counts the same bursts (`government.celebrations`, experiment
-H131): a republic or a democracy is credited with what a burst is worth on the trade it would make
-(`rapture.bursts_a_turn`: the citizens grown against the luxuries, one burst in the turns of a burst and its pause),
-nothing where a burst is not worth beginning or a war bars it.
+`RIOT_HOLD` turns.
 
 **Trade routes** (`trade.py`). A route pays twice: gold when the caravan arrives and trade to both cities every
 turn after, both weighed in the common currency by the formula players worked out for Civ2 (distance, the two
