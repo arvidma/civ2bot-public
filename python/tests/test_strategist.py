@@ -6689,6 +6689,27 @@ class MoodTest(unittest.TestCase):
         cities = [self.city((1, 1), 0, trade=20, fragile=1)] + [self.city((k, 9), 2, trade=10) for k in range(2, 40)]
         self.assertEqual(plan_peace(cities, 400, Weights(), rate_before=0).rate, 0)               # left to riot
         self.assertGreater(plan_peace(cities, 400, Weights(), rate_before=0, unmet_penalty=140.0).rate, 0)
+        # H137 (`by_city`): the city the rate does calm is carried all the same
+        self.assertGreater(plan_peace(cities, 400, Weights(), rate_before=0, unmet_penalty=140.0, by_city=True).rate, 0)
+
+    def test_a_city_short_at_every_rate_does_not_carry_the_rate_up_by_the_step(self) -> None:
+        # H137, g001b t215-216 (a democracy, Prince): Pisae, a starving city of four, short at 20 % and still at 60 % -
+        # per step the plan paid 20 -> 40 -> 60 % of the realm's trade to take steps off a city it left rioting, then
+        # held 60 % for 85 turns; once a city, the rate stays where the other cities want it
+        from civ2bot.bots.strategist.mood import plan_peace, work_relief
+        pisae = self.city((1, 1), -4, trade=14, workers=3, rate_now=20, feedable=0)
+        others = [self.city((k, 9), 1, trade=10, rate_now=20) for k in range(2, 30)]
+        cities = [pisae] + others
+        self.assertGreater(pisae.short_at(60), 0)                         # short at the top rate too
+        self.assertLess(pisae.short_at(60), pisae.short_at(20))           # ... by fewer steps
+        by_step = plan_peace(cities, 300, Weights(), rate_before=20, unmet_penalty=150.0)
+        by_city = plan_peace(cities, 300, Weights(), rate_before=20, unmet_penalty=150.0, by_city=True)
+        self.assertEqual(by_step.rate, 60)
+        self.assertLess(by_city.rate, 60)
+        self.assertIn(pisae.at, by_city.unmet)                            # left to its own calm (a Temple bought)
+        # a work that ends its shortfall saves the penalty
+        self.assertGreater(work_relief(cities, pisae.at, 6, 300, Weights(), 20, unmet_penalty=150.0, by_city=True),
+                           100.0)
 
     def test_a_calm_that_starves_the_city_away_is_priced_as_the_city(self) -> None:
         from civ2bot.bots.strategist.mood import CalmPrices, CalmRemedy, calm_empties, famines, luxury_step_cost

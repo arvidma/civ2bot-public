@@ -755,7 +755,7 @@ class StrategistBot(BotBase[Topic]):
         self.calm_bought: dict[Position, float] = {}   # ... those left for their calming work's purchase: the disorder's
                                       # price the purchase saves (purchase_candidate buys it as an emergency)
         self.moods: dict[Position, tuple[int, CityMood]] = {}   # each city's mood as its window last showed it (mood.py)
-        self.peace_inputs: tuple[list[CityMood], float, int, int, float, float] | None = None   # the plan's last
+        self.peace_inputs: tuple[list[CityMood], float, int, int, float, float, bool] | None = None   # the plan's last
                                       # inputs (cities, realm trade, rate before, floor, unmet penalty, trade price)
         self.relief_cache: tuple[int, dict[Position, tuple[dict[int, float], dict[int, float]]]] = (-1, {})   # work_relief, programme share by city
         self.programme_cache: tuple[int, dict[int, tuple[float, frozenset[Position]]]] = (-1, {})   # the programme's relief, a turn
@@ -12378,15 +12378,17 @@ class StrategistBot(BotBase[Topic]):
         # (the plan counts the entertainers a city's food does not carry, at a famine's price: mood.peace_at)
         penalty = realm_trade * (weights.trade + price) * UNMET_UNDER_DEMOCRACY \
             if self.government_now is Government.DEMOCRACY else 0.0
+        # H137: the penalty paid once a city left short, not once a step (mood.peace_at)
+        by_city = self.experiments.plays(Experiment.H137)
         peace = plan_peace(fresh, realm_trade, weights, self.luxury, floor=self.rapture.rate,
-                           unmet_penalty=penalty, trade_price=price, famine=True)
-        self.peace_inputs = (fresh, realm_trade, self.luxury, self.rapture.rate, penalty, price)
+                           unmet_penalty=penalty, trade_price=price, famine=True, by_city=by_city)
+        self.peace_inputs = (fresh, realm_trade, self.luxury, self.rapture.rate, penalty, price, by_city)
         self.relief_cache = (turn, {})
         # ... and the rate the peace alone needs, without a celebration's floor: what the government is chosen by
         # (b213 left its republic for a monarchy at turn 107, a burst's 60 % taken for what its peace cost)
         self.peace_rate = peace.rate if not self.rapture.rate else plan_peace(
             fresh, realm_trade, self.strategy.weights, self.luxury, unmet_penalty=penalty, trade_price=price,
-            famine=True).rate
+            famine=True, by_city=by_city).rate
         self.peace = peace
         edge = sum(1 for m in fresh if m.margin_at(self.luxury) < m.required)
         word = (f"mood: {len(fresh)} of {len(self.belief.world.cities)} cities seen lately, {edge} below their margin at "
@@ -12481,7 +12483,7 @@ class StrategistBot(BotBase[Topic]):
         """The city's own relief and its programme share, by steps; worked out once a city a turn."""
         if self.peace_inputs is None or self.belief is None or self.strategy is None:
             return {}, {}
-        cities, realm_trade, rate_before, floor, penalty, price = self.peace_inputs
+        cities, realm_trade, rate_before, floor, penalty, price, by_city = self.peace_inputs
         if not any(c.at == at for c in cities):
             return {}, {}
         turn, cache = self.relief_cache
@@ -12490,12 +12492,12 @@ class StrategistBot(BotBase[Topic]):
             self.relief_cache = (self.belief.turn, cache)
         if at not in cache:
             own = {steps: work_relief(cities, at, steps, realm_trade, self.strategy.weights, rate_before, floor,
-                                      penalty, price) for steps in (1, 2, 3)}
+                                      penalty, price, by_city) for steps in (1, 2, 3)}
             # a holder's share of what the calming works in every city holding the rate up save the realm
             pturn, programme = self.programme_cache
             if pturn != self.belief.turn:
                 programme = {steps: programme_relief(cities, steps, realm_trade, self.strategy.weights, rate_before,
-                                                     floor, penalty, price) for steps in (1, 2, 3)}
+                                                     floor, penalty, price, by_city) for steps in (1, 2, 3)}
                 self.programme_cache = (self.belief.turn, programme)
             shared = {steps: share if at in holders else 0.0 for steps, (share, holders) in programme.items()}
             cache[at] = (own, shared)
@@ -14285,6 +14287,7 @@ class StrategistBot(BotBase[Topic]):
         fresh_at = {m.at for m in fresh}
         self.guess_fresh = frozenset(fresh_at)
         first_free = self.experiments.plays(Experiment.H136)
+        by_city = self.experiments.plays(Experiment.H137)     # the democracy's penalty a city short, not a step
         out: dict[Government, float] = {}
         units_plan: dict[Government, tuple[int, int, int]] = {}   # entertainers for the units out, rates with/without
         # (the government in force too: its guess against the plan's own rate is the model's check, on the log)
@@ -14306,15 +14309,16 @@ class StrategistBot(BotBase[Topic]):
                                    ratio, min(m.workers, weary * max(0, in_field[m.at] - free))) for m in fresh]
             trade = realm_trade * ratio
             penalty = trade * self.strategy.weights.trade * UNMET_UNDER_DEMOCRACY if g is Government.DEMOCRACY else 0.0
-            rate = mood.shares_under(moods, trade, self.strategy.weights, penalty)[0]
+            rate = mood.shares_under(moods, trade, self.strategy.weights, penalty, by_city)[0]
             home = sum(afield[at] for at in fresh_at) - sum(kept_out[at] for at in fresh_at)
             if weary and home > 0:
                 self.guess_home_cost[g] = home_worth
             if weary and any(afield[m.at] for m in fresh):
                 # what the plan adds for the units out besides its rate - the same moods without their discontent
                 bare = [replace(c, margin=c.margin + c.from_units, from_units=0) for c in moods]
-                plan = mood.plan_peace(moods, trade, self.strategy.weights, 0, unmet_penalty=penalty)
-                plan_bare = mood.plan_peace(bare, trade, self.strategy.weights, 0, unmet_penalty=penalty)
+                plan = mood.plan_peace(moods, trade, self.strategy.weights, 0, unmet_penalty=penalty, by_city=by_city)
+                plan_bare = mood.plan_peace(bare, trade, self.strategy.weights, 0, unmet_penalty=penalty,
+                                            by_city=by_city)
                 units_plan[g] = (max(0, plan.entertainers_added - plan_bare.entertainers_added), plan.rate,
                                  plan_bare.rate)
             if g is not now and now not in government.SENATE:

@@ -162,17 +162,23 @@ class Peace:
 
 
 def peace_at(cities: Sequence[CityMood], rate: int, realm_trade: float, weights: Weights, rate_before: int,
-             unmet_penalty: float = 0.0, trade_price: float = 0.0, famine: bool = False) -> Peace:
+             unmet_penalty: float = 0.0, trade_price: float = 0.0, famine: bool = False,
+             by_city: bool = False) -> Peace:
     """The peace at one luxury rate and what it costs (`plan_peace`'s reckoning for each rate it weighs). With
     `famine` (H77) the steps a city lacks for want of food are entertainers at a famine's price (FAMINE_TILES of its
     tile) rather than its riot: under a democracy a city short so was priced at half the realm's trade a step, and
     h308a held 60 % luxury 60 turns "0 below their margin" (pass 309) - while a riot's calm starves the city all the
-    same (H32), and the famine takes an entertainer and leaves the city calm (pass 66)."""
+    same (H32), and the famine takes an entertainer and leaves the city calm (pass 66). With `by_city` (H137) the
+    penalty is paid once for each city left short, not for each step: a city short by one riots as one short by three
+    does (the game's rule, mood's docstring), and per step the plan paid a whole step of the realm's rate to take a
+    step off a city it left rioting all the same - nine democracies of round 3 went to 60 % so with the city still
+    short (g001b t216: 20 -> 40 -> 60 % for Pisae, "1 short even so" at each, then 60 % for 85 turns)."""
     luxuries = rate / 100 * realm_trade * (weights.trade + trade_price)
     hungry = {c.at: c.famine_at(rate) for c in cities} if famine else {}
     ents = {c.at: c.entertainers_at(rate) + hungry.get(c.at, 0) for c in cities}
     unmet = {c.at: n for c in cities if (n := c.short_at(rate) - hungry.get(c.at, 0)) > 0}
-    riots = sum((c.output + c.luxury_per_point * 100 * trade_price) * RIOT_COST + unmet_penalty * unmet[c.at]
+    riots = sum((c.output + c.luxury_per_point * 100 * trade_price) * RIOT_COST
+                + unmet_penalty * (1 if by_city else unmet[c.at])
                 for c in cities if c.at in unmet)
     cost = luxuries \
         + sum((c.tile_worth + TILE_TRADE * trade_price) * c.entertainers_at(rate) for c in cities) \
@@ -184,7 +190,8 @@ def peace_at(cities: Sequence[CityMood], rate: int, realm_trade: float, weights:
 
 
 def plan_peace(cities: Sequence[CityMood], realm_trade: float, weights: Weights, rate_before: int,
-               floor: int = 0, unmet_penalty: float = 0.0, trade_price: float = 0.0, famine: bool = False) -> Peace:
+               floor: int = 0, unmet_penalty: float = 0.0, trade_price: float = 0.0, famine: bool = False,
+               by_city: bool = False) -> Peace:
     """The luxury rate and the entertainers that keep every city at its required margin for the least: the rate's
     cost is the realm's trade it takes, an entertainer's the tile it gives up, a step the rate moves a share of the
     luxuries it costs (hysteresis), and a city short even so its output. `floor` is a rate wanted for other
@@ -192,12 +199,12 @@ def plan_peace(cities: Sequence[CityMood], realm_trade: float, weights: Weights,
     every rate is nearer its riot at a lower one (b207 lowered 40 % to 20 % with three cities short at either, and
     Nimrud rioted the government down two turns later). `trade_price` is what a unit of trade is worth besides its
     weight (H43: the turns it moves our landing in an open space race) - on the luxuries, on the tile an entertainer
-    gives up and on a rioting city's trade alike. `famine`: H77 (`peace_at`)."""
+    gives up and on a rioting city's trade alike. `famine`: H77, `by_city`: H137 (`peace_at`)."""
     best: Peace | None = None
     for rate in range(max(0, floor - floor % RATE_STEP), RATE_MAX + 1, RATE_STEP):
         if rate < floor:
             continue
-        peace = peace_at(cities, rate, realm_trade, weights, rate_before, unmet_penalty, trade_price, famine)
+        peace = peace_at(cities, rate, realm_trade, weights, rate_before, unmet_penalty, trade_price, famine, by_city)
         if best is None or peace.cost < best.cost - 1e-9:
             best = peace
     return best if best is not None else Peace(floor)
@@ -234,7 +241,8 @@ def as_under(city: CityMood, martial: int, units_out_risk: bool, trade_ratio: fl
                    martial=min(martial, margin - base))
 
 
-def rate_under(cities: Sequence[CityMood], realm_trade: float, weights: Weights, unmet_penalty: float = 0.0) -> float:
+def rate_under(cities: Sequence[CityMood], realm_trade: float, weights: Weights, unmet_penalty: float = 0.0,
+               by_city: bool = False) -> float:
     """The share of the trade the peace plan would set under another government, the cities' moods as it would
     leave them (`as_under`): what a government never held is valued at, on the plan's own reckoning - each city
     reached by the one rate in proportion to its trade, the poorest setting it. Taken as the luxuries the government
@@ -242,16 +250,16 @@ def rate_under(cities: Sequence[CityMood], realm_trade: float, weights: Weights,
     trade, every first republic and democracy was valued at a few per cent: 73 monarchies into a democracy estimated
     at 2 % (median) ran 23 % 10-25 turns on, outside a celebration; 53 republics 0 % against 20 %; b713 s1 (King)
     took a republic at 12 % and ran 30-43 % (passes 148, 149)."""
-    return shares_under(cities, realm_trade, weights, unmet_penalty)[0]
+    return shares_under(cities, realm_trade, weights, unmet_penalty, by_city)[0]
 
 
 def shares_under(cities: Sequence[CityMood], realm_trade: float, weights: Weights,
-                 unmet_penalty: float = 0.0) -> tuple[float, float]:
+                 unmet_penalty: float = 0.0, by_city: bool = False) -> tuple[float, float]:
     """`rate_under`'s share, and beside it (H78) the share the peace costs with the riots it leaves: the cities short
     even at the plan's rate priced as the trade they are worth (`Peace.riots` over the trade at its weight), capped at
     the whole trade. The rate alone read a government under which 30-47 cities stay short at 60 % and at 0 % alike
     as 0 % (h308a's Monarchy at t400; v01a's v5 at t461, which then ran 53-61 % under it, pass 313)."""
-    peace = plan_peace(cities, realm_trade, weights, 0, unmet_penalty=unmet_penalty)
+    peace = plan_peace(cities, realm_trade, weights, 0, unmet_penalty=unmet_penalty, by_city=by_city)
     rate = peace.rate / 100
     riots = peace.riots / max(0.01, realm_trade * weights.trade)
     return rate, min(1.0, rate + riots)
@@ -278,21 +286,25 @@ def unseen_at_cut(cities: Sequence[Position], seen: Mapping[Position, int], turn
 
 
 def work_relief(cities: Sequence[CityMood], at: Position, steps: int, realm_trade: float, weights: Weights,
-                rate_before: int, floor: int = 0, unmet_penalty: float = 0.0, trade_price: float = 0.0) -> float:
+                rate_before: int, floor: int = 0, unmet_penalty: float = 0.0, trade_price: float = 0.0,
+                by_city: bool = False) -> float:
     """What a work that keeps `steps` citizens of the city at `at` content saves the realm a turn by the peace
     plan's own reckoning: the plan's cost as it stands less its cost with the city's margin raised by the steps -
     the luxury rate the city's shortfall carries for the whole realm, the entertainers it would add, the riot it
     would leave. `calming_worth` prices the steps a city is short *at the rate in force*: a city the rate carries
     reads as content there, and its Temple as worth nothing, while the plan paid half the realm's trade a step for
     it under a democracy (b641 60 %, b605 and b587 50-60 %: "4 short even so" at 0 %)."""
-    before = plan_peace(cities, realm_trade, weights, rate_before, floor, unmet_penalty, trade_price).cost
+    before = plan_peace(cities, realm_trade, weights, rate_before, floor, unmet_penalty, trade_price,
+                        by_city=by_city).cost
     relieved = [replace(c, margin=c.margin + steps) if c.at == at else c for c in cities]
-    after = plan_peace(relieved, realm_trade, weights, rate_before, floor, unmet_penalty, trade_price).cost
+    after = plan_peace(relieved, realm_trade, weights, rate_before, floor, unmet_penalty, trade_price,
+                       by_city=by_city).cost
     return max(0.0, before - after)
 
 
 def programme_relief(cities: Sequence[CityMood], steps: int, realm_trade: float, weights: Weights, rate_before: int,
-                     floor: int = 0, unmet_penalty: float = 0.0, trade_price: float = 0.0) -> tuple[float, frozenset[Position]]:
+                     floor: int = 0, unmet_penalty: float = 0.0, trade_price: float = 0.0,
+                     by_city: bool = False) -> tuple[float, frozenset[Position]]:
     """H79: what a programme of calming works saves the realm a turn by the peace plan's own reckoning, a holder's
     share - the holders being the cities short at the floor rate (those that hold the luxury rate up), each given
     `steps` more by its next calming work - and the holders. `work_relief` prices one city's work alone: where 30-47
@@ -302,9 +314,11 @@ def programme_relief(cities: Sequence[CityMood], steps: int, realm_trade: float,
     holders = frozenset(c.at for c in cities if c.margin_at(floor) < c.required)
     if not holders:
         return 0.0, holders
-    before = plan_peace(cities, realm_trade, weights, rate_before, floor, unmet_penalty, trade_price).cost
+    before = plan_peace(cities, realm_trade, weights, rate_before, floor, unmet_penalty, trade_price,
+                        by_city=by_city).cost
     relieved = [replace(c, margin=c.margin + steps) if c.at in holders else c for c in cities]
-    after = plan_peace(relieved, realm_trade, weights, rate_before, floor, unmet_penalty, trade_price).cost
+    after = plan_peace(relieved, realm_trade, weights, rate_before, floor, unmet_penalty, trade_price,
+                       by_city=by_city).cost
     return max(0.0, before - after) / len(holders), holders
 
 
