@@ -806,6 +806,21 @@ turns (tools/fixtures/history.sav is a turn before one).
   nobody unhappy: under a republic or a democracy only units outside a friendly city (or a fortress within three
   squares of one) do, and under despotism, monarchy and communism up to three units in a city keep order by
   martial law (GOVERN.PDE) - so a guard broken up there may cost content citizens instead.
+- **Unit support and discontent, as the city window shows them** (measured in `senior.sav` with the Cheat menu's
+  Force Government, Create Unit - which homes the unit in the nearest city - and Edit City → Change Size; the
+  Support row of the City Resources box and the Happy panel's unit row; `tools/fixture.py afield`, api_test
+  `t_units_afield`). Where the rules files disagree, the city window decides:
+    - *Despotism and anarchy* keep as many units free as the city has citizens: a city of 2 pays 1, 2, 3 shields for
+      3, 4, 5 units, a city of 3 pays 1 and 2 for 4 and 5, a city of 4 pays 1 for 5 ("each unit above the city size
+      costs one shield", PEDIA.TXT); RULES.TXT gives no figure. Monarchy keeps three free (a city of 6 with three
+      units pays nothing).
+    - *A republic's first unit in the field makes no one unhappy*: Toledo (size 4) with one, two, three Legions out
+      beside it had 0, 1, 2 citizens made unhappy by the unit row ("each military unit after the first", PEDIA.TXT).
+      A democracy has no such free unit: one Legion out made two content citizens unhappy, two Legions four steps
+      (a happy citizen content and three content unhappy), and three no more than two did - the row stops there.
+    - *Settlers eat two food from Communism on*: a city of 6 with one Settlers eats 13 under monarchy and despotism,
+      14 under Communism, Fundamentalism and democracy (RULES.TXT @COSMIC "Settlers eat (govt >= Communism)" 2; the
+      PEDIA's one for Communism is not what the game does).
 - **A change of build across kinds loses half the box; the spaceship parts count with the wonders.** The game warns
   first (`PRODCHANGE`) and keeps half the shields where a unit, an improvement and a wonder are changed for one
   another. The parts count apart from the improvements: in the build records of b695, b701, b709 and b716 an

@@ -39,7 +39,7 @@ from civ2bot.bots.strategist.strategy import (DANGER_ENTER, GrandStrategy, MIN_D
 from civ2bot.bots.strategist.negotiation import Move, next_move
 from civ2bot.bots.strategist.tactics import GoTo, Order, Step, act
 from civ2bot.diplomacy import Attitude, Parley, ParleyAction, ParleyButton
-from civ2bot.bots.strategist import defence, intelligence, wonders
+from civ2bot.bots.strategist import defence, experiments, intelligence, wonders
 from civ2bot.units import Battle, UnitAction
 from civ2bot.bots.strategist.value import Weights, annuity
 from civ2bot.bots.strategist.belief import BARBARIANS
@@ -6349,6 +6349,7 @@ class SenateLuxuryGuessTest(unittest.TestCase):
         from civ2bot.bots.strategist.mood import CityMood
         city = City("Salzburg", Position(20, 20), 6, T("Temple"), 0, 0)
         bot = StrategistBot.__new__(StrategistBot)
+        bot.experiments = experiments.arms({})      # no salt: every arm on
         bot.belief = belief(world(cities=[city]))
         bot.strategy = mock.Mock(weights=Weights())
         bot.government_now = now
@@ -6390,6 +6391,7 @@ class UnitsHomeTest(unittest.TestCase):
         cheap = dc_replace(unit(1, "Warriors", 24, 20, UnitOrders.FORTIFIED), home_city=city.position)
         dear = dc_replace(unit(2, "Legion", 26, 20), home_city=city.position)
         bot = StrategistBot.__new__(StrategistBot)
+        bot.experiments = experiments.arms({})      # no salt: every arm on
         bot.belief = belief(world(cities=[city], units=[cheap, dear]))
         bot.strategy = mock.Mock(weights=Weights())
         bot.government_now = Government.MONARCHY
@@ -17005,6 +17007,7 @@ class UnitsOnceTest(unittest.TestCase):
             wmap = replace(wmap, tiles={**wmap.tiles, Position(22, 20): replace(
                 wmap.tiles[Position(22, 20)], improvements=frozenset({Improvement.FORTRESS}))})
         bot = StrategistBot.__new__(StrategistBot)
+        bot.experiments = experiments.arms({})      # no salt: every arm on
         bot.belief = belief(world(units=legions, cities=[city], wmap=wmap))
         bot.strategy = mock.Mock(weights=Weights())
         bot.government_now = self.M
@@ -17026,6 +17029,77 @@ class UnitsOnceTest(unittest.TestCase):
         bot, log = self._guess(fort=True)
         self.assertEqual(bot.guess_out_covered, 3)                  # type: ignore[attr-defined]
         self.assertEqual(bot.units_out_now(), 3)                    # type: ignore[attr-defined]
+
+
+class RulesMeasuredTest(unittest.TestCase):
+    """The rules model against the city window, as measured (game-internals "Unit support and discontent"): a
+    republic's first unit out of a city makes no one unhappy (H136), despotism keeps as many units free as the city's
+    size, and Settlers eat two food from Communism on."""
+    M, R, D = Government.MONARCHY, Government.REPUBLIC, Government.DEMOCRACY
+
+    def test_the_free_support_and_the_settlers_food(self):
+        from civ2bot import civilopedia
+        self.assertEqual([civilopedia.free_support(Government.DESPOTISM, n) for n in (1, 2, 3, 4)], [1, 2, 3, 4])
+        self.assertEqual(civilopedia.free_support(Government.ANARCHY, 2), 2)
+        self.assertEqual(civilopedia.free_support(self.M, 1), 3)
+        self.assertEqual(civilopedia.GOVERNMENT_RULES[Government.COMMUNISM].settler_food, 2)
+        self.assertEqual(civilopedia.GOVERNMENT_RULES[Government.FUNDAMENTALISM].settler_food, 2)
+        self.assertEqual(civilopedia.GOVERNMENT_RULES[self.M].settler_food, 1)
+
+    def test_despotism_pays_for_each_unit_above_the_city_size(self):
+        """Valladolid (size 2) under despotism: 3, 4, 5 units -> 1, 2, 3 shields of support (the 3 free of before: 0, 1, 2)."""
+        from civ2bot.bots.strategist import government
+        for n, paid in ((3, 1), (4, 2), (5, 3)):
+            p = government.Polity(Government.DESPOTISM, 1, 10.0, 4.0, n, homes=(n,), homed=(n,) * n,
+                                  home_sizes=(2,), homed_sizes=(2,) * n)
+            self.assertEqual(government.upkeep(Government.DESPOTISM, p, wanted=False), paid)
+            self.assertEqual(government.upkeep(self.M, p, wanted=False), max(0, n - 3))
+        # the pooled reckoning: the realm's average city
+        p = government.Polity(Government.DESPOTISM, 2, 10.0, 4.0, 6, citizens=4)
+        self.assertEqual(government.upkeep(Government.DESPOTISM, p, wanted=False), 2)
+
+    def test_a_republic_s_first_unit_out_of_a_city_costs_no_entertainer(self):
+        from civ2bot.bots.strategist import government
+        p = government.Polity(self.M, 3, 100, 80, 30, attackers_out=3, out_by_city=(1, 2, 0), first_out_free=True)
+        self.assertEqual(government.units_out_cost(self.R, p), 1 * government.ENTERTAINER)
+        self.assertEqual(government.units_out_cost(self.D, p), 3 * 2 * government.ENTERTAINER)   # every one, two each
+        self.assertEqual(government.units_out_cost(self.R, replace(p, first_out_free=False)), 3 * government.ENTERTAINER)
+        # the guess's plan carries its cities' units; the rest city by city
+        q = replace(p, out_unguessed=(1, 0), out_in_guess=2, guess_out_cost={self.R: 0.5})
+        self.assertEqual(government.units_out_cost(self.R, q), 0.5)
+
+    def test_the_guess_keeps_a_city_s_first_unit_out_whatever_it_is_worth(self):
+        from civ2bot.bots.strategist.bot import units_kept_out
+        at = Position(1, 1)
+        kept, given = units_kept_out({at: [0.5, 0.2]}, [at], 2.5, free=1)
+        self.assertEqual((kept[at], round(given, 2)), (1, 0.2))
+        kept, given = units_kept_out({at: [0.5, 0.2]}, [at], 2.5)
+        self.assertEqual((kept[at], round(given, 2)), (0, 0.7))
+
+    def _bot(self, out: int, on: bool) -> "object":
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.bots.strategist.mood import CityMood
+        city = City("Salzburg", Position(20, 20), 6, T("Temple"), 0, 0)
+        legions = [replace(unit(i, "Legion", 24, 20), home_city=city.position) for i in range(1, out + 1)]
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.experiments = experiments.arms({} if on else {experiments.Experiment.H136.value: "off"})
+        bot.belief = belief(world(units=legions, cities=[city]))
+        bot.government_now = self.R
+        bot.peace = mock.Mock(entertainers={}, unmet={})
+        bot.moods = {city.position: (bot.belief.turn, CityMood(city.position, 6, 6, 3, 0.02, 2.0, 6.0, 0))}
+        return bot
+
+    def test_the_allocator_charges_a_city_s_unit_out_only_beyond_its_first(self):
+        at = Position(20, 20)
+        with mock.patch("civ2bot.bots.strategist.bot.StrategistBot.field_shelters", return_value=set()):
+            none, one, two = self._bot(0, True), self._bot(1, True), self._bot(2, True)
+            self.assertNotIn(at, none.weariness())                           # type: ignore[attr-defined]
+            self.assertIn(at, one.weariness())                               # type: ignore[attr-defined]
+            self.assertNotIn(at, one.weariness(out_now=True))                # type: ignore[attr-defined]
+            self.assertIn(at, two.weariness(out_now=True))                   # type: ignore[attr-defined]
+            off = self._bot(0, False)
+            self.assertIn(at, off.weariness())                               # type: ignore[attr-defined]
+            self.assertIn(at, off.weariness(out_now=True))                   # type: ignore[attr-defined]
 
 
 class DuelBuildTest(unittest.TestCase):

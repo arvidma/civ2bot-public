@@ -156,12 +156,13 @@ half at `IDLE_GOLD` purchase reserves, as the rates review damps an option's gol
 overflows (`GOLD_GLUT` a city, half that to keep Communism); the units are reckoned one by one after the realm has rebalanced them (`_unit_costs`): each costs its share of the
 shields beyond the cities' free support and, a settler, its food (one, or two under a senate) - or, where that is more
 than its task is worth a turn, the worth given up, for it is retired then. The free support is each city's own, as the game
-pays it: a unit costs the share of its home city's units beyond that city's free ones (`Polity.homes`/`homed`), and a
+pays it (under despotism as many units as the city's size, `civilopedia.free_support`): a unit costs the share of its home city's units beyond that city's free ones (`Polity.homes`/`homed`), and a
 unit the cities ask for the share of our cities whose free support is full (`wanted_paid`); a unit-support log
 line gives, under each government that keeps units free, the support pooled and city by city beside what the city
 windows read; the
 peace's luxuries - the citizens it keeps content, two luxuries each, as many under any government and so a smaller share of a larger trade (`_luxuries`) - are spared by Fundamentalism and partly by martial law (`MARTIAL_SAVE`); a government the realm has had is taken at the luxury share measured under it, but only for a realm of the size it was measured on - the rest of the weight, by the square of the smaller citizenry over the larger, goes to what the luxuries needed now say of it, bounded by the measure on the side the realm moved (a realm grown since needs no smaller share than was measured, a shrunk one no larger) (`luxury_seen_now`); a republic's attackers in
-the field make a citizen unhappy each, a democracy's two (`WEARINESS`, an `ENTERTAINER` each) -
+the field make a citizen unhappy each after a city's first (the experiment H136, `Polity.out_by_city`; the game's rule,
+`weariness_free`), a democracy's two each (`WEARINESS`, an `ENTERTAINER` each) -
 those whose home city's mood the luxury guess reads are priced (`units_out_cost`) by that guess's
 peace plan alone, its rate and the entertainers it adds for them, not an entertainer each besides. The guess for a senate brings home the units out whose task is worth
 less a turn than the discontent they make (an `ENTERTAINER` for each citizen, as the allocator weighs them under a
@@ -635,7 +636,8 @@ the guards' on their own, to defenders and attackers alike (never a reason to bu
 republic or a democracy it is the other way round: a unit in the field makes its home city unhappy (the Happy
 panel's unit row, `CityMood.from_units`), and `weariness` prices a turn of it - an entertainer where the city is
 short of its margin, the riot it cannot prevent, `WEARY_CALM` of an entertainer where it is not - which the
-allocator takes off any task away from our cities over `WEARY_TURNS` and offers as a place in the nearest city.
+allocator takes off any task away from our cities over `WEARY_TURNS` and offers as a place in the nearest city
+(H136: a republic's city is charged only for a unit out beyond its first - `weariness_out` for a unit out now).
 A ship that can attack is such a unit at sea (`weary`): it is offered the nearest port of ours on its waters
 (`home_port`, a hold there), and a city prices one built to explore the sea less that charge
 (`Needs.weary_away`) - the hull that costs no mood is built where there is one, none where the exploring is not

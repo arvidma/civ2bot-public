@@ -13,12 +13,12 @@ and the game plays it:
 - science: Fundamentalism halves it and caps the rate at half (FUNDAMENTALISM_SCIENCE_RATE); what is not
   science is gold, worth little to a treasury that has more than it can spend (`glut`, GLUT_GOLD), and the
   tithes come with it (each city's Temple, Colosseum and Cathedral as the rules pay them, `civilopedia.tithes`);
-- upkeep: each unit beyond a city's free ones costs a shield (three free under despotism, monarchy and
-  Communism, ten under Fundamentalism, none under a republic or a democracy);
+- upkeep: each unit beyond a city's free ones costs a shield (as many free as the city's citizens under despotism,
+  three under monarchy and Communism, ten under Fundamentalism, none under a republic or a democracy);
 - contentment: the luxuries the realm spends to keep the peace are spent for nothing under Fundamentalism, which
   knows no unhappiness, and partly so where martial law keeps citizens content (MARTIAL_SAVE); a republic's
-  units in the field make their cities unhappy, one citizen each, a democracy's two (WEARINESS), each
-  an entertainer's price;
+  units in the field make their cities unhappy, one citizen each after a city's first (H136), a democracy's two
+  each (WEARINESS), each an entertainer's price;
 - war: a senate (a republic's, a democracy's) overrules an attack on a treaty partner - a war of our own
   choosing is lost to it whole - and forces cease-fires on a war under way (SENATE_CEASEFIRE of its worth);
 - fragility: a democracy falls after two turns of disorder in a city - the chance of it a turn, times the
@@ -36,7 +36,7 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Iterable, Mapping, TypeVar
 
-from ...civilopedia import GOVERNMENT_RULES, Yield, govern
+from ...civilopedia import GOVERNMENT_RULES, Yield, free_support, govern
 from ...world import Government
 from .value import Weights
 
@@ -155,7 +155,7 @@ class Polity:
     since_revolution: int = 10 ** 6  # turns since the last revolution: a government just taken settles before it is judged
     worth: tuple[tuple[float, bool], ...] = ()   # each unit with a home: what its task is worth a turn, and whether it
                                      # is a settler (bot.polity) - the units are reckoned one by one (`_unit_costs`)
-    settlers: int = 0                # settlers and engineers: each eats from its city, two food under a senate
+    settlers: int = 0                # settlers and engineers: each eats from its city, two from Communism on
     idle_guards: int = 0             # guards beyond what the cities need (their second and further, in no danger)
     wanted_units: int = 0            # units the realm's cities ask for besides (the guards missing): upkeep to come
     danger: float = 0.0              # the share of the realm's value at risk (defence.realm_risk)
@@ -190,6 +190,12 @@ class Polity:
                                      # keeps its own free support (the city window's "Support"); empty: the free support
                                      # pooled over the realm (off the arm)
     homed: tuple[int, ...] = ()      # H112: for each unit in `worth`, the units its home city supports
+    home_sizes: tuple[int, ...] = () # the size of each city of `homes` (despotism's free support is the city's size)
+    homed_sizes: tuple[int, ...] = ()  # ... and of each unit's home city, in `homed`'s order
+    out_by_city: tuple[int, ...] = ()  # H136: the military units in the field of each city of ours (`attackers_out`'s
+                                     # count city by city) - a republic's first in each makes no one unhappy
+    out_unguessed: tuple[int, ...] = ()  # H136: ... those of the cities whose moods `luxury_guess` does not read
+    first_out_free: bool = False     # H136: a republic's first unit in the field of a city is reckoned free of discontent
     loss_rate: float = 0.0           # the share of the realm's cities taken from us a turn of late (bot.polity; famines
                                      # left out): the turns of a new government count for the realm left to enjoy them
                                      # each government the realm had before, with what was read under it of the
@@ -259,14 +265,22 @@ def by_city(p: Polity) -> bool:
     return bool(p.homes) and len(p.homed) == len(p.worth)
 
 
+def free_in(g: Government, p: Polity, k: int | None = None, per_unit: bool = False) -> int:
+    """The units a city supports free under the government (`civilopedia.free_support`): city `k` of `homes` (or the
+    home city of unit `k` of `homed`, `per_unit`) by its size where it is known; else the realm's average city."""
+    sizes = p.homed_sizes if per_unit else p.home_sizes
+    if k is not None and k < len(sizes):
+        return free_support(g, sizes[k])
+    return free_support(g, round(p.citizens / p.cities) if p.cities and p.citizens else GOVERNMENT_RULES[g].free_units)
+
+
 def wanted_paid(g: Government, p: Polity) -> float:
     """H112: the share of a unit the cities ask for that pays its upkeep under the government: the share of our cities
     whose free support it supports already fills (a new unit there pays), the cities beyond those read counted as having
     room (the sites to be founded)."""
-    free = GOVERNMENT_RULES[g].free_units
-    if free == 0:
+    if GOVERNMENT_RULES[g].free_units == 0 and not GOVERNMENT_RULES[g].free_by_size:
         return 1.0
-    return sum(1 for n in p.homes if n >= free) / max(1, p.cities, len(p.homes))
+    return sum(1 for k, n in enumerate(p.homes) if n >= free_in(g, p, k)) / max(1, p.cities, len(p.homes))
 
 
 def upkeep(g: Government, p: Polity, wanted: bool = True) -> float:
@@ -277,16 +291,16 @@ def upkeep(g: Government, p: Polity, wanted: bool = True) -> float:
     as given up, or a monarchy's second and third Warriors in every city kept the republic out of reach for good
     (b223: 36 units, 40 shields)."""
     units = p.units + (p.wanted_units if wanted else 0)
-    if wanted and GOVERNMENT_RULES[g].free_units == 0:
+    if wanted and GOVERNMENT_RULES[g].free_units == 0 and not GOVERNMENT_RULES[g].free_by_size:
         units -= max(0, p.idle_guards)
     if p.homes:
         # H112: each city pays for the units it supports beyond its own free ones - a city of eight units under a
         # monarchy pays five though its neighbours keep one each (METRICS, b1140-b1187: the support paid under a
         # monarchy 1.7 times the pooled reckoning, and paid in 265 of 523 readings the pooled one read nothing)
-        free = GOVERNMENT_RULES[g].free_units
         extra = units - p.units                         # the wanted, less a senate's idle guards
-        return float(max(0.0, sum(max(0, n - free) for n in p.homes) + extra * wanted_paid(g, p)))
-    return float(max(0, units - GOVERNMENT_RULES[g].free_units * p.cities))
+        return float(max(0.0, sum(max(0, n - free_in(g, p, k)) for k, n in enumerate(p.homes))
+                         + extra * wanted_paid(g, p)))
+    return float(max(0, units - free_in(g, p) * p.cities))
 
 
 def _unit_costs(g: Government, p: Polity, w: Weights) -> float:
@@ -305,7 +319,7 @@ def _unit_costs(g: Government, p: Polity, w: Weights) -> float:
 def _paid_share(g: Government, p: Polity) -> float:
     """The share of the units beyond the realm's free support, pooled (off H112's per-city reckoning)."""
     units = len(p.worth) + p.wanted_units
-    return 1.0 - min(1.0, GOVERNMENT_RULES[g].free_units * p.cities / max(1, units))
+    return 1.0 - min(1.0, free_in(g, p) * p.cities / max(1, units))
 
 
 def _each_unit(g: Government, p: Polity, w: Weights) -> Iterable[tuple[float, float]]:
@@ -316,7 +330,7 @@ def _each_unit(g: Government, p: Polity, w: Weights) -> Iterable[tuple[float, fl
     city_wise = by_city(p)
     for k, (per_turn, settler) in enumerate(p.worth):
         # (H112: the share of its home city's units beyond that city's free support)
-        share = max(0, p.homed[k] - rules.free_units) / max(1, p.homed[k]) if city_wise else paid
+        share = max(0, p.homed[k] - free_in(g, p, k, True)) / max(1, p.homed[k]) if city_wise else paid
         yield share * w.shields + (rules.settler_food * w.food if settler else 0.0), per_turn
 
 
@@ -471,8 +485,8 @@ def terms(g: Government, p: Polity, w: Weights) -> Terms:
         units = _unit_costs(g, p, w)
     else:
         units = upkeep(g, p) * w.shields
-        # the settlers' food: one a turn under despotism, monarchy or Communism, two under a republic or a democracy
-        # (the Civilopedia) - b228's democracy, its sixteen settlers at work on roads, was worth 199 a turn reckoned
+        # the settlers' food: one a turn under despotism or monarchy, two from Communism on (RULES.TXT, as the city
+        # window shows it) - b228's democracy, its sixteen settlers at work on roads, was worth 199 a turn reckoned
         # without it, and given up for its riots and its empty food boxes twenty-four turns later
         units += p.settlers * GOVERNMENT_RULES[g].settler_food * w.food
     out = units_out_cost(g, p) + p.home_cost.get(g, 0.0)
@@ -497,6 +511,12 @@ def units_out_cost(g: Government, p: Polity) -> float:
     weary = WEARINESS.get(g, 0)
     if not weary:
         return 0.0
+    free = GOVERNMENT_RULES[g].weariness_free if p.first_out_free else 0
+    if free and p.out_by_city:
+        # H136: each city's first unit out makes no one unhappy under a republic (the Happy panel; game-internals)
+        counted = p.out_by_city if g not in p.guess_out_cost else p.out_unguessed
+        charged = sum(max(0, n - free) for n in counted)
+        return charged * weary * ENTERTAINER + p.guess_out_cost.get(g, 0.0)
     if g not in p.guess_out_cost:
         return p.attackers_out * weary * ENTERTAINER
     return max(0, p.attackers_out - p.out_in_guess) * weary * ENTERTAINER + p.guess_out_cost[g]

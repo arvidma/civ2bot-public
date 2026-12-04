@@ -2322,6 +2322,22 @@ def t_senate(m):
     return f"{q.treaty.value if q.treaty else 'contact'} with the {q.people.plural} to break: {told.topic}, the fighter held at {w.unit(fighter.id).position}"
 
 
+@check("the Happy panel's unit row under a republic: the second unit in the field makes a citizen unhappy (afield.sav)")
+def t_units_afield(m):
+    """afield.sav (the Spanish a Republic): Toledo (size 4) supports a Phalanx at home and two Legions in the field.
+    The unit row makes one content citizen unhappy - a republic's first unit out makes no one unhappy (PEDIA.TXT:
+    "each military unit after the first") - and the Support box pays a shield for each of the three."""
+    from civ2bot.city import Step
+    fixture(m, "afield.sav")
+    p = m.players()[0]
+    settle(p)
+    toledo = p.cities.inspect("Toledo")
+    happy = toledo.happiness
+    assert happy is not None and happy.settled(Step.MARTIAL_LAW) == -1, happy
+    assert toledo.totals.support == 3, toledo.totals
+    return f"unit row {happy.before(Step.MARTIAL_LAW)} -> {happy.after(Step.MARTIAL_LAW)}, support {toledo.totals.support}"
+
+
 @check("a calming work bought in a city in disorder stands at the turn's change before the mood is reckoned (senate.sav)")
 def t_disorder_bought(m):
     """senate.sav (the Spanish a Democracy) at 0 % luxuries: Valencia (size 5, one unhappy, no Temple) riots at the
@@ -2779,10 +2795,10 @@ def t_referee_score(m):
 BASIC = (t_view, t_no_leak, t_world, t_specials, t_menu, t_dialog, t_dialog_under_report, t_trade, t_reference, t_proposal, t_windows, t_census, t_rates, t_tax_window, t_realm, t_log, t_science,
          t_city_plan, t_production, t_build, t_end_turn, t_unit_plan, t_goto_and_stacks, t_city_window_rest,
          t_center_on, t_disband, t_menu_rebuilt, t_step_when_up)   # build on each other, in one game from senior.sav
-OWN_FIXTURE = (t_terrain_change, t_overflow, t_nuclear, t_caravan, t_agents, t_missions, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_spies, t_frontier, t_modern, t_refusals, t_senate, t_stacked, t_disorder_bought, t_climate, t_space, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_historian,
+OWN_FIXTURE = (t_terrain_change, t_overflow, t_nuclear, t_caravan, t_agents, t_missions, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_spies, t_frontier, t_modern, t_refusals, t_senate, t_stacked, t_units_afield, t_disorder_bought, t_climate, t_space, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_historian,
                t_demographics_best_other, t_settings, t_scenario, t_lifecycle, t_game_start, t_idle, t_changes, t_trust_boundary, t_referee_score)   # restart the game themselves
 LONGEST_FIRST = (t_frontier, t_terrain_change, t_spies, t_modern, t_refusals, t_idle, t_lifecycle, t_nuclear, t_overflow, t_settings, t_caravan,
-                 t_scenario, t_game_start, t_agents, t_missions, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_senate, t_stacked, t_disorder_bought, t_climate, t_space, t_trust_boundary, t_changes, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_historian, t_demographics_best_other, t_referee_score)   # by the time each takes, for -j
+                 t_scenario, t_game_start, t_agents, t_missions, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_senate, t_stacked, t_units_afield, t_disorder_bought, t_climate, t_space, t_trust_boundary, t_changes, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_historian, t_demographics_best_other, t_referee_score)   # by the time each takes, for -j
 
 
 def main() -> int:

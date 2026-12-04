@@ -66,6 +66,14 @@ def stacked(p: Player, cheat: Cheat) -> None:
     cheat.create_unit("Phalanx", Position(19, 25), "Japanese")
 
 
+@recipe("afield", "senior.sav", "the Spanish a Republic, two Legions of Toledo's in the field beside it: the Happy panel's "
+        "unit row makes one citizen unhappy (a republic's first unit out makes no one unhappy)")
+def afield(p: Player, cheat: Cheat) -> None:
+    cheat.force_government("Spanish", Government.REPUBLIC)
+    cheat.create_unit("Legion", Position(18, 24), "Spanish")             # Create Unit homes it in the nearest city
+    cheat.create_unit("Legion", Position(16, 24), "Spanish")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name", nargs="?")

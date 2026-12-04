@@ -161,28 +161,42 @@ class GovernmentRules:
     """Civilopedia → Governments: what a government does to the land, the realm's upkeep and its citizens."""
     tile_penalty: bool               # one less of any yield above two (despotism, anarchy)
     trade_bonus: bool                # one more trade on a tile that makes any (republic, democracy)
-    settler_food: int                # food a settler eats a turn from its home city
-    free_units: int                  # units a city keeps without paying shields
+    settler_food: int                # food a settler eats a turn from its home city (two from Communism on: RULES.TXT
+                                     # @COSMIC; the PEDIA's one for Communism is not what the city window shows)
+    free_units: int                  # units a city keeps without paying shields (`free_support`)
     science: float                   # the share of the science rate's beakers that goes to research
     science_cap: float = 1.0         # the highest science rate allowed (Fundamentalism: half, RULES.TXT @COSMIC)
     martial_law: int = 0             # unhappy citizens each military unit in a city makes content (at most
                                      # MARTIAL_LAW_UNITS of them count) - the game's rule, in no rules file
     war_weariness: int = 0           # unhappy citizens each unit in the field (out of its city's reach) makes
+    weariness_free: int = 0          # ... of a city's units in the field, the first that make no one unhappy (a republic's
+                                     # first: "each military unit after the first", PEDIA.TXT, as the Happy panel shows)
+    free_by_size: bool = False       # the free units are the city's size, not `free_units` (despotism, anarchy: "each
+                                     # unit above the city size costs one shield", PEDIA.TXT, as the Support box shows)
     senate: bool = False             # a senate that forces cease-fires and peace
     rapture_growth: bool = False     # a celebrating city of RAPTURE_MIN_SIZE or more grows a citizen a turn
     tithes: bool = False             # the calming works pay gold instead (`tithes`), and no citizen is unhappy
 
 
 GOVERNMENT_RULES: Mapping[Government, GovernmentRules] = {
-    Government.ANARCHY: GovernmentRules(True, False, 1, 3, 0.0, martial_law=1),
-    Government.DESPOTISM: GovernmentRules(True, False, 1, 3, 1.0, martial_law=1),
+    Government.ANARCHY: GovernmentRules(True, False, 1, 3, 0.0, martial_law=1, free_by_size=True),
+    Government.DESPOTISM: GovernmentRules(True, False, 1, 3, 1.0, martial_law=1, free_by_size=True),
     Government.MONARCHY: GovernmentRules(False, False, 1, 3, 1.0, martial_law=1),
-    Government.COMMUNISM: GovernmentRules(False, False, 1, 3, 1.0, martial_law=2),
+    Government.COMMUNISM: GovernmentRules(False, False, 2, 3, 1.0, martial_law=2),
     Government.FUNDAMENTALISM: GovernmentRules(False, False, 2, 10, 0.5, science_cap=0.5, tithes=True),
-    Government.REPUBLIC: GovernmentRules(False, True, 2, 0, 1.0, war_weariness=1, senate=True, rapture_growth=True),
+    Government.REPUBLIC: GovernmentRules(False, True, 2, 0, 1.0, war_weariness=1, weariness_free=1, senate=True,
+                                         rapture_growth=True),
     Government.DEMOCRACY: GovernmentRules(False, True, 2, 0, 1.0, war_weariness=2, senate=True, rapture_growth=True),
 }
 MARTIAL_LAW_UNITS = 3                # the units in a city whose martial law counts, at most
+
+
+def free_support(government: "Government", size: int) -> int:
+    """The units a city of `size` supports without shields under the government, as the city window's Support box
+    shows it: despotism and anarchy as many as the city's citizens (a city of 2 pays a shield for its third unit;
+    measured, docs/reference/game-internals.md "Unit support and discontent"), the others their fixed number."""
+    rules = GOVERNMENT_RULES[government]
+    return size if rules.free_by_size else rules.free_units
 
 #: Fundamentalism's tithes: the gold each calming work brings instead of the citizens it would make content
 #: ("tithes equal to the number of citizens they would otherwise convert", Describe.txt; the figures, PEDIA.TXT)

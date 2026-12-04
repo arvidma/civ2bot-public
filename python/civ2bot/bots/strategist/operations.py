@@ -1411,6 +1411,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              trade_outlook: TradeOutlook | None = None,
              martial: "Mapping[Position, Sequence[float]] | None" = None,
              weariness: "Mapping[Position, float] | None" = None,
+             weariness_out: "Mapping[Position, float] | None" = None,
              embassies: "Mapping[int, float] | None" = None, keep_arms: bool = False,
              espionage: "Mapping[Position, tuple[str, float]] | None" = None,
              attack_shares: "Mapping[int, float] | None" = None, last_resort: bool = False,
@@ -1530,7 +1531,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
 
     `weariness`: what a unit of each city costs a turn away from our cities under a republic or a democracy (the
     citizens it makes unhappy at home, bot.weariness): an attacker's or a defender's task out there is worth that
-    much less over WEARY_TURNS - against a garrison, which costs nothing.
+    much less over WEARY_TURNS - against a garrison, which costs nothing. `weariness_out`: the same for a unit out
+    of our cities now (H136: a republic's city whose one unit is out pays nothing for it, though one more would pay);
+    None: `weariness`.
 
     `martial`: what each unit standing in a city is worth for its martial law, the units inside first (bot.martial_law:
     the citizens they hold content, the entertainers a further one frees, or the riot it ends), one value a place -
@@ -1557,6 +1560,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     `wonder_help`: the wonders under way in our cities; a caravan helps one on its continent with its own shields,
     worth what a shield of the wonder is worth (HELP_SHARE of it: the walk and the caravan's upkeep on the way)."""
     w = strategy.weights
+    out_charge = weariness_out if weariness_out is not None else weariness   # (H136: the charge on a unit out now)
     outlook = trade_outlook or TradeOutlook()
     # the cities a caravan could set up a route with: ours, and those of the peoples we are not at war with
     partners = [(c.position, c.size, False) for c in belief.world.cities] + \
@@ -1691,9 +1695,10 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         home = unit.home_city
         # (out there: a task's target, or where the unit stands for one without - a HOLD inside a city of ours costs
         # no mood; b715 t381: a Mech. Inf. bought for Artaxata held there at -44, so a post at -38 took it out)
-        if weariness and home is not None and home in weariness and weary(belief, unit) \
+        weary_charge = weariness if belief.my_city_at(unit.position) is not None else out_charge
+        if weary_charge and home is not None and home in weary_charge and weary(belief, unit) \
                 and belief.my_city_at(task.target if task.target is not None else unit.position) is None:
-            value -= weariness[home] * WEARY_TURNS
+            value -= weary_charge[home] * WEARY_TURNS
         if task.kind is TaskKind.SETTLE and task.target in blocked:
             return
         prev = previous.get(unit.id)
@@ -2189,7 +2194,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 worth = max(EXPLORE_WORTH * (3.0 if belief.isolated else 1.0), finding)
                 for target in goals:
                     offer(u, Task(TaskKind.EXPLORE, target, leg=leg), worth * w.discount ** _eta(belief, u, target))
-            if weariness and u.home_city in weariness and weary(belief, u) and u.position not in city_tiles:
+            if out_charge and u.home_city in out_charge and weary(belief, u) and u.position not in city_tiles:
                 # ... and into port from the sea, where it makes its city unhappy: every task out there is charged
                 # that (`offer`), the stay at sea too, so a ship with no port offered took the least bad of them at
                 # worth below nothing. In a port of ours it costs no mood and waits as any idle ship does.
@@ -2365,14 +2370,14 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                     if worth > 0:
                         offer(u, Task(TaskKind.GARRISON, c.position, c.position, RESERVE_SLOT),
                               worth * w.discount ** eta - moving - (sheltered_exposure if c.position != u.position else 0.0))
-            if weariness and u.home_city in weariness and u.position not in city_tiles:
+            if out_charge and u.home_city in out_charge and u.position not in city_tiles:
                 # ... and home from the field, where it makes its city unhappy: a place in the nearest city of ours,
                 # worth the unhappiness it spares (WEARY_TURNS; the cost a task out there pays, in `offer`)
                 homes = [k.position for k in belief.world.cities if _reachable(belief, u, k.position)]
                 if homes and u.home_city is not None:
                     there = min(homes, key=lambda q: (belief.distance(u.position, q), q))
                     offer(u, Task(TaskKind.GARRISON, there, there, HOME_SLOT + u.id),
-                          weariness[u.home_city] * WEARY_TURNS * w.discount ** _eta(belief, u, there))
+                          out_charge[u.home_city] * WEARY_TURNS * w.discount ** _eta(belief, u, there))
             if role is Role.ATTACKER and stats is not None and stats.domain is Domain.GROUND and stats.attack > 0 \
                     and not (u.position in city_tiles and fighters_in[u.position] <= 1):
                 for ic in intercepts:                 # H28: an enemy stack in the open near a city, met in the field

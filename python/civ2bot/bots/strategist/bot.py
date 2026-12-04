@@ -387,15 +387,16 @@ def works(items: "Iterable[Buildable]") -> frozenset[ImprovementKey]:
 
 
 def units_kept_out(worth: Mapping[Position, Sequence[float]], fresh: Iterable[Position],
-                   price: float) -> tuple[Counter[Position], float]:
+                   price: float, free: int = 0) -> tuple[Counter[Position], float]:
     """H109: of each city's units in the field (`worth`: what each one's task is worth a turn), those a senate keeps
     out - worth at least `price`, the discontent each makes there - by home city, and what the tasks of the rest,
-    brought home, were worth a turn; only the cities in `fresh` (their moods read) count."""
+    brought home, were worth a turn; only the cities in `fresh` (their moods read) count. H136: a city's `free` units
+    out of most worth make no one unhappy and are kept whatever they are worth (a republic's first)."""
     kept: Counter[Position] = Counter()
     given_up = 0.0
     for at in fresh:
-        for w in worth.get(at, ()):
-            if w >= price:
+        for k, w in enumerate(sorted(worth.get(at, ()), reverse=True)):
+            if k < free or w >= price:
                 kept[at] += 1
             else:
                 given_up += max(0.0, w)
@@ -10829,6 +10830,7 @@ class StrategistBot(BotBase[Topic]):
                                        sum(1 for a in (A.RAILROAD, A.FLIGHT) if self.knows(a)),
                                        self.can_build(UnitKey.FREIGHT), self.supplies, self.demands),
                                    martial=self.martial_law(), weariness=self.weariness(),
+                                   weariness_out=self.weariness(out_now=True),
                                    embassies=self.embassies_wanted(),
                                    espionage=self.espionage_targets(), spied=self.spied(),
                                    attack_shares=shares, others=others,
@@ -12314,17 +12316,26 @@ class StrategistBot(BotBase[Topic]):
                 out[at] = tuple(slots)
         return out
 
-    def weariness(self) -> dict[Position, float]:
+    def weariness(self, out_now: bool = False) -> dict[Position, float]:
         """What a unit of each city costs a turn in the field under a republic or a democracy: the citizens such
         units make unhappy at home (the Happy panel's unit row) are an entertainer each where the city is short of
         its margin - or the riot it cannot prevent - and a share of one where it is not. The allocator weighs it
         against what the unit would do out there (b205's democracy, two cities short at a 40 % luxury rate with
-        their attackers in the field, was given up for a monarchy)."""
+        their attackers in the field, was given up for a monarchy).
+
+        H136: a republic's first unit out of each city makes no one unhappy (the Happy panel; game-internals "Unit
+        support and discontent"), so a city is in the map only where one more unit out - or, `out_now`, one of
+        those out now - is charged: one more where a unit of it is out already, one out now where another is too."""
         per_unit = government.WEARINESS.get(self.government_now) if self.government_now is not None else None
         if not per_unit or self.peace is None:
             return {}
+        free = civilopedia.GOVERNMENT_RULES[self.government_now].weariness_free \
+            if self.government_now is not None and self.experiments.plays(Experiment.H136) else 0
+        afield = self.units_afield() if free and self.belief is not None else Counter()
         out: dict[Position, float] = {}
         for at, (_, m) in self.moods.items():
+            if free and afield[at] < free + (1 if out_now else 0):
+                continue
             short = self.peace.entertainers.get(at, 0) + self.peace.unmet.get(at, 0)
             price = m.output * RIOT_COST / max(1, short) if self.peace.unmet.get(at, 0) else m.tile_worth
             out[at] = per_unit * price * (1.0 if short or m.from_units else WEARY_CALM)
@@ -14213,14 +14224,19 @@ class StrategistBot(BotBase[Topic]):
             out.append(((a.value if a is not None else 0.0) * share, self.belief.role(u) is Role.SETTLER))
         return tuple(out)
 
-    def unit_homes(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    def unit_homes(self) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
         """H112: the units each city of ours supports (one count a city, as its window's "Units Supported" shows), and
-        for each unit with a home - in `unit_worths`' order - the count its home city supports."""
+        for each unit with a home - in `unit_worths`' order - the count its home city supports; then the size of each
+        city, and of each unit's home city (despotism's free support is the city's size; a home not ours: 0)."""
         if self.belief is None:
-            return (), ()
-        homes = Counter(u.home_city for u in self.belief.world.units if u.home_city is not None)
-        per_city = tuple(homes.get(c.position, 0) for c in self.belief.world.cities)
-        return per_city, tuple(homes[u.home_city] for u in self.belief.world.units if u.home_city is not None)
+            return (), (), (), ()
+        home_of = [u.home_city for u in self.belief.world.units if u.home_city is not None]
+        homes = Counter(home_of)
+        size = {c.position: c.size for c in self.belief.world.cities}
+        return (tuple(homes.get(c.position, 0) for c in self.belief.world.cities),
+                tuple(homes[h] for h in home_of),
+                tuple(c.size for c in self.belief.world.cities),
+                tuple(size.get(h, 0) for h in home_of))
 
     def luxury_guesses(self, governments: Iterable[Government]) -> dict[Government, float]:
         """The share of the trade the peace plan would set under each other government, on the moods read under the
@@ -14233,6 +14249,7 @@ class StrategistBot(BotBase[Topic]):
         self.guess_out_cost: dict[Government, float] = {}   # kept by `note_guess_units` for this guess alone
         self.guess_home_cost: dict[Government, float] = {}  # the tasks given up for the units brought home
         self.guess_out_covered = 0
+        self.guess_fresh: frozenset[Position] = frozenset()   # the cities whose moods the guess reads (H136)
         if self.belief is None or self.strategy is None or now is None \
                 or now in (Government.ANARCHY, Government.FUNDAMENTALISM):
             return {}
@@ -14266,6 +14283,8 @@ class StrategistBot(BotBase[Topic]):
                 a = self.assignments.get(u.id)
                 afield_worth.setdefault(u.home_city, []).append((a.value if a is not None else 0.0) * share)
         fresh_at = {m.at for m in fresh}
+        self.guess_fresh = frozenset(fresh_at)
+        first_free = self.experiments.plays(Experiment.H136)
         out: dict[Government, float] = {}
         units_plan: dict[Government, tuple[int, int, int]] = {}   # entertainers for the units out, rates with/without
         # (the government in force too: its guess against the plan's own rate is the model's check, on the log)
@@ -14276,13 +14295,15 @@ class StrategistBot(BotBase[Topic]):
             per_unit = MARTIAL_LAW.get(g, 0)
             senate = g in government.SENATE
             weary = government.WEARINESS.get(g, 0)
+            # (H136: a republic's first unit out of each city makes no one unhappy - the Happy panel)
+            free = civilopedia.GOVERNMENT_RULES[g].weariness_free if first_free else 0
             # under a senate the allocator brings home a unit whose task is worth less than the discontent it makes
             # (bot.weariness) - the guess does so too, the task's worth given up instead
-            kept_out, home_worth = units_kept_out(afield_worth, fresh_at, weary * government.ENTERTAINER) \
+            kept_out, home_worth = units_kept_out(afield_worth, fresh_at, weary * government.ENTERTAINER, free) \
                 if weary else (Counter(), 0.0)
             in_field = kept_out if weary else afield
             moods = [mood.as_under(m, per_unit * min(MARTIAL_UNITS, present[m.at]), senate and m.at in attackers_home,
-                                   ratio, min(m.workers, weary * in_field[m.at])) for m in fresh]
+                                   ratio, min(m.workers, weary * max(0, in_field[m.at] - free))) for m in fresh]
             trade = realm_trade * ratio
             penalty = trade * self.strategy.weights.trade * UNMET_UNDER_DEMOCRACY if g is Government.DEMOCRACY else 0.0
             rate = mood.shares_under(moods, trade, self.strategy.weights, penalty)[0]
@@ -14338,6 +14359,19 @@ class StrategistBot(BotBase[Topic]):
         return sum(1 for u in b.world.units if b.role(u) in (Role.ATTACKER, Role.DEFENDER, Role.AIR, Role.SHIP)
                    and u.home_city is not None and u.position not in ours and u.position not in sheltered)
 
+    def units_afield(self) -> Counter[Position]:
+        """The military units in the field by home city - those that can attack, outside our cities and the fortresses
+        in their radius - as the luxury guess counts them: under a republic each city's first makes no one unhappy
+        (H136), the rest one citizen each; under a democracy every one two."""
+        assert self.belief is not None
+        b = self.belief
+        ours = {c.position for c in b.world.cities}
+        sheltered = self.field_shelters()
+        return Counter(u.home_city for u in b.world.units
+                       if u.home_city is not None and u.kind.attack > 0 and u.position not in ours
+                       and u.position not in sheltered
+                       and b.role(u) in (Role.ATTACKER, Role.DEFENDER, Role.AIR, Role.SHIP))
+
     def polity(self) -> government.Polity:
         """The realm as the choice of a government sees it (government.Polity)."""
         assert self.belief is not None
@@ -14370,7 +14404,8 @@ class StrategistBot(BotBase[Topic]):
             and self.knowledge is not None \
             and wonders.advances_to(fundamentalism, self.knowledge, self.known or frozenset()) <= FUNDAMENTALISM_NEAR
         made = self.trade_multipliers()
-        homes, homed = self.unit_homes()
+        homes, homed, home_sizes, homed_sizes = self.unit_homes()
+        afield = self.units_afield()
         p = government.Polity(
             self.government_now or Government.DESPOTISM, cities, trade, shields,
             sum(1 for u in b.world.units if u.home_city is not None),
@@ -14392,7 +14427,10 @@ class StrategistBot(BotBase[Topic]):
             idle_guards=self.idle_guards(),
             settlers=sum(1 for u in b.world.units if b.role(u) is Role.SETTLER and u.home_city is not None),
             worth=self.unit_worths(),
-            homes=homes, homed=homed,
+            homes=homes, homed=homed, home_sizes=home_sizes, homed_sizes=homed_sizes,
+            out_by_city=tuple(afield[c.position] for c in b.world.cities),
+            out_unguessed=tuple(afield[c.position] for c in b.world.cities if c.position not in self.guess_fresh),
+            first_out_free=self.experiments.plays(Experiment.H136),
             race=self.space_urgency(),
             since_revolution=b.turn - self.government_turn,
             danger=self.strategy.danger if self.strategy is not None else 0.0,
