@@ -151,7 +151,7 @@ def growth_worth(size: int, citizen_yield: float, capped: bool, citizen: float =
     the city cannot grow (an aqueduct or a sewer missing). Weighed at a fixed weight, food lost to shields and trade
     tile by tile, and the realms' cities stood at two and three citizens for three hundred turns: a small city yields
     too little of everything.
-    `citizen` (experiments H133; 0: not counted): what that citizen is worth where the citizen a worker or a settler
+    `citizen` (0: not counted): what that citizen is worth where the citizen a worker or a settler
     takes is priced (value.citizen_worth: its yield until the city stands at its gate, on the land's discount) - the
     food is its share of the box where that is more. At the horizon's price alone a city of two weighed a food at
     2.5 against a unit's shield at 2 and worked a forest before grassland, while the citizen a worker would take

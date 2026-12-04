@@ -422,7 +422,7 @@ def jobs(belief: Belief, weights: Weights, government: Government | None, exclud
          city_discount: Mapping[Position, float] | None = None,
          supermarkets: frozenset[Position] | None = None,
          food_surplus: Mapping[Position, int] | None = None,
-         capped: frozenset[Position] = frozenset(), citizen_food: bool = False) -> tuple[Job, ...]:
+         capped: frozenset[Position] = frozenset()) -> tuple[Job, ...]:
     """Every improvement worth making on a tile a city will work, best value first. Food on a starving city's tiles
     and trade while gold runs short count more (the urgency factors). `bridges`: Bridge Building is known - without
     it the game offers no road on a river tile. `railroad`: the advance is known, and a road can be made a railroad.
@@ -459,8 +459,8 @@ def jobs(belief: Belief, weights: Weights, government: Government | None, exclud
     road's 166-267 (h604a-d t404-410: 125-143 "Change to Forest" jobs open, 1-2 taken and given up for roads), though
     0.71 shields a citizen and 61-78 food a turn wasted in 10-11 capped cities were the realm's (pass 600).
 
-    `citizen_food` (experiments H133): a food on a growing city's tile is priced at the citizen it grows
-    (citizens.growth_worth's `citizen`).
+    A food on a growing city's tile is priced at the citizen it grows where that is more (citizens.growth_worth's
+    `citizen`, on the city's own land discount).
 
     (The game's own Automate Settler is never used - it went astray and could not be stopped - so these are all the
     work the settlers and engineers are given.)"""
@@ -478,9 +478,8 @@ def jobs(belief: Belief, weights: Weights, government: Government | None, exclud
         if not lasting:
             return weights.food
         size = sizes.get(city, FOOD_GATE)
-        # H133: ... the citizen at the price of the one a worker takes, on the city's own land discount
-        citizen = citizen_worth(size, FOOD_GATE, (city_discount or {}).get(city, discount), left=weights.turns_left) \
-            if citizen_food else 0.0
+        # ... the citizen at the price of the one a worker takes, on the city's own land discount
+        citizen = citizen_worth(size, FOOD_GATE, (city_discount or {}).get(city, discount), left=weights.turns_left)
         return max(weights.food, growth_worth(size, CITIZEN_YIELD, size >= FOOD_GATE, citizen))
 
     worked = worked_tiles(belief, weights, government)

@@ -543,14 +543,6 @@ class ImprovementTest(unittest.TestCase):
         roads = [k for k in posture if k[1] == improvements.ROAD]
         for k in roads:
             self.assertAlmostEqual(lasting[k].gain, posture[k].gain)       # trade is trade
-        # H133: ... and on its arm what the citizen it grows is worth, on the city's own land discount
-        citizen = {(j.position, j.order): j for j in improvements.jobs(
-            b, self.w, Government.MONARCHY, bridges=True, lasting=True, citizen_food=True,
-            city_discount={rome.position: improvements.LAND_SAFE})}
-        for k in irrigations:
-            self.assertGreater(citizen[k].gain, 1.5 * lasting[k].gain)
-        for k in roads:
-            self.assertAlmostEqual(citizen[k].gain, lasting[k].gain)
         self.assertAlmostEqual(improvements.land_discount(0.9, True), 0.95)
         self.assertEqual(improvements.land_discount(0.9, False), 0.9)
         p, q = Position(1, 1), Position(2, 2)
@@ -17568,7 +17560,7 @@ class ProgramB1113Test(unittest.TestCase):
         wide_v = {c.item: c.value for c in _improvement_candidates(city, wide, s, offered, KNOWLEDGE, False)}
         narrow_v = {c.item: c.value for c in _improvement_candidates(city, narrow, s, offered, KNOWLEDGE, False)}
         self.assertGreater(wide_v.get(T("Harbor"), 0.0), narrow_v.get(T("Harbor"), 0.0))
-        # H133: its food at the citizen it grows, for a city below its gate - one at the gate gains nothing by it
+        # its food at the citizen it grows, for a city below its gate - one at the gate gains nothing by it
         small = replace(city, size=3)
         wide3 = belief(world(cities=[small], wmap=land(water_x=range(21, 40))))
         off = {c.item: c.value for c in _improvement_candidates(small, wide3, s, offered, KNOWLEDGE, False)}

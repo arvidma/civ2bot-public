@@ -20,7 +20,6 @@ class Experiment(Enum):
     """An open experiment → the environment variable that sets its arm."""
     H130 = "CIV2BOT_SETTLER_SITE"        # a settler priced by the site it would be sent to (broker, Needs.open_sites)
     H132 = "CIV2BOT_AGENT_EXPLORERS"     # agents explore the land, the need met by one that explores for good (allocate)
-    H133 = "CIV2BOT_FOOD_CITIZEN"        # a food priced at the citizen it grows, as a worker's citizen is (growth_worth)
     H135 = "CIV2BOT_BURST_PAID"          # a burst's luxury cost net of the rate the peace takes anyway (burst_cost)
     H136 = "CIV2BOT_FIRST_OUT_FREE"      # a republic's first unit out of each city makes no one unhappy (weariness)
     H137 = "CIV2BOT_UNMET_BY_CITY"       # the peace plan's democracy penalty once a city left short, not a step (peace_at)

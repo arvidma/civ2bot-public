@@ -2306,8 +2306,7 @@ class StrategistBot(BotBase[Topic]):
                                       supermarkets=self.supermarket_cities(world) if means.farmland else None,
                                       food_surplus={at: t.food_surplus for at, (when, t) in self.yields.items()
                                                     if t.food_surplus is not None and world.clock.turn - when <= LAND_FOOD_FRESH},
-                                      capped=self.capped_cities(world) - starving,
-                                      citizen_food=self.experiments.plays(Experiment.H133))
+                                      capped=self.capped_cities(world) - starving)
         if starving or gold_short:
             self.log.info(Topic.ECONOMY, f"urgent: starving {sorted(starving)}; gold short: {gold_short}")
         if realm.gold + BANKRUPT_TURNS * self.net_income < 0:
@@ -16959,16 +16958,16 @@ class StrategistBot(BotBase[Topic]):
         return out
 
     def food_discount(self, at: Position) -> float:
-        """The discount a food of the city's growth is reckoned at where it is priced by the citizen it grows
-        (experiments H133): the city's land discount (land_discounts' own measure), 0 on the other arm."""
-        if self.strategy is None or not self.experiments.plays(Experiment.H133):
+        """The discount a food of the city's growth is reckoned at where it is priced by the citizen it grows: the
+        city's land discount (land_discounts' own measure); 0 before a strategy."""
+        if self.strategy is None:
             return 0.0
         st = self.standings.get(at)
         return improvements.city_land_discount(self.strategy.weights.discount, st.risk_seen() if st is not None else 0.0)
 
     def grown_citizen(self, city: City) -> float:
         """What the citizen the city's box fills to is worth, at the price of the one a worker takes from it
-        (value.citizen_worth to the next gate, on `food_discount`); 0 off H133's arm."""
+        (value.citizen_worth to the next gate, on `food_discount`)."""
         discount = self.food_discount(city.position)
         if discount <= 0 or self.strategy is None or self.size_caps is None:
             return 0.0

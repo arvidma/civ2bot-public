@@ -952,15 +952,16 @@ TARGETED = {
     # world - one seat a match, so that a pair fits beside the campaign's matches within the seats kept for the queue
     "settler": {"hypothesis": "H130", "switch": "CIV2BOT_SETTLER_SITE", "prefix": "s", "seats": 1, "civs": 7,
                 "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
-    # H133 (a food priced at the citizen it grows): the same kind of world, one seat a match
-    "growth": {"hypothesis": "H133", "switch": "CIV2BOT_FOOD_CITIZEN", "prefix": "g", "seats": 1, "civs": 7,
-               "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
     "scout": {"hypothesis": "H132", "switch": "CIV2BOT_AGENT_EXPLORERS", "prefix": "x", "seats": 1, "civs": 7,
               "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
     # H135 (a burst of celebration costs only the luxury beyond the peace's): a realm under a senate past t250 - the
     # same kind of world, one seat a match
     "burst": {"hypothesis": "H135", "switch": "CIV2BOT_BURST_PAID", "prefix": "p", "seats": 1, "civs": 7,
               "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
+    # H136 (a republic's first unit out of each city is free of discontent): a realm under a republic to t300 - the
+    # same kind of world, one seat a match
+    "republic": {"hypothesis": "H136", "switch": "CIV2BOT_FIRST_OUT_FREE", "prefix": "f", "seats": 1, "civs": 7,
+                 "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
 }
 TARGETED_FILE = BULK / "targeted.json"          # name → {"spec", "hypothesis", "arm", "difficulty", "settings"}
 TARGET_PORTS = range(8600, 9000, 100)           # the reprises' ports (the loop's targeted range)

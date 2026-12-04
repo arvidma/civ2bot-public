@@ -813,7 +813,7 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
             break
         ahead = min(float(gate), ahead + surplus / (FOOD_ROW * (int(ahead) + 1)))
     grows = ahead / max(1, city.size)                  # what the city's trade and shields grow by, by then
-    # H133 (`land_discount` given): ... the citizen at the price of the one a worker takes
+    # (`land_discount` given): ... the citizen at the price of the one a worker takes
     food = max(w.food, growth_worth(city.size, CITIZEN_YIELD, city.size >= gate,
                                     citizen_worth(city.size, gate, land_discount, left=w.turns_left)
                                     if land_discount > 0 else 0.0))
@@ -1071,7 +1071,7 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     `share_capped` (H30): an attacker valued by its share of the campaign is scaled by its strength at most
     ATTACK_SCALE_CAP (`attack_scale`). `lux_beaker` (H41): what a point of the luxury the rate spends is worth as the
     science it would be (0: luxury not priced so) - the calming works and a Marketplace's luxury valued by it.
-    `land_discount` (experiments H133; 0: not played): the discount the city's land is reckoned at - the food a
+    `land_discount` (0: not counted): the discount the city's land is reckoned at - the food a
     Harbour adds is priced at the citizen it grows (citizens.growth_worth's `citizen`).
     `spare`: the treasury the turn's purchases may draw on - an improvement is worth, besides its value, what buying it
     at once adds (`bought_now`): gold idle above the reserve switches a city to a Library or a University and buys it.

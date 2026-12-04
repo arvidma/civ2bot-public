@@ -554,8 +554,7 @@ build is worth having sooner (`build_shield_worth`: a shield more a turn brings 
 the turns the build then takes; a settler is worth the city at the plan's best site), and food by the growth
 it buys (`growth_worth`: a share of the citizen the food box fills to, worth `CITIZEN_YIELD` a turn for
 `GROWTH_HORIZON` turns - much in a small city, little in a big one, nothing at a size an aqueduct or a sewer gates;
-under experiment H133 the citizen at the price of the one a worker or a settler takes from the city where that is
-more - `value.citizen_worth`, its yield until the city stands at its gate, on the city's land discount - so that a
+or, where that is more, the citizen at the price of the one a worker or a settler takes from the city - `value.citizen_worth`, its yield until the city stands at its gate, on the city's land discount - so that a
 food in a city of two weighs about twice as much and bare grassland goes before a forest; the land plan's irrigation
 (`improvements.jobs`) and a Harbor's food are weighed the same way),
 and trades tiles back for food until the city is fed; it tries the arrangement with `cities.evaluate()` and commits it only when the
