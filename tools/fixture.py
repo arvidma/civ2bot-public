@@ -74,6 +74,34 @@ def afield(p: Player, cheat: Cheat) -> None:
     cheat.create_unit("Legion", Position(16, 24), "Spanish")
 
 
+@recipe("lab-city", "senior.sav", "the combat lab's unwalled city (tools/combat_lab.py): Kyoto (plains, no river, no "
+        "walls) holding three veteran Japanese Phalanx alone, at war with the Spanish, whose 24 Horsemen stand beside "
+        "it at (12,22)")
+def lab_city(p: Player, cheat: Cheat) -> None:
+    kyoto = Position(11, 23)
+    cheat.treaty("Spanish", "Japanese", contact=True, cease_fire=False, peace=False, war=True)
+    cheat.destroy_units(kyoto)
+    for _ in range(3):
+        cheat.create_unit("Phalanx", kyoto, "Japanese", veteran=True)
+    for _ in range(24):
+        cheat.create_unit("Horsemen", Position(12, 22), "Spanish")
+
+
+@recipe("lab-city-fortified", "senior.sav", "the combat lab's unwalled city with one defender dug in: Kyoto (plains, no "
+        "river, no walls) holding one veteran Japanese Phalanx, fortified (Edit Unit), at war with the Spanish, whose "
+        "24 Horsemen stand beside it at (12,22)")
+def lab_city_fortified(p: Player, cheat: Cheat) -> None:
+    kyoto = Position(11, 23)
+    cheat.treaty("Spanish", "Japanese", contact=True, cease_fire=False, peace=False, war=True)
+    cheat.destroy_units(kyoto)
+    cheat.create_unit("Phalanx", kyoto, "Japanese", veteran=True)
+    cheat.edit_unit(kyoto, "Fortify/Unfortify")
+    if [u.orders for u in p._raw.units() if (u.x, u.y) == (kyoto.x, kyoto.y)] != [2]:
+        raise RuntimeError("the Phalanx in Kyoto is not fortified")
+    for _ in range(24):
+        cheat.create_unit("Horsemen", Position(12, 22), "Spanish")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name", nargs="?")

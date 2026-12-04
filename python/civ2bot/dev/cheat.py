@@ -16,6 +16,7 @@ import time
 from typing import TYPE_CHECKING
 
 from ..client import Civ2Error
+from ..words import Line
 from ..world import Government, Position, Unit
 
 if TYPE_CHECKING:
@@ -131,6 +132,10 @@ class Cheat:
         self.p.center_on(at.x, at.y)
         self.p.click_tile(at.x, at.y)
         time.sleep(STEP)
+        d = self.p.dialog()
+        if d is not None and d.title == Line.SELECT_UNIT_TO_ACTIVATE:     # a stack of our own: the cursor stays
+            self.p.answer(button=Line.CANCEL)
+            time.sleep(STEP)
         if self.p.situation() == "city":
             self.p.turn.close_city()
         self.clear()
@@ -155,11 +160,16 @@ class Cheat:
         if kind not in d.options:
             self.p.answer(button="Cancel")
             raise Civ2Error(f"Create Unit does not offer {kind!r}: {d.options}")
+        row = kind
         if veteran:
-            self.p.answer(button="Veteran")              # a mode that stays on for the next creations
-            time.sleep(STEP)
+            self.p.answer(button="Veteran")              # a mode that stays on for the next creations; the list
+            time.sleep(STEP)                             # then reads "Veteran Phalanx"
             d = self._dialog("CREATEUNIT")
-        self.p._select_in_listbox(d.options.index(kind))
+            row = f"Veteran {kind}"
+            if row not in d.options:
+                self.p.answer(button="Cancel")
+                raise Civ2Error(f"Create Unit's veteran list does not offer {row!r}: {d.options}")
+        self.p._select_in_listbox(d.options.index(row))
         time.sleep(0.2)
         self.p.answer(button="Foreign")                 # creates the marked row for the people picked next
         self._pick_player(people, section="?")
@@ -170,6 +180,32 @@ class Cheat:
             time.sleep(STEP)
             self.p.answer(button="Cancel")
             time.sleep(STEP)
+
+    def destroy_units(self, at: Position) -> None:
+        """Destroy All Units At Cursor: the tile emptied of every unit, whoever's (a city stays)."""
+        self.cursor_to(at)
+        self._command("Destroy All Units At Cursor")
+        self.clear()
+        left = [u for u in self.p._raw.units() if (u.x, u.y) == (at.x, at.y)]
+        if left:
+            raise Civ2Error(f"{len(left)} units still stand at {at}")
+
+    def edit_unit(self, at: Position, line: str) -> None:
+        """Edit Unit on the unit at the cursor: one line of its list (UNITEDIT: "Toggle Veteran Status",
+        "Fortify/Unfortify", ...), then "No Changes"; the lines that ask more (hit points, home city) are not taken
+        here."""
+        self.cursor_to(at)
+        self._command("Edit Unit")
+        d = self._dialog("UNITEDIT")
+        if line not in d.options:
+            self.p.answer(button=Line.CANCEL)
+            raise Civ2Error(f"Edit Unit does not offer {line!r}: {d.options}")
+        self.p.answer(option=line, button="OK")
+        time.sleep(STEP)
+        self._dialog("UNITEDIT")                         # the list comes back after each line, until "No Changes"
+        self.p.answer(option="No Changes", button="OK")
+        time.sleep(STEP)
+        self.clear()
 
     def terrain_features(self, at: Position, **boxes: bool) -> None:
         """Change Terrain At Cursor's boxes on a tile: irrigation, mining, road, railroad, fortress, airbase,

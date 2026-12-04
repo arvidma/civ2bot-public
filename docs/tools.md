@@ -24,6 +24,7 @@ All commands are run from the repo root. `ENGINE=docker` switches the container 
 | `tools/bench.py` | The Strategist's benchmark: fixed starting positions played for a fixed number of turns by a copy of the library, the figures compared | hours |
 | `tools/endgame.py` | An end-game start: a new world where every civilization knows every advance and has 30000 gold (`tools/fixtures/endgame.sav`) | ~1 min |
 | `tools/fixture.py` | A test fixture from a recipe: an earlier fixture changed with the game's Cheat menu (`--list`: the recipes) | ~15 s |
+| `tools/combat_lab.py` | The combat lab: a save's defended tile attacked by every unit of a kind beside it, load after load in the debug instance, each fight's hit points read raw; `report` weighs a round's chance against the combat model's | ~4 s a fight |
 | `python3 -m civ2bot.dev.frames NAME` | Keeps a look at the screen (windows, dialog, texts) for the tests of the screen's state (`python/tests/fixtures/windows_NAME.json`) | immediate |
 | `python3 -m civ2bot` | Print the player's view (or `--raw`: the whole internal state) | immediate |
 | `civ2ctl` (in the container) | Start/stop/restart the game process without restarting the container | ~2 s |
@@ -96,11 +97,21 @@ tools/arena.py start --save endgame.sav bots/strategist bots/strategist bots/str
 recipe's base fixture in debug mode, takes the recipe's steps with the Cheat menu (`civ2bot.dev.cheat`: create a unit
 where the view-mode cursor stands, force a government, set the treaties between two kings, a treasury, copy a city's
 improvements), turns cheat mode off and saves. `--list` names the recipes and what each sets up.
+Besides those, the Cheat steps empty a tile of units and edit a unit (veteran status, dug in).
 
 ```sh
 tools/fixture.py --list
 tools/fixture.py senate        # airdefence.sav, the Spanish a Democracy at peace with the Japanese
 ```
+
+**The combat lab.** `tools/combat_lab.py run SAVE --target X,Y --kind Horsemen --loads N` loads SAVE in the dev
+instance in debug mode N times and sends every unit of ours of that kind beside the tile against it until the tile
+stands empty; the game draws its random numbers anew on each load, so every load is a fresh sample. Each fight is
+read raw (every defender's hit points before and after, the attacker's, the terrain, river, walls, whether the
+defender was dug in, the level) into `arena/combatlab/NAME.jsonl`. `tools/combat_lab.py report` gives each kind of
+fight's round chance - blows landed / (landed + rounds lost) with a 95 % interval - against `civilopedia`'s
+A / (A + D), and the blows a lost fight leaves on its defender. Test setup only: nothing of it is part of the bot
+API (`civ2bot.dev.combatlab`). The recipes `lab-city` and `lab-city-fortified` build its first scenarios.
 
 ## The log: `tools/logs.py`
 
