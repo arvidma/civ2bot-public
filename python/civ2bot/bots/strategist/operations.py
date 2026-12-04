@@ -2514,7 +2514,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                         continue
                     walk = _eta(belief, u, spot) * (FOREIGN_WALK if abroad else 1.0)
                     r = route(belief, u.home_city or u.position, spot, spot_size, abroad, outlook, u.kind.key is UnitKey.FREIGHT)
-                    valued.append((trade.worth(r, w, walk, outlook.beaker, outlook.advance), spot))
+                    valued.append((trade.worth(r, w, walk), spot))
             prev = previous.get(u.id)
             going = prev.task.target if prev is not None and prev.task.kind is TaskKind.DELIVER \
                 and prev.task.leg == TRADE else None
@@ -3147,8 +3147,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         if space <= 0 or outlook.supplies.get(c.position) == frozenset():
             continue                           # nothing to load: a caravan built here could carry only food
         best = max(((trade.worth(route(belief, c.position, spot, spot_size, abroad, outlook, outlook.freight), w,
-                                 belief.distance(c.position, spot) / moves * (FOREIGN_WALK if abroad else 1.0),
-                                 outlook.beaker, outlook.advance), spot)
+                                 belief.distance(c.position, spot) / moves * (FOREIGN_WALK if abroad else 1.0)), spot)
                     for spot, spot_size, abroad in partners
                     if belief.distance(c.position, spot) >= TRADE_DISTANCE
                     and belief.continent(spot) == belief.continent(c.position)), default=None)

@@ -234,18 +234,18 @@ class QueuedResults(unittest.TestCase):
 
     def test_a_targeted_match_is_booked_with_its_series_and_arm(self) -> None:
         start = ["--turns", "305", "--difficulty", "King", "--civs", "7"]
-        entry = {"name": "c002a", "seats": 2, "pair": "c002", "args": [*start, "bots/strategist", "bots/strategist"],
-                 "env": {"CIV2BOT_CARAVAN_RESEARCH": "on", "CIV2BOT_AB_SALT": "c002"}}
-        filed = {"spec": "caravan", "hypothesis": "H128", "arm": "on", "difficulty": "King", "settings": start}
+        entry = {"name": "p002a", "seats": 1, "pair": "p002", "args": [*start, "bots/strategist"],
+                 "env": {"CIV2BOT_BURST_PAID": "on", "CIV2BOT_AB_SALT": "p002"}}
+        filed = {"spec": "burst", "hypothesis": "H135", "arm": "on", "difficulty": "King", "settings": start}
         books = self.bulk.books_of({"started": 100.0, "entry": entry, "finished": 900.0}, filed, None)
         s = books["settings"]
-        self.assertEqual(s["targeted"], {"spec": "caravan", "hypothesis": "H128", "arm": "on"})
-        self.assertEqual((s["difficulty"], s["civs"], s["stopped_at"], len(s["bots"])), ("King", 7, 305, 2))
+        self.assertEqual(s["targeted"], {"spec": "burst", "hypothesis": "H135", "arm": "on"})
+        self.assertEqual((s["difficulty"], s["civs"], s["stopped_at"], len(s["bots"])), ("King", 7, 305, 1))
         self.assertEqual((books["started"], books["finished"], books["queued"]), (100.0, 900.0, True))
         # a mark written before the entry was kept in it: the series' row says the settings, the seats are the series'
         old = self.bulk.books_of({"started": 100.0}, filed, 950.0)
         self.assertEqual((old["settings"]["difficulty"], len(old["settings"]["bots"]), old["finished"]),
-                         ("King", 2, 950.0))
+                         ("King", 1, 950.0))
         self.assertEqual(old["settings"]["targeted"]["arm"], "on")
         self.assertNotIn("finished", self.bulk.books_of({"started": 100.0, "entry": entry}, filed, None))
 

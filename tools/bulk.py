@@ -948,11 +948,6 @@ _TARGET_WORLD = ["--world-size", "Normal", "--land-form", "varied", "--land-mass
                  "--climate", "normal", "--temperature", "temperate", "--age", "middle",
                  "--barbarians", "roving-bands"]
 TARGETED = {
-    # H128 (a caravan's payment counted as research too): worlds where routes pay - a normal-size world with every civ
-    # in play, so that foreign cities stand within a caravan's walk - with two seats of ours
-    "caravan": {"hypothesis": "H128", "switch": "CIV2BOT_CARAVAN_RESEARCH", "prefix": "c", "seats": 2, "civs": 7,
-                "levels": ["Prince", "King"], "turns": 305,
-                "world": _TARGET_WORLD},
     # H130 (a settler priced by the site it would be sent to) and H132 (agents explore the land): the arm's missing side on the levels the goal names, on the same kind of
     # world - one seat a match, so that a pair fits beside the campaign's matches within the seats kept for the queue
     "settler": {"hypothesis": "H130", "switch": "CIV2BOT_SETTLER_SITE", "prefix": "s", "seats": 1, "civs": 7,
@@ -961,6 +956,10 @@ TARGETED = {
     "growth": {"hypothesis": "H133", "switch": "CIV2BOT_FOOD_CITIZEN", "prefix": "g", "seats": 1, "civs": 7,
                "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
     "scout": {"hypothesis": "H132", "switch": "CIV2BOT_AGENT_EXPLORERS", "prefix": "x", "seats": 1, "civs": 7,
+              "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
+    # H135 (a burst of celebration costs only the luxury beyond the peace's): a realm under a senate past t250 - the
+    # same kind of world, one seat a match
+    "burst": {"hypothesis": "H135", "switch": "CIV2BOT_BURST_PAID", "prefix": "p", "seats": 1, "civs": 7,
               "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
 }
 TARGETED_FILE = BULK / "targeted.json"          # name → {"spec", "hypothesis", "arm", "difficulty", "settings"}

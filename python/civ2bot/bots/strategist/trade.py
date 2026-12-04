@@ -1,4 +1,4 @@
-"""What a trade route is worth: the caravan's payment on arrival - gold, and as many beakers - and the route's trade
+"""What a trade route is worth: the caravan's payment on arrival and the route's trade
 for years after, in the common currency (value.py: shield equivalents now).
 
 Rough by design. The shape is what players worked out for Civ2 (Apolyton, "Calculating Caravan and Freight Delivery
@@ -10,8 +10,9 @@ Payments"; CivFanatics, "The caravan trade formula"):
     per turn  = (trade of both cities + 4) / 8, halved between two cities of one people
 
 The payment comes twice: "Revenue: N gold" goes into the treasury and N beakers into the research under way, one for
-one whatever the city, the distance or the owner (docs/reference/game-internals.md, the caravan's entry). The advance comes at
-the next turn's reckoning, and what the box held beyond its cost is lost with it.
+one whatever the city, the distance or the owner (docs/reference/game-internals.md, the caravan's entry). Only the gold
+is counted: the beakers priced as well (H128, round 3: more routes and twice the revenue) gave no more advances by
+turn 250 and fewer cities by turn 150.
 
 What the bot cannot see is guessed: a city's trade from its size, the chance that the other city wants the goods. The
 constants are to be refitted against the payments the game reports ("Revenue: N gold") and the routes' bonuses the
@@ -19,7 +20,6 @@ city window lists (`Commerce.routes`).
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import Mapping
 
@@ -73,23 +73,9 @@ def trade_per_turn(r: Route) -> float:
     return arrows * (1 + r.demanded * (DEMAND_ROUTE_BONUS - 1))
 
 
-def research(r: Route, advance: float = math.inf) -> float:
-    """The beakers the payment adds to the research under way: as many as its gold, but none beyond the advance - the
-    box is emptied when the advance comes. `advance` is what an advance costs, in beakers; how full the box stands
-    when the caravan arrives is not known, so the room left is taken as anywhere from nothing to all of it: the
-    expected min(payment, room)."""
-    paid = payment(r)
-    if math.isinf(advance):
-        return paid
-    if advance <= 0.0:
-        return 0.0
-    return paid - paid * paid / (2 * advance) if paid <= advance else advance / 2
-
-
-def worth(r: Route, w: Weights, arrive_in: float, beaker: float = 0.0, advance: float = math.inf) -> float:
-    """The route in shield equivalents now: the payment on arrival - its gold, and its beakers at `beaker` shields each
-    (the price the rates review weighs a beaker at) - and its trade for ROUTE_HORIZON turns after."""
-    now: float = (payment(r) * GOLD_IN_SHIELDS * w.gold + research(r, advance) * beaker) * w.discount ** max(0.0, arrive_in)
+def worth(r: Route, w: Weights, arrive_in: float) -> float:
+    """The route in shield equivalents now: the payment's gold on arrival and its trade for ROUTE_HORIZON turns after."""
+    now: float = payment(r) * GOLD_IN_SHIELDS * w.gold * w.discount ** max(0.0, arrive_in)
     return now + annuity(trade_per_turn(r) * w.trade, w.discount, start_in=arrive_in, horizon=ROUTE_HORIZON)
 
 
@@ -108,8 +94,6 @@ class TradeOutlook:
     freight: bool = False            # our cities build Freight rather than Caravans
     supplies: Mapping[Position, frozenset[AnyGood]] = field(default_factory=dict)   # our city → the goods it supplies,
     demands: Mapping[Position, frozenset[AnyGood]] = field(default_factory=dict)    # ... and those it demands (Info panel)
-    beaker: float = 0.0              # what a beaker is worth, in shields (the rates review's price): a payment's research
-    advance: float = math.inf        # the beakers an advance costs at the present pace: no payment adds more
 
 
 def choose_goods(offered: tuple[AnyGood, ...], demands: Mapping[Position, frozenset[AnyGood]]) -> AnyGood:
