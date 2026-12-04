@@ -630,8 +630,10 @@ def science_per_point(science_now: float, science_rate: int, realm_trade: float)
     return realm_trade / 100
 
 class StrategistBot(BotBase[Topic]):
-    # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said"}
+    # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
+    # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
+    # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said", "peace_inputs"}
 
     def __init__(self, player: Player, name: str = "strategist"):
         super().__init__(player, name, Topic)

@@ -18330,5 +18330,5 @@ class ExperimentsTest(unittest.TestCase):
         self.assertEqual(bot.log.info.call_count, len(Experiment))
         self.assertIn(mock.call(Topic.STRATEGY, "experiment: H135 arm off", experiment="H135", arm="off"),
                       bot.log.info.call_args_list)
-        self.assertLessEqual({"experiments", "experiments_said"}, bot.NOT_REMEMBERED)
+        self.assertLessEqual({"experiments", "experiments_said", "peace_inputs"}, bot.NOT_REMEMBERED)
 
