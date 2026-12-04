@@ -50,33 +50,20 @@ class Rapture:
         return self.since is not None
 
 
-@dataclass(frozen=True)
-class Works:
-    """The works a city has that let it outgrow a size, as its window lists them."""
-    aqueduct: bool = False
-    sewer: bool = False
+def gate(city: City, aqueduct_size: int, sewer_size: int) -> int:
+    """The size the city cannot pass, read from its size: above the aqueduct's size it has the Aqueduct, at it or
+    below it is taken to lack it, and the Sewer System too. (Read from the city's window instead - which works it
+    has - the bursts grew fewer citizens for more luxury turns: H129.)"""
+    return aqueduct_size if city.size <= aqueduct_size else sewer_size
 
 
-def gate(city: City, aqueduct_size: int, sewer_size: int, works: Works | None = None) -> int | None:
-    """The size the city cannot pass with the works it has: the aqueduct's without an Aqueduct, the sewer's without
-    a Sewer System, None with both. Where its works are not known they are read from its size: above the
-    aqueduct's size it has the Aqueduct, at it or below it is taken to lack it, and the Sewer System too."""
-    if works is None:
-        return aqueduct_size if city.size <= aqueduct_size else sewer_size
-    if not works.aqueduct:
-        return aqueduct_size
-    return None if works.sewer else sewer_size
+def grows(city: City, aqueduct_size: int, sewer_size: int) -> bool:
+    """Whether a celebration would grow the city: size three or more, and below the size that gates it."""
+    return civilopedia.RAPTURE_MIN_SIZE <= city.size < gate(city, aqueduct_size, sewer_size)
 
 
-def grows(city: City, aqueduct_size: int, sewer_size: int, works: Works | None = None) -> bool:
-    """Whether a celebration would grow the city: size three or more, and below the size its works gate."""
-    limit = gate(city, aqueduct_size, sewer_size, works)
-    return city.size >= civilopedia.RAPTURE_MIN_SIZE and (limit is None or city.size < limit)
-
-
-def growers(cities: Iterable[City], aqueduct_size: int, sewer_size: int,
-            works: "Mapping[Position, Works] | None" = None) -> list[City]:
-    return [c for c in cities if grows(c, aqueduct_size, sewer_size, (works or {}).get(c.position))]
+def growers(cities: Iterable[City], aqueduct_size: int, sewer_size: int) -> list[City]:
+    return [c for c in cities if grows(c, aqueduct_size, sewer_size)]
 
 
 def reaches(mood: CityMood, rate: int) -> bool:
@@ -86,17 +73,14 @@ def reaches(mood: CityMood, rate: int) -> bool:
 
 
 def burst_gain(growers: Iterable[City], aqueduct_size: int, sewer_size: int, w: Weights,
-               moods: "Mapping[Position, CityMood] | None" = None, rate: int = RAPTURE_LUXURY,
-               works: "Mapping[Position, Works] | None" = None) -> float:
+               moods: "Mapping[Position, CityMood] | None" = None, rate: int = RAPTURE_LUXURY) -> float:
     """What the citizens a burst is expected to grow are worth, in shield equivalents: the cities that stand to grow
-    (each up to the size its works gate (`gate`), a citizen a turn for the turns a burst runs; a city nothing gates
-    is worth as one gated where the burst leaves it), each citizen worth what a citizen of that city is
+    (each up to the size that gates it (`gate`), a citizen a turn for the turns a burst runs), each citizen worth what a citizen of that city is
     (value.citizen_worth) - counted where the rate reaches the city (`reaches`, by its mood as last read;
     CELEBRATE_ODDS of the cities whose mood is not known)."""
     gained = 0.0
     for c in growers:
-        limit = gate(c, aqueduct_size, sewer_size, (works or {}).get(c.position))
-        cap = limit if limit is not None else c.size + RAPTURE_TURNS - RAPTURE_LOOK
+        cap = gate(c, aqueduct_size, sewer_size)
         mood = (moods or {}).get(c.position)
         odds = (1.0 if reaches(mood, rate) else 0.0) if mood is not None else CELEBRATE_ODDS
         grown = min(cap - c.size, RAPTURE_TURNS - RAPTURE_LOOK)
@@ -115,14 +99,14 @@ def burst_cost(realm_trade: float, w: Weights, rate: int = RAPTURE_LUXURY, paid:
 
 def burst_worth(growers: Iterable[City], aqueduct_size: int, sewer_size: int, realm_trade: float, w: Weights,
                 moods: "Mapping[Position, CityMood] | None" = None, rate: int = RAPTURE_LUXURY,
-                works: "Mapping[Position, Works] | None" = None, paid: int = 0) -> float:
+                paid: int = 0) -> float:
     """What a burst is expected to bring against what it costs, in shield equivalents: the citizens the cities that
     stand to grow would gain (`burst_gain`) against the luxury rate's share of the realm's trade for those turns
     (`burst_cost`). b207 ran 40 % luxuries a third of the time from
     turn 160 for three cities of sixteen that stood to grow; the campaign's realms ran 40 % and more a third of
     their turns for cities of four trade that the rate gave no face at all. `paid` (H135): the rate the peace alone
     takes - the burst runs at the higher of the two, and costs only what it adds (`burst_cost`)."""
-    return burst_gain(growers, aqueduct_size, sewer_size, w, moods, max(rate, paid), works) \
+    return burst_gain(growers, aqueduct_size, sewer_size, w, moods, max(rate, paid)) \
         - burst_cost(realm_trade, w, rate, paid)
 
 

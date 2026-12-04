@@ -741,7 +741,6 @@ class StrategistBot(BotBase[Topic]):
         self.riot_turns: list[int] = []                  # the turns a city of ours was reported in disorder, lately
         self.rapture = Rapture()                         # the burst of celebration under way, if any (rapture.py)
         self.size_caps: tuple[int, int] | None = None    # the sizes an aqueduct and a sewer gate (the rulebook)
-        self.size_works: dict[Position, rapture.Works] = {}   # ... and which of the two each city has (its window)
         self.luxury = 0                                  # the luxury rate last set
         self.riot_luxury = 0                             # ... of which the riots' share, which comes down in steps
         self.riot_luxury_turn = 0                        # ... the turn it last moved
@@ -12255,7 +12254,7 @@ class StrategistBot(BotBase[Topic]):
         # (Veii, early-b's great city, stood at five from turn 90, a Temple begun only when it rioted and dropped
         # for a Caravan six turns later)
         growing = (self.rapture.on and city is not None and self.size_caps is not None
-                   and rapture.grows(city, *self.size_caps, self.size_works.get(city.position))) or self.growing_great(at)
+                   and rapture.grows(city, *self.size_caps)) or self.growing_great(at)
         # a famine at the turn's end: the store will not cover the deficit, the city shrinks, and the game arranges
         # it itself - the entertainers go back on the land, and the city riots again (b097 Antium, a democracy down)
         famine = city is not None and surplus < 0 and city.food_stored + surplus < 0
@@ -12854,7 +12853,7 @@ class StrategistBot(BotBase[Topic]):
             # allocator would set up - bought "for a trade route" and retired two turns later: the route offer it is)
             no_caravan = (not needs.wonders and (self.supplies.get(at) == frozenset()
                                                  or at not in needs.trade_routes)) or \
-                (self.rapture.on and self.size_caps is not None and rapture.grows(city, *self.size_caps, self.size_works.get(city.position)))
+                (self.rapture.on and self.size_caps is not None and rapture.grows(city, *self.size_caps))
             on_offer = frozenset(n for n in available if not (isinstance(n, UnitType)
                                                               and n.key in (UnitKey.CARAVAN, UnitKey.FREIGHT))) \
                 if no_caravan else available
@@ -13672,7 +13671,7 @@ class StrategistBot(BotBase[Topic]):
             shield_weight = w.shields * GREAT_SHIELDS    # the city kept to grow great grows to what its land feeds
             w = replace(w, food=w.food * GREAT_FOOD)
         elif self.rapture.on and city is not None and self.size_caps is not None \
-                and rapture.grows(city, *self.size_caps, self.size_works.get(city.position)):
+                and rapture.grows(city, *self.size_caps):
             shield_weight = w.shields * 0.5              # a celebrating city grows a citizen a turn on its food surplus
             w = replace(w, food=w.food * 1.5)
         else:
@@ -14000,8 +13999,7 @@ class StrategistBot(BotBase[Topic]):
         if self.size_caps is None:
             rules = self.p.rulebook
             self.size_caps = (rules.aqueduct_size, rules.sewer_size)
-        self.size_works = self.works_by_city() if self.experiments.plays(Experiment.H129) else {}
-        growing = rapture.growers(self.belief.world.cities, *self.size_caps, self.size_works)
+        growing = rapture.growers(self.belief.world.cities, *self.size_caps)
         at_war = self._losing_a_war() or self.strategy.posture in (Posture.DEFEND, Posture.CONQUER)
         trade = sum(t if c.position in self.yields and (t := self.yields[c.position][1].trade) is not None
                     else 1.0 + c.size * 1.2 for c in self.belief.world.cities)
@@ -14010,7 +14008,7 @@ class StrategistBot(BotBase[Topic]):
         # H135: the rate the peace takes anyway is paid whether or not a burst runs (the rates review sets the higher)
         paid = self.peace_rate if self.experiments.plays(Experiment.H135) else 0
         worth = rapture.burst_worth(growing, *self.size_caps, trade, self.strategy.weights, moods,
-                                    works=self.size_works, paid=paid)
+                                    paid=paid)
         gold = self.p.realm.inspect().gold if self.rapture.on or worth > 0 else 0
         was_on = self.rapture.on
         self.rapture, word = rapture.next_rapture(self.rapture, self.belief.turn, self.government_now,
@@ -14414,18 +14412,6 @@ class StrategistBot(BotBase[Topic]):
             return 0.0
         taken = sum(1 for t in self.lost_turns if self.belief.turn - t < government.LOSS_RATE_TURNS)
         return taken / government.LOSS_RATE_TURNS / max(1, cities)
-
-    def works_by_city(self) -> dict[Position, rapture.Works]:
-        """Which of our cities have an Aqueduct and a Sewer System - the buildings their windows list. A celebration
-        grows a city at the aqueduct's size that has its Aqueduct, and one past the sewer's with its Sewer System."""
-        try:
-            rules = self.p.rulebook
-            aqueduct, sewer = rules.improvement_of(I.AQUEDUCT).id, rules.improvement_of(I.SEWER_SYSTEM).id
-            return {Position(c.x, c.y): rapture.Works(bool(c.improvements[aqueduct // 8] >> (aqueduct % 8) & 1),
-                                                      bool(c.improvements[sewer // 8] >> (sewer % 8) & 1))
-                    for c in self.p.view.my_cities()}
-        except Civ2Error:
-            return {}
 
     def tithes_by_city(self) -> dict[Position, int]:
         """What each city of ours would tithe a turn under Fundamentalism: its Temple, Colosseum and Cathedral (and

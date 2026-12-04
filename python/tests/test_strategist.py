@@ -7041,25 +7041,6 @@ class RaptureTest(unittest.TestCase):
         cities = [City(f"c{n}", Position(n, n), n, T("Warriors"), 0, 0) for n in (2, 3, 8, 9, 12, 13)]
         self.assertEqual([c.size for c in growers(cities, 8, 12)], [3, 9])
 
-    def test_a_city_grows_past_a_gate_whose_work_it_has(self) -> None:
-        """Read from its window, a city at the aqueduct's size with its Aqueduct grows, one with both works is gated
-        by nothing, and one below the aqueduct's size that has the Aqueduct counts the growth past it."""
-        from civ2bot.bots.strategist.rapture import Works, burst_worth, gate, growers
-        cities = [City(f"c{n}", Position(n, n), n, T("Warriors"), 0, 0) for n in (5, 8, 12, 13)]
-        five, eight, twelve, thirteen = cities
-        none = {c.position: Works() for c in cities}
-        self.assertEqual([c.size for c in growers(cities, 8, 12, none)], [5])
-        aqueducts = {c.position: Works(aqueduct=True) for c in cities}
-        self.assertEqual([c.size for c in growers(cities, 8, 12, aqueducts)], [5, 8])
-        both = {c.position: Works(aqueduct=True, sewer=True) for c in cities}
-        self.assertEqual([c.size for c in growers(cities, 8, 12, both)], [5, 8, 12, 13])
-        self.assertEqual((gate(five, 8, 12), gate(five, 8, 12, Works(aqueduct=True)), gate(five, 8, 12, both[five.position])),
-                         (8, 12, None))
-        three = [replace(five, name=f"C{i}", position=Position(20 + 4 * i, 20)) for i in range(3)]
-        with_works = {c.position: Works(aqueduct=True) for c in three}
-        self.assertGreater(burst_worth(three, 8, 12, 40.0, Weights(), works=with_works),
-                           burst_worth(three, 8, 12, 40.0, Weights()))
-
 
 class TradeGoodsTest(unittest.TestCase):
     def test_the_goods_most_cities_demand_are_loaded(self) -> None:
@@ -18271,14 +18252,14 @@ class ExperimentsTest(unittest.TestCase):
         self.assertEqual(experiments.arms({}), Arms())
         self.assertEqual(experiments.arms({e.value: "off" for e in Experiment}).on, frozenset())
         from civ2bot.bots.strategist.bot import StrategistBot
-        with mock.patch.dict(os.environ, {SALT_ENV: "9", Experiment.H129.value: "off"}):
+        with mock.patch.dict(os.environ, {SALT_ENV: "9", Experiment.H130.value: "off"}):
             bot = StrategistBot(None)  # type: ignore[arg-type]
-        self.assertFalse(bot.experiments.plays(Experiment.H129))
+        self.assertFalse(bot.experiments.plays(Experiment.H130))
         bot.log = mock.MagicMock()
         bot.say_experiments()
         bot.say_experiments()
         self.assertEqual(bot.log.info.call_count, len(Experiment))
-        self.assertIn(mock.call(Topic.STRATEGY, "experiment: H129 arm off", experiment="H129", arm="off"),
+        self.assertIn(mock.call(Topic.STRATEGY, "experiment: H130 arm off", experiment="H130", arm="off"),
                       bot.log.info.call_args_list)
         self.assertLessEqual({"experiments", "experiments_said"}, bot.NOT_REMEMBERED)
 
