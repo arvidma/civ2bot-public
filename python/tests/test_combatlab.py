@@ -2,7 +2,9 @@ import json
 import math
 import unittest
 
-from civ2bot.dev.combatlab import Fight, Side, Stats, shown_multiple, tally, wear_per_loss
+from civ2bot.dev.combatlab import (Fight, SaveLayout, Side, Stats, draw_chance, loss_wear, set_difficulty,
+                                  seen_firepower, set_improvement, set_terrain, set_unit, shown_multiple, tally,
+                                  wear_per_loss)
 from civ2bot.rulebook import Ability, Domain
 from civ2bot.world import Terrain
 
@@ -17,7 +19,21 @@ def madrid(d_before: int, d_after: int | None, won: bool = False, a_after: int |
                  Terrain.GRASSLAND, True, True, True, True, 2)
 
 
+FIGHTER = Stats("Fighter", Domain.AIR, 4, 3, 2, 2, 10)
+HELICOPTER = Stats("Helicopter", Domain.AIR, 10, 3, 2, 2, 6)
+
+
 class CombatLabTest(unittest.TestCase):
+    def test_seen_firepower(self) -> None:
+        # the Fighter lived 3 and 5 down against a Helicopter of firepower 2: the Helicopter struck with 1
+        def f(a_after: int, d_after: int | None) -> Fight:
+            return Fight("air", Side(FIGHTER, False, 0, a_after), Side(HELICOPTER, False, 0, d_after), d_after is None,
+                         Terrain.GRASSLAND, False, False, False, False, 2)
+        seen = seen_firepower([f(3, None), f(5, None), f(4, None)])
+        self.assertEqual(seen[0].firepowers, (2, 1))
+        self.assertEqual(seen[0].rounds, (10, 3))
+        self.assertEqual(seen_firepower([f(4, None), f(2, None)])[0].firepowers, (2, 2))
+
     def test_rounds_of_a_lost_fight(self) -> None:
         # the Horsemen died (10 rounds lost at the Phalanx's firepower 1) after two blows
         self.assertEqual(madrid(4, 6).rounds, (2, 10))
@@ -53,6 +69,38 @@ class CombatLabTest(unittest.TestCase):
     def test_json_round_trip(self) -> None:
         f = madrid(2, None, won=True, a_after=5, defender=PIKEMEN)
         self.assertEqual(Fight.from_json(json.loads(json.dumps(f.to_json()))), f)
+
+
+    def test_draw_chance(self) -> None:
+        self.assertAlmostEqual(draw_chance(2, 13.5), 120 / 1728)         # Madrid: 16 against 108
+        self.assertAlmostEqual(draw_chance(2, 1), 92 / 128)              # 16 against 8
+        self.assertAlmostEqual(draw_chance(1, 1, ties_to_attacker=True), 36 / 64)
+        self.assertEqual(draw_chance(0, 3), 0.0)
+
+    def test_candidate_chance_city_not_dug_in(self) -> None:
+        undug = Fight("c", Side(HORSEMEN, False, 0, None), Side(PHALANX, True, 0, 0), False, Terrain.PLAINS, False,
+                      False, True, False, 2)
+        self.assertAlmostEqual(undug.candidate_chance, draw_chance(2, 3))   # vet only: no city bonus undug
+        self.assertAlmostEqual(undug.planned_chance, 2 / 6.5)              # the model: in a city, fortified
+
+    def test_loss_wear(self) -> None:
+        # a sure loss lands nothing; with one blow needed to win, a loss lands none
+        self.assertEqual(loss_wear(0.0, 10, 10), 0.0)
+        self.assertEqual(loss_wear(0.5, 10, 1), 0.0)
+        self.assertLess(loss_wear(0.3, 10, 10), 10 * 0.3 / 0.7)           # below the unconditional mean
+
+    def test_save_patching(self) -> None:
+        layout = SaveLayout(map_at=100, map_width=8, units_at=400, units=2, cities_at=500)
+        save = bytearray(700)
+        set_difficulty(save, 5)
+        self.assertEqual(save[0x2C], 5)
+        set_terrain(save, layout, 3, 1, terrain=4, river=True)             # (1 * 4 + 1) * 6 past the map
+        self.assertEqual(save[100 + 30], 0x84)
+        save[400 + 32 + 0x1A:400 + 32 + 0x1E] = (77).to_bytes(4, "little")
+        set_unit(save, layout, 77, veteran=True, hp_lost=5, orders=2)
+        self.assertEqual((save[432 + 5], save[432 + 0x0A], save[432 + 0x0F]), (0x20, 5, 2))
+        set_improvement(save, layout, 1, 8, True)                          # City Walls of the second city
+        self.assertEqual(save[500 + 0x58 + 0x34 + 1], 1)
 
 
 if __name__ == "__main__":

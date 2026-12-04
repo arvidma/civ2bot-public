@@ -674,13 +674,50 @@ turns (tools/fixtures/history.sav is a turn before one).
   shield (the bot server hands out the top unit's next link as -2, viewfilter.c); how many stand under it does not show.
 - The button "Veteran" in the Cheat menu's Create Unit is a mode that persists between units.
 - **"x2 on defense versus horse" (Pikemen, flag bit 10 `0x400`) is x1.5 against a horse attacker** (static reading of the
-  combat routine at `0x580616`-`0x5806C9`, not yet confirmed in a game): `def += def/2` after the defence function
+  combat routine at `0x580616`-`0x5806C9`; measured by the combat lab: Horsemen against Pikemen on grassland won
+  0.328 [0.290, 0.368] of 44 fights' rounds, as x1.5 gives and neither x1 nor x2 does): `def += def/2` after the defence function
   `0x57E33A`. The attacker is a horse when it is a land unit (domain 0) of one hit point (+0xE = 10, "1h") whose move
   allowance (`0x5B2A39`: the type's moves; under normal combat - `TGame` bit 0x10 - a hurt land or sea unit's are
   the type's move steps x hit points left / its hit points, truncated, then rounded up to a whole move (the road
   multiplier `0x64BCC8`), at least one move, two at sea) is exactly 2 moves - so Knights hurt below 7 of 10 hit points
   count as no horse - Horsemen, Chariot, Elephant, Crusaders, Knights in the standard rules, not Dragoons or Cavalry (2h). No unit
   list or role is read. The Civilopedia marks the defence of a flagged unit with `*` by the same bit.
+
+### Combat, measured
+
+Read by the combat lab (`tools/combat_lab.py`, `docs/tools.md`): units placed with the Cheat menu, every fight's hit
+points read raw before and after, load after load (the game draws its random numbers anew on each load of a save).
+A round's chance is blows landed / (landed + rounds lost) with Wilson's 95 % interval; the figures are from the
+standard rules, normal combat.
+
+- **A round is a draw of two numbers.** With A the attack and D the defence after their multipliers, each side draws
+  a whole number below 8 x its strength and the attacker lands the blow when its number is strictly the greater:
+  about A / 2D where A <= D and 1 - D / 2A where A > D - not A / (A + D). Over 3,400 land fights at Warlord to Deity
+  the draw fits better than A / (A + D) by a log-likelihood of 690; ties to the attacker fit worse by 82, a scale of
+  x16 as well (worse by 1) and a continuous draw nearly as well (worse by 16). At long odds the attacker lands about half what A / (A + D) gives:
+  Horsemen against a veteran Phalanx dug in behind walls 0.102 [0.095, 0.110] (537 fights; A / (A + D) 0.182, the
+  draw 0.104); Warriors against a Phalanx 0.211 [0.180, 0.247] (0.333; 0.219). A stronger attacker does better than
+  A / (A + D): Legion against Warriors 0.877 [0.834, 0.910] (0.800; 0.859).
+- The loser of a round loses the winner's firepower, from 10 hit points per hit point in the rules. **Some fights
+  strike with firepower 1**, read from the damage dealt to a unit that lived: a Submarine defending against a
+  Destroyer or a Cruiser, a Helicopter defending against a Fighter.
+- **The defence multipliers**, each measured alone against a Horsemen or Legion attacker: veteran x1.5; hills x2,
+  mountains x3, forest and swamp x1.5 (the terrain table's defence column / 2); a river x1.5; dug in (fortified)
+  x1.5; a fortress x2; walls x3 against land units, **in place of** the x1.5 for being dug in, not on top of it.
+  **A unit in a city is fortified only when it is dug in**: Horsemen against three veteran Phalanx created in a city
+  and not dug in won 0.282 [0.242, 0.327] of the rounds, against one dug in 0.212 [0.173, 0.256] (the draw 0.31 and
+  0.21). A city above size 8 changes nothing against Horsemen (Phalanx dug in, size 12: 0.221 [0.197, 0.246]).
+- A hurt attacker attacks at full strength (Horsemen at half health against Warriors: 0.703 [0.646, 0.753], the draw
+  0.719); its health only shortens the fight.
+- **Chieftain doubles a human attacker's strength against the computer's defenders** (or halves theirs): the best
+  multiple of the attack over 297 fights at Chieftain is x2 (x1 is worse by a log-likelihood of 390). At Warlord,
+  Prince, King and Deity it is x1, and at Chieftain x1 where the defender is a human seat (181 fights in a network
+  game).
+- A fight against a human seat's defender is the same as against the computer's at Prince (500 fights, best
+  multiple x1).
+- The defender sent is a fresh one first, then the least worn. A defender that beats attacks off can be promoted to
+  veteran in the middle of the turn. In the open the whole stack dies with its defender.
+- A land unit ordered onto a ship at sea does not fight: nothing happens.
 
 ## The city screen
 

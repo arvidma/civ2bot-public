@@ -110,7 +110,16 @@ stands empty; the game draws its random numbers anew on each load, so every load
 read raw (every defender's hit points before and after, the attacker's, the terrain, river, walls, whether the
 defender was dug in, the level) into `arena/combatlab/NAME.jsonl`. `tools/combat_lab.py report` gives each kind of
 fight's round chance - blows landed / (landed + rounds lost) with a 95 % interval - against `civilopedia`'s
-A / (A + D), and the blows a lost fight leaves on its defender. Test setup only: nothing of it is part of the bot
+A / (A + D) and a candidate rule (each side draws a number below eight times its strength, the higher wins), and
+the blows a lost fight leaves on its defender (`--markdown` for one table row a kind of fight). A side's firepower is
+read from the damage it dealt where that is below the rules' (some fights strike with firepower 1).
+
+Grids of many scenarios at once: `tools/combat_lab.py build GRID` places each site's units with the Cheat menu
+(units, war, fortresses) and patches the rest into the exported save (terrain, river, veterans, dug in, damage, city
+improvements and size); `build --list` names the grids. `tools/combat_lab.py grid GRID --loads N --instance K`
+fights every site load after load in a lab instance of its own (`civ2-labK`, so several run side by side);
+`--difficulty L` writes the level into the save first. `tools/combat_lab.py bvb GRID` hosts the grid as a network
+game with the defenders a second seat of ours (bot against bot). Test setup only: nothing of it is part of the bot
 API (`civ2bot.dev.combatlab`). The recipes `lab-city` and `lab-city-fortified` build its first scenarios.
 
 ## The log: `tools/logs.py`
