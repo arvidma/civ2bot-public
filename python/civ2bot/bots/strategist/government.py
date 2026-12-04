@@ -296,17 +296,36 @@ def _unit_costs(g: Government, p: Polity, w: Weights) -> float:
     units the cities ask for besides are kept, at their upkeep. Not the units there are priced anew: under a republic
     a monarchy's spare Warriors and a crowd of settlers on the roads are not kept at a shield and two food each, they
     are given up where they bring less (the user, 2026-10-15)."""
-    rules = GOVERNMENT_RULES[g]
-    units = len(p.worth) + p.wanted_units
-    paid = 1.0 - min(1.0, rules.free_units * p.cities / max(1, units))          # the share beyond the free support
-    city_wise = by_city(p)
     total = 0.0
+    for cost, per_turn in _each_unit(g, p, w):
+        total += min(cost, max(0.0, per_turn))
+    return total + p.wanted_units * (wanted_paid(g, p) if by_city(p) else _paid_share(g, p)) * w.shields
+
+
+def _paid_share(g: Government, p: Polity) -> float:
+    """The share of the units beyond the realm's free support, pooled (off H112's per-city reckoning)."""
+    units = len(p.worth) + p.wanted_units
+    return 1.0 - min(1.0, GOVERNMENT_RULES[g].free_units * p.cities / max(1, units))
+
+
+def _each_unit(g: Government, p: Polity, w: Weights) -> Iterable[tuple[float, float]]:
+    """Each unit of `p.worth`: what keeping it costs a turn under the government (its share of the upkeep beyond the
+    free support, a settler's food), and what its task is worth a turn."""
+    rules = GOVERNMENT_RULES[g]
+    paid = _paid_share(g, p)
+    city_wise = by_city(p)
     for k, (per_turn, settler) in enumerate(p.worth):
         # (H112: the share of its home city's units beyond that city's free support)
         share = max(0, p.homed[k] - rules.free_units) / max(1, p.homed[k]) if city_wise else paid
-        cost = share * w.shields + (rules.settler_food * w.food if settler else 0.0)
-        total += min(cost, max(0.0, per_turn))
-    return total + p.wanted_units * (wanted_paid(g, p) if city_wise else paid) * w.shields
+        yield share * w.shields + (rules.settler_food * w.food if settler else 0.0), per_turn
+
+
+def kept_units(g: Government, p: Polity, w: Weights) -> int:
+    """The units the government's upkeep reckoning keeps (`_unit_costs`): those whose task is worth what they cost
+    there - a monarchy keeps every unit inside its free support, a senate only those worth a shield and their food.
+    Against the units there are it says how far the reckoning has the realm rebalance them (a human player keeps
+    about one unit a city under a republic); the GOVERNMENT line's `kept`."""
+    return sum(1 for cost, per_turn in _each_unit(g, p, w) if per_turn >= cost)
 
 
 def _trade_under(g: Government, p: Polity) -> float:
@@ -409,8 +428,32 @@ def treasury_worth(g: Government, p: Polity) -> float:
     return net * path + (made - net) * gold_damping(p)     # the upkeep, the same under any government, where it is
 
 
+@dataclass(frozen=True)
+class Terms:
+    """A government's worth a turn taken apart (`terms`): what the realm makes under it and each thing it costs, in
+    shield equivalents - the GOVERNMENT line's `terms`, so that what keeps a government out (a senate's upkeep on
+    every unit, its war, its discontent) is read from the log rather than guessed."""
+    made: float                      # science and gold from the trade
+    shields: float                   # the shields before any upkeep
+    units: float                     # the units' upkeep and the settlers' food, each kept where worth it
+    out: float                       # a senate's discontent over the units in the field, and the tasks given up for it
+    senate: float                    # a senate's war: a war of our own on a treaty partner lost, cease-fires forced
+    fall: float                      # a democracy's fall
+    way_back: float                  # a second anarchy to leave a government that cuts the science in a space race
+
+    @property
+    def worth(self) -> float:
+        """The worth a turn (`value`): the same sums in the same order."""
+        return self.made + self.shields - ((((self.units + self.out) + self.senate) + self.fall) + self.way_back)
+
+
 def value(g: Government, p: Polity, w: Weights) -> float:
     """What the realm makes a turn under the government, in shield equivalents, less what the government costs it."""
+    return terms(g, p, w).worth
+
+
+def terms(g: Government, p: Polity, w: Weights) -> Terms:
+    """`value` taken apart (Terms)."""
     trade = _trade_under(g, p)
     # ... more as the space race presses (RACE_SCIENCE): science is the ship's way, and b229's democracy of 37
     # cities was given up for Fundamentalism at turn 315, its science halved, for a few shields a turn more
@@ -425,23 +468,21 @@ def value(g: Government, p: Polity, w: Weights) -> float:
     shields = raw_shields * (DESPOT_PENALTY if rules.tile_penalty else 1.0) * w.shields
     if p.worth:
         # the units one by one, each kept where it is worth its upkeep and its food under the government (`_unit_costs`)
-        cost = _unit_costs(g, p, w)
+        units = _unit_costs(g, p, w)
     else:
-        cost = upkeep(g, p) * w.shields
+        units = upkeep(g, p) * w.shields
         # the settlers' food: one a turn under despotism, monarchy or Communism, two under a republic or a democracy
         # (the Civilopedia) - b228's democracy, its sixteen settlers at work on roads, was worth 199 a turn reckoned
         # without it, and given up for its riots and its empty food boxes twenty-four turns later
-        cost += p.settlers * GOVERNMENT_RULES[g].settler_food * w.food
-    cost += units_out_cost(g, p) + p.home_cost.get(g, 0.0)
-    if g in SENATE:
-        cost += p.war if p.breaking and not p.waiting else p.war * SENATE_CEASEFIRE
-    if g is Government.DEMOCRACY:
-        # a fall is a revolution not chosen: its anarchy, and in danger what that anarchy may cost (b553 s1 held its
-        # democracy at war at t462-471 against the revolution's danger and fell to a senate scandal at t472)
-        cost += p.fragility * p.fall_rate * (ANARCHY_TURNS * (made + shields) + anarchy_danger(p, w))
-    if p.calibrated and p.race_open and rules.science < 1.0 and g is not p.now:
-        cost += way_back(p, w)
-    return made + shields - cost
+        units += p.settlers * GOVERNMENT_RULES[g].settler_food * w.food
+    out = units_out_cost(g, p) + p.home_cost.get(g, 0.0)
+    senate = (p.war if p.breaking and not p.waiting else p.war * SENATE_CEASEFIRE) if g in SENATE else 0.0
+    # a fall is a revolution not chosen: its anarchy, and in danger what that anarchy may cost (b553 s1 held its
+    # democracy at war at t462-471 against the revolution's danger and fell to a senate scandal at t472)
+    fall = p.fragility * p.fall_rate * (ANARCHY_TURNS * (made + shields) + anarchy_danger(p, w)) \
+        if g is Government.DEMOCRACY else 0.0
+    back = way_back(p, w) if p.calibrated and p.race_open and rules.science < 1.0 and g is not p.now else 0.0
+    return Terms(made, shields, units, out, senate, fall, back)
 
 
 def units_out_cost(g: Government, p: Polity) -> float:

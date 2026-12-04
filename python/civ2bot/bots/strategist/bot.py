@@ -11,7 +11,7 @@ import math
 import os
 import time
 from collections import Counter, deque
-from dataclasses import MISSING, fields, replace
+from dataclasses import MISSING, asdict, fields, replace
 from contextlib import contextmanager
 from typing import Callable, Iterable, Iterator, Mapping, Sequence, TypeVar, assert_never
 
@@ -14092,7 +14092,8 @@ class StrategistBot(BotBase[Topic]):
         polity = self.polity()
         rules = self.p.rulebook
         governments = {g for a in self.known or () if (g := rules.enabled_by(a).government) is not None}
-        chosen, worth = government.choose(governments, polity, self.government_weights())
+        gw = self.government_weights()
+        chosen, worth = government.choose(governments, polity, gw)
         self.government_worth = (polity, dict(worth))
         self.read_views(polity.now, worth)
         # (logged when another is wanted, and every GOVERNMENT_LOG_EVERY turns besides: b212 kept a monarchy from
@@ -14130,7 +14131,14 @@ class StrategistBot(BotBase[Topic]):
                           luxury_est={g.value: round(government.luxury_share(g, polity), 3) for g in worth},
                           luxury_guess={g.value: round(v, 3) for g, v in polity.luxury_guess.items()},
                           net_forecast={g.value: round(n) for g in worth
-                                        if (n := government.net_forecast(g, polity)) is not None})
+                                        if (n := government.net_forecast(g, polity)) is not None},
+                          # each government's worth taken apart, and the units its upkeep reckoning keeps (of
+                          # `units`): what keeps a senate out is read here
+                          terms={g.value: {k: round(v, 1) for k, v in asdict(government.terms(g, polity, gw)).items()}
+                                 for g in worth if g is not Government.ANARCHY},
+                          kept={g.value: government.kept_units(g, polity, gw) for g in worth
+                                if g is not Government.ANARCHY},
+                          units=len(polity.worth))
         return chosen
 
     def read_views(self, now: Government, worth: Mapping[Government, float]) -> None:

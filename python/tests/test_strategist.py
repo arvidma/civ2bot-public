@@ -5209,6 +5209,29 @@ class TileTradeTest(unittest.TestCase):
         self.assertAlmostEqual(government.value(Government.MONARCHY, mon, Weights()),
                                government.value(Government.MONARCHY, government.Polity(**realm), Weights()))   # type: ignore[arg-type]
 
+    def test_a_governments_worth_taken_apart_sums_to_its_worth(self) -> None:
+        """The GOVERNMENT line's terms: each government's worth is its terms' sum to the last digit, and the units a
+        senate keeps are those worth a shield and their food, a monarchy all but those beyond a city's free support."""
+        from civ2bot.bots.strategist import government
+        worth = ((0.0,) * 6 + (0.5,) * 4 + (3.0,) * 4 + (5.0,) * 2)   # idle units, cheap tasks, dear ones, settlers
+        p = government.Polity(now=Government.MONARCHY, cities=6, trade=40.0, shields=30.0, units=16, luxury=0.1,
+                              worth=tuple((v, k >= 14) for k, v in enumerate(worth)), wanted_units=3,
+                              attackers_out=2, war=4.0, breaking=True, fragility=0.1, calibrated=True,
+                              race_open=True, homes=(4, 3, 3, 2, 2, 2),
+                              homed=(4,) * 4 + (3,) * 6 + (2,) * 6)
+        w = government.lasting(Weights())
+        for g in Government:
+            if g is Government.ANARCHY:
+                continue
+            t = government.terms(g, p, w)
+            self.assertEqual(t.worth, government.value(g, p, w), g)
+        # under a monarchy only the four idle ones of the city of four pay (a quarter each) and go
+        self.assertEqual(government.kept_units(Government.MONARCHY, p, w), 12)
+        # under a republic every unit pays a shield: the four worth 3, and the settlers (5) at a shield and two food
+        self.assertEqual(government.kept_units(Government.REPUBLIC, p, w), 6)
+        self.assertGreater(government.terms(Government.REPUBLIC, p, w).senate, 0.0)   # the war on a partner lost
+        self.assertEqual(government.terms(Government.MONARCHY, p, w).senate, 0.0)
+
 
     def test_the_bot_reads_its_own_cities_tiles(self) -> None:
         from civ2bot.civilopedia import Yield
