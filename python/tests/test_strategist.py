@@ -1509,7 +1509,7 @@ class AllocationTest(unittest.TestCase):
         self.assertEqual(shut_needs.explorers, 0)
 
     def test_an_agent_explores_the_land_frontier_unless_an_errand_is_in_reach(self) -> None:
-        """A realm with unexplored land on its continent and a Diplomat standing idle: under `agent_explorers` the
+        """A realm with unexplored land on its continent and a Diplomat standing idle: the
         agent walks to the frontier at the Explorer's worth (the zones of control do not hold it), a look or an
         embassy it can walk to still comes first, and a frontier tile it would flee from is no goal."""
         from civ2bot.bots.strategist.operations import land_explore_worth
@@ -1517,9 +1517,7 @@ class AllocationTest(unittest.TestCase):
         agent, guard = unit(7, "Diplomat", 20, 20), unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED)
         b = belief(world(units=[agent, guard], cities=[self.rome], wmap=wmap, turn=60))
         self.assertIsNone(b.zone_reach(agent))                        # an agent ignores zones of control
-        off = allocate(b, self.strategy, {}).assignments.get(7)
-        self.assertFalse(off is not None and off.task.kind is TaskKind.EXPLORE, off)
-        on = allocate(b, self.strategy, {}, agent_explorers=True).assignments[7]
+        on = allocate(b, self.strategy, {}).assignments[7]
         self.assertIs(on.task.kind, TaskKind.EXPLORE)
         assert on.task.target is not None
         self.assertIn(on.task.target, b.frontier(b.continent(agent.position)))
@@ -1531,10 +1529,10 @@ class AllocationTest(unittest.TestCase):
         near = belief(world(units=[agent, guard], cities=[self.rome], wmap=wmap, turn=60, known=[thebes],
                             powers=[egyptians]))
         from civ2bot.bots.strategist.operations import EMBASSY_ANY_WORTH
-        errand = allocate(near, self.strategy, {}, agent_explorers=True, embassies={5: EMBASSY_ANY_WORTH}).assignments[7]
+        errand = allocate(near, self.strategy, {}, embassies={5: EMBASSY_ANY_WORTH}).assignments[7]
         self.assertIs(errand.task.kind, TaskKind.LOOK)
         # ... and an errand worth less than the land the walk opens waits for the walk: the worths decide, no rule
-        idle = allocate(near, self.strategy, {}, agent_explorers=True, embassies={5: 1.0}).assignments[7]
+        idle = allocate(near, self.strategy, {}, embassies={5: 1.0}).assignments[7]
         self.assertIs(idle.task.kind, TaskKind.EXPLORE)
         # a hostile unit beside the nearest frontier tile: the agent is not sent where it would flee from
         from civ2bot.bots.strategist.tactics import FLEE_THREAT
@@ -1542,47 +1540,43 @@ class AllocationTest(unittest.TestCase):
         danger = belief(world(units=[agent, guard], cities=[self.rome], wmap=wmap, turn=60, sighted=[catapult]))
         assert on.task.target is not None
         self.assertGreaterEqual(danger.threat(on.task.target, horizon=1), FLEE_THREAT)   # the goal it took before
-        wary = allocate(danger, self.strategy, {}, agent_explorers=True).assignments.get(7)
+        wary = allocate(danger, self.strategy, {}).assignments.get(7)
         assert wary is not None and wary.task.target is not None
         self.assertIs(wary.task.kind, TaskKind.EXPLORE)
         self.assertLess(danger.threat(wary.task.target, horizon=1), FLEE_THREAT)
 
     def test_the_explorer_need_is_met_only_by_a_unit_that_explores_for_good(self) -> None:
         """A guard given the frontier for a turn and called back the next met the explorer need for as long as two
-        guards took turns at it. Under `agent_explorers` it is met by an Explorer or by a unit that has kept the task
+        guards took turns at it. It is met by an Explorer or by a unit that has kept the task
         since an earlier turn; an agent out exploring is not the agent at hand for an embassy wanted."""
         wmap = replace(land(), tiles={p: t for p, t in land().tiles.items() if p.x < 30})
         units = [unit(1, "Warriors", 20, 20, UnitOrders.FORTIFIED), unit(2, "Warriors", 20, 20)]
         b = belief(world(units=units, cities=[self.rome], wmap=wmap, turn=60))
-        first = allocate(b, self.strategy, {})
-        scout = next(uid for uid, a in first.assignments.items() if a.task.kind is TaskKind.EXPLORE)
-        self.assertEqual(first.needs.explorers, 0)                    # a guard holding it one turn met the need
-        self.assertFalse(first.needs.explorer_agents)
-        fresh = allocate(b, self.strategy, {}, agent_explorers=True)
+        fresh = allocate(b, self.strategy, {})
+        scout = next(uid for uid, a in fresh.assignments.items() if a.task.kind is TaskKind.EXPLORE)
         self.assertIs(fresh.assignments[scout].task.kind, TaskKind.EXPLORE)
-        self.assertEqual(fresh.needs.explorers, 1)                    # ... not here: it may be called back
-        self.assertTrue(fresh.needs.explorer_agents)
-        again = allocate(b, self.strategy, fresh.assignments, agent_explorers=True)
+        self.assertEqual(fresh.needs.explorers, 1)                    # a guard given it this turn: it may be called back
+        again = allocate(b, self.strategy, fresh.assignments)
         self.assertEqual(again.needs.explorers, 1)                    # the turn's second allocation: still new to it
         later = belief(world(units=units, cities=[self.rome], wmap=wmap, turn=61), b)
-        kept = allocate(later, self.strategy, again.assignments, agent_explorers=True)
+        kept = allocate(later, self.strategy, again.assignments)
         self.assertIs(kept.assignments[scout].task.kind, TaskKind.EXPLORE)
         self.assertEqual(kept.needs.explorers, 0)                     # kept since an earlier turn
         explorer = belief(world(units=units[:1] + [unit(3, "Explorer", 20, 20)], cities=[self.rome], wmap=wmap, turn=60))
-        self.assertEqual(allocate(explorer, self.strategy, {}, agent_explorers=True).needs.explorers, 0)
+        self.assertEqual(allocate(explorer, self.strategy, {}).needs.explorers, 0)
         # with every tile within two moves of the frontier known to be sea beyond, nothing is worth the unit's shields
         # (the frontier's promise): covered by land_explore_worth against DISBAND_SHARE of the cheapest scout
         # an embassy wanted that no agent can walk to, and the one agent out exploring: another is wanted
         agent = belief(world(units=units[:1] + [unit(7, "Diplomat", 20, 20)], cities=[self.rome], wmap=wmap, turn=60))
-        out = allocate(agent, self.strategy, {}, agent_explorers=True, embassies={5: 50.0})
+        out = allocate(agent, self.strategy, {}, embassies={5: 50.0})
         self.assertIs(out.assignments[7].task.kind, TaskKind.EXPLORE)
         self.assertEqual(out.needs.agents, 1)
-        self.assertEqual(allocate(agent, self.strategy, {}, embassies={5: 50.0}).needs.agents, 0)
 
-    def test_an_agent_is_built_to_explore_before_the_cheapest_guard(self) -> None:
-        """b001 s4 built nine Warriors "to explore" in a hundred turns, each a guard again within a turn or two.
-        With `Needs.explorer_agents` the broker chooses an Explorer, else an agent, before the cheapest guard, the
-        build stays wanted while the need stands, and the other cities count it."""
+    def test_an_explorer_is_built_before_the_cheapest_guard_where_the_hidden_land_is_not_reckoned(self) -> None:
+        """b001 s4 built nine Warriors "to explore" in a hundred turns, each a guard again within a turn or two. With
+        no hidden land reckoned (a Needs not from allocate) the broker chooses an Explorer before the cheapest guard,
+        never an agent at that flat price; the build stays wanted while the need stands, and the other cities count
+        it."""
         from civ2bot.bots.strategist.broker import _unit_candidates, still_needed
         b = belief(world(cities=[self.rome]))
         some = {u: st for u, st in KNOWLEDGE.units.items() if u.name in ("Warriors", "Phalanx", "Diplomat")}
@@ -1590,16 +1584,13 @@ class AllocationTest(unittest.TestCase):
         def scout(needs: Needs, units: Mapping[UnitType, UnitStats]) -> str:
             return next(c for c in _unit_candidates(self.rome, b, self.strategy, needs, units)
                         if c.purpose is Purpose.EXPLORE).item.name
-        plain, agents = Needs({}, 0, 1, 0), Needs({}, 0, 1, 0, explorer_agents=True)
+        plain = Needs({}, 0, 1, 0)
         self.assertEqual(scout(plain, some), "Warriors")
-        self.assertEqual(scout(agents, some), "Diplomat")
-        self.assertEqual(scout(agents, KNOWLEDGE.units), "Explorer")
-        self.assertEqual(scout(agents, {u: st for u, st in some.items() if u.name != "Diplomat"}), "Warriors")
+        self.assertEqual(scout(plain, KNOWLEDGE.units), "Explorer")
         at = self.rome.position
-        self.assertTrue(still_needed(T("Diplomat"), KNOWLEDGE, agents, at))
+        self.assertTrue(still_needed(T("Explorer"), KNOWLEDGE, plain, at))
         self.assertFalse(still_needed(T("Diplomat"), KNOWLEDGE, plain, at))
-        self.assertFalse(still_needed(T("Diplomat"), KNOWLEDGE, replace(agents, explorers=0), at))
-        self.assertEqual(remaining_needs(agents, [Purpose.EXPLORE]).explorers, 0)
+        self.assertEqual(remaining_needs(plain, [Purpose.EXPLORE]).explorers, 0)
 
     def test_a_scout_is_built_for_what_the_hidden_land_holds_and_each_further_one_for_less(self) -> None:
         """The user's case (2026-12-02): much of the map unseen, peoples not met and no agent in service - a Diplomat
@@ -1617,7 +1608,7 @@ class AllocationTest(unittest.TestCase):
         def needs_of(wmap: WorldMap, units: Sequence[Unit], unmet: int = 3, previous: Mapping[int, Assignment] | None = None,
                      turn: int = 60) -> Needs:
             b = belief(world(units=units, cities=[self.rome], wmap=wmap, turn=turn))
-            return allocate(b, strategy, previous or {}, agent_explorers=True, peoples_unmet=unmet).needs
+            return allocate(b, strategy, previous or {}, peoples_unmet=unmet).needs
 
         b = belief(world(units=[guard], cities=[self.rome], wmap=half, turn=60))
         needs = needs_of(half, [guard])
@@ -1628,11 +1619,9 @@ class AllocationTest(unittest.TestCase):
         assert first is not None and needs.hidden is not None
         self.assertEqual(first.item, T("Diplomat"))                   # the embassies an Explorer cannot walk in for
         self.assertTrue(still_needed(T("Diplomat"), KNOWLEDGE, needs, self.rome.position))
-        # the peoples not met are what it is built for: with none, worth less; off the arm, no scout's price at all
+        # the peoples not met are what it is built for: with none, worth less
         self.assertGreater(first.value, 2 * scout_choice(self.rome.position, needs_of(half, [guard], 0),
                                                          KNOWLEDGE.units, w).value)   # type: ignore[union-attr]
-        off = allocate(b, strategy, {}).needs
-        self.assertIsNone(scout_choice(self.rome.position, off, KNOWLEDGE.units, w))
         # the settler of the opening is still worth more than the scout
         opening = choose_build(self.rome, b, GrandStrategy(Posture.EXPAND, 0), replace(needs, settlers=2),
                                offer | {T("Settlers")})
@@ -1675,7 +1664,7 @@ class AllocationTest(unittest.TestCase):
         # ... and an agent out at a frontier covers it: the city is offered the others only
         agent = unit(7, "Diplomat", 28, 20)
         out = allocate(belief(world(units=[guard, agent], cities=[self.rome], wmap=half, turn=60)), strategy, {},
-                       agent_explorers=True, peoples_unmet=3)
+                       peoples_unmet=3)
         at = out.assignments[7].task
         self.assertIs(at.kind, TaskKind.EXPLORE)
         assert at.target is not None
@@ -1710,9 +1699,9 @@ class AllocationTest(unittest.TestCase):
             return replace(land(), tiles={p: t for p, t in land().tiles.items()
                                           if not (28 <= p.x < 28 + size and 18 <= p.y < 18 + size)})
 
-        def needs_of(wmap: WorldMap, unmet: int, units: Sequence[Unit] = (guard,), on: bool = True) -> Needs:
+        def needs_of(wmap: WorldMap, unmet: int, units: Sequence[Unit] = (guard,)) -> Needs:
             b = belief(world(units=units, cities=[self.rome], wmap=wmap, turn=20))
-            return allocate(b, strategy, {}, agent_explorers=on, peoples_unmet=unmet).needs
+            return allocate(b, strategy, {}, peoples_unmet=unmet).needs
 
         def boost(needs: Needs, known: frozenset[Advance] = frozenset()) -> float | None:
             got = scout_research(KNOWLEDGE, known, needs, w)
@@ -1736,7 +1725,7 @@ class AllocationTest(unittest.TestCase):
         self.assertIsNone(boost(needs_of(half, 3, (guard, unit(7, "Diplomat", 22, 20)))))
         self.assertIsNone(boost(needs_of(half, 3, (guard, unit(7, "Explorer", 22, 20)))))
         self.assertIsNone(boost(three, frozenset({alphabet, writing})))
-        self.assertIsNone(boost(needs_of(half, 3, on=False)))
+        self.assertIsNone(boost(replace(three, hidden=None)))     # the hidden land not reckoned
         # ... and it moves research: with Alphabet known, Writing before the plan's Code of Laws and Bronze Working
         plan = tuple(a for k in (AdvanceKey.BRONZE_WORKING, AdvanceKey.CODE_OF_LAWS, AdvanceKey.MONARCHY)
                      if (a := KNOWLEDGE.advance(k)) is not None)
@@ -1772,9 +1761,8 @@ class AllocationTest(unittest.TestCase):
             return ForeignPower(5, People(5, "Egyptians", "Egyptian", ""), frozenset({Treaty.CONTACT, *treaties}), None)
 
         b = belief(world(units=[guard], cities=[self.rome], turn=60, known=[thebes], powers=[power(Treaty.PEACE)]))
-        on = allocate(b, self.strategy, {}, agent_explorers=True, embassies={5: EMBASSY_ANY_WORTH}).needs
-        off = allocate(b, self.strategy, {}, embassies={5: EMBASSY_ANY_WORTH}).needs
-        self.assertEqual((on.agents, off.agents), (1, 1))
+        on = allocate(b, self.strategy, {}, embassies={5: EMBASSY_ANY_WORTH}).needs
+        self.assertEqual(on.agents, 1)
         walk = distance(self.rome.position, thebes.position, WIDTH) / 2
         self.assertAlmostEqual(on.errands[self.rome.position], EMBASSY_ANY_WORTH * w.security * w.discount ** walk)
         some = {u: st for u, st in KNOWLEDGE.units.items() if u.name in ("Warriors", "Diplomat")}
@@ -1783,7 +1771,6 @@ class AllocationTest(unittest.TestCase):
             return next(c.value for c in _unit_candidates(self.rome, b, self.strategy, needs, some)
                         if c.purpose is Purpose.LOOK)
         self.assertAlmostEqual(look(on), on.errands[self.rome.position])
-        self.assertAlmostEqual(look(off), 45.0 * w.security)
         self.assertEqual(dict(remaining_needs(on, [Purpose.LOOK]).errands), {})   # one under way elsewhere answers it
         # the place: nothing more with no foreign city in reach, the option over again beside a city at war
         self.assertEqual(opportunity(belief(world(cities=[self.rome], turn=60)), self.rome), 0.0)
@@ -1798,7 +1785,7 @@ class AllocationTest(unittest.TestCase):
         self.assertLess(watch_share(T("Diplomat")), FOIL_DIPLOMAT / 2)
         held = unit(9, "Diplomat", 20, 20, UnitOrders.FORTIFIED)
         watched = belief(world(units=[guard, held], cities=[self.rome], turn=60, known=[thebes], powers=[power(Treaty.WAR)]))
-        stand = allocate(watched, self.strategy, {}, agent_explorers=True,
+        stand = allocate(watched, self.strategy, {},
                          spied={self.rome.position: 1.0}).assignments[held.id]
         from civ2bot.bots.strategist.operations import agent_option, watch_worth
         self.assertEqual(stand.task.kind, TaskKind.WATCH)
@@ -1837,7 +1824,7 @@ class AllocationTest(unittest.TestCase):
         def tasks(agents: int, powers: Sequence[ForeignPower] = (peace,), unmet: int = 0) -> list[Assignment]:
             units = [guard] + [unit(100 + k, "Diplomat", 20, 20, UnitOrders.FORTIFIED) for k in range(agents)]
             b = belief(world(units=units, cities=[self.rome], turn=120, powers=powers))
-            out = allocate(b, self.strategy, {}, agent_explorers=True, peoples_unmet=unmet).assignments
+            out = allocate(b, self.strategy, {}, peoples_unmet=unmet).assignments
             return [out[100 + k] for k in range(agents)]
 
         # the whole map known, a people at peace far off, no hostile city in reach: the agent stands in our city
@@ -1858,12 +1845,8 @@ class AllocationTest(unittest.TestCase):
         agent = unit(7, "Diplomat", 28, 20)
         was = {7: Assignment(7, U("Diplomat"), Task(TaskKind.EXPLORE, Position(29, 21)), 50.0, 100, Position(20, 20))}
         done = allocate(belief(world(units=[guard, agent], cities=[self.rome], turn=120, powers=[peace])),
-                        self.strategy, was, agent_explorers=True).assignments[7]
+                        self.strategy, was).assignments[7]
         self.assertIs(done.task.kind, TaskKind.WATCH)
-        # off the arm nothing changed: the option is the established realm's first agents'
-        off_units = [guard, unit(100, "Diplomat", 20, 20, UnitOrders.FORTIFIED)]
-        off = allocate(belief(world(units=off_units, cities=[self.rome], turn=120, powers=[peace])), self.strategy, {})
-        self.assertIsNot(off.assignments[100].task.kind, TaskKind.WATCH)
 
     def test_the_brake_is_on_exploring_alone_and_an_active_need_is_served_once(self) -> None:
         """The user's correction (2026-12-02): the brake for new agents applies to the worth of exploring only. An
@@ -1885,7 +1868,7 @@ class AllocationTest(unittest.TestCase):
         # every agent away on an errand of its own (reserved): the watch and the embassy stand at their whole worth
         busy = frozenset(a.id for a in agents)
         spied = {rome.position: 1.0}
-        short = allocate(b, self.strategy, {}, agent_explorers=True, embassies={5: EMBASSY_ANY_WORTH}, spied=spied,
+        short = allocate(b, self.strategy, {}, embassies={5: EMBASSY_ANY_WORTH}, spied=spied,
                          reserved=busy).needs
         threat = watch_worth(b, rome, w, False, 1.0) * watch_share(T("Diplomat"))
         self.assertGreater(threat, AGENT_KEPT)
@@ -1902,7 +1885,7 @@ class AllocationTest(unittest.TestCase):
         self.assertAlmostEqual(built[Purpose.LOOK], errand)
         self.assertNotIn(Purpose.EXPLORE, built)                                  # the map is known: no scout
         # the agents free and in reach: one stands the watch, one walks to the embassy, nothing is built for either
-        free = allocate(b, self.strategy, {}, agent_explorers=True, embassies={5: EMBASSY_ANY_WORTH}, spied=spied)
+        free = allocate(b, self.strategy, {}, embassies={5: EMBASSY_ANY_WORTH}, spied=spied)
         kinds = [a.task.kind for a in free.assignments.values()]
         self.assertIn(TaskKind.WATCH, kinds)
         self.assertIn(TaskKind.LOOK, kinds)
@@ -1933,7 +1916,7 @@ class AllocationTest(unittest.TestCase):
         crowd = [unit(100 + k, "Diplomat", west[0].position.x, west[0].position.y, UnitOrders.FORTIFIED)
                  for k in range(int(6 * scale) + 1)]
         b = belief(world(units=guards + crowd, cities=west + [east], wmap=two, turn=120, powers=[peace], known=[thebes]))
-        out = allocate(b, self.strategy, {}, agent_explorers=True)
+        out = allocate(b, self.strategy, {})
         # the continent with none: one more at hand in full, to build and as it comes out
         self.assertAlmostEqual(out.needs.agent_at_hand[east.position], agent_option(w))
         self.assertGreaterEqual(out.needs.watch[east.position], 2 * agent_option(w))   # (beside a rival: twice)
@@ -1946,7 +1929,7 @@ class AllocationTest(unittest.TestCase):
         # ... and with a few there, within the continent's number, each keeps the whole of it
         few = crowd[:max(1, int(scale))]
         calm = allocate(belief(world(units=guards + few, cities=west + [east], wmap=two, turn=120, powers=[peace], known=[thebes])),
-                        self.strategy, {}, agent_explorers=True)
+                        self.strategy, {})
         self.assertFalse(any(a.task.kind is TaskKind.RETIRE for a in calm.assignments.values()))
 
     def test_an_agent_under_way_is_not_given_up_the_turn_its_errand_goes_to_another(self) -> None:
@@ -1963,7 +1946,7 @@ class AllocationTest(unittest.TestCase):
         b = belief(world(units=[guard], cities=[self.rome], turn=120, powers=[peace]))
         offer = frozenset({T("Diplomat"), T("Warriors"), T("Library"), T("Temple"), T("MarketPlace")})
         yard = replace(self.rome, building=T("Diplomat"), shields_stored=10, shields_per_turn=5)
-        needs = allocate(b, self.strategy, {}, agent_explorers=True).needs
+        needs = allocate(b, self.strategy, {}).needs
         self.assertEqual((needs.agents, dict(needs.watch), dict(needs.scouts)), (0, {}, {}))   # no errand named
         self.assertAlmostEqual(needs.agent_at_hand[self.rome.position], agent_option(w))   # ... but one more is kept
         gone = choose_build(yard, b, self.strategy, replace(needs, agent_at_hand={}), offer)
@@ -1979,12 +1962,8 @@ class AllocationTest(unittest.TestCase):
         away = choose_build(yard, b, self.strategy, crowded, offer)
         self.assertFalse(away is not None and away.item == T("Diplomat"))
         # no other people in the game: at hand for nothing
-        lone = allocate(belief(world(units=[guard], cities=[self.rome], turn=120)), self.strategy, {},
-                        agent_explorers=True).needs
+        lone = allocate(belief(world(units=[guard], cities=[self.rome], turn=120)), self.strategy, {}).needs
         self.assertEqual(dict(lone.agent_at_hand), {})
-        # off the arm: the option is the established realm's first agents'
-        off = allocate(b, self.strategy, {}).needs
-        self.assertEqual(dict(off.agent_at_hand), {})
 
     def test_the_first_scouts_carry_the_whole_unknown_and_keep_their_frontier(self) -> None:
         """The user's directive (2026-12-02): building Diplomats to explore is extremely attractive where part of the
@@ -2006,7 +1985,7 @@ class AllocationTest(unittest.TestCase):
                       extra: Sequence[Unit] = ()) -> tuple[Belief, Allocation]:
             units = [guard, *extra] + [unit(100 + k, "Diplomat", 20, 20, UnitOrders.FORTIFIED) for k in range(agents)]
             b = belief(world(units=units, cities=[self.rome], wmap=wmap, turn=120))
-            return b, allocate(b, strategy, {}, agent_explorers=True, peoples_unmet=unmet)
+            return b, allocate(b, strategy, {}, peoples_unmet=unmet)
 
         b, first = situation(0)
         choice = choose_build(self.rome, b, strategy, first.needs, offer)
@@ -2046,7 +2025,7 @@ class AllocationTest(unittest.TestCase):
         assert opening is not None
         self.assertEqual(opening.item, T("Settlers"))
         bare = belief(world(units=[], cities=[self.rome], wmap=half, turn=120))
-        bare_needs = allocate(bare, strategy, {}, agent_explorers=True, peoples_unmet=3).needs
+        bare_needs = allocate(bare, strategy, {}, peoples_unmet=3).needs
         self.assertTrue(bare_needs.scouts)
         empty = choose_build(self.rome, bare, strategy, bare_needs, offer)
         assert empty is not None
@@ -2054,17 +2033,17 @@ class AllocationTest(unittest.TestCase):
         # a frontier is its scout's own: a second agent, though it would take it this turn, is given another
         far, near = unit(100, "Diplomat", 20, 20), unit(101, "Diplomat", 28, 20)
         both = belief(world(units=[guard, far, near], cities=[self.rome], wmap=half, turn=120))
-        free = allocate(both, strategy, {}, agent_explorers=True, peoples_unmet=3).assignments
+        free = allocate(both, strategy, {}, peoples_unmet=3).assignments
         goal = free[101].task.target
         assert goal is not None and free[101].task.kind is TaskKind.EXPLORE
         owned = {100: Assignment(100, U("Diplomat"), Task(TaskKind.EXPLORE, goal), 100.0, 119, Position(20, 20))}
-        held = allocate(both, strategy, owned, agent_explorers=True, peoples_unmet=3).assignments
+        held = allocate(both, strategy, owned, peoples_unmet=3).assignments
         self.assertIs(held[100].task.kind, TaskKind.EXPLORE)
         self.assertIs(held[101].task.kind, TaskKind.EXPLORE)
         assert held[101].task.target is not None
         self.assertGreaterEqual(distance(held[101].task.target, goal, WIDTH), 4)
         # ... until it is barred to it
-        barred = allocate(both, strategy, owned, frozenset({(100, goal)}), agent_explorers=True, peoples_unmet=3).assignments
+        barred = allocate(both, strategy, owned, frozenset({(100, goal)}), peoples_unmet=3).assignments
         self.assertEqual(barred[101].task.target, goal)
 
     def test_an_agent_with_no_frontier_at_home_is_lifted_to_one_overseas(self) -> None:
@@ -2083,7 +2062,7 @@ class AllocationTest(unittest.TestCase):
 
         def needs_of(wmap: WorldMap, *more: Unit) -> Needs:
             b = belief(world(units=[guard, agent, *more], cities=[port], wmap=wmap, turn=200))
-            return allocate(b, strategy, {}, agent_explorers=True, peoples_unmet=3).needs
+            return allocate(b, strategy, {}, peoples_unmet=3).needs
 
         lift = needs_of(veiled)
         self.assertEqual(len(lift.overseas_scouting), 1)                 # one land beyond the sea, one target
@@ -3318,14 +3297,12 @@ class NeedsTest(unittest.TestCase):
         site = Position(22, 26)
         plan = SettlementPlan((Site(site, 22.0),))
         b = belief(world(cities=towns, turn=200, wmap=land()))
-        priced = allocate(b, strategy, {}, settlement=plan, site_priced=True).needs
+        priced = allocate(b, strategy, {}, settlement=plan).needs
         self.assertEqual(priced.settlers, 1)
         w = strategy.weights
         self.assertEqual([s.position for s in priced.open_sites], [site])
         self.assertAlmostEqual(priced.open_sites[0].worth, operations.city_value(22.0, w)
                                * operations.expansion_premium(len(towns)))
-        flat = allocate(b, strategy, {}, settlement=plan).needs
-        self.assertEqual((flat.settlers, flat.open_sites), (1, ()))
 
     def test_a_caravan_or_an_agent_is_bought_only_for_a_purpose_still_there(self):
         """b589 s2 t403-405: Caravans built as the stopgap and bought "for a trade route" where the allocator had no
@@ -5643,24 +5620,6 @@ class IntelligenceTest(unittest.TestCase):
         task = out.assignments[7].task
         self.assertIs(task.kind, TaskKind.LOOK)
         self.assertEqual(task.city, self.far.position)
-
-    def test_agents_are_kept_by_one_reckoning_and_only_the_surplus_retires(self):
-        """b600's Spies were all retired while the realm had more than its number at hand, all kept again below it,
-        and bought anew for the watch between: the option is held by the oldest agents, an agent costs no upkeep, and
-        the build asks for one only where the one built would be kept."""
-        from civ2bot.bots.strategist.operations import AGENT_KEPT, agent_option
-        cities = [City(f"C{i}", Position(10 + 4 * i, 20), 3, T(""), 0, 0) for i in range(8)]   # option_agents: 2
-        spies = [unit(7 + i, "Spy", 10, 20) for i in range(3)]
-        b = belief(world(units=spies, cities=cities))
-        out = allocate(b, GrandStrategy(Posture.BUILD_UP, 0), {})
-        kinds = {uid: out.assignments[uid].task.kind for uid in (7, 8, 9)}
-        self.assertEqual((kinds[7], kinds[8]), (TaskKind.WATCH, TaskKind.WATCH))
-        self.assertIs(kinds[9], TaskKind.RETIRE)                                # the youngest, beyond the number
-        self.assertEqual(out.needs.watch, {})                                   # ... and none asked for
-        alone = allocate(belief(world(units=spies[:1], cities=cities)), GrandStrategy(Posture.BUILD_UP, 0), {})
-        self.assertIs(alone.assignments[7].task.kind, TaskKind.WATCH)
-        self.assertGreater(max(alone.needs.watch.values()), AGENT_KEPT)         # one more asked for ...
-        self.assertGreater(agent_option(GrandStrategy(Posture.BUILD_UP, 0).weights), AGENT_KEPT / 2)  # ... and kept
 
     def test_an_agent_is_built_only_where_the_one_built_would_be_kept(self):
         """b648 s1 t557-570: Gordion built a Spy a turn "to stand watch, value 76" - the realm's best watch, in a city
@@ -18362,14 +18321,14 @@ class ExperimentsTest(unittest.TestCase):
         self.assertEqual(experiments.arms({}), Arms())
         self.assertEqual(experiments.arms({e.value: "off" for e in Experiment}).on, frozenset())
         from civ2bot.bots.strategist.bot import StrategistBot
-        with mock.patch.dict(os.environ, {SALT_ENV: "9", Experiment.H130.value: "off"}):
+        with mock.patch.dict(os.environ, {SALT_ENV: "9", Experiment.H135.value: "off"}):
             bot = StrategistBot(None)  # type: ignore[arg-type]
-        self.assertFalse(bot.experiments.plays(Experiment.H130))
+        self.assertFalse(bot.experiments.plays(Experiment.H135))
         bot.log = mock.MagicMock()
         bot.say_experiments()
         bot.say_experiments()
         self.assertEqual(bot.log.info.call_count, len(Experiment))
-        self.assertIn(mock.call(Topic.STRATEGY, "experiment: H130 arm off", experiment="H130", arm="off"),
+        self.assertIn(mock.call(Topic.STRATEGY, "experiment: H135 arm off", experiment="H135", arm="off"),
                       bot.log.info.call_args_list)
         self.assertLessEqual({"experiments", "experiments_said"}, bot.NOT_REMEMBERED)
 

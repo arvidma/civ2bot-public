@@ -565,9 +565,8 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
         if traders:
             out.append(BuildChoice(traders[0].kind, route.worth, traders[0].cost, Purpose.TRADE_ROUTE,
                                    f"to {route.partner}"))
-    # an explorer: one that explores for good - an Explorer, or (`Needs.explorer_agents`) an agent, which walks two
-    # tiles a turn past every zone of control - before the cheapest guard, which its city calls back the turn after
-    # H132 (`needs.hidden`): the one that explores for good is built for an open frontier of the city's land no
+    # an explorer: one that explores for good - an Explorer, or an agent, which walks two tiles a turn past every zone
+    # of control - before the cheapest guard, which its city calls back the turn after (H132, `needs.hidden`): the one that explores for good is built for an open frontier of the city's land no
     # explorer is at, worth what the land it would open is taken to hold after the walk (operations.explore_worth:
     # the allocator's offer to the one built) and, for an agent, the errand or the watch it would then be kept for,
     # the walk out and back later; the kind worth most, the cheaper at a tie. Each further one built is offered the
@@ -579,9 +578,8 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
     if scout is not None:
         out.append(scout)
     elif needs.explorers > 0 and not priced:
-        scouting = (Role.EXPLORER, Role.DIPLOMAT) if needs.explorer_agents and needs.hidden is None else (Role.EXPLORER,)
-        scouts = sorted((s for s in ground.values() if s.role in scouting),
-                        key=lambda s: (s.cost, s.role is not Role.EXPLORER, s.kind.name)) or \
+        scouts = sorted((s for s in ground.values() if s.role is Role.EXPLORER),
+                        key=lambda s: (s.cost, s.kind.name)) or \
             sorted((s for s in defenders), key=lambda s: s.cost)
         if scouts:
             out.append(BuildChoice(scouts[0].kind, 25.0 * w.expansion, scouts[0].cost, Purpose.EXPLORE))
@@ -592,7 +590,7 @@ def scout_choice(city: Position, needs: Needs, units: Mapping[UnitType, UnitStat
     """The unit a city builds to explore for good, and what it is worth (H132): for the best open frontier of the
     city's land (`needs.scouts`), each kind at `operations.explore_worth` after its walk - an agent with what it is
     kept for afterwards beside (`needs.errands`, `needs.watch`: the allocator's offers to it, put off by the walk out
-    and back). None off the arm, with no frontier left for this city, with neither kind to build, or where the one
+    and back). None for a Needs without the hidden land reckoned, with no frontier left for this city, with neither kind to build, or where the one
     built would be worth no more than broken up (c001b s2's Telloh built one at 9 for a frontier 11 turns off and
     broke it up as it came out)."""
     spots = needs.scouts.get(city, ())
@@ -1596,7 +1594,7 @@ def still_needed(building: Buildable, knowledge: Knowledge, needs: Needs, city: 
         return (needs.explorers > 0 and needs.hidden is None) or bool(needs.scouts.get(city))
     if role is Role.DIPLOMAT:
         return needs.agents > 0 or (needs.buyers > 0 and city in needs.buy) or needs.watch.get(city, 0.0) > 0.0 \
-            or (needs.explorer_agents and needs.explorers > 0 and needs.hidden is None) or bool(needs.scouts.get(city))
+            or bool(needs.scouts.get(city))
     if role is Role.SHIP:
         return needs.ships > 0 or (needs.carriers > 0 and stats.hold > 0) \
             or (needs.escorts > 0 and _escort_able(stats))

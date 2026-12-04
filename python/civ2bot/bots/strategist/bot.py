@@ -577,7 +577,7 @@ def scout_research(knowledge: Knowledge, known: frozenset[Advance], needs: Needs
     the research goals while no such unit can be built: the first scout's own worth as the broker would price it now
     (broker.scout_choice: the land its frontier opens, the peoples not met and their embassies, `finding`, by the
     brake on agents - and the errand it is kept for), from the city that would build it best, over the research of
-    the way (negotiation.ADVANCE_WORTH an advance, as the gap's seen term). None off the arm (`needs.hidden`), with
+    the way (negotiation.ADVANCE_WORTH an advance, as the gap's seen term). None with the hidden land not reckoned (`needs.hidden`), with
     an Explorer or an agent buildable or in service (the scout's build answers then, or the frontier is covered),
     or where no frontier is worth the scout. x001a (Prince, on): Writing at t74 in the plan's order, the scout
     Diplomat chosen at 327 the turn after against Settlers at 145-161 - 74 turns in which the term could not act
@@ -3812,9 +3812,7 @@ class StrategistBot(BotBase[Topic]):
     def _expelled_home(self, belief: Belief) -> Position | None:
         """H132 rev 8: where a treaty partner sends an expelled non-combat unit of ours - the capital (163 of 163
         expulsions in the round's matches landed there) - for an exploring agent's night stop (tactics.night_stop);
-        None off the arm or with no city."""
-        if not self.experiments.plays(Experiment.H132):
-            return None
+        None with no city."""
         cities = belief.world.cities
         return self.capital_at if self.capital_at is not None else (cities[0].position if cities else None)
 
@@ -10843,8 +10841,7 @@ class StrategistBot(BotBase[Topic]):
                                    reserve=reserve_places(self.standings, self.threat),
                                    guard_room=self.room, bound=self.bound_guards(), finding=self.finding(),
                                    search=self.rival_search(), ferried=legs,
-                                   founding_risk=True, site_priced=self.experiments.plays(Experiment.H130),
-                                   agent_explorers=self.experiments.plays(Experiment.H132),
+                                   founding_risk=True,
                                    peoples_unmet=self.unmet_peoples(),
                                    nuclear_waits=getattr(self, "nuclear_waits", None),
                                    holds=self.hold_chances(), land_odds=self.stranded_odds(),
