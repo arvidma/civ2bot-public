@@ -492,6 +492,12 @@ def deploy(args: argparse.Namespace) -> int:
             left = [n for n in left if mounted(f"civ2-{name}-bot{n}") != str(dest)]
         if seats:
             print(f"{name}: seats {seats} " + (f"- NOT on the new copy: {left}" if left else "on the new copy"))
+        # a stopped bot is not made anew (its seat may be over for good), and started again as it is it runs the old
+        # copy: x005a's, stopped by a fault the deploy fixed, came back on it - said, to restart with --recreate
+        stopped = sorted(int(s[3:]) for s in spec["services"] if re.fullmatch(r"bot\d", s) and int(s[3:]) not in seats)
+        if stopped:
+            print(f"{name}: seats {stopped} stopped, left on their copy (tools/arena.py restart --recreate "
+                  f"--game-name {name} SEAT to start one on the new)")
             restarted += [(name, n) for n in seats if n not in left]
         stale = stale_dll(name)
         if stale:
