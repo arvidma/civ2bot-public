@@ -547,7 +547,8 @@ func TestCopyRectOverlapping(t *testing.T) {
 func TestIncrementalUpdatesRebuildTheCanvas(t *testing.T) {
 	const width, height = 2400, 1200
 	canvas := NewCanvas(width, height)
-	s := &Server{Canvas: canvas, Name: "test", Logf: t.Logf}
+	demand := NewDemand()
+	s := &Server{Canvas: canvas, Demand: demand, Name: "test", Logf: t.Logf}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -558,6 +559,11 @@ func TestIncrementalUpdatesRebuildTheCanvas(t *testing.T) {
 	if w != width || h != height {
 		t.Fatalf("size %dx%d", w, h)
 	}
+	waitUntil(t, "demand", func() bool { active, _ := demand.State(); return active })
+	defer func() { // the server logs through t.Logf: it must have let the viewer go before the test ends
+		v.c.Close()
+		waitUntil(t, "demand to drop", func() bool { active, _ := demand.State(); return !active })
+	}()
 	frame := make([]byte, width*height*4) // what the viewer has, in the server's own format (RGBX)
 	apply := func() []rect {
 		v.c.SetDeadline(time.Now().Add(5 * time.Second))
