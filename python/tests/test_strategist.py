@@ -3421,6 +3421,32 @@ class StackTest(unittest.TestCase):
                for i, x, p, n in [(7, 4, 3, -1), (3, 4, -1, 7), (5, 2, -1, -1)]]
         self.assertEqual(_stack_places(raw), {3: 0, 7: 1, 5: 0})   # type: ignore[arg-type]
 
+    @staticmethod
+    def raw(*rows: tuple[int, int, int, int]) -> list[object]:
+        from types import SimpleNamespace
+        return [SimpleNamespace(index=i, x=x, y=0, prev_in_stack=p, next_in_stack=n) for i, x, p, n in rows]
+
+    def test_a_unit_off_the_map_mid_move_does_not_split_the_stack(self):
+        from civ2bot.world import stack_orders
+        # 9 -> 2 -> 6 (at -400, moving) -> 1 -> 4: still linked through 6
+        raw = self.raw((9, 4, -1, 2), (2, 4, 9, 6), (6, -400, 2, 1), (1, 4, 6, 4), (4, 4, 1, -1))
+        self.assertEqual(stack_orders(raw), {(4, 0): [9, 2, 1, 4]})                 # type: ignore[arg-type]
+
+    def test_a_fragment_off_the_chain_comes_after_the_top_the_game_draws(self):
+        from civ2bot.world import _stack_places, stack_orders
+        # the game's chain 8 -> 5; 1 -> 3 hangs from slot 30, gone: 1 was read as the top (b057 s1 t413-422)
+        raw = self.raw((8, 4, -1, 5), (5, 4, 8, -1), (1, 4, 30, 3), (3, 4, 1, -1))
+        self.assertEqual(stack_orders(raw), {(4, 0): [8, 5, 1, 3]})                 # type: ignore[arg-type]
+        self.assertEqual(_stack_places(raw)[1], 2)                                  # type: ignore[arg-type]
+
+    def test_a_cycle_and_disagreeing_links_still_place_every_unit(self):
+        from civ2bot.world import stack_orders
+        # 7 is the top; 2 <-> 3 a cycle with no top; 4 names 7 as prev but 7's next is -1
+        raw = self.raw((7, 4, -1, -1), (2, 4, 3, 3), (3, 4, 2, 2), (4, 4, 7, -1))
+        order = stack_orders(raw)[(4, 0)]                                            # type: ignore[arg-type]
+        self.assertEqual(order[0], 7)
+        self.assertEqual(sorted(order), [2, 3, 4, 7])
+
 
 
 class NeedsTest(unittest.TestCase):

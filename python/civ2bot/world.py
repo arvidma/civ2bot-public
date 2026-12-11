@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Callable, Iterator, Mapping, Protocol, Union
+from typing import TYPE_CHECKING, Callable, Iterable, Iterator, Mapping, Protocol, Union
 
 from . import layout as L
 from .rulebook import Advance, ImprovementType, People, UnitType
@@ -573,21 +573,65 @@ class World:
         return next((p for p in self.powers if p.people == people), None) if people is not None else None
 
 
-def _stack_places(units: "list[RawUnit]") -> dict[int, int]:
-    """Each unit's place in its tile's stack, top first, by the game's stack links (prev_in_stack/next_in_stack):
-    the order the status panel draws, "Select Unit To Activate" lists and the city window lays out as icons."""
+def stack_orders(units: "Iterable[RawUnit]") -> dict[tuple[int, int], list[int]]:
+    """Each tile's own units from top to bottom by the game's stack links (prev_in_stack/next_in_stack): the order
+    the status panel draws, "Select Unit To Activate" lists and the city window lays out as icons. `units` are our
+    unit records, those off the map too: for a moment during a move a unit stands off the map (-400, -400) while
+    still linked in its stack, and a walk that stopped there would split the stack in two.
+    The game walks `prev_in_stack` to the top - the unit whose prev is -1 or itself (GetTopUnitInStack) - and draws
+    the stack from there along `next_in_stack`: that chain comes first. Units its walk does not reach (a chain split
+    or left in a cycle) come after it, by their own fragments, never ahead of the top the game draws: each was read
+    as the top and pickable (b057 s1 t413-422, a stack of ~120: 35 activations refused "no longer at")."""
+    linked = {u.index: u for u in units}
     by_tile: dict[tuple[int, int], dict[int, RawUnit]] = {}
-    for u in units:
-        by_tile.setdefault((u.x, u.y), {})[u.index] = u
-    places: dict[int, int] = {}
-    for here in by_tile.values():
-        top = next((u for u in here.values() if u.prev_in_stack not in here), None)
-        place = 0
-        while top is not None and top.index not in places:
-            places[top.index] = place
-            place += 1
-            top = here.get(top.next_in_stack)
-    return places
+    for u in linked.values():
+        if u.x >= 0 and u.y >= 0:
+            by_tile.setdefault((u.x, u.y), {})[u.index] = u
+
+    def passes(i: int, here: Mapping[int, "RawUnit"]) -> bool:      # a link the walk follows: the tile's or off the map
+        return i in here or (i in linked and (linked[i].x < 0 or linked[i].y < 0))
+
+    def top_of(i: int, here: Mapping[int, "RawUnit"], known: dict[int, tuple[bool, int]]) -> tuple[bool, int]:
+        """Where the walk up from unit i ends: (False, top) at a true top (prev -1 or itself), (True, unit) at a
+        split chain's fragment or in a cycle - the true top sorts first."""
+        been = [i]
+        while True:
+            prev = linked[i].prev_in_stack
+            if prev in known:
+                end = known[prev]
+                break
+            if prev < 0 or prev == i:
+                end = (False, i)
+                break
+            if not passes(prev, here) or prev in been:
+                end = (True, i)
+                break
+            been.append(prev)
+            i = prev
+        known.update((j, end) for j in been)
+        return end
+
+    orders: dict[tuple[int, int], list[int]] = {}
+    for tile, here in by_tile.items():
+        known: dict[int, tuple[bool, int]] = {}
+        tops = sorted({top_of(i, here, known) for i in here})
+        order: list[int] = []
+        seen: set[int] = set()
+        for _, i in tops:                        # the true top first, the fragments after
+            while i not in seen and passes(i, here):
+                seen.add(i)
+                if i in here:
+                    order.append(i)
+                if (nxt := linked[i].next_in_stack) == i:
+                    break
+                i = nxt
+        orders[tile] = order + sorted(set(here) - seen)   # links that disagree (next not back to prev): last
+    return orders
+
+
+def _stack_places(units: "Iterable[RawUnit]") -> dict[int, int]:
+    """Each unit's place in its tile's stack, top first (`stack_orders`)."""
+    return {i: place for order in stack_orders(units).values() for place, i in enumerate(order)}
 
 
 def _people_key(text: str) -> str:
@@ -623,7 +667,7 @@ class Atlas:
         my_cities = v.my_cities()
         by_index = {c.index: c for c in my_cities}
         mine = v.my_units()
-        places = _stack_places(mine)
+        places = _stack_places(self._p._raw.units(owner=v.my_civ))   # those off the map too: still linked
         units = tuple(Unit(u.index, rules.unit_of(u.type), Position(u.x, u.y), u.veteran, u.hp_lost,
                            UnitOrders.from_name(u.orders_name),
                            Position(home.x, home.y) if (home := by_index.get(u.home_city)) else None,

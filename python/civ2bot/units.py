@@ -21,7 +21,7 @@ from .questions import Delivery as Delivery
 from .rulebook import Ability, UnitRole, Domain, UnitType
 from .world import (CITY_PRESENT_ICONS as CITY_PRESENT_ICONS, STACK_DIALOG_ROWS as STACK_DIALOG_ROWS, CityRef,
                     Direction, Improvement, Position, Terrain, Unit, UnitOrders, World, city_position, decode_improvements,
-                    stack_shown)
+                    stack_orders, stack_shown)
 from .words import Fit, Line, Phrase, Section, game_words
 
 _log = logs.Log(logs.Stream.API, logs.ApiTopic)   # the first dragged Go To refused after one taken
@@ -883,13 +883,8 @@ class Commander:
     def _stack_order(self, position: Position) -> list[int]:
         """The tile's own units from top to bottom – the order in which the game draws them in the status panel,
         lists them in "Select Unit To Activate" and lays them out as icons in the city window."""
-        here = {u.index: u for u in self._p.view.my_units() if (u.x, u.y) == (position.x, position.y)}
-        top = next((u for u in here.values() if u.prev_in_stack not in here), None)
-        order: list[int] = []
-        while top is not None and top.index not in order:
-            order.append(top.index)
-            top = here.get(top.next_in_stack)
-        return order
+        mine = self._p._raw.units(owner=self._p.view.my_civ)     # those off the map too: still linked (stack_orders)
+        return stack_orders(mine).get((position.x, position.y), [])
 
     def _pick_in_city(self, unit: Unit, city: Position, place: int, timeout: float) -> _Picked:
         """In a city a map click opens the city window; the units present are shown there as icons. A click on an
