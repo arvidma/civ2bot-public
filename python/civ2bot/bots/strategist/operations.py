@@ -940,7 +940,8 @@ FOUND_RATE_FIT = 0.01                 # H190: FOUND_RATE refit to the foundings 
                                       # of a "founding risk" line at 10 % lost or more (b020-b057, the bench's runs):
                                       # forecast 0.28 on the mean, 8 lost within 10 turns (0.035; none of the 37 read at
                                       # 40 % or more). A fifth of the rate: the forecast then about twice the measured
-                                      # loss, cautious within its spread of 8 events
+                                      # loss, cautious within its spread of 8 events. Fitted beside AI peoples, so
+                                      # for the AI's threat only: a player's keeps FOUND_RATE (`founding_rate`)
 ESCORT_REACH = 6                      # moves from a site within which a guard of ours is an escort at hand
 ESCORT_LATE = 1                       # turns an escort not yet sent counts as later than its walk (its first turn's
                                       # assignment)
@@ -976,6 +977,30 @@ def founding_loss(danger: float, unguarded: float, rate: float = FOUND_RATE) -> 
     if danger < FOUND_DANGER or unguarded <= 0:
         return 0.0
     return 1.0 - math.exp(-rate * danger * unguarded)
+
+
+def founding_rate(terms: Iterable[tuple[Opponent, float]], rate: float = FOUND_RATE) -> float:
+    """H190: the founding risk's rate a turn per point of threat at a site whose threat is `terms` (each source's ruler
+    and its share of the threat): `rate` (FOUND_RATE_FIT on the arm) for the threat the game's AI brings - fitted on
+    foundings taken almost all beside AI peoples - but FOUND_RATE, the generic cautious one, for a player's (a person
+    or a bot; the user's ruling: the AI is the special case). The mean of the two weighted by threat; `rate` where
+    there is none."""
+    total = player = 0.0
+    for ruler, value in terms:
+        total += value
+        if ruler is Opponent.PLAYER:
+            player += value
+    if total <= 0.0 or rate == FOUND_RATE:
+        return rate
+    return (rate * (total - player) + FOUND_RATE * player) / total
+
+
+def site_found_rate(belief: Belief, site: Position, rate: float = FOUND_RATE) -> float:
+    """H190: the founding risk's rate at `site` by who brings its threat (`founding_rate` over Belief.threat_terms,
+    each sighting's owner read by Belief.ruler)."""
+    if rate == FOUND_RATE:
+        return rate
+    return founding_rate(((belief.ruler(s.owner), v) for s, v in belief.threat_terms(site)), rate)
 
 
 def escort_waits(danger: float, gap: float, discount: float, rate: float = FOUND_RATE) -> bool:
@@ -2357,7 +2382,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             if e_unit is not None:
                 escort_of[a.task.target] = e_unit
     by_unit = {u.id: u for u in units}
-    risky_sites: dict[Position, tuple[float, float, float]] = {}    # site -> (danger, settler eta, stake)
+    risky_sites: dict[Position, tuple[float, float, float, float]] = {}   # site -> (danger, settler eta, stake, rate)
     founding_read: dict[tuple[int, Position], FoundingRisk] = {}
 
     def _escort_eta(site: Position) -> tuple[float, int]:
@@ -2372,17 +2397,21 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         eta_e, uid_e = min(near_e)
         return eta_e + ESCORT_LATE, uid_e
 
+    def _site_rate(site: Position) -> float:
+        return site_found_rate(belief, site, found_rate)
+
     def _founding(settler: Unit, site: Position, eta_s: float) -> FoundingRisk:
         danger = belief.threat(site)
         if danger < FOUND_DANGER:
             return FoundingRisk(settler.id, site, danger, 0.0, 0.0)
+        rate = _site_rate(site)
         eta_e, escort = _escort_eta(site)
         gap = max(0.0, eta_e - eta_s) if escort else float(FOUND_OWN_GUARD)
         sent = escort_of.get(site)
-        waits = sent is not None and escort_waits(danger, gap, w.discount, found_rate)
+        waits = sent is not None and escort_waits(danger, gap, w.discount, rate)
         return FoundingRisk(settler.id, site, danger, 0.0 if waits else gap,
-                            founding_loss(danger, 0.0 if waits else gap, found_rate), escort, waits,
-                            founding_loss(danger, FOUND_OWN_GUARD, found_rate))
+                            founding_loss(danger, 0.0 if waits else gap, rate), escort, waits,
+                            founding_loss(danger, FOUND_OWN_GUARD, rate))
 
     for uid, a in previous.items():
         if a.task.kind is TaskKind.SETTLE and a.task.target is not None and uid in by_unit:
@@ -2391,7 +2420,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 gain = next((v for p, v in sites if p == a.task.target), None)
                 if gain is not None:
                     risky_sites[a.task.target] = (danger, _eta(belief, by_unit[uid], a.task.target),
-                                                  city_value(gain, w, site_clocks.get(a.task.target)) * premium)
+                                                  city_value(gain, w, site_clocks.get(a.task.target)) * premium,
+                                                  _site_rate(a.task.target))
 
     for u in units:
         role = belief.role(u)
@@ -2632,14 +2662,14 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                           worth * w.discount ** _eta(belief, u, post.position)
                           - leave_cost - (gate if post.city != guarding else 0.0) - sheltered_exposure)
         if risky_sites and role is Role.DEFENDER and any(e.id == u.id for e in escorts):
-            for site, (danger, eta_s, stake) in risky_sites.items():
+            for site, (danger, eta_s, stake, site_rate) in risky_sites.items():
                 if belief.distance(u.position, site) > ESCORT_REACH or not _reachable(belief, u, site):
                     continue
                 eta_g = _eta(belief, u, site)
                 # what this guard walking to the site takes off the chance of losing the new city empty: its own
                 # build's turns against the guard's walk beyond the settler's
-                spared = founding_loss(danger, FOUND_OWN_GUARD, found_rate) \
-                    - founding_loss(danger, max(0.0, eta_g - eta_s), found_rate)
+                spared = founding_loss(danger, FOUND_OWN_GUARD, site_rate) \
+                    - founding_loss(danger, max(0.0, eta_g - eta_s), site_rate)
                 if spared > 0.0:
                     offer(u, Task(TaskKind.PICKET, site), stake * spared * w.discount ** eta_g - leave_cost)
         if campaign is not None:

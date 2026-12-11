@@ -1410,6 +1410,26 @@ class AllocationTest(unittest.TestCase):
         self.assertTrue(arms({"CIV2BOT_FOUND_RATE_FIT": "on"}).plays(Experiment.H190))
         self.assertFalse(arms({"CIV2BOT_FOUND_RATE_FIT": "off"}).plays(Experiment.H190))
 
+    def test_h190_the_refit_rate_only_for_the_ais_threat(self):
+        """H190 is fitted on foundings beside AI peoples: the refit rate prices the threat the game's AI brings, while
+        a player's (a person or a bot) keeps the generic cautious FOUND_RATE - and a site both bear on the mean of the
+        two by threat. Off the arm, FOUND_RATE everywhere."""
+        from civ2bot.bots.strategist.operations import FOUND_RATE, FOUND_RATE_FIT, founding_rate, site_found_rate
+        self.assertEqual(founding_rate([(Opponent.AI, 2.0)], FOUND_RATE_FIT), FOUND_RATE_FIT)
+        self.assertAlmostEqual(founding_rate([(Opponent.PLAYER, 2.0)], FOUND_RATE_FIT), FOUND_RATE)
+        self.assertAlmostEqual(founding_rate([(Opponent.AI, 1.0), (Opponent.PLAYER, 1.0)], FOUND_RATE_FIT),
+                               (FOUND_RATE + FOUND_RATE_FIT) / 2)
+        self.assertEqual(founding_rate([], FOUND_RATE_FIT), FOUND_RATE_FIT)
+        huns = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
+        legion = SightedUnit(U("Legion"), Position(30, 20), 2, False, 0)
+        b = belief(world(sighted=[legion], powers=[huns]))
+        site = Position(32, 20)
+        self.assertGreater(b.threat(site), 0.0)
+        self.assertEqual(site_found_rate(b, site, FOUND_RATE_FIT), FOUND_RATE_FIT)        # the Huns' AI
+        played = replace(b, players=frozenset({2}))
+        self.assertAlmostEqual(site_found_rate(played, site, FOUND_RATE_FIT), FOUND_RATE)       # a player rules the Huns
+        self.assertEqual(site_found_rate(b, site, FOUND_RATE), FOUND_RATE)                # off the arm
+
     def test_a_city_at_risk_counts_its_guard_only_at_the_gate(self):
         """H188 (bk1211w1 Eburacum t270-274: its Riflemen bound two tiles off for four turns and the city fell empty):
         a guard on its way counts within GUARD_EN_ROUTE, and within GUARD_AT_GATE (one step) for a city whose danger

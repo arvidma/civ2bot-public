@@ -107,7 +107,8 @@ class Experiment(Enum):
                                          # barbarian landing does (bot.alarms) and counts in the threat's landings
     H190 = "CIV2BOT_FOUND_RATE_FIT"      # H111's founding risk at the rate refit to the foundings taken
                                          # (operations.FOUND_RATE_FIT, a fifth of FOUND_RATE): the settlers' offers
-                                         # at a site under threat, an escort's worth, a settler waiting for its escort
+                                         # at a site under threat, an escort's worth, a settler waiting for its escort;
+                                         # for the threat the game's AI brings only - a player's keeps FOUND_RATE
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
