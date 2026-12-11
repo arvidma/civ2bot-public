@@ -312,6 +312,15 @@ class City:
     shields_per_turn: int = 0                     # the city window's production (before unit support)
 
 
+class CityEra(Enum):
+    """The style the map draws a people's cities in, by the advances its owner holds (civ2.exe 0x56D410): every city
+    of a people shows the same, read live - so it tells whoever sees one of them that the owner holds
+    Industrialization (INDUSTRIAL) or Automobile and Electronics (MODERN). ANCIENT is the people's own culture style."""
+    ANCIENT = "ancient"
+    INDUSTRIAL = "industrial"
+    MODERN = "modern"
+
+
 @dataclass(frozen=True)
 class KnownCity:
     """A foreign city we know of, with the size it had when we last saw it."""
@@ -319,11 +328,12 @@ class KnownCity:
     position: Position
     owner: int
     size_when_seen: int
-    walled: bool | None = None               # walls the map shows us now; None = nothing of ours is near enough
-                                             # to be looking. The game draws walls, but only where we look, so
-                                             # walls that go up behind the fog are unknown until we come back.
+    walled: bool = False                     # the City Walls the map draws: read live, also on a fogged tile
     occupied: bool = False                   # the map's flag beside a city with units inside, as last seen: its
                                              # units are hidden, their zone of control is not (GAME.TXT @ZOC)
+    drawn_era: CityEra = CityEra.ANCIENT     # the era its owner's cities are drawn in, read live
+    in_disorder: bool = False                # civil disorder: the raised fist the map draws in place of the size
+                                             # box, read live, also on a fogged tile
 
 
 @dataclass(frozen=True)
@@ -467,7 +477,8 @@ class ForeignPower:
     civ: int
     people: People                                # the people it plays: plural, adjective, leader, its number
     treaties: frozenset[Treaty]
-    intelligence: Intelligence | None             # None without an embassy
+    intelligence: Intelligence | None             # None without an embassy made (one a wonder gives every people,
+                                                  # the United Nations', shows in the Foreign Minister's list alone)
 
 
 @dataclass(frozen=True)
@@ -511,15 +522,19 @@ class World:
 
     def town_named(self, name: str) -> Town:
         """The city a text names, as far as this world knows it: one of ours, else a foreign city we have seen, else
-        the name alone."""
+        the name alone. Ours come first (`BotBase` renames a city of ours whose name another of ours bears); a blank
+        name, or one that more than one foreign city we know bears, is the name alone: a text that names a city this
+        way does not say which (the game gives names twice once it runs out of them)."""
         word = name.strip()
+        if not word:
+            return Town(word)
         mine = self.city(word)
         if mine is not None:
             return Town(word, mine.position, self.my_civ)
-        known = next((k for k in self.known_cities if k.name == word), None)
-        if known is not None:
-            return Town(word, known.position, known.owner)
-        return Town(word)
+        known = [k for k in self.known_cities if k.name == word]
+        if len(known) != 1:
+            return Town(word)
+        return Town(word, known[0].position, known[0].owner)
 
     def city_at(self, position: Position) -> City | None:
         """Our city on that tile."""
@@ -545,10 +560,12 @@ class World:
 
     def power_named(self, name: str | None) -> ForeignPower | None:
         """The power a text names, in any of the game's forms: "Germans", "German", "the Germans", any case - as a
-        question's title, a proposal or the negotiation window writes it. None when no power we know is meant."""
+        question's title, a proposal or the negotiation window writes it. None when no power we know is meant, or when
+        the name is blank or more than one power's (a tribe's name may be given blank or twice): `power_of` with the
+        People is the way to a power."""
         key = _people_key(name or "")
-        return next((p for p in self.powers if key and key in (_people_key(p.people.plural),
-                                                               _people_key(p.people.adjective))), None)
+        found = [p for p in self.powers if key and key in (_people_key(p.people.plural), _people_key(p.people.adjective))]
+        return found[0] if len(found) == 1 else None
 
     def power_of(self, people: People | None) -> ForeignPower | None:
         """The power that plays the people (an event's, a question's): the same object, no name looked up. None when
@@ -599,7 +616,9 @@ class Atlas:
             return self._survey(with_map, foreign)
 
     def _survey(self, with_map: bool, foreign: bool) -> World:
-        v, rules = self._p.view, self._p.rulebook
+        v = self._p.view
+        # a civilization new to the game since the rulebook was read (a civil war's) is read with its names
+        rules = self._p.rulebook_with(f.leader for f in v.foreign_civs()) if foreign else self._p.rulebook
         g = v.game()
         my_cities = v.my_cities()
         by_index = {c.index: c for c in my_cities}
@@ -614,7 +633,8 @@ class Atlas:
         sighted = tuple(SightedUnit(rules.unit_of(f.type), Position(f.x, f.y), f.owner, f.veteran, f.hp_lost,
                                         f.orders_name == "fortified", f.stacked)
                         for f in v.visible_units()) if foreign else ()
-        known = tuple(KnownCity(k.name, Position(k.x, k.y), k.owner, k.size, k.walled, k.occupied)
+        known = tuple(KnownCity(k.name, Position(k.x, k.y), k.owner, k.size, k.walled, k.occupied,
+                                CityEra(k.drawn_era), k.in_disorder)
                       for k in v.known_cities()) if foreign else ()
         powers = tuple(ForeignPower(f.index, self._people(f.leader), frozenset(Treaty(t) for t in f.treaties),
                                     Intelligence(Government.from_label(f.government or "") or Government.ANARCHY, f.gold or 0, f.techs or 0,

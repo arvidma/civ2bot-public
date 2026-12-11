@@ -8,8 +8,10 @@ fighting tells the rest: a city that lost three defenders to our attacks one tur
 So the estimate rests on, in falling certainty:
 - what the assaults have shown (`Fought`): the most defenders killed in a turn the city outlived, plus one;
 - the unit seen on the city's tile (the top of its stack), or the owner's best defender seen anywhere lately
-  (`Belief.arsenal`), or our own best defender - peoples stand near each other in the race of arms;
-- the city's size and whether it is the capital (`PRIOR_*`): the AI garrisons by both;
+  (`Belief.arsenal`), or our own best defender - peoples stand near each other in the race of arms - unless the era
+  its cities are drawn in says the owner is far behind ours (H158, `era_presumed`);
+- the city's size and whether it is the capital (its ruler's garrison_* figures, opponents.FIGURES): the AI garrisons
+  by both;
 - the buildings an agent saw, and the walls the map draws (intelligence.py).
 A city is reinforced while we wait (`REINFORCE`): what is right this turn is short of the mark ten turns on.
 Pure.
@@ -19,21 +21,26 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from ...rulebook import ImprovementKey as I
-from ...world import KnownCity
+from ...rulebook import UnitKey
+from ...world import CityEra, KnownCity
 from . import intelligence
-from .belief import Belief
+from .belief import BARBARIANS, Belief
 from .knowledge import Role, UnitStats
 from .strike import Defender, Garrison
 
-PRIOR_BASE = 1                       # defenders in any city ...
-PRIOR_PER_SIZE = 1 / 4               # ... and one more for every so many citizens
-PRIOR_CAPITAL = 1                    # ... and in the capital, more
+# (the prior by size and capital is the ruler's kind's: opponents.FIGURES garrison_base, _per_size, _capital)
 PRIOR_DOUBT = 0.5                    # the chance of one more than the estimate, where nothing has been fought
 FOUGHT_DOUBT = 0.25                  # ... and where the fighting has told us something
 FOUGHT_MEMORY = 12                   # turns the fighting's lesson about a city's numbers holds
 REINFORCE = 0.15                     # defenders a city under threat adds a turn (a defender every six or seven turns)
+THREAT_REACH = 2                     # H172: tiles from a city within which an attacker of ours is a threat its owner sees
 VETERAN_UNKNOWN = 0.3                # the chance a defender is a veteran where nobody has been inside
 VETERAN_PROMOTED = 0.5               # ... and one that has beaten off an attack of ours: half are promoted
+# H158: the era a people's cities are drawn in (KnownCity.drawn_era) and the defender to presume of it where it is far
+# behind ours - the best its era's advances commonly field: the race of arms has not reached it
+ERA_RANK = {CityEra.ANCIENT: 0, CityEra.INDUSTRIAL: 1, CityEra.MODERN: 2}
+ERA_DEFENDER = {CityEra.ANCIENT: UnitKey.PIKEMEN, CityEra.INDUSTRIAL: UnitKey.RIFLEMEN, CityEra.MODERN: UnitKey.MECH_INF}
+ERA_LONG = 40                        # turns after our own era moved on that one era behind counts as far behind
 
 
 @dataclass(frozen=True)
@@ -51,23 +58,39 @@ class Fought:
     absorbed: float = 0.0
 
 
-def best_defender(belief: Belief, city: KnownCity, ours: UnitStats | None) -> UnitStats | None:
+def era_presumed(belief: Belief, city: KnownCity, ours: UnitStats | None, own_era: CityEra, own_since: int,
+                 ) -> UnitStats | None:
+    """H158: the defender to presume in a city whose owner's era is far behind ours - two eras, or one era ERA_LONG
+    turns after ours moved on - where it is weaker than our own best (ERA_DEFENDER); None where the era says nothing
+    the race of arms does not. The map draws the era of every known city (civ2.exe 0x56D410), so this is what a player
+    sees: Pikemen behind the ancient walls of a people still without Industrialization when we field Alpine Troops."""
+    gap = ERA_RANK[own_era] - ERA_RANK[city.drawn_era]
+    if gap < 1 or (gap == 1 and belief.turn - own_since < ERA_LONG) or ours is None:
+        return None
+    kind = belief.knowledge.unit(ERA_DEFENDER[city.drawn_era])
+    return kind if kind is not None and kind.defense_value < ours.defense_value else None
+
+
+def best_defender(belief: Belief, city: KnownCity, ours: UnitStats | None,
+                  presumed: UnitStats | None = None) -> UnitStats | None:
     """The defender to expect: the one seen on the city's tile, else the owner's best seen (in sight now, or among the
     kinds seen in its hands the last ARSENAL_MEMORY turns: a people does not forget how to build Musketeers when the
-    one we saw walks out of view), else our own best. Where the owner was seen fielding attackers only, the stronger
-    of its best and our own: a people that builds Catapults guards its cities with something, and we have seen
-    none of it (b1079 s1 t327-356 read "Catapult over nobody in sight")."""
+    one we saw walks out of view), else our own best - or, where the era its cities are drawn in is far behind ours,
+    `presumed` (H158, `era_presumed`). Where the owner was seen fielding attackers only, the stronger of its best and
+    that: a people that builds Catapults guards its cities with something, and we have seen none of it (b1079 s1
+    t327-356 read "Catapult over nobody in sight")."""
     knowledge = belief.knowledge
     on_tile = [st for s in belief.sightings if s.position == city.position
                and (st := knowledge.unit(s.kind)) is not None and st.defense > 0]
     if on_tile:
         return max(on_tile, key=lambda st: st.defense_value)
+    fallback = presumed or ours
     theirs = owners_best(belief, city.owner)
     if theirs is None:
-        return ours
-    if (ours is not None and ours.defense_value > theirs.defense_value
+        return fallback
+    if (fallback is not None and fallback.defense_value > theirs.defense_value
             and owners_best(belief, city.owner, roles=(Role.DEFENDER,)) is None):
-        return ours
+        return fallback
     return theirs
 
 
@@ -94,13 +117,19 @@ def owners_best(belief: Belief, owner: int, remembered: bool = True,
 
 
 def estimate(belief: Belief, city: KnownCity, ours: UnitStats | None, capital: bool = False,
-             fought: tuple[Fought, ...] = (), turns_ahead: int = 0) -> Garrison | None:
+             fought: tuple[Fought, ...] = (), turns_ahead: int = 0,
+             presumed: UnitStats | None = None, threatened: int = 0) -> Garrison | None:
     """The garrison expected in `city`, `turns_ahead` turns from now. None where no defender can be named at all
-    (nothing seen, and no defender of our own to measure by)."""
-    kind = best_defender(belief, city, ours)
+    (nothing seen, and no defender of our own to measure by). `presumed`: H158's defender of a people far behind.
+    `threatened` (H172): the turns our attackers have stood within THREAT_REACH of the city at war - its owner
+    reinforces from then (REINFORCE a turn), not only from the first fight: b019 s5 t232 Brandenburg read the
+    peacetime prior 1.5 after a siege of many turns, held 4, and 13 attackers were lost for no defender."""
+    kind = best_defender(belief, city, ours, presumed)
     if kind is None:
         return None
-    prior = PRIOR_BASE + int(city.size_when_seen * PRIOR_PER_SIZE) + (PRIOR_CAPITAL if capital else 0)
+    ruler = belief.figures(city.owner)
+    prior = ruler.garrison_base + int(city.size_when_seen * ruler.garrison_per_size) \
+        + (ruler.garrison_capital if capital else 0)
     recent = [f for f in fought if belief.turn - f.turn <= FOUGHT_MEMORY]
     if any(f.beaten_off for f in recent) and ours is not None and ours.defense_value > kind.defense_value:
         # a lost fight never makes the defender weaker: where attacks were beaten off lately, the race of arms' kind
@@ -118,7 +147,11 @@ def estimate(belief: Belief, city: KnownCity, ours: UnitStats | None, capital: b
         # prior 2.5 at t269, and 37 Horsemen planned on "taken 92 %" lost one after another at odds 0.00
         shown = max(f.killed + 1 + f.absorbed for f in fought if f.stood)
         since = FOUGHT_MEMORY
-    count = max(prior, shown + REINFORCE * since) - killed_now + REINFORCE * turns_ahead
+    # the ruler adds its defenders the faster the cheaper it builds them (opponents.AI_BUILD_SHARE: the AI at Emperor
+    # and Deity, the second machine's L14 / L21; REINFORCE was read at the rules' cost)
+    reinforce = REINFORCE / max(0.1, ruler.build_share)
+    count = max(prior + reinforce * max(0, threatened), shown + reinforce * since) - killed_now \
+        + reinforce * turns_ahead
     whole = max(0, int(count))
     more = count - whole
     doubt = FOUGHT_DOUBT if recent else PRIOR_DOUBT
@@ -137,6 +170,7 @@ def estimate(belief: Belief, city: KnownCity, ours: UnitStats | None, capital: b
         sdi=intelligence.defences_expected(belief, city, I.SDI_DEFENSE),
         terrain=tile.terrain if tile is not None else None,
         river=tile.river if tile is not None else False,
+        barbarian=city.owner == BARBARIANS,
         source="fought" if recent or shown > 0.0 else ("seen" if any(s.position == city.position for s in belief.sightings)
                                         else "prior"))
 

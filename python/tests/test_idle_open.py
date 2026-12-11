@@ -173,14 +173,15 @@ class StrandedTest(unittest.TestCase):
         self.assertEqual(self._task(0.0, upkeep=0.0).kind, TaskKind.HOLD)
         self.assertEqual(self._task(0.0, keep_arms=True).kind, TaskKind.HOLD)
 
-    def _prospect(self, at: Position, odds: float, lift_odds: float) -> Task:
+    def _prospect(self, at: Position, odds: float, lift_odds: float,
+                  arms_for: "frozenset[int] | None" = None) -> Task:
         cannon = unit(2, "Catapult", at.x, at.y, UnitOrders.FORTIFIED)
         guards = [unit(10 + i, "Pikemen", 20, 20, UnitOrders.FORTIFIED) for i in range(3)]   # Rome wants no other
         b = belief(world(units=[cannon, *guards], cities=[self.rome], wmap=self.wmap))
         land_ = b.continent(cannon.position)
         assert land_ is not None
         a = allocate(b, self.full, {}, work=(), upkeep=1.0, arms_prospect=True, lift_odds=lift_odds,
-                     land_odds={land_: odds})
+                     land_odds={land_: odds}, arms_for=arms_for)
         return a.assignments[2].task
 
     def test_a_conquest_prospect_keeps_an_attacker_only_by_its_own_option(self) -> None:
@@ -191,6 +192,13 @@ class StrandedTest(unittest.TestCase):
         self.assertEqual(self._prospect(Position(30, 20), 1.0, 0.0).kind, TaskKind.HOLD)
         # on a land of ours a campaign anywhere a ferry reaches keeps it
         self.assertNotEqual(self._prospect(Position(22, 20), 0.0, 1.0).kind, TaskKind.RETIRE)
+
+    def test_an_attacker_beyond_the_wars_want_is_surplus(self) -> None:
+        # H153: kept by its option only where the wars under way and the next war want it (kept_for_wars)
+        there = Position(30, 20)
+        self.assertEqual(self._prospect(there, 1.0, 0.0, arms_for=frozenset({2})).kind, TaskKind.HOLD)
+        task = self._prospect(there, 1.0, 0.0, arms_for=frozenset())
+        self.assertEqual((task.kind, task.leg), (TaskKind.RETIRE, STRANDED_DISBAND))
 
     def test_a_threat_keeps_a_stranded_defender_not_an_attacker(self) -> None:
         # b1197 s3 t557: the 13 Cannon at (102,38) stood at threat 24.6 beside the Romans' Palmyra, option 0

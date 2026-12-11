@@ -57,6 +57,7 @@ from ...space import FRAME_STRUCTURALS, PART_COST, PART_MASS, THRUST, Spaceship
 from ...space import flight_years as years_flown
 from ...world import Position
 from .prices import PART_GOLD_PER_SHIELD
+from .opponents import FIGURES, Figures, Opponent
 
 STRUCTURAL, COMPONENT, MODULE = ImprovementKey.SS_STRUCTURAL, ImprovementKey.SS_COMPONENT, ImprovementKey.SS_MODULE
 PARTS = (STRUCTURAL, COMPONENT, MODULE)
@@ -678,23 +679,25 @@ def switch_pays(current_odds: float, current: tuple[float, float | None], new_od
     return turned > held + CHOICE_MARGIN, held, turned
 
 
-UNSEEN_LAUNCH_TURNS = 14.5           # turns after the race opens (the Apollo Program) an AI launches its ship, and the
-UNSEEN_LAUNCH_SPREAD = 7.5           # ... turns either way: pass 193, 7-22 turns after our first part (b629, b653,
-                                     # b659, b677, b695, b611, b743)
-UNSEEN_BUILD_TURNS = 7.0             # turns at least from now to an AI's launch where none has begun a ship (the
-                                     # Spaceships screen lists every people's once begun): the measured clock's least
+# the turns after the race opens (the Apollo Program) a rival's ship is launched, and the least from now while none has
+# begun one (the Spaceships screen lists every people's once begun), are its ruler's kind's (opponents.FIGURES
+# launch_turns, build_turns: the AI's 14.5 and 7, pass 193 - 7-22 turns after our first part, b629-b743) ...
+UNSEEN_LAUNCH_SPREAD = 7.5           # ... the launch known to this many turns either way
 UNSEEN_FLIGHT_YEARS = 14.0           # ... and its flight, ~14 years (a year a turn once a ship is launched)
 
 
-def unseen_landing(opened: int, turn: int, year: int, years_per_turn: float) -> tuple[float, float]:
+def unseen_landing(opened: int, turn: int, year: int, years_per_turn: float,
+                   ruler: Figures = FIGURES[Opponent.AI]) -> tuple[float, float]:
     """The landing of a rival not yet seen racing, and the years either way it is known to, where no rival's ship is
     on the Spaceships screen and no embassy shows a rival's advances (prior_landing): what the AI is measured to do
     once the race opens (`opened`, the turn the Apollo Program stood; this turn where it does not yet) - launch
-    UNSEEN_LAUNCH_TURNS later, never sooner than UNSEEN_BUILD_TURNS from now while none has begun, and fly
+    the ruler's launch_turns later, never sooner than its build_turns from now while none has begun, and fly
     UNSEEN_FLIGHT_YEARS. b751 (Prince, won t457) read "ours 1948 against 2020 (the clock), a turn sooner worth 0":
     no spare yard joined its last module and none was bought, 26 turns on one yard - and the AI's ships in b629-b743
     landed 21-36 turns after ours began."""
-    launch = max(opened + UNSEEN_LAUNCH_TURNS, turn + UNSEEN_BUILD_TURNS)
+    # the AI's clock measured mostly where it builds at the rules' cost (Prince, King); at the high levels it builds
+    # below it (opponents.AI_BUILD_SHARE, `build_share`), its parts the sooner
+    launch = max(opened + ruler.launch_turns * ruler.build_share, turn + ruler.build_turns * ruler.build_share)
     at = years_after(year, launch - turn, years_per_turn)
     return at + UNSEEN_FLIGHT_YEARS, UNSEEN_LAUNCH_SPREAD * calendar_rate(at, years_per_turn)
 

@@ -30,8 +30,10 @@ def host_quit_wait(windows: "Sequence[GameWindow]") -> str | None:
     """The game's "Host Quit Sequence" box ("Please wait until the current players finish their moves."): "host" when
     the host is closing the game - it does so when a spaceship has arrived, and waits there for seats that have
     already gone back to the main menu, with nothing left to press - "client" when a client is told the host is moving
-    to another machine and is to wait. None when no such box is shown."""
-    box = next((w for w in windows if w.kind == "other" and w.title == Line.HOST_QUIT_SEQUENCE), None)
+    to another machine and is to wait. None when no such box is shown. A bot server that names window roles reports
+    the box as a dialog - it draws through a dialog's graphics object, with no button (b001: the host and three
+    clients stood in it two hours after a spaceship's arrival, the box never recognised)."""
+    box = next((w for w in windows if w.kind in ("other", "dialog") and w.title == Line.HOST_QUIT_SEQUENCE), None)
     if box is None:
         return None
     return "client" if any("transferring" in line for line in box.lines()) else "host"
@@ -207,6 +209,7 @@ class TurnKeeper:
         self._counted = False                       # ... and whether the game counts them at all
         self._look_due = True                       # something changed since the last full look
         self._others_turn = False                   # what the last attention() found: another power moves
+        self._holding = False                       # ... or a notice that goes by itself stood (Screen.holding)
         self._transfer_since: float | None = None   # when a client was first told to wait for the host's transfer
         self._handed: tuple[int, int, float] | None = None   # (turn, active unit or -1, when) of our last End press
         from .census import StallGuard
@@ -257,12 +260,13 @@ class TurnKeeper:
         nothing has moved for STALL_SECONDS it takes the census of every window, logs it, and hands on what that found
         where it differs from this quick reading."""
         a = self._attention()
-        if self._others_turn or a is Attention.GAME_OVER or not self.guard_stalls:
-            return a
+        if self._others_turn or self._holding or a is Attention.GAME_OVER or not self.guard_stalls:
+            return a                                 # (a notice that goes by itself is no stall: Screen.holding)
         return self._guard.observe(a)
 
     def _attention(self) -> Attention:
         self._others_turn = self._someone_elses_turn()
+        self._holding = False
         if self._others_turn:
             # The game can open a window for us during another power's turn (an intelligence report after an
             # exchange of embassies) and wait until we close it. The cheap question cannot see such a window, so the
@@ -274,6 +278,7 @@ class TurnKeeper:
             return Attention.WINDOW if self._p.situation() == "window" else Attention.WAITING
         screen = self._p.screen()
         state = screen.state
+        self._holding = screen.holding
         if state is State.DIALOG:
             d = self._p.dialog()
             if d is not None and (d.section in GAME_ENDED or d.section == "?" and any(

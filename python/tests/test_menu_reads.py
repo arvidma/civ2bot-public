@@ -182,7 +182,7 @@ class OneMenuTest(unittest.TestCase):
                 "separator": False}]
         p.client = mock.Mock(menu=mock.Mock(return_value=bar))
         p._menu_held, p._menu_holding = None, False
-        p.screen = mock.Mock(return_value=mock.Mock(allows=lambda gesture: True))  # type: ignore[method-assign]
+        p.screen = mock.Mock(return_value=mock.Mock(allows=lambda gesture: True, holding=False))  # type: ignore[method-assign]
         with p.one_menu():
             self.assertTrue(p.can("Move Pieces"))
             p.do("Move Pieces")

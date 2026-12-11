@@ -37,7 +37,10 @@ if TYPE_CHECKING:
     from .player import Dialog, Player
 
 MENU = Section.SPYMENU                     # the menu an agent gets on entering a city
-UNIT_MENU = Section.SABOTAGEOPTIONS        # ... and on meeting a lone unit
+UNIT_MENU = Section.SABOTAGEOPTIONS        # ... and a spy on meeting a lone unit
+#: a diplomat meeting a lone unit is offered no menu: the game names the unit's price at once (DESERT2, or DESERT
+#: where the treasury cannot pay it) - bribery is all a diplomat can do to a unit
+UNIT_PRICE = (Section.DESERT, Section.DESERT2)
 CONFIRM = (Section.INCIDENT, Section.MAJORINCIDENT, Section.STEALHARD, Section.SABOTAGEHARD)
 #: "... a specific advance?" - and then a list to pick from
 SPECIFIC = (Section.STEALSPECIFIC, Section.SABOTAGESPECIFIC)
@@ -49,7 +52,7 @@ PRICE = (Section.DISSIDENTS, Section.DESERT, Section.DESERT2)
 #: plundered.")
 REPORTS = (Section.STEAL, Section.NOSTEAL, Section.SABOTAGEONE, Section.SABOTAGETWO, Section.SABOTAGENO,
            Section.BLEWITUP, Section.BOND, Section.BOND007, Section.BONDGLORY, Section.NAILED, Section.WATERSUPPLY,
-           Section.PLANTEDNUKE, Section.PLANTEDNUKE2, Section.CITYCAPTURE)
+           Section.PLANTEDNUKE, Section.PLANTEDNUKE2, Section.CITYCAPTURE, Section.CURSES)
 #: what tells of a war a mission began (PLANTEDNUKE2: every nation's)
 WAR = (Section.INCIDENTWAR, Section.PRETEXT, Section.PRETEXTALLIED, Section.INCIDENTTERROR, Section.PLANTEDNUKE2)
 SETTLE_MS = 120                      # the game has stopped working for this long: what follows an answer is up
@@ -162,6 +165,13 @@ class CityIntelligence:
     totals: CityTotals               # food, trade, the rates, production
     commerce: Commerce | None        # what it supplies and demands
     lines: tuple[str, ...]           # everything the window showed, for what the fields do not cover
+    happy: int | None = None         # the citizens row's happy faces (None: not read)
+    unhappy: int | None = None       # ... and its unhappy ones (angry counted among them)
+
+    @property
+    def margin(self) -> int | None:
+        """Happy less unhappy citizens as the row showed them: a city riots when it goes below nought (None: unread)."""
+        return None if self.happy is None or self.unhappy is None else self.happy - self.unhappy
 
 
 # --- why an errand ended before the mission (MissionResult.why): the agent went in, and no more --------------------
@@ -209,6 +219,22 @@ class MissionResult:
     caused_war: bool
     intelligence: CityIntelligence | None = None
     why: MissionStop | None = None
+    reports: tuple[Section, ...] = ()   # the reports' sections in the order shown (REPORTS, WAR): what the words say
+                                        # without matching them - SABOTAGEONE a building destroyed, NAILED the agent
+                                        # captured before completing the mission
+
+    @property
+    def destroyed(self) -> bool:
+        """Whether the sabotage destroyed a building (the report `SABOTAGEONE`; a Spy's targeted sabotage destroys
+        the building it was sent for or nothing)."""
+        return Section.SABOTAGEONE in self.reports
+
+    @property
+    def foiled(self) -> bool:
+        """Whether an agent of the city's owner standing inside foiled the theft (the report `CURSES`, "Espionage
+        attempt foiled by enemy ...!"): the advance is not taken, and the thief stays beside the city with its move
+        spent, free to try again the next turn."""
+        return Section.CURSES in self.reports
 
     @property
     def done(self) -> bool:
@@ -223,7 +249,8 @@ class SecretService:
 
     # --- reaching the target ------------------------------------------------------------------
     def _enter(self, agent: Unit, target: Position) -> "list[str]":
-        """Walks the agent into the target and returns what the game offers there."""
+        """Walks the agent into the target and returns what the game offers there. A diplomat meeting a lone unit is
+        shown the unit's price at once, with no menu: that is the bribe's line alone, the price left standing."""
         if self._p.dialog() is not None:
             raise DecisionPending("the game is waiting for a decision; answer it first")
         active = self._p.units.activate(agent)
@@ -238,6 +265,8 @@ class SecretService:
             d = self._p.dialog()
             if d is not None and d.section in (MENU, UNIT_MENU):
                 return list(d.options)
+            if d is not None and d.section in UNIT_PRICE:
+                return [UnitMission.BRIBE.value]
             time.sleep(0.05)
         raise PlanRejected(f"{agent.kind} #{agent.id} was offered nothing at {target}")
 
@@ -248,15 +277,12 @@ class SecretService:
         The move is spent either way: a player who walks a diplomat up to a city and thinks better of it has still
         walked it there."""
         options = self._enter(agent, target)
-        d = self._p.dialog()
         kinds: "list[Mission | UnitMission]" = []
         for o in options:
             kind = _offered_as(o)
             if kind is not None:
                 kinds.append(kind)
-        if d is not None and Line.CANCEL in d.buttons:
-            self._p.answer(button=Line.CANCEL)
-            self._p.wait_dialog_gone()
+        self._back_out()
         return tuple(kinds)
 
     # --- carrying a mission through -----------------------------------------------------------
@@ -265,13 +291,15 @@ class SecretService:
         """What the game asks for a city's dissidents or a unit's loyalty, without paying it.
 
         The menu is left open on the price, so the caller can go on with `accept()` or back out."""
+        # whose unit stands there, by the colour it is drawn in: the price's text names the owner by its adjective,
+        # which a tribe named blank or after another people does not tell apart
+        drawn = next((u.owner for u in self._p.view.visible_units() if (u.x, u.y) == (target.x, target.y)), None)
         options = self._enter(agent, target)
         line = _line_for(options, mission)
         if line is None:
             self._back_out()
             raise PlanRejected(f"{mission.value!r} is not offered here: {options}")
-        self._p.answer(option=line)
-        d = self._settle()
+        d = self._choose(line)
         while d is not None and d.section in CONFIRM:
             self._p.answer(option=len(d.options) - 1 if d.options else 0)   # the last choice is the one that goes on
             d = self._settle()
@@ -282,8 +310,10 @@ class SecretService:
         if d.section == Section.DISSIDENTS:
             named = str(d.params.get("STRING0", "")).strip()
             return Price(self._p.town_lookup()(named) if named else None, None, None, gold, _choices(d.options), agent.id)
+        by_name = rules.people_named(str(d.params.get("STRING0", "")))
+        owner = self._p.people_of_civ(drawn)
         return Price(None, rules.unit_type(str(d.params.get("STRING1", "")).strip()),
-                     rules.people_named(str(d.params.get("STRING0", ""))), gold, _choices(d.options), agent.id)
+                     owner if owner is not None else by_name, gold, _choices(d.options), agent.id)
 
     @action(ActionKind.MISSION_ACCEPT)
     def accept(self, price: Price, choice: Payment | None = None) -> MissionResult:
@@ -333,8 +363,7 @@ class SecretService:
                 self._back_out()
                 raise _Abandoned(NotOfferedHere(mission, tuple(options),
                                                 tuple(m for m in map(_offered_as, options) if m is not None)))
-            self._p.answer(option=line)
-            d = self._settle()
+            d = self._choose(line)
             while d is not None and (d.section in CONFIRM or d.section in SPECIFIC):
                 if d.section in SPECIFIC:
                     d = self._choose_target(d, want, mission)
@@ -398,7 +427,7 @@ class SecretService:
         self._p.client.windows()                            # a synchronisation point with the game's thread
         return self._p.dialog()
 
-    def _quiet(self, still: float = 1.5, limit: float = 10.0) -> "tuple[list[str], bool]":
+    def _quiet(self, still: float = 1.5, limit: float = 10.0) -> "tuple[list[str], bool, list[Section]]":
         """Answers what the game says and closes what it opens until it has been still for a while, and brings back
         what was said.
 
@@ -406,6 +435,7 @@ class SecretService:
         stolen advance opens its page in the Civilopedia, and a broken-off errand ends the same way. Nothing else
         can be picked while any of it stands, so the agent's work is not done until the screen is quiet again."""
         said: list[str] = []
+        sections: list[Section] = []
         war = False
         end = time.time() + limit
         calm = time.time() + still
@@ -416,6 +446,7 @@ class SecretService:
             if d is not None:                            # caller's to answer, not the errand's
                 if d.section in REPORTS or d.section in WAR:
                     said += [t.strip() for t in d.text if t.strip()]
+                    sections.append(Section(d.section))
                     war = war or d.section in WAR
                 self._p.answer(button=d.buttons[0] if d.buttons else "OK")
                 calm = time.time() + still
@@ -431,11 +462,22 @@ class SecretService:
                     calm = time.time() + still
                 else:
                     time.sleep(0.1)
-        return said, war
+        return said, war, sections
+
+    def _choose(self, line: str) -> "Dialog | None":
+        """Picks the mission's line from the menu - unless the game named a unit's price at once (a diplomat at a
+        lone unit), which is the bribe's question already."""
+        d = self._p.dialog()
+        if d is not None and d.section in UNIT_PRICE:
+            return d
+        self._p.answer(option=line)
+        return self._settle()
 
     def _back_out(self) -> None:
         d = self._p.dialog()
-        if d is not None and Line.CANCEL in d.buttons:
+        if d is not None and d.section in UNIT_PRICE:
+            self.decline()
+        elif d is not None and Line.CANCEL in d.buttons:
             self._p.answer(button=Line.CANCEL)
             self._p.wait_dialog_gone()
 
@@ -443,15 +485,18 @@ class SecretService:
                 seen: "Dialog | None" = None) -> MissionResult:
         """Answers the game's reports, keeps what they said, and leaves the screen as it found it."""
         said: list[str] = []
+        sections: list[Section] = []
         war = False
         if seen is not None:
             if seen.section in REPORTS or seen.section in WAR:
                 said += [t.strip() for t in seen.text if t.strip()]
+                sections.append(Section(seen.section))
                 war = seen.section in WAR
             self._p.answer(button=seen.buttons[0] if seen.buttons else "OK")
         # a planted device goes off only after the spy's report, and the blast is drawn before the news comes
-        more, also_war = self._quiet(NUKE_STILL, 3 * NUKE_STILL) if mission is Mission.NUKE else self._quiet()
-        return MissionResult(mission, " ".join(said + more), self._alive(agent), war or also_war)
+        more, also_war, also = self._quiet(NUKE_STILL, 3 * NUKE_STILL) if mission is Mission.NUKE else self._quiet()
+        return MissionResult(mission, " ".join(said + more), self._alive(agent), war or also_war,
+                             reports=tuple(sections + also))
 
     def _alive(self, agent: int) -> bool:
         """Whether the agent is still on the map. A spy often escapes; a diplomat is spent by what it does."""
@@ -472,8 +517,9 @@ class SecretService:
         totals = self._p.cities._totals(window)
         commerce = parse_commerce([e["text"] for e in sorted(window.texts, key=lambda e: e["y"])], self._p.town_lookup())
         buildings = self._p.cities.improvements_shown()
+        faces = self._p.cities.citizens_shown()
         self._p.turn.close_city()
         owner = next((k.owner for k in self._p.view.known_cities() if (k.x, k.y) == (target.x, target.y)), None)
         report = CityIntelligence(Town(name, target, owner), target, self._p.view.game().turn, buildings, totals, commerce,
-                                  tuple(lines))
+                                  tuple(lines), *(faces if faces is not None else (None, None)))
         return MissionResult(Mission.INVESTIGATE, f"investigated {name}", False, False, report)

@@ -749,6 +749,15 @@ class ParleyAnswered(Event):
 
 
 @dataclass(frozen=True)
+class ParleyPending(Event):
+    """"Awaiting Opponent's Response... We request an audience with Frederick, great leader of the Germans."
+    (PARLEYWAITING): our request for an audience with a human player's `people` waits for their answer. The game asks
+    it by itself where a unit of ours steps next to a unit of theirs, and the step's Go To is called off. Its only
+    button, Cancel, withdraws the request; Enter presses it too."""
+    people: People
+
+
+@dataclass(frozen=True)
 class LeaderAppointed(Event):
     """"Caesar, you have risen to become leader of the Romans ... The Romans have knowledge of Irrigation, Mining,
     and Roads.": the game's first words to a seat; `knowledge` is the sentence's list of advances."""
@@ -927,6 +936,14 @@ class BarbariansSighted(Event):
 
 
 @dataclass(frozen=True)
+class EnemyLanded(Event):
+    """ "Japanese land near Lugdunum!" (Enemy Spotted!): a people's troops come ashore near a city - ours, as the
+    game tells it to the city's owner. The force itself may be out of sight."""
+    people: People
+    city: Town
+
+
+@dataclass(frozen=True)
 class Partisans(Event):
     people: People
     city: Town
@@ -970,7 +987,7 @@ AnyEvent = Union[CityBuilt, AlreadyBuilt, ProductionUpgraded, CivilDisorder, Ord
                  PopulationDecrease, Pollution, TradeRouteEstablished, WonderProgress, AdvanceDiscovered,
                  CityCaptured, CapitalMoved, CivilizationDestroyed, GovernmentChanged, GovernmentFell, CivilWar,
                  EmpireSplit, TreatyChanged,
-                 UnitPromoted, GoldFound, BarbariansSighted, Partisans, GiftReceived,
+                 UnitPromoted, GoldFound, BarbariansSighted, EnemyLanded, Partisans, GiftReceived,
                  WorldRevealed, SpaceshipLaunched, SpaceshipArrived, SpaceshipDestroyed, ConnectionLost, PlayerJoined,
                  PlayerRetired, UnitDisbanded, NuclearBlast, OutOfFuel, FightersScrambled, AirliftIntercepted,
                  AirliftSighted, MissileAttack, NuclearAttackStopped, Overruled, SenateConsented,
@@ -982,7 +999,7 @@ AnyEvent = Union[CityBuilt, AlreadyBuilt, ProductionUpgraded, CivilDisorder, Ord
                  WonderExpired, UnitsLost, UnitsDestroyed, UnitsWithdrawn, ParadropSighted, AmphibiousAssault, GoldenAge,
                  ShipsCaughtInPort, WonderCaptured, BarracksSold, BribeUnaffordable, ReputationWarned, UnitsUpgraded,
                  DiplomatExpelled, RuleExplained,
-                 WithdrawalDemanded, EmissaryGreeting, AudienceEnded, ParleyAnswered,
+                 WithdrawalDemanded, EmissaryGreeting, AudienceEnded, ParleyAnswered, ParleyPending,
                  LeaderAppointed, OfferAccepted, RetirementPlanned, AirliftDone, NuclearWeaponsUsed,
                  SpaceshipPartNotNeeded, HistoryWritten, UnknownEvent]
 
@@ -1115,6 +1132,7 @@ _TOPICS: dict[str, tuple[type[Event], dict[str, object]]] = {
     Section.RANSOM: (GoldFound, {"amount": _N0}),
     Section.BARBARIANSLAND: (BarbariansSighted, {"city": _S0}),
     Section.BARBARIANS: (BarbariansSighted, {"force": _S0, "city": _S1}),
+    Section.LANDING: (EnemyLanded, {"people": _S0, "city": _S1}),                               # seen (as text)
     Section.PARTISANS: (Partisans, {"people": _S0, "city": _S1}),
     Section.SUPPORT: (UnitDisbanded, {"city": _S0, "unit": _S1}),                                 # seen
     Section.LOSTCLIENT: (ConnectionLost, {"player": _S0}),                                     # seen
@@ -1221,6 +1239,7 @@ _TOPICS: dict[str, tuple[type[Event], dict[str, object]]] = {
     Section.PARLEYOK: (ParleyAnswered, {"granted": True}),                                          # seen
     Section.PARLEYGOAWAY: (ParleyAnswered, {"granted": False}),                                     # seen
     Section.PARLEYBUSY: (ParleyAnswered, {"granted": False, "busy": True}),                         # seen
+    Section.PARLEYWAITING: (ParleyPending, {"people": _S2}),                                        # seen; the people in the sentence
     # an emissary's boast of a new advance (not a wonder): "... as the Vikings demonstrate the wonders of Construction."
     Section.GAPE: (AdvanceDiscovered, {"people": _S1, "advance": _S2}),                                # seen
     Section.WARENDS: (TreatyChanged, {"change": TreatyChange.CEASE_FIRE_SIGNED, "people": _S0, "other": _S1}),  # seen
@@ -1283,6 +1302,7 @@ _TEXT: Mapping[str, Mapping[str, "re.Pattern[str]"]] = {
     Section.BADSPACE: {"city": re.compile(r"^(?P<v>.+?) is building SS "),
                  "part": re.compile(r"^.+? is building (?P<v>SS .+?), but no more are required")},
     Section.PARLEYCANCEL: {"people": re.compile(r"^The (?P<v>.+?) have broken off negotiations")},
+    Section.PARLEYWAITING: {"people": re.compile(r"great leader of the (?P<v>.+?)\.\"?\s*$")},
     # an emissary's withdrawal demand shown under another window (b385 t501: PLEASECITIES under the audience's
     # portrait came without its placeholders and reached the bot untyped)
     Section.PLEASECITIES: {"city": re.compile(r"from the vicinity of\s+(?P<v>.+?)\s+and all other")},
@@ -1387,13 +1407,13 @@ def _ruler_in(title: str, rules: Rulebook | None) -> tuple[str, str] | None:
     return t[:-len(people.leader)].strip(), people.leader
 
 
-def parse_event(topic: str, params: Mapping[str, str | int], speaker: str | None = None,
+def parse_event(topic: str, params: Mapping[str, str | int], speaker: "str | People | None" = None,
                 message: str = "", rules: Rulebook | None = None, towns: TownLookup | None = None,
                 title: str = "") -> AnyEvent | None:
     """The event behind a dialog, or None when the section is unknown or a value is missing (the dialog's text applies
-    then). `speaker` is the people an emissary's title names, for what an emissary says; `message` is the dialog's
-    text, read for a field whose placeholder the game left out (_TEXT); `title` the dialog's title, read for our
-    ruler where the notice's placeholders came empty (_RULER_TITLED)."""
+    then). `speaker` is the people an emissary's title names (a People, or its word), for what an emissary says;
+    `message` is the dialog's text, read for a field whose placeholder the game left out (_TEXT); `title` the
+    dialog's title, read for our ruler where the notice's placeholders came empty (_RULER_TITLED)."""
     if topic == "?":
         return _built_in(message, rules, towns)
     if topic not in _TOPICS:
@@ -1409,7 +1429,7 @@ def parse_event(topic: str, params: Mapping[str, str | int], speaker: str | None
         if source == _SPEAKER:
             if not speaker:
                 return None
-            who = _entity(str(wanted[name]), speaker, rules)
+            who = speaker if isinstance(speaker, People) else _entity(str(wanted[name]), speaker, rules)
             if who is _UNRESOLVED:
                 return None
             values[name] = who
@@ -1430,6 +1450,11 @@ def parse_event(topic: str, params: Mapping[str, str | int], speaker: str | None
             continue
         value = params.get(source)
         number = "int" in str(wanted[name])
+        marked = params.get("PEOPLE" + source[6:]) if source.startswith("STRING") else None
+        if rules is not None and isinstance(marked, int) and re.search(r"\bPeople\b", str(wanted[name])) \
+                and (who := rules.people_in_slot(params, source)) is not None:
+            values[name] = who                         # the people the game named there (a blank tribe's too)
+            continue
         if (value is None or value == "") and name in from_text and message:
             found = from_text[name].search(message)
             if found is not None:

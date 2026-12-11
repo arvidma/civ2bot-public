@@ -35,9 +35,10 @@ class ScienceReport:
 
 @dataclass(frozen=True)
 class GoalAdvice:
-    """The advisor's reply to a goal: "Then we should research The Republic." """
+    """The advisor's reply to a goal: "Then we should research The Republic." - or "No advances leading to
+    Monotheism can be researched at this time." (no advance listed)."""
     goal: Advance
-    research_next: tuple[Advance, ...]            # one or more advances leading towards the goal
+    research_next: tuple[Advance, ...]            # the advances leading towards the goal (none where none can be)
     message: str
 
 
@@ -100,15 +101,26 @@ class Academy:
                 self._p.wait_dialog_gone()
                 raise PlanRejected(f"{advance} cannot be set as a goal (already known, or does not exist)")
             self._p.answer(option=advance.name)
-            try:
-                reply = self._p._wait_dialog(Section.RESEARCHTHESE, timeout=3)
-            except Civ2Error:
+            # the advice, or "No advances leading to X can be researched at this time." where the advisor finds
+            # nothing on offer that leads there (RESEARCHNONE) - left standing, that kept the advisor open behind it
+            # and the next report the bot asked for was refused (b011, b013: the trade advisor at t1 / t101)
+            end = time.time() + 3
+            shown = None
+            while shown is None and time.time() < end:
+                now = self._p.dialog()
+                if now is not None and now.section in (Section.RESEARCHTHESE, Section.RESEARCHNONE):
+                    shown = now
+                else:
+                    time.sleep(0.05)
+            if shown is None:
                 return GoalAdvice(advance, (), "")
             self._p.client.settled(80, 2.0)               # the text is built line by line: read it once the game is still
-            reply = self._p.dialog() or reply
+            reply = self._p.dialog() or shown
             message = " ".join(t.strip() for t in reply.text)
             self._p.answer(button=Line.OK)
             self._p.wait_dialog_gone()
+            if reply.section == Section.RESEARCHNONE:
+                return GoalAdvice(advance, (), message)
             listed = re.sub(r"^Then we should research\s*", "", message).rstrip(". ")
             return GoalAdvice(advance, _advances(self._p.rulebook, re.split(r",| and | or ", listed)), message)
         finally:

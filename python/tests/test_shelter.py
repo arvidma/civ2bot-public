@@ -92,6 +92,23 @@ class ProtoTest(unittest.TestCase):
         self.assertIs(w.choice, Choice.SPREAD)
         self.assertNotEqual(w.tile, SIEGE)
 
+    def test_h175_a_unit_with_slack_keeps_the_ground_it_made(self) -> None:
+        """b019 s5 Konigsberg t281-330: the slack walked back to the staging point behind it, the strike's bound rose
+        with each jolt and the force gave its ground back - "strike in 2-4" for 18 turns, nobody ever within a turn of
+        the city. On the arm no shelter farther from the city than the unit stands: it spreads where it is."""
+        cannon = unit(1, "Catapult", 24, 20)
+        b = belief(world(units=[cannon, unit(2, "Catapult", 24, 20)], cities=[ROME], known=[SPARTA]))
+        w = shelter.place(b, [Waiter(cannon, SIEGE, SPARTA.position, 1, 4)], self.ways(b, SPARTA.position),
+                          hold_ground=True)[1]
+        self.assertIs(w.choice, Choice.SPREAD)
+        self.assertLessEqual(b.distance(w.tile, SPARTA.position), 2)
+        # ... and a shelter on its way in is taken as before: from beyond Rome, Rome (nearer the city)
+        back = unit(3, "Catapult", 18, 20)
+        b = belief(world(units=[back], cities=[ROME], known=[SPARTA]))
+        w = shelter.place(b, [Waiter(back, SIEGE, SPARTA.position, 1, 8)], self.ways(b, SPARTA.position),
+                          hold_ground=True)[3]
+        self.assertEqual((w.choice, w.tile), (Choice.SHELTER, ROME.position))
+
     def test_a_stack_with_no_shelter_spreads_off_the_walls(self) -> None:
         stack = [unit(i, "Catapult", 24, 20) for i in (1, 2, 3)]
         b = belief(world(units=stack, known=[SPARTA]))
@@ -126,10 +143,13 @@ class ProtoTest(unittest.TestCase):
 class CellBotTest(unittest.TestCase):
     """The waiting in the bot: the force placed (shelter.place), its phase and force said."""
 
-    def run_cell(self):
+    def run_cell(self, hold_ground: bool = False):
         from unittest import mock
         from civ2bot.bots.strategist import operation
+        from civ2bot.bots.strategist.experiments import arms
         bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
+        # H175 (folded in on) keeps the ground made: the walk back to Rome below is its off arm's
+        bot.experiments = arms({"CIV2BOT_HOLD_GROUND": "on" if hold_ground else "off"})
         bot.timings_read = {trondheim: (bot.belief.turn, operation.Timing(5, 1000.0, 0.0, 0, 2))}
         with mock.patch.object(bot.log, "info") as info:
             bot.choose_waiting_stands()
@@ -151,6 +171,9 @@ class CellBotTest(unittest.TestCase):
         # rev 3: the waiting's price counted over the campaign's turns (idle_turns), the two idle in Rome's walk
         # out (the turn ends on the way: mustering, not idle)
         self.assertEqual(force.kwargs["idle_turns"], bot.h99_idle[Position(26, 20)][1])
+        # H175: on the default the two keep the ground beside the city - none sent back to Rome
+        line = self.run_cell(hold_ground=True)[3]["LM2 waiting for Trondheim"]
+        self.assertEqual(line.kwargs["sheltered"], 0)
 
     def test_proto_withdraws_a_marching_force_with_no_strike_in_sight(self) -> None:
         """Rev 12, b1093 s1 Cremona t429-431: "close: ev 0 = W 667 x P 0.00; no force on its way" with 10 Cannon
@@ -159,7 +182,9 @@ class CellBotTest(unittest.TestCase):
         clock is not stopped (no h99_seen)."""
         from unittest import mock
         from civ2bot.bots.strategist import operation
+        from civ2bot.bots.strategist.experiments import arms
         bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
+        bot.experiments = arms({"CIV2BOT_HOLD_GROUND": "off"})      # H175's off arm: the walk back to Rome
         bot.timings_read = {trondheim: (bot.belief.turn, operation.Timing(0, 0.0, 0.0, 0, 0))}
         with mock.patch.object(bot.log, "info") as info:
             bot.choose_waiting_stands()

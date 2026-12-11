@@ -20,8 +20,8 @@ tools/arena.py shell 1                                 # a shell in the bot's co
   and each turn's summary by itself, and all of it is read with `tools/logs.py` - follow it, read one turn, see what
   each turn's time went to ([The log](logging.md)). So are the client's slow replies and reconnections, and a bot's
   stacks: when it has written nothing at `INFO` or above for ten minutes while the game runs (and again every ten
-  minutes while it stays silent), when its watchdog first finds it stuck, before the supervisor starts it
-  again, or at once with `podman kill --signal USR1 civ2-botN`. A hung bot is thus found in
+  minutes while it stays silent; the time its container stood paused is not counted), when its watchdog first
+  finds it stuck, before the supervisor starts it again, or at once with `podman kill --signal USR1 civ2-botN`. A hung bot is thus found in
   its own log, and it keeps playing.
 - **Memory**: a restarted bot is a new process. Whatever it must carry over - plans spanning many turns, what it has
   seen and no longer sees - it keeps with `civ2bot.botkit.BotMemory`, which writes one object to
@@ -91,7 +91,7 @@ tools/arena.py start bots/strategist bots/strategist bots/strategist bots/strate
 ```
 
 The referee logs every new turn and how long it took (stream `REFEREE`: `tools/logs.py follow --stream REFEREE`), saves every `--save-every` turns once seat 1's bot is idle (`auto-tNNN.net` in seat 1's
-game directory; `tools/arena.py fetch auto-t040.net` copies it to `saves/`) and, when the turn has stood still for
+game directory; a world made for the match also has its start saved, `auto-t000`, to play it again from; `tools/arena.py fetch auto-t040.net` copies it to `saves/`) and, when the turn has stood still for
 longer than a turn of the match should take (`referee.stall_limit`, fitted to measured turns) - logs what every seat
 is waiting for: its attention, its dialog and its windows. Long runs with several
 bots are the best way to find new bugs: a bot that expands until the map is full, wages war and meets barbarians

@@ -340,7 +340,8 @@ def place(belief: Belief, waiters: Iterable[Waiter], ways: Mapping[Position, dic
           barred: "Callable[[int], frozenset[Position]] | None" = None,
           kept: "Mapping[Position, Position] | None" = None,
           posts: Iterable[Position] = (),
-          nuclear: "Callable[[Position], float] | None" = None) -> dict[int, Waiting]:
+          nuclear: "Callable[[Position], float] | None" = None,
+          hold_ground: bool = False) -> dict[int, Waiting]:
     """H99 proto: where each waiting unit ends its turn, by unit number. `ways`: each campaign city's costed ways in
     (bot._ways_in, Belief.travel from the city), the timing's own; a waiter's `when` is the turn the strike goes (the
     timing's, or a pause's hold). The most costly units are placed first, each tile one is sent to taken for the
@@ -477,6 +478,13 @@ def place(belief: Belief, waiters: Iterable[Waiter], ways: Mapping[Position, dic
                 continue
             v = via(p)
             if v is None or v > bound or (p != here and not belief.zone_reachable(u, p)):
+                continue
+            # H175 (`hold_ground`): no shelter that puts the unit farther from the city than it stands - a unit with
+            # slack walked back to a staging point behind it, the strike's bound rose with each jolt (a joiner, a
+            # night held, a staging re-chosen) and the force gave its ground back: b019 s5 Konigsberg t281-330,
+            # "strike in 2-4" for 18 turns with nobody ever within a turn of the city; with none ahead it waits where
+            # it stands or spreads beside it
+            if hold_ground and arrive(p) > eta:
                 continue
             options.append((p != stage, arrive(p), v, belief.my_city_at(p) is None, p))
         # (pass 587: the stack the nuclear strikes go for takes no more; the unit is pushed from it)

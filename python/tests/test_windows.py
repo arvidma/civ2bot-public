@@ -191,6 +191,17 @@ class HostQuitWaitTest(unittest.TestCase):
                                                   "Please wait until the current players finish their moves.")]), "client")
         self.assertIsNone(host_quit_wait([self.box("Click mouse to continue...")]))
 
+    def test_the_box_as_a_bot_server_naming_roles_reports_it(self) -> None:
+        # a dialog's graphics object, no button: the role-naming bot server calls it a dialog (b001 t306)
+        from civ2bot.player import GameWindow
+        from civ2bot.turn import host_quit_wait
+        lines = ("Host Quit Sequence", "The Host is transferring to a new machine.",
+                 "Please wait until the current players finish their moves.")
+        texts = [{"x": 10, "y": 20 * i, "w": 200, "h": 16, "colour": 0, "text": t} for i, t in enumerate(lines)]
+        box = GameWindow("dialog", "Host Quit Sequence", (261, 425, 765, 115), texts=texts)  # type: ignore[arg-type]
+        self.assertEqual(host_quit_wait([box]), "client")
+        self.assertIsNone(host_quit_wait([GameWindow("map", "Host Quit Sequence", (0, 0, 1000, 800))]))
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -307,3 +318,57 @@ class ZoomTest(unittest.TestCase):
         p._zoom(Line.ZOOM_OUT, 91, 65)
         self.assertEqual(done, [Line.ZOOM_OUT])
         self.assertGreaterEqual(len(reads), 5)          # read until the scale changed, then until it stood still
+
+
+class WalksOverTest(unittest.TestCase):
+    """A click on the map right after a Go To is lost while the game walks its units (k014b's city windows that
+    did not open): the click waits for a unit standing for orders, and then for the game to rest."""
+
+    def player(self, actives: list[str | None]) -> tuple[Player, list[tuple[int, float]]]:
+        from types import SimpleNamespace
+        rests: list[tuple[int, float]] = []
+
+        def settled(ms: int, timeout: float) -> bool:
+            rests.append((ms, timeout))
+            return True
+        client = SimpleNamespace(settled=settled)
+        p = Player(client)      # type: ignore[arg-type]
+        p.view = SimpleNamespace(_raw=SimpleNamespace(game=lambda: SimpleNamespace(multi_type=1)))  # type: ignore[assignment]
+        seq = iter(actives)
+
+        def active_unit() -> Any:
+            orders = next(seq, None)
+            return None if orders is None else SimpleNamespace(orders_name=orders)
+        p.active_unit = active_unit     # type: ignore[method-assign]
+        return p, rests
+
+    def test_the_click_waits_while_units_walk_their_go_to(self) -> None:
+        import civ2bot.player as player
+        p, rests = self.player(["goto", "goto", "goto", "none"])
+        poll, player.WALK_POLL = player.WALK_POLL, 0.0
+        try:
+            self.assertGreaterEqual(p._walks_over(), 0.0)
+        finally:
+            player.WALK_POLL = poll
+        self.assertEqual(rests, [(player.WALK_REST_MS, player.WALK_REST_WAIT_NET)])   # a network game: the short rest
+
+    def test_a_unit_standing_for_orders_is_not_waited_on(self) -> None:
+        p, rests = self.player(["none"])
+        self.assertEqual(p._walks_over(), 0.0)
+        self.assertEqual(rests, [])
+
+    def test_a_click_sent_again_waits_for_the_rest_with_no_unit_walking(self) -> None:
+        import civ2bot.player as player
+        p, rests = self.player(["none"])
+        self.assertEqual(p._walks_over(rest=True), 0.0)
+        self.assertEqual(rests, [(player.WALK_REST_MS, player.WALK_REST_WAIT_NET)])
+
+    def test_no_unit_up_is_not_waited_on(self) -> None:
+        p, rests = self.player([None])
+        self.assertEqual(p._walks_over(), 0.0)
+        self.assertEqual(rests, [])
+
+    def test_a_walk_that_does_not_end_is_waited_on_no_longer_than_the_limit(self) -> None:
+        p, rests = self.player(["goto"] * 1000)
+        self.assertLess(p._walks_over(timeout=0.2), 1.0)
+        self.assertEqual(len(rests), 1)

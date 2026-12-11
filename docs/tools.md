@@ -8,12 +8,13 @@ All commands are run from the repo root. `ENGINE=docker` switches the container 
 | Tool | What it does | Time |
 |---|---|---|
 | `tools/quick.py` | Inner development loop: build DLL → restart the game → load save file → summary | ~5 s warm, ~10 s cold |
-| `tools/api_test.py` | 62 checks of the bot API against `senior.sav` and the fixtures | ~6 min, ~2 min with `-j 3` |
+| `tools/api_test.py` | 63 checks of the bot API against `senior.sav` and the fixtures | ~6 min, ~2 min with `-j 3` |
 | `tools/lan_test.py` | Host + client into the same LAN game; verifies via the API: the chat, saving, a seat lost and joined again, a seat retiring | ~1 min |
 | `tools/parley_test.py` | Negotiation between two human players (requires `MULTIPLAYER.NET`, otherwise skipped) | ~45 s |
 | `tools/space_test.py` | A ship of our own to Alpha Centauri in a single-player game (`landing.sav`): parts bought, the launch, the landing, the closing screens | ~6 min |
 | `tools/duel_test.py` | Both sides of a fight: two seats of our own at war, what the defending side is told | ~1 min |
 | `tools/arena.py` | A match with 1-7 sandboxed bots: start, restart a seat's bot, shell, fetch a save, down | start ~30 s |
+| `tools/human_test.py` | A match with a seat for a person (`arena.py start --human`), tested without one: a game container outside the match joins through the published game port, plays, thinks, has a bot beside it killed and started again by `supervise`, leaves and comes back; one bot or up to six (`--bot` once for each) | ~7 min (six Strategists ~11 min) |
 | `tools/logs.py` | The log of every match: follow it, a turn, each turn's summary, a query; what the log server keeps; the log server | immediate |
 | `tools/match.py` | Game instances without bots: start, status, sync check, save, screenshot, stop (1–7 instances) | start ~25–30 s |
 | `tools/coverage.py` | What the matches and the API test have exercised: public functions of the API called, dialogs of the game shown | immediate |
@@ -23,6 +24,7 @@ All commands are run from the repo root. `ENGINE=docker` switches the container 
 | `tools/bench.py` | The Strategist's benchmark: fixed starting positions played for a fixed number of turns by a copy of the library, the figures compared | hours |
 | `tools/endgame.py` | An end-game start: a new world where every civilization knows every advance and has 30000 gold (`tools/fixtures/endgame.sav`) | ~1 min |
 | `tools/fixture.py` | A test fixture from a recipe: an earlier fixture changed with the game's Cheat menu (`--list`: the recipes) | ~15 s |
+| `tools/combat_lab.py` | The combat lab: a save's defended tile attacked by every unit of a kind beside it, load after load in the debug instance, each fight's hit points read raw; `report` weighs a round's chance against the combat model's | ~4 s a fight |
 | `python3 -m civ2bot.dev.frames NAME` | Keeps a look at the screen (windows, dialog, texts) for the tests of the screen's state (`python/tests/fixtures/windows_NAME.json`) | immediate |
 | `python3 -m civ2bot` | Print the player's view (or `--raw`: the whole internal state) | immediate |
 | `civ2ctl` (in the container) | Start/stop/restart the game process without restarting the container | ~2 s |
@@ -40,6 +42,12 @@ tools/arena.py start BOT [BOT ...]   # one seat per bot package, 1-7; the same p
     [--seat-library SEAT=DIR]        # that seat's bot on a copy of civ2bot of its own (an older bot on its era's
                                      # library; its package is checked against that copy's bot API)
     [--no-scoreboard]                # no scoreboard tile in the spectators' grid
+    [--human | --human-browser]      # a seat for a person beside the bots', waited for in the game's lobby: joined
+                                     # from the person's own copy of the game through the host's game port (4993,
+                                     # published on 127.0.0.1), or played in the browser in a game instance with no bot
+    [--human-wait SECONDS]           # how long the referee waits for the person before it starts without (900)
+    [--screen WxH]                   # every game's screen: 4:3 from 640x480 to 1920x1440 (default the image's
+                                     # 1280x960); another shape or size is refused
 # seven civilizations on a young, wet world of 40x40 squares with large continents and no spaceships:
 tools/arena.py start --civs 7 --map-size 40x40 --age young --climate wet --land-form continents --land-mass large \
     --rules bloodlust BOT
@@ -89,11 +97,34 @@ tools/arena.py start --save endgame.sav bots/strategist bots/strategist bots/str
 recipe's base fixture in debug mode, takes the recipe's steps with the Cheat menu (`civ2bot.dev.cheat`: create a unit
 where the view-mode cursor stands, force a government, set the treaties between two kings, a treasury, copy a city's
 improvements), turns cheat mode off and saves. `--list` names the recipes and what each sets up.
+Besides those, the Cheat steps empty a tile of units and edit a unit (veteran status, dug in).
 
 ```sh
 tools/fixture.py --list
 tools/fixture.py senate        # airdefence.sav, the Spanish a Democracy at peace with the Japanese
 ```
+
+**The combat lab.** `tools/combat_lab.py run SAVE --target X,Y --kind Horsemen --loads N` loads SAVE in the dev
+instance in debug mode N times and sends every unit of ours of that kind beside the tile against it until the tile
+stands empty; the game draws its random numbers anew on each load, so every load is a fresh sample. Each fight is
+read raw (every defender's hit points before and after, the attacker's, the terrain, river, walls, whether the
+defender was dug in, the level) into `arena/combatlab/NAME.jsonl`. `tools/combat_lab.py report` gives each kind of
+fight's round chance - blows landed / (landed + rounds lost) with a 95 % interval - against `civilopedia`'s
+A / (A + D) and a candidate rule (each side draws a number below eight times its strength, the higher wins), and
+the blows a lost fight leaves on its defender (`--markdown` for one table row a kind of fight). A side's firepower is
+read from the damage it dealt where that is below the rules' (some fights strike with firepower 1).
+
+Grids of many scenarios at once: `tools/combat_lab.py build GRID` places each site's units with the Cheat menu
+(units, war, fortresses) and patches the rest into the exported save (terrain, river, veterans, dug in, damage, city
+improvements and size); `build --list` names the grids. `tools/combat_lab.py grid GRID --loads N --instance K`
+fights every site load after load in a lab instance of its own (`civ2-labK`, so several run side by side);
+`--difficulty L` writes the level into the save first. A grid's base can first be given what a player builds
+(`PREPS`): Set Human Player to the city's people, Edit Technologies, the build bought in the city's window and
+finished by the game at the turn's change, as a player would have it.
+`tools/combat_lab.py bvb GRID` hosts the grid as a network game with the defenders a second seat of ours (bot against
+bot); `defend GRID` lets the computer attack our units at the turn's change (barbarians beside our units, read raw
+through the turn); `heal GRID` reads our hurt units before and after the turn's change. Test setup only: nothing of it is part of the bot
+API (`civ2bot.dev.combatlab`). The recipes `lab-city` and `lab-city-fortified` build its first scenarios.
 
 ## The log: `tools/logs.py`
 
@@ -132,15 +163,18 @@ tools/quick.py maggie.sav       # another save file from the game directory
 tools/quick.py --menu           # stay in the main menu
 tools/quick.py --no-build
 tools/quick.py --debug          # CIV2BOT_DEBUG=1: raw memory, POST/SEND and the Cheat menu (building fixtures, debugging)
+tools/quick.py --screen 1024x768   # the game's screen at another size than the image's 1280x960
 ```
 
 Container `civ2-dev`: bot port **4940**, noVNC <http://localhost:6070/vnc.html>, VNC 5890.
-Does not collide with the match suite's or the compose file's ports.
+Does not collide with the match suite's or the compose file's ports. `--screen WxH` starts the container anew when
+the one running has another screen size ([`SCREEN_GEOMETRY`](reference/compose.md#the-game-instances-environment));
+without it the container's own size is kept.
 
 ## `tools/api_test.py`
 
 ```sh
-tools/api_test.py [--build] [--keep] [-k TEXT] [-j N] [--coverage]
+tools/api_test.py [--build] [--keep] [-k TEXT] [-j N] [--coverage] [--screen WxH]
 ```
 
 Starts a single-player instance with `tools/fixtures/senior.sav` (the Spanish, turn 112) and runs the checks in order: the player's
@@ -148,7 +182,7 @@ view, no leakage of hidden state, the world, menu, dialog, commerce, diplomatic 
 the realm, science, the city's land, production, the build, turn change, units and decisions, Go To and stacks, and the rest of
 the city screen. The checks change the game's state and build on each other; `-k TEXT` selects checks by
 function name and then runs all of them up to the last one selected. Then follow checks with their own fixtures, which restart
-the game themselves: crowding (`crowded.sav`), the frontier (`frontier.sav`), bribery (`missions.sav`), modern (`modern.sav`), the space race (`spaceship.sav`), the preferences (the options dialogs
+the game themselves: crowding (`crowded.sav`), the frontier (`frontier.sav`), bribery (`missions.sav` a spy's, `bribe.sav` a diplomat's), modern (`modern.sav`), the space race (`spaceship.sav`), the preferences (the options dialogs
 against `civ2dat --list`), the life cycle (Retire → new game) and the trust boundary.
 
 The instance has its own names and ports (`civ2-t1-0`, bot port 4980, noVNC :6110), so the suite can run while a match
@@ -156,7 +190,9 @@ is in progress. `--keep` leaves the instance running.
 
 `-j N` runs N instances side by side (`civ2-t1-0`, `civ2-t2-0` ..., noVNC :6110, :6130 ...); `-j 3` is as fast as
 the suite gets (~2 min against ~6), and each instance is a whole game under Wine. `--coverage` records what the run
-exercised in `arena/coverage/api-test/` (below).
+exercised in `arena/coverage/api-test/` (below). `--screen WxH` runs the instances at another screen size than the
+image's 1280x960 (an instance left running at another size is started anew); the checks pass from 512x384 to
+1920x1440 ([the window layout by screen size](reference/game-internals.md#winecontainer)).
 
 ## `tools/coverage.py`
 
@@ -193,12 +229,14 @@ Starts two instances (`civ2-t4-0`, `civ2-t4-1`) and hosts `tools/fixtures/duel.s
 network game: the Spanish in the first seat, the Japanese in the second, at war. The Spanish act, and the test checks
 what the Japanese are told - the notices a single-player game shows only the computer: a unit bribed away
 (`UnitBribed`), a city investigated (`CityInvestigated`), a missile attack near a city (`MissileAttack`, told to both),
-fighters scrambling to a city's defence (`FightersScrambled`).
+fighters scrambling to a city's defence (`FightersScrambled`). Last, the Spanish ask the Japanese for a parley and
+offer peace at war: the treaty page marks Cease Fire first, Peace Treaty is marked and read back as standing, and the
+Japanese are offered a peace treaty, which they decline.
 
 ## `tools/space_test.py`
 
 ```sh
-tools/space_test.py [--keep] [--coverage] [--slot N]
+tools/space_test.py [--keep] [--coverage] [--slot N] [--screen WxH]
 ```
 
 Starts one instance (`civ2-t5-0`) from `tools/fixtures/landing.sav` (`tools/fixture.py landing`: the Romans of a long
@@ -206,7 +244,8 @@ run at turn 105, with factories and a ship begun, 30000 gold, and no rival ship 
 own: each turn the parts of the fastest design the treasury affords are bought (the Strategist's `space.py` plans the
 design and hands the parts out), the ship is launched once complete, and the turns are played on until it lands.
 What the game shows from the launch to the end is logged: the voyage (`CENTAURI`), "Game Over! ... keep playing?"
-(`KeepPlaying`), and the closing screens.
+(`KeepPlaying`), and the closing screens. `--screen WxH` plays it at another screen size than the image's
+1280x960: the spaceship picture keeps its 640x479 on every screen, and the backdrop behind it fills the screen.
 
 ## `tools/lan_test.py`
 
@@ -228,7 +267,8 @@ out of step.
 Last, a seat is lost and comes back: the client's game is stopped while the host plays on (its notices answered,
 units asleep, turns ended); the host must be told (`ConnectionLost`) and the seat's people leave the human players;
 the client's game is started again and joins the game in progress with its own people (`Lobby.rejoin`), and the
-host must be told (`PlayerJoined`).
+host must be told (`PlayerJoined`). While the host shows "New Player Receiving Game State" its game must read as
+waiting: input under that notice keeps the joining seat out.
 
 Uses `docker/compose.yaml` (profile `two-player`: host 10.22.0.10, bot port 4950; client 10.22.0.11, 4951).
 Tear down with `podman-compose -f docker/compose.yaml --profile two-player down`.
@@ -264,13 +304,14 @@ tools/match.py stop
 tools/bulk.py run [--max N] [--reserve-gb G] [--max-seats N] [--reprise-seats R] [--hours H] [--seed S]   # start matches while there is room (new ones within --max-seats less R, kept for the reprise queue), supervise them
 tools/bulk.py status                      # the campaign's matches and the machine's load
 tools/bulk.py queue [NAME --seats N --until T --env K=V -- ARGS]   # a reprise (tools/arena.py start's ARGS) ahead of the next match, within the whole cap (reprises queued on the same save, an on/off pair, start together or not at all); it stops at game turn T (or ARGS' --turns N: N turns from the save) and is taken down once its seats have stopped there
-tools/bulk.py target SPEC [--pairs N]   # on/off pairs of a targeted series (bulk.py TARGETED, e.g. "island": a crowded normal-size world of small land) into the queue: the same settings in both, the arm by its switch; filed in arena/bulk/targeted.json. A pair goes before any new bulk match and its two arms start together
+tools/bulk.py target SPEC [--pairs N]   # on/off pairs of a targeted series (bulk.py TARGETED: "republic", "war" - each an open experiment's switch on a normal-size world with every civilization in play) into the queue: the same settings in both, the arm by its switch; filed in arena/bulk/targeted.json. A pair goes before any new bulk match and its two arms start together
 tools/bulk.py capacity [--days D]         # turns per hour across all matches by seats running: what sets --max-seats
 tools/bulk.py plan [N]                    # the next N settings the campaign would start
 tools/bulk.py turns [--csv FILE]          # every turn's length, and how referee.stall_limit fits them
 tools/bulk.py deploy [--only-new]         # the working tree's library to the running matches' bots and referees, and to the matches started next
 tools/bulk.py campaigns MATCH ... [--since T]   # how the campaigns went: begun, dropped, good and bad changes
 tools/bulk.py report [MATCH ...] [--hours H] [--level L]   # how each seat of the matches over ended, and a summary by level
+tools/bulk.py file [MATCH...]   # the result rows of queued matches taken down, filed where none is (run files each as it takes it down)
 tools/bulk.py placement [--periods YYYY-MM-DD,...] [--reprises] [--bloodlust] [--write]   # the seats not won: our place among the civilizations at the end, per level and period
 tools/harvest.py [--live] [--new] [--all] [--json FILE]   # what the matches ran into, grouped by signature
 tools/bench.py cases | run --version V [--cases A,B] [--replicates N] [--max N] | compare V1 V2 ... | show V
@@ -285,8 +326,8 @@ running bot and referee anew on the copy, and waits until each bot has said in i
 `native/out` when its process starts: `deploy` says which games run an older one (a resume from the match's save
 takes it up). Every eighth match goes on from a late save of an earlier one,
 where the rare things happen. When a match ends, `run` files one row for each Strategist seat in
-`arena/bulk/results.jsonl` and says it in its own log; `report` reads the same rows from the log store
-(`civ2bot.dev.results`): how the game ended (won - its spaceship landed -, conquered - every rival destroyed -, outraced by another's landing, survived, destroyed, unscored, cut off), the closing score, the ranks in
+`arena/bulk/results.jsonl` and says it in its own log - a queued match's too when it is taken down, a targeted one's marked with its series, hypothesis and arm (`file` files the rows of queued matches taken down with none); `report` reads the same rows from the log store
+(`civ2bot.dev.results`): how the game ended (won - its spaceship landed -, conquered - every rival destroyed -, outraced by another's landing, survived, destroyed, unscored, cut off, or stopped - at the turn a targeted match's seats were started to stop at), the closing score, the ranks in
 population and manufactured goods (the demographics that compare against the AI), cities at the end and at most, cities
 lost, citizens per city, advances at turns 175 and 300, the governments and when they came, the bot kit's errors and
 the copies of the library it ran (`arena/bulk/code/deployed` names every copy the campaign was given), and our place

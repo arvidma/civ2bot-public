@@ -1,5 +1,5 @@
-"""What a trade route is worth: the caravan's payment on arrival and the route's trade for years after, in the common
-currency (value.py: shield equivalents now).
+"""What a trade route is worth: the caravan's payment on arrival and the route's trade
+for years after, in the common currency (value.py: shield equivalents now).
 
 Rough by design. The shape is what players worked out for Civ2 (Apolyton, "Calculating Caravan and Freight Delivery
 Payments"; CivFanatics, "The caravan trade formula"):
@@ -8,6 +8,11 @@ Payments"; CivFanatics, "The caravan trade formula"):
                 * 2 to another continent, / 2 between two cities of one people, * 3/2 by Freight,
                 * the commodity's bonus where the city demands it, * 2/3 after Railroad and * 2/3 again after Flight
     per turn  = (trade of both cities + 4) / 8, halved between two cities of one people
+
+The payment comes twice: "Revenue: N gold" goes into the treasury and N beakers into the research under way, one for
+one whatever the city, the distance or the owner (docs/reference/game-internals.md, the caravan's entry). Only the gold
+is counted: the beakers priced as well (H128, round 3: more routes and twice the revenue) gave no more advances by
+turn 250 and fewer cities by turn 150.
 
 What the bot cannot see is guessed: a city's trade from its size, the chance that the other city wants the goods. The
 constants are to be refitted against the payments the game reports ("Revenue: N gold") and the routes' bonuses the
@@ -69,7 +74,7 @@ def trade_per_turn(r: Route) -> float:
 
 
 def worth(r: Route, w: Weights, arrive_in: float) -> float:
-    """The route in shield equivalents now: the payment on arrival, and its trade for ROUTE_HORIZON turns after."""
+    """The route in shield equivalents now: the payment's gold on arrival and its trade for ROUTE_HORIZON turns after."""
     now: float = payment(r) * GOLD_IN_SHIELDS * w.gold * w.discount ** max(0.0, arrive_in)
     return now + annuity(trade_per_turn(r) * w.trade, w.discount, start_in=arrive_in, horizon=ROUTE_HORIZON)
 

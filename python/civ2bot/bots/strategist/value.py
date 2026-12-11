@@ -52,7 +52,7 @@ REGROW_MAX = 40                      # turns at most a city is counted to take t
 def regrow_worth(size: int, discount: float, surplus: float = SURPLUS, start_in: float = 0.0, left: float = 1e9) -> float:
     """What the citizen a settler or a worker takes from a city of `size` costs, in shields: its yield until the city
     has grown it back - a box of food at the size it falls to, at the surplus it has, REGROW_MAX turns at most (the
-    broker's price of a settler's citizen; H33 prices a worker's the same)."""
+    broker's price of a settler's citizen, and of a worker's)."""
     regrow = min(REGROW_MAX, size * FOOD_ROW / max(1.0, surplus))
     return annuity(CITIZEN_YIELD, discount, start_in=start_in, horizon=regrow, left=left)
 

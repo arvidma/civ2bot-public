@@ -9,10 +9,10 @@ the force came in trickles and died in trickles (the b237 replays).
 So the assault is simulated. A `Garrison` is what we expect inside: the defenders, each with its chance of being a
 veteran, and the chance of the walls, the coastal fortress, the SAM battery and the SDI. Each `Attacker` meets the
 defender the game would choose against it (`civilopedia.best_defender`), fought round by round as the game fights
-(`civilopedia.fight_out`: each round won with A/(A+D), the loser losing the winner's firepower). The battle is the
-one rule's (`civilopedia.strengths`): aircraft ignore the walls but meet the SAM battery; ships the coastal fortress,
-at a firepower of one on both sides; Pikemen hold against horse; a missile is spent either way; a
-nuclear weapon kills every defender unless an SDI stands. The simulation is run many times on a fixed seed: the
+(`civilopedia.fight_out`: each round won with the model's round chance, the loser losing the winner's firepower).
+The battle is the one rule's (`civilopedia.strengths`): aircraft ignore the walls but meet the SAM battery; ships
+the coastal fortress, at a firepower of one on both sides; Pikemen hold against horse; a missile is spent either
+way; a nuclear weapon kills every defender unless an SDI stands. The simulation is run many times on a fixed seed: the
 same plan gets the same answer, turn after turn (noise in a value is a decision made at random).
 
 `order` picks the sequence: the effect with the most value at the margin next - expected defenders killed and the
@@ -23,10 +23,10 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Sequence
 
-from ...civilopedia import Fighter, attack_odds, best_defender, fight_out, strengths
+from ...civilopedia import Fighter, Side, attack_odds, best_defender, fight_out, strengths
 from ...rulebook import Ability, Domain
 from ...world import Terrain
 from .knowledge import UnitStats
@@ -65,6 +65,8 @@ class Garrison:
     source: str = "prior"            # what the estimate rests on: prior, seen, investigated, fought
     stack: bool = False              # a stack in the open, not a city: all die with the defender that loses, and
                                      # nobody need walk in
+    fortress: bool = False           # a stack on a fortress (`civilopedia.strengths`' `fortress`)
+    barbarian: bool = False          # the defenders are the barbarians' (`civilopedia.strengths`' defender side)
 
     @property
     def expected(self) -> float:
@@ -104,15 +106,20 @@ class Attacker:
 @dataclass(frozen=True)
 class Outcome:
     """What a sequence of attacks is expected to bring: `taken` the chance the city stands empty after it, with a
-    unit of ours left to walk in; `killed` the defenders expected dead; `lost` the shields of ours expected lost;
-    `left` the defenders expected still standing."""
+    unit of ours left to walk in (a city of one razed as it is taken counts taken: it falls out of its owner's hands
+    all the same); `killed` the defenders expected killed in its fights; `lost` the shields of ours expected lost;
+    `left` the defenders expected still standing; `fought` and `won`, one each attacker in the sequence's order, the
+    chance it strikes at all (defenders are still left when its turn comes) and the chance it strikes and wins."""
     taken: float
     killed: float
     lost: float
     left: float
+    fought: tuple[float, ...] = field(default=(), compare=False)
+    won: tuple[float, ...] = field(default=(), compare=False)
 
     def __str__(self) -> str:
-        return f"taken {self.taken:.0%}, {self.killed:.1f} killed, {self.left:.1f} left, {self.lost:.0f} shields lost"
+        return f"taken {self.taken:.0%}, {self.killed:.1f} killed, {self.left:.1f} left, " \
+               f"{self.lost:.0f} shields lost"
 
 
 @dataclass
@@ -122,19 +129,30 @@ class _Unit:
     hp: int                          # remaining combat hit points (10 per Civilopedia hit point)
     fortified: bool | None = None
     shown: float = 1.0               # `Defender.shown`
+    listed: int = 0                  # which of the garrison's defenders it is; the one more of the last kind: one past
 
 
-def _strengths(a: Attacker, d: _Unit, g: Garrison, walls: bool, coastal: bool, sam: bool) -> tuple[Fighter, Fighter]:
+def _dug_in(d: _Unit, g: Garrison) -> bool:
+    """Whether the defender is taken to be dug in: in a city always (the units inside are not shown, and the
+    computer digs its guards in - Madrid's veteran Phalanx was); in the open one the map shows dug in (Civ2 gives
+    the bonus once the entrenchment shows), and where that is not known a defensive unit is taken to be, an attacking
+    one not (counterstrikes in the open won 33 of 33 at odds 0.3-0.6 when every Mech. Inf. there was taken as dug
+    in)."""
+    return not g.stack or (d.fortified if d.fortified is not None else d.stats.attack <= d.stats.defense)
+
+
+def _strengths(a: Attacker, d: _Unit, g: Garrison, walls: bool, coastal: bool, sam: bool,
+               sdi: bool = False) -> tuple[Fighter, Fighter]:
     """The battle of `a` with `d` as the game weighs it (`civilopedia.strengths`: the city's defences against what
-    they stop, the defender's abilities, a ship's firepower against the shore)."""
-    # in a city every defender counts as fortified; in the open only one the map shows dug in (Civ2 gives the bonus
-    # once the entrenchment shows), and where that is not known a defensive unit is taken to be, an attacking one not
-    # (counterstrikes in the open won 33 of 33 at odds 0.3-0.6 when every Mech. Inf. there was taken as dug in)
-    dug_in = d.fortified if d.fortified is not None else d.stats.attack <= d.stats.defense
-    att, dfd = strengths(a.stats, d.stats, g.terrain, river=g.river, fortified=not g.stack or dug_in, walls=walls,
-                     coastal=coastal, sam=sam, in_city=not g.stack, attacker_veteran=a.veteran,
-                     defender_veteran=d.veteran, attacker_damage=a.damage,
-                     defender_damage=max(1, d.stats.hit_points) * 10 - max(1, d.hp))
+    they stop, the defender's abilities, a ship's firepower against the shore). A garrison of ours (`source`
+    "ours") is struck by the enemy's attackers, any other by ours."""
+    ours = g.source == "ours"
+    att, dfd = strengths(a.stats, d.stats, g.terrain, river=g.river, fortified=_dug_in(d, g), walls=walls,
+                         coastal=coastal, sam=sam, in_city=not g.stack and not g.fortress,
+                         attacker_veteran=a.veteran, defender_veteran=d.veteran, attacker_damage=a.damage,
+                         defender_damage=max(1, d.stats.hit_points) * 10 - max(1, d.hp), sdi=sdi,
+                         fortress=g.fortress, attacker_side=None if ours else Side.OURS,
+                         defender_side=Side.OURS if ours else Side.BARBARIAN if g.barbarian else Side.RIVAL)
     return replace(att, strength=att.strength * tired(a)), replace(dfd, strength=dfd.strength * d.shown)
 
 
@@ -148,7 +166,8 @@ def tired(a: Attacker) -> float:
     return max(0.0, min(1.0, a.moves))
 
 
-def _defender_for(a: Attacker, inside: list[_Unit], g: Garrison, walls: bool, coastal: bool, sam: bool) -> int:
+def _defender_for(a: Attacker, inside: list[_Unit], g: Garrison, walls: bool, coastal: bool, sam: bool,
+                  sdi: bool = False) -> int:
     """The game's choice (`civilopedia.best_defender`): the defender most likely to win against this attacker."""
     return max(0, best_defender(_strengths(a, d, g, walls, coastal, sam) for d in inside))
 
@@ -161,16 +180,26 @@ def simulate(g: Garrison, attacks: Sequence[Attacker], runs: int = RUNS, seed: i
         return Outcome(0.0, 0.0, 0.0, g.expected)
     rng = random.Random(seed)
     taken = killed = lost = left = 0.0
+    fought = [0] * len(attacks)
+    won_by = [0] * len(attacks)
+    # A battle is weighed once: the same attacker meets the same defender in the same state run after run (a plan's
+    # force is copies of one unit), and what the game weighs turns on nothing else. Keyed by the attacker (equal
+    # ones share), which of the garrison's defenders it meets, whether that one is a veteran, its hit points left
+    # and the city's defences in this run.
+    alike: dict[Attacker, int] = {}
+    kind = [alike.setdefault(a, len(alike)) for a in attacks]
+    weighed: dict[tuple[int, int, bool, int, bool, bool, bool, bool], tuple[Fighter, Fighter, float]] = {}
     for _ in range(runs):
         walls = rng.random() < g.walls
         coastal = rng.random() < g.coastal
         sam = rng.random() < g.sam
         sdi = rng.random() < g.sdi
         inside = [_Unit(d.stats, rng.random() < d.veteran, max(1, d.stats.hit_points * 10 - d.damage), d.fortified,
-                        d.shown) for d in g.defenders]
+                        d.shown, j) for j, d in enumerate(g.defenders)]
         if g.defenders and rng.random() < g.more:
             last = g.defenders[-1]
-            inside.append(_Unit(last.stats, rng.random() < last.veteran, last.stats.hit_points * 10, shown=last.shown))
+            inside.append(_Unit(last.stats, rng.random() < last.veteran, last.stats.hit_points * 10, shown=last.shown,
+                                listed=len(g.defenders)))
         elif g.more < 0.0 and inside and rng.random() < -g.more:
             inside.pop()                                 # the last listed, the most worn, is not there
         dead_here = 0
@@ -180,15 +209,29 @@ def simulate(g: Garrison, attacks: Sequence[Attacker], runs: int = RUNS, seed: i
         for i, a in enumerate(attacks):
             if not inside:
                 break
+            fought[i] += 1
             if a.is_nuclear:
                 lost_here += a.stats.cost
                 if not sdi:
                     dead_here += len(inside)
                     inside = []
             else:
-                k = _defender_for(a, inside, g, walls, coastal, sam)
-                att, dfd = _strengths(a, inside[k], g, walls, coastal, sam)
+                # the game's choice (`_defender_for`): the defender this attacker is least likely to beat, the
+                # first of equals
+                k, chance = 0, 2.0
+                for j in range(len(inside)):
+                    d = inside[j]
+                    key = (kind[i], d.listed, d.veteran, d.hp, walls, coastal, sam, sdi)
+                    battle = weighed.get(key)
+                    if battle is None:
+                        att, dfd = _strengths(a, d, g, walls, coastal, sam, sdi)
+                        battle = weighed[key] = (att, dfd, attack_odds(att, dfd))
+                    if battle[2] < chance:
+                        k, chance, chosen = j, battle[2], battle
+                att, dfd, _ = chosen
                 won, _, d_hp = fight_out(rng, att, dfd)
+                if won:
+                    won_by[i] += 1
                 if won and g.stack:
                     dead_here += len(inside)       # in the open the whole stack dies with its defender
                     inside = []
@@ -216,35 +259,36 @@ def simulate(g: Garrison, attacks: Sequence[Attacker], runs: int = RUNS, seed: i
         killed += dead_here
         lost += lost_here
         left += len(inside)
-    return Outcome(taken / runs, killed / runs, lost / runs, left / runs)
+    return Outcome(taken / runs, killed / runs, lost / runs, left / runs,
+                   tuple(f / runs for f in fought), tuple(w / runs for w in won_by))
 
 
-def worn(g: Garrison, wear: Sequence[int]) -> Garrison:
+def worn(g: Garrison, wear: Sequence[float]) -> Garrison:
     """The garrison with the damage our attacks this turn have left on its defenders (`wear`, one a defender, as
-    `wear_after` keeps it): a defender that beat off an attack is not whole for the next."""
+    `wear_after` keeps it - to the nearest hit point): a defender that beat off an attack is not whole for the next."""
     if not wear or not g.defenders:
         return g
-    hurt = tuple(replace(d, damage=max(d.damage, min(d.stats.hit_points * 10 - 1, wear[i]))) if i < len(wear) else d
-                 for i, d in enumerate(g.defenders))
+    hurt = tuple(replace(d, damage=max(d.damage, min(d.stats.hit_points * 10 - 1, round(wear[i]))))
+                 if i < len(wear) else d for i, d in enumerate(g.defenders))
     return replace(g, defenders=hurt)
 
 
-def wear_after(g: Garrison, a: Attacker, won: bool, runs: int = RUNS, seed: int = SEED) -> tuple[int, ...]:
+def wear_after(g: Garrison, a: Attacker, won: bool, runs: int = RUNS, seed: int = SEED) -> tuple[float, ...]:
     """The defenders' damage after `a`'s attack on `g` came out as seen: where it won, the defender the game chose
     for it is gone; where it lost, that defender carries the damage expected of a win over `a` (the mean over the
-    simulated battles it won). The game's choice is the defender most likely to win (`_defender_for`), on the likelier
-    side of each defence's chance."""
-    wear = [d.damage for d in g.defenders]
+    simulated battles it won), to the nearest hit point. The game's choice is the defender most likely to win
+    (`_defender_for`), on the likelier side of each defence's chance."""
+    wear: list[float] = [d.damage for d in g.defenders]
     if not g.defenders or a.is_nuclear or g.stack:
         return tuple(wear)
-    walls, coastal, sam = g.walls >= 0.5, g.coastal >= 0.5, g.sam >= 0.5
+    walls, coastal, sam, sdi = g.walls >= 0.5, g.coastal >= 0.5, g.sam >= 0.5, g.sdi >= 0.5
     inside = [_Unit(d.stats, d.veteran >= 0.5, max(1, d.stats.hit_points * 10 - d.damage), shown=d.shown)
               for d in g.defenders]
-    k = _defender_for(a, inside, g, walls, coastal, sam)
+    k = _defender_for(a, inside, g, walls, coastal, sam, sdi)
     if won:
         wear.pop(k)
         return tuple(wear)
-    att, dfd = _strengths(a, inside[k], g, walls, coastal, sam)
+    att, dfd = _strengths(a, inside[k], g, walls, coastal, sam, sdi)
     rng = random.Random(seed)
     left = [d_hp for won_, _, d_hp in (fight_out(rng, att, dfd) for _ in range(runs)) if not won_]
     if left:
@@ -268,15 +312,17 @@ class Count:
     the count too little, since each was read against the worn few. Pure."""
     garrison: Garrison                            # the estimate the turn's first fight was planned on
     fights: tuple[tuple[Attacker, bool], ...] = ()   # each attack and whether it won, in order
-    states: tuple[tuple[int, float, tuple[int, ...]], ...] = ()   # each count: (n, the likelihood of the fights
-                                                                  # seen, the damage of the defenders it has left)
+    states: tuple[tuple[int, float, tuple[float, ...]], ...] = ()   # each count: (n, the likelihood of the fights
+                                                                    # seen, the damage of the defenders it has left)
     runs: int = RUNS
     seed: int = SEED
+    doubt: float = 0.0                            # the least chance of one defender more than one that `_prior` keeps
+                                                  # (the caller's garrison.FOUGHT_DOUBT)
 
     @staticmethod
-    def of(g: Garrison, runs: int = RUNS, seed: int = SEED) -> "Count":
+    def of(g: Garrison, runs: int = RUNS, seed: int = SEED, doubt: float = 0.0) -> "Count":
         """Before any fight: every count up to one past the estimate."""
-        c = Count(g, runs=runs, seed=seed)
+        c = Count(g, runs=runs, seed=seed, doubt=doubt)
         return replace(c, states=tuple(c._replay(n) for n in range(c._top() + 1)))
 
     def _top(self) -> int:
@@ -287,15 +333,20 @@ class Count:
     def _prior(self, n: int) -> float:
         """P(count = n) with nothing known but the estimate's expectation `m` and that a city holds one at least: the
         spread of most doubt such a count has (one plus a geometric count, ratio (m - 1) / m); the largest count
-        weighed stands for itself and every count above it."""
+        weighed stands for itself and every count above it. The mean is taken at `1 + doubt` at the least: an
+        estimate of exactly one with no doubt on it spreads nothing above one, and no run of losses could then teach
+        the count a second defender. k009a Kaupang t147-148 (size 3, one Phalanx estimated, a veteran Pikemen and a
+        veteran Legion in the save): six Horsemen lost one after another while the odds climbed 0.37 → 0.96 on the
+        wear assumed, the count held at 1.0 (absorbed 0.0). The reprise saves' cities of prior one hold two or more in
+        9 % (258 of 2,789)."""
         if n < 1:
             return 0.0
-        m = max(1.0, self.garrison.expected)
+        m = max(1.0 + self.doubt, self.garrison.expected)
         q = (m - 1.0) / m
         return q ** (n - 1) if n >= len(self.states) - 1 else (1.0 - q) * q ** (n - 1)
 
-    def _fight(self, n: int, weight: float, wear: tuple[int, ...], a: Attacker,
-               won: bool) -> tuple[int, float, tuple[int, ...]]:
+    def _fight(self, n: int, weight: float, wear: tuple[float, ...], a: Attacker,
+               won: bool) -> tuple[int, float, tuple[float, ...]]:
         """One more fight on the count `n`, its defenders left worn by `wear`."""
         if weight <= 0.0 or not wear or a.is_nuclear or not self.garrison.defenders:
             return n, (0.0 if not wear else weight), wear
@@ -305,8 +356,8 @@ class Count:
         weight *= p if won else 1.0 - p
         return n, weight, (wear_after(now, a, won, self.runs, self.seed) if weight > 0.0 else wear)
 
-    def _replay(self, n: int) -> tuple[int, float, tuple[int, ...]]:
-        state: tuple[int, float, tuple[int, ...]] = (n, 1.0, (0,) * n)
+    def _replay(self, n: int) -> tuple[int, float, tuple[float, ...]]:
+        state: tuple[int, float, tuple[float, ...]] = (n, 1.0, (0,) * n)
         for a, won in self.fights:
             state = self._fight(*state, a, won)
         return state
@@ -321,7 +372,7 @@ class Count:
     def wins(self) -> int:
         return sum(1 for _, won in self.fights if won)
 
-    def _posterior(self) -> list[tuple[int, float, tuple[int, ...], float]]:
+    def _posterior(self) -> list[tuple[int, float, tuple[float, ...], float]]:
         """Each count weighed by its prior and the fights' likelihood: (n, weight, the left defenders' damage, the
         whole defenders expected beyond n - for the top, which stands for every count above it, the estimate's mean
         less the one every city holds: a count spread as `_prior` has as many more expected past any point)."""
@@ -355,9 +406,9 @@ class Count:
         ranked = [(w, [0] * int(extra + 0.5) + sorted(wear)) for _, w, wear, extra in post]
         damage = []
         for i in range(whole):
-            held = [(w, wr[i]) for w, wr in ranked if len(wr) > i]
-            weight = sum(w for w, _ in held)
-            damage.append(round(sum(w * d for w, d in held) / weight) if weight > 0 else 0)
+            holding = [(w, wr[i]) for w, wr in ranked if len(wr) > i]
+            weight = sum(w for w, _ in holding)
+            damage.append(round(sum(w * d for w, d in holding) / weight) if weight > 0 else 0)
         kind = replace(g.defenders[0], damage=0)
         return worn(replace(g, defenders=(kind,) * whole, more=mean - whole), damage)
 
@@ -368,10 +419,11 @@ def win_wear(g: Garrison, a: Attacker, runs: int = RUNS, seed: int = SEED) -> fl
     brings back of itself. 0 where it never wins, or for a nuclear attack."""
     if not g.defenders or a.is_nuclear:
         return 0.0
-    walls, coastal, sam = g.walls >= 0.5, g.coastal >= 0.5, g.sam >= 0.5
+    walls, coastal, sam, sdi = g.walls >= 0.5, g.coastal >= 0.5, g.sam >= 0.5, g.sdi >= 0.5
     inside = [_Unit(d.stats, d.veteran >= 0.5, max(1, d.stats.hit_points * 10 - d.damage), d.fortified, d.shown)
               for d in g.defenders]
-    att, dfd = _strengths(a, inside[_defender_for(a, inside, g, walls, coastal, sam)], g, walls, coastal, sam)
+    att, dfd = _strengths(a, inside[_defender_for(a, inside, g, walls, coastal, sam, sdi)], g, walls, coastal, sam,
+                          sdi)
     rng = random.Random(seed)
     left = [a_hp for won, a_hp, _ in (fight_out(rng, att, dfd) for _ in range(runs)) if won]
     whole = max(1, a.stats.hit_points * 10)
@@ -383,16 +435,18 @@ def shown_defence(g: Garrison, a: Attacker, wear: int) -> float:
     included): the defender the game sent (`_defender_for`, each defence on its likelier side) took `wear` hit points
     (its health bar before and after), so `a` landed that many blows over its firepower while losing every round its
     own hit points allowed. The rounds' chance seen - blows landed / rounds fought, the estimate a fight fought to
-    the attacker's last hit point gives - against the plan's A / (A + D): the defence that makes them agree, over the
-    plan's. 1 where the fight showed no more than the plan (a loss at its own rate), inf where no blow landed.
+    the attacker's last hit point gives - against the plan's round chance (A / (A + D)): the defence that makes them
+    agree, over the plan's. 1 where the fight showed no more than the plan (a loss at its own rate), inf where no
+    blow landed.
     (b1221 t515-519: Artillery and Mech. Inf. planned at 0.72-0.99 landed 1-4 blows a fight against a seat of ours -
     a round's chance near 0.1 against the 0.35-0.55 planned - and five struck one after another on the same plan.)"""
     if not g.defenders or a.is_nuclear:
         return 1.0
-    walls, coastal, sam = g.walls >= 0.5, g.coastal >= 0.5, g.sam >= 0.5
+    walls, coastal, sam, sdi = g.walls >= 0.5, g.coastal >= 0.5, g.sam >= 0.5, g.sdi >= 0.5
     inside = [_Unit(d.stats, d.veteran >= 0.5, max(1, d.stats.hit_points * 10 - d.damage), d.fortified, d.shown)
               for d in g.defenders]
-    att, dfd = _strengths(a, inside[_defender_for(a, inside, g, walls, coastal, sam)], g, walls, coastal, sam)
+    att, dfd = _strengths(a, inside[_defender_for(a, inside, g, walls, coastal, sam, sdi)], g, walls, coastal, sam,
+                          sdi)
     if att.strength <= 0 or dfd.strength <= 0:
         return 1.0
     landed = -(-max(0, wear) // max(1, att.firepower))

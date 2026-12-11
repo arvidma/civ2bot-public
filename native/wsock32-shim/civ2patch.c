@@ -22,10 +22,12 @@
 
 #define EDITBOX_SITE 0x005D2A0A
 #define ATTITUDE_SITE 0x00560DA6    /* in the AI's change of attitude: the call to CalcViolation (thunk 0x4031CF) */
+#define CITY0_SEA_SITE 0x0058074F   /* the defence's Coastal Fortress branch: cmp [0x6ACB08],0 / jle past it */
+#define CITY0_AIR_SITE 0x005807F0   /* the defence's SAM/SDI branch: the same test */
 #define VERSION_SITE 0x0062806C     /* "5.4.0f Multiplayer 26-March-99\0\0Patch 3" in .data */
 
 static const char *editbox_status = "none", *cpufix_status = "none", *stackwalk_status = "none",
-                  *attitude_status = "none";
+                  *attitude_status = "none", *city0_status = "none";
 static unsigned long stackwalk_breaks;      /* walks the bound ended: cycles met in the client's copy of the units */
 
 __attribute__((naked)) static void editbox_fix(void)
@@ -951,6 +953,33 @@ static void patch_attitude(void)
 }
 
 /*
+ * The first city record's missing defences. The unit's defence (sub_580341) reads the defending city's index from
+ * 0x6ACB08 (-1: no city) and skips the Coastal Fortress branch and the SAM/SDI branch with `jle` - so the city in
+ * record 0 of the cities' table, one city in the whole game, gets none of the three multipliers, while every other
+ * test of 0x6ACB08 in the combat code is `jl` (City Walls, the Great Wall, healing and the SDI's stop of a nuclear
+ * missile act in record 0; measured in the combat lab, game-internals "Combat, measured"; players have reported it
+ * on Apolyton and CivFanatics). The fix turns the two `jle` into `jl` (0F 8E -> 0F 8C); a copy with both already `jl` is
+ * left alone (city0fix=exe), any other bytes too (city0fix=none). Every seat of a network game should run the same
+ * setting.
+ */
+static void patch_city0(void)
+{
+    static const unsigned char original[] = { 0x83, 0x3D, 0x08, 0xCB, 0x6A, 0x00, 0x00, 0x0F, 0x8E };  /* jle */
+    static const unsigned char fixed[] = { 0x83, 0x3D, 0x08, 0xCB, 0x6A, 0x00, 0x00, 0x0F, 0x8C };     /* jl */
+    static const unsigned char jl[] = { 0x0F, 0x8C };
+
+    if (!memcmp((void *)CITY0_SEA_SITE, fixed, sizeof(fixed)) && !memcmp((void *)CITY0_AIR_SITE, fixed, sizeof(fixed))) {
+        city0_status = "exe";
+        return;
+    }
+    if (memcmp((void *)CITY0_SEA_SITE, original, sizeof(original))
+        || memcmp((void *)CITY0_AIR_SITE, original, sizeof(original)))
+        return;
+    if (civ2_write_code(CITY0_SEA_SITE + 7, jl, sizeof(jl)) && civ2_write_code(CITY0_AIR_SITE + 7, jl, sizeof(jl)))
+        city0_status = "ours";
+}
+
+/*
  * The timer race in timerdll.dll. MGE's timers (the hidden MrTimer window's manager, sixteen slots, the lowest free
  * one taken) run on multimedia timers whose callback is timerdll's TimerCallBack: it posts the slot's message 0x52C
  * to MrTimer and only then marks the slot notified, a mark the game's thread clears (ResetTimerNotified) once it has
@@ -1112,6 +1141,10 @@ int civ2patch_apply(void)
         attitude_status = "off";
     else
         patch_attitude();
+    if (!civ2cfg_on("city0fix", 1))
+        city0_status = "off";
+    else
+        patch_city0();
     if (!civ2cfg_on("timerfix", 1))
         timer_status = "off";
     else
@@ -1133,8 +1166,9 @@ const char *civ2patch_status(void)
 
     if (stackwalk_breaks)
         snprintf(breaks, sizeof(breaks), "(%lu)", stackwalk_breaks);
-    snprintf(text, sizeof(text), "editbox=%s cpufix=%s stackwalk=%s%s attitudefix=%s timerfix=%s shiftdrag=%s config=%s",
-             editbox_status, cpufix_status, stackwalk_status, breaks, attitude_status, timer_status, shiftdrag_status,
-             civ2cfg_status());
+    snprintf(text, sizeof(text),
+             "editbox=%s cpufix=%s stackwalk=%s%s attitudefix=%s city0fix=%s timerfix=%s shiftdrag=%s config=%s",
+             editbox_status, cpufix_status, stackwalk_status, breaks, attitude_status, city0_status, timer_status,
+             shiftdrag_status, civ2cfg_status());
     return text;
 }

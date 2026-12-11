@@ -24,6 +24,11 @@ from `civ2bot.dev.arena.compose_spec`; the project is named `civ2-arena`. For N 
 | `referee` | `civ2-referee` | sets up the match through the game's menus, then follows it (`--watch`) |
 | `vncgrid` | `civ2-vncgrid` | every seat in one picture ([spectator mode](../spectator-mode.md)) |
 | `scoreboard` | `civ2-scoreboard` | what each seat's bot is telling us, the grid's last tile ([the scoreboard](../spectator-mode.md#the-scoreboard)); left out with `--no-scoreboard` |
+| `human` | `civ2-human` | only with `--human-browser`: a game instance with no bot, for a person to play in the browser ([Play against the bots yourself](../guides/play-against-the-bots.md)) |
+
+A match started with `--human` or `--human-browser` has a seat more than it has bots: the referee is told to wait
+for a person in the game's lobby (`--humans 1 --human-wait SECONDS` in its command). With `--human` no service is
+added: `game1` publishes the game's own port, for the person's own copy of the game to join through.
 
 The bot's volumes: the package at `/bot` (read-only), the seat's data directory `arena/seatN/` at `/data` (writable;
 `CIV2BOT_DATA=/data`) and the library over the image's copy (read-only): the repository's `python/civ2bot`, or the copy
@@ -56,18 +61,21 @@ Compose passes the tokens on: the game instance gets its own as `CIV2BOT_TOKEN` 
 | 5909 | the same over VNC (5910 and up are `tools/match.py`'s instances) |
 | 6101 … 6107 | noVNC for `game1` … `game7` - <http://localhost:6101/vnc.html> |
 | 6150 | the referee's status of the seats (`GET /seats`, with the `CIV2_STATUS` token): what `tools/arena.py supervise` reads; `--port-base` + 50 |
+| 4993 | only with `--human`: the game's own network port of `game1`, the host of the network game, for a person's own copy of the game to join through. It is published on `127.0.0.1` and on no other address. The game dials this port and no other, so it is not moved by `--port-base`, and one such match runs at a time on a machine |
+| 6100 + bots + 1 | only with `--human-browser`: noVNC for `human`, the person's game instance |
 | 6080/5900/4950 (+1 for the client) | the `single` and `two-player` profiles: noVNC, VNC, bot server |
 
 The bot server's port is **not** published in the arena: only the referee and the bot's own instance reach it, over
-internal networks.
+internal networks. `human`, the person's instance of `--human-browser`, is on no bot's network: neither a bot nor the
+referee reaches its bot server, and it is started with a token no bot holds.
 
 ## Networks
 
 | Network | Members | Property |
 |---|---|---|
-| `lan` | `game1` … `gameN` (two seats or more) | internal; the game's own network play |
+| `lan` | `game1` … `gameN` (two seats or more), `human` | internal; the game's own network play |
 | `bot1` … `botN` | `gameN`, `botN`, the referee | internal; no way out |
-| `view` | the game instances, `vncgrid` | ordinary bridge network, to publish the noVNC ports; `vncgrid` reaches the instances' VNC servers over it |
+| `view` | the game instances, `vncgrid` | ordinary bridge network, to publish the noVNC ports - and `game1`'s game port with `--human`; `vncgrid` reaches the instances' VNC servers over it |
 | `scoreboard` | `scoreboard`, `vncgrid` | internal; `vncgrid` reaches the scoreboard's VNC server, and the scoreboard reaches nothing else |
 | `status` | the referee | ordinary bridge network, only to publish the status port on the host's localhost |
 | `civnet` | `host` (10.22.0.10), `client1` (10.22.0.11) | the `two-player` profile: fixed addresses in 10.22.0.0/24 |
@@ -85,19 +93,19 @@ internal networks.
 | `CIV2BOT_CFG_<KEY>` | overrides a key of [the configuration file](#the-game-instances-configuration-file) for this instance, e.g. `CIV2BOT_CFG_CPUFIX=off` |
 | `CIV2_KEEP_DAT=1` | `civ2ctl` keeps the game directory's `CIV2.DAT` (the game's options and latest menu choices) at start instead of writing the project's preferences (`civ2dat`) |
 | `CIV2_COPY_EXCLUDE` | patterns not copied to the working directory, case-insensitive (`VIDEO *.AVI`: the container cannot play the movies, and the game hangs in front of them); an empty string copies everything |
-| `SCREEN_GEOMETRY` | the virtual screen's size and colour depth (`1280x960x24`). The Wine desktop gets its size from it when the image is built: change it in the Dockerfile and rebuild |
+| `SCREEN_GEOMETRY` | the virtual screen's size and colour depth (`1280x960x24`, the image's). The entrypoint gives Xvfb's screen and the Wine desktop (`HKCU\Software\Wine\Explorer\Desktops`) that size as the container starts, so another size needs no rebuild (`tools/arena.py start --screen` for every game of a match, `tools/quick.py --screen`, `tools/api_test.py --screen`, `Match(screen=...)`) |
 
 ## The game instance's configuration file
 
 `config/civ2bot.cfg` holds the settings of the game instance a player may want otherwise: the patches the DLL makes
-to `civ2.exe` (`cpufix`, `stackwalkfix`, `attitudefix` - MGE's attitude bug, `timerfix` - a race in its timers, `shiftdrag` - Shift held for a dragged Go To, see
+to `civ2.exe` (`cpufix`, `stackwalkfix`, `attitudefix` - MGE's attitude bug, `city0fix` - the first city record's missing Coastal Fortress, SAM and SDI, `timerfix` - a race in its timers, `shiftdrag` - Shift held for a dragged Go To, see
 [game-internals](game-internals.md#the-exe-file)) and the wait loop's tunables (`idle_max_ms`, `rest_grace_us`).
 Every key is in the file with its default and a comment. The directory is mounted read-only at `/opt/civ2-config`
 in every game container (`docker/compose.yaml`, the arena's generated file, `tools/quick.py`, `tools/match.py`), and
 `civ2ctl` copies the file next to `civ2.exe` at every start of the game, where the DLL reads it as it is loaded: a
 change takes effect at the next restart, no rebuild. `key = value` lines, `#` comments, switches take on/off. An
 environment variable `CIV2BOT_CFG_<KEY>` overrides one key for one instance. `PING` reports what took effect
-(`cpufix=ours|off`, `attitudefix=ours|off|none`, `timerfix=ours|loading|off|none|absent`, `shiftdrag=ours|off|none`, `config=file|none`); `tools/api_test.py` checks it.
+(`cpufix=ours|off`, `attitudefix=ours|off|none`, `city0fix=ours|exe|off|none`, `timerfix=ours|loading|off|none|absent`, `shiftdrag=ours|off|none`, `config=file|none`); `tools/api_test.py` checks it.
 
 ## Hardening
 

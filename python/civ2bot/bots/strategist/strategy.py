@@ -87,6 +87,7 @@ MIN_DURATION = 8                  # turns a posture is kept unless something urg
 CURRENT_BONUS = 1.3
 DANGER_ENTER = 0.12               # share of the realm's value at risk (defence.realm_risk) that calls out the realm
 DANGER_LEAVE = 0.06               # ... and what it must fall below before the bot looks outward again
+DEFEND_FADE = 20.0                # H177: turns over which DEFEND's score halves while the danger stays below DANGER_ENTER
 DEFEND_SCORE = 4.0                # what DEFEND scores when the danger has just reached DANGER_ENTER (BUILD_UP: 2)
 
 
@@ -121,7 +122,6 @@ class GrandStrategy:
     max_cities: int = MAX_CITIES
     danger: float = 0.0              # the share of the realm's value at risk when the posture was last weighed
     turns_left: float = 1e9          # turns the game has left (the bot's calendar), carried into the weights
-    patience: float = 1.0            # how much less the future is discounted: the gap of γ to 1 is divided by this
 
     @property
     def weights(self) -> Weights:
@@ -129,8 +129,7 @@ class GrandStrategy:
         from 1.0 to 2.0 at the threshold left the garrisons unpaid for until the cities were falling."""
         w = WEIGHTS[self.posture]
         rising = w.security + (WEIGHTS[Posture.DEFEND].security - w.security) * min(1.0, self.danger / DANGER_ENTER)
-        return replace(w, security=rising, turns_left=self.turns_left,
-                       discount=1.0 - (1.0 - w.discount) / self.patience)
+        return replace(w, security=rising, turns_left=self.turns_left)
 
     @property
     def research(self) -> tuple[AdvanceKey, ...]:
@@ -220,8 +219,12 @@ def scores(s: Situation) -> dict[Posture, float]:
     }
 
 
-def reconsider(current: GrandStrategy | None, s: Situation, triggered: bool = False) -> GrandStrategy:
-    """Choose the posture for the coming turns. `triggered` = something happened that justifies a change at once."""
+def reconsider(current: GrandStrategy | None, s: Situation, triggered: bool = False,
+               high_turn: int | None = None) -> GrandStrategy:
+    """Choose the posture for the coming turns. `triggered` = something happened that justifies a change at once.
+    `high_turn` (H177): the last turn the danger stood at DANGER_ENTER or above - DEFEND's hold below it fades by
+    half every DEFEND_FADE turns since (b019 s4 held DEFEND 325 turns at a danger of 0.08-0.16, its score in the band
+    above BUILD_UP's for good: no settler for 250 turns with sites open, no workers, 5th of 5)."""
     score = scores(s)
     if current is None:
         best = max(score, key=lambda p: score[p])
@@ -236,10 +239,17 @@ def reconsider(current: GrandStrategy | None, s: Situation, triggered: bool = Fa
         return replace(current, danger=s.danger)
     if current.posture is Posture.DEFEND:              # once defending, the posture holds until the danger is well down
         score[Posture.DEFEND] = DEFEND_SCORE * s.danger / DANGER_ENTER if s.danger >= DANGER_LEAVE else 0.0
+        if high_turn is not None and s.danger < DANGER_ENTER:
+            score[Posture.DEFEND] *= defend_fade(s.turn - high_turn)
     score[current.posture] *= CURRENT_BONUS
     best = max(score, key=lambda p: (score[p], p is current.posture))
     return replace(current, danger=s.danger) if best is current.posture \
         else replace(current, posture=best, since_turn=s.turn, danger=s.danger)
+
+
+def defend_fade(turns: int) -> float:
+    """H177: DEFEND's hold `turns` after the danger last stood at DANGER_ENTER."""
+    return float(0.5 ** (max(0, turns) / DEFEND_FADE))
 
 
 def choose_research(options: tuple[Advance, ...], goals: tuple[Advance, ...],

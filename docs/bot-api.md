@@ -111,9 +111,11 @@ w = p.world.survey()                        # World; survey(with_map=False) skip
 w.clock                                     # Clock(turn, year); str() → "A.D. 220"
 w.units, w.cities                           # own: Unit (kind: UnitType; home_city is the supporting city's tile; stack_place its place in the tile's stack, top first), City
 w.sighted_units, w.known_cities             # foreign: SightedUnit (the top of its stack; stacked: more stand
-                                            #   under it - the map's doubled shield); KnownCity (size_when_seen; walled: None where
-                                            #   nothing of ours is near enough to see the walls; occupied: the
-                                            #   flag the map draws beside a city with units inside, as last seen)
+                                            #   under it - the map's doubled shield); KnownCity (size_when_seen; walled: the walls
+                                            #   the map draws, live also on a fogged tile; occupied: the flag the
+                                            #   map draws beside a city with units inside, as last seen;
+                                            #   drawn_era: CityEra ANCIENT / INDUSTRIAL / MODERN, its owner's;
+                                            #   in_disorder: the raised fist drawn for a rioting city, live)
 w.powers                                    # ForeignPower(civ, treaties, intelligence | None); attitude: p.diplomacy
 w.map.get(Position(17, 3))                  # MapTile(position, terrain, river, improvements, special) or None = unexplored
 w.map.neighbours(pos)                       # {Direction: MapTile} - the explored tiles next to pos
@@ -359,10 +361,10 @@ The rest are named by their fact in `events.py`: `Celebration`/`CelebrationEnded
 `GlobalWarming`, `NuclearMeltdown`, `FoodCaravanArrived`, `HistoryWritten` (the historian's measure and the
 list that follows in the notice, best first: `order`, `HistoryPlace(place, HistoryRank.GLORIOUS, people)`),
 `GiftReceived`, `ResearchBlocked`,
-`WonderExpired`, `GoldenAge`, `CivilWar`, `EmpireSplit`, `DiplomatExpelled`, `ParleyAnswered`, `LeaderAppointed`, `OfferAccepted`,
+`WonderExpired`, `GoldenAge`, `CivilWar`, `EmpireSplit`, `DiplomatExpelled`, `ParleyAnswered`, `ParleyPending`, `LeaderAppointed`, `OfferAccepted`,
 `RetirementPlanned`, `AirliftDone`, `NuclearWeaponsUsed`, `UnitPromoted`, `GoldFound`, the village finds
 (`MercenariesJoin` and the other `HutOutcome`s), `FightersScrambled`, `MissileAttack`, `NuclearAttackStopped`,
-`NuclearBlast`, `UnitBribed`, `CityInvestigated`, `AdvanceStolen`, `ImprovementSabotaged`, `ProductionSabotaged`, `BarbariansSighted`, `Partisans`, `SenateConsented`,
+`NuclearBlast`, `UnitBribed`, `CityInvestigated`, `AdvanceStolen`, `ImprovementSabotaged`, `ProductionSabotaged`, `BarbariansSighted`, `EnemyLanded`, `Partisans`, `SenateConsented`,
 `NobodyConnected`, `PlayerJoined`.
 
 ### `p.units` – units (`units.py`)
@@ -474,7 +476,9 @@ purpose. The referee joins a lost seat to the match again by itself ([running ma
 p.chat.send("Peace?")                       # to everyone; to=[romans] (People) directs the message
 state = p.chat.read()                       # ChatState(sending_to, muted: by People, broadcast, anonymous, log); .received
 p.chat.close()                              # End Chat – the bot loop sees Attention.CHAT when someone has written
-p.chat.players()                            # (People, ...): the other players at the table - people or bots, not AI
+p.chat.players()                            # (People, ...): the other players at the table - people or bots, not AI -
+                                            #   the human peoples met; () before any is met and in single player.
+                                            #   A seat retiring comes as the event PlayerRetired (RETIREAI / RETIREDIE)
 ```
 
 ### `p.rulebook` – the game rules (what the Civilopedia shows)
@@ -496,7 +500,10 @@ rules.people_named("Egyptians")             # People(id, plural, adjective, lead
                                             #   rules' temperament, 1/0/-1), by any of the three words; `id` is
                                             #   its number in the leader table, which the powers are matched on;
                                             #   "Barbarians" is rulebook.BARBARIANS (id -2, no power), so a
-                                            #   message naming them ("Barbarians capture Pompeii.") is typed too
+                                            #   message naming them ("Barbarians capture Pompeii.") is typed too;
+                                            #   None for a blank word or one two peoples in play bear (below)
+rules.people_told("", "King Botulf")        # the people a row names by its word and its leader, told apart by
+                                            #   the leader where the word does not tell (blank, two alike)
 rules.aqueduct_size, rules.sewer_size       # RULES.TXT @COSMIC: the sizes a city exceeds only with an Aqueduct / a Sewer
 rules.first_unhappy_size, rules.riot_factor # @COSMIC: the citizens born content at Chieftain, and the riot factor
                                             #   ("the maximum number of cities you can control before the size of
@@ -524,6 +531,21 @@ defender by its figures, a building by its cost - no name needed. Where a text i
 not type), `rules.buildable_named`, `unit_type`, `improvement_type`, `advance_named` and `people_named` look it up;
 `People.named(word)` stands for a people before a game's rules are read.
 
+**A people's name is no key.** A `People`'s names are the ones the game writes for it: the rules' own, or the
+names its civilization was given in their place - a tribe a player named at the start, or a leader of their own.
+Such a name may be blank (the game allows it: "King Botulf of the  (Icy, Peace)") or another people's. The API
+therefore never identifies a people by its word where the game gives more: a power's `people` comes from the leader
+table by the civilization's number, a Foreign Minister's row and an emissary's request are told apart by the leader
+they name, a bribe's owner by the colour of the unit on its tile, a report's city by its owner. Where only the word is
+there, `rules.people_named` gives the people in play that bears it, and None for a blank word or one two peoples in
+play bear; `rules.people_told(word, leader)` tells them apart by the leader where the word does not (a blank word
+means the people whose name is blank), and `rules.people_shown` gives an unknown `People` (id -1, no power's) where
+nothing tells - never another people. `rules.in_play` holds the ids of the peoples the game's civilizations play.
+A list of peoples shows a blank-named one as a row with a greyed round button and no word: the dialog's `options`
+hold it as `""`, and the game does not let it be picked. A single-player game loaded from a save names the
+computer's peoples by the rules again (a tribe named blank and handed to the computer is the rules' people after
+the load); the API reads whatever the game holds at the moment.
+
 **What the Civilopedia and the manual say (`civilopedia.py`).** The rulebook is read from the game; the terrain table
 and the rules of combat are the standard rules' as the Civilopedia (Terrain) and the manual give them - the knowledge a
 human brings to the game. The game never shows the odds of a battle, so a bot estimates them from the same numbers:
@@ -544,6 +566,13 @@ a, d = civilopedia.strengths(attacker, defender, terrain, ...)   # the two Fight
 civilopedia.best_defender(civilopedia.strengths(attacker, d, terrain, ...) for d in tile)   # the one the game sends
 civilopedia.fight_out(rng, a, d)            # one battle round by round: (won, attacker's hp, defender's hp)
 civilopedia.whole_stack_dies(in_city, fortress)   # in the open a stack dies with its defender
+civilopedia.use_combat_model(civilopedia.CombatModel(measured=True, level=2))   # the model every function above
+                                            #   weighs by, for the process: the manual's (the default) or the combat
+                                            #   lab's measured rules (the draw x8, walls/fortress in place of dug in,
+                                            #   a river +0.5, SDI/AEGIS/scramble, the level's barbarians ...);
+                                            #   combat_model_used(m) for a block; fight(..., sdi=, fortress=,
+                                            #   great_wall=, attacker_side=, defender_side=) weigh there only
+civilopedia.draw_chance(a, d), defender_rank(...), heal_share(domain, in_city, works)   # the measured rules
 civilopedia.BASE_YIELD, IRRIGATION_BONUS, MINE_BONUS, MOVE_COST, TERRAIN_DEFENSE ...
 civilopedia.IRRIGATION_TURNS, MINE_TURNS, road_turns(t), railroad_turns(t)   # settler-turns of each work
 civilopedia.GOVERNMENT_RULES[g]            # GovernmentRules: tile penalty/bonus, settler food, free units, science
@@ -627,14 +656,16 @@ p.units.deliver(caravan, city.position, Delivery.TRADE)    # PlanRejected where 
 from civ2bot.espionage import Mission, UnitMission
 
 p.espionage.offered(agent, city.position)   # what the game offers this agent here: Mission/UnitMission, and no more
-p.espionage.investigate(agent, position)    # CityIntelligence(city: Town, turn, buildings, totals, commerce, lines)
+p.espionage.investigate(agent, position)    # CityIntelligence(city: Town, turn, buildings, totals, commerce, lines,
+                                            #                  happy, unhappy) - .margin: happy less unhappy
 p.espionage.send(agent, position, Mission.SABOTAGE)          # MissionResult(outcome, agent_survived, caused_war)
 p.espionage.send(spy, position, Mission.STEAL, want=rules.advance_of(AdvanceKey.BANKING))   # what to take, by object
 price = p.espionage.price_of(agent, position, Mission.INCITE)   # Price (city | unit and owner, gold, agent) – nothing spent
 price.mission, price.affordable             # INCITE or BRIBE; False: a price the treasury cannot pay (OK alone)
 price.choices, price.offers(Payment.SUBVERT)   # PriceChoice(payment, line): DECLINE, INCITE, INCITE_WITH_INCIDENT, SUBVERT, PAY
 p.espionage.accept(price, Payment.SUBVERT)  # pays that way (default: the first that acts); or p.espionage.decline()
-p.espionage.send(agent, unit.position, UnitMission.BRIBE)   # a lone unit in the open: bought, it is ours
+p.espionage.send(agent, unit.position, UnitMission.BRIBE)   # a lone unit in the open: bought, it is ours (a diplomat is
+                                                            # shown the price with no menu: offered() is BRIBE alone)
 p.espionage.send(agent, position, Mission.INCITE, at_most=800)   # refused above the limit, and nothing is paid
 p.espionage.send(spy, position, Mission.NUKE)               # "Plant Nuclear Device" (the Manhattan Project built):
                                             # the outcome is the news, NuclearBlast; caught, every nation declares war
@@ -648,9 +679,15 @@ city and thinking better of it does for a player. A mission that ended before it
 and `PriceAboveLimit` the price.
 
 `investigate()` is the one mission that brings something back: the foreign city's own screen, its buildings among
-them, which is the only way to see what a city holds beyond the walls the map draws. It is a **report**, true of the
+them, which is the only way to see what a city holds beyond the walls the map draws, and its citizens row: `happy`
+and `unhappy` count the faces drawn (`margin`, happy less unhappy, says how near disorder the city stood - it riots
+below nought). It is a **report**, true of the
 turn it was taken - buildings do not walk away, so it stays a strong indication for a long time; the garrison does
-not. `MissionResult.outcome` is the game's own report, because that is what a player has to go on.
+not. `MissionResult.outcome` is the game's own report, because that is what a player has to go on;
+`MissionResult.reports` names the reports shown (`Section.SABOTAGEONE`, `Section.NAILED` ...), in order, so a bot
+tells them apart without matching their words (`destroyed`: the sabotage destroyed a building; `foiled`: an agent
+inside foiled the theft - `Section.CURSES` - and the thief, kept beside the city with its move spent, may try again
+the next turn).
 
 ### `p.science` – the science advisor (`science.py`)
 
@@ -899,7 +936,11 @@ asks are forgotten at each turn's start (`forget_unit_asks`). `unit_held_up(acti
 
 `activate_answering(unit, turn)` activates a unit with a question the game raised meanwhile answered first, and a
 parley's notices (PARLEYBUSY one after another) waited out (`wait_out_parley`: up to PARLEY_STORM_WAIT seconds a turn;
-`parley_waited_out(ParleyWait)` hears what was met). `go_to_target(active, target, turn, by_list=)` asks the game's Go
+`parley_waited_out(ParleyWait)` hears what was met). Where a unit of ours steps next to a human player's
+unit, the game asks that player for an audience by itself and calls the unit's Go To off: `ParleyPending(people)`
+("Awaiting Opponent's Response...", PARLEYWAITING) stands until they answer. `answer_parley_pending` withdraws it at
+once (its Cancel named) where `withdraw_audience(people)` says so - the kit's default lets it stand, the Strategist
+withdraws it from a people it would not talk with. `go_to_target(active, target, turn, by_list=)` asks the game's Go
 To - by the Go To list first for a city of ours - and says what became of it (`GoToOutcome`: `GoToEnd.TAKEN`,
 `INTERRUPTED` - a question answered on the way, the unit comes up again -, `MISSED` - the drag's gesture failed, not
 the target -, `NO_PATH`, `REFUSED`); every drag goes into the seat's tally, and `drag_failing(turn)` says when nearly

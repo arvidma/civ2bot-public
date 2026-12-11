@@ -36,8 +36,10 @@ _KINDS: dict[str, DecisionKind] = {Section.RESEARCH: DecisionKind.RESEARCH, Sect
 #: who speaks, from the title: "Uncooperative Egyptian Emissary" (the game's AI), "King Frederick of the Germans (Icy)"
 #: (a human player asking for an audience)
 EMISSARY_TITLE = Phrase.EMISSARY                   # GAME.TXT: "@title=%STRING0 Emissary"
-_EMISSARY = re.compile(rf"^\S+ (?P<people>.+){EMISSARY_TITLE}$")
+_EMISSARY = re.compile(rf"^\S+ (?P<people>.*){EMISSARY_TITLE}$")     # the adjective blank: "Icy  Emissary"
 _LEADER = re.compile(r"\bof the (?P<people>[A-Z][A-Za-z]+(?: [A-Z][A-Za-z]+)*)")
+#: a human player's title, its leader before the people ("King Tokugawa of the  (Icy)": a tribe named blank)
+_LED = re.compile(r"^(?P<leader>.+?) of the (?P<people>.*?)(?: \([^)]*\))?$")
 
 
 def is_waiting_dialog(section: str, buttons: tuple[str, ...] | list[str]) -> bool:
@@ -71,8 +73,7 @@ class Decision:
         """The people whose emissary or leader asks, as the title names it ("Egyptian Emissary", "King Frederick of
         the Germans", "Consul Mohandas Gandhi" in an audience); None when the title names nobody ("Mysterious Emissary", a question that is not a people's).
         `World.power_of` finds the power."""
-        word = self._speaker_word
-        return self.rules.people_shown(word) if word is not None and self.rules is not None else None
+        return self._speaker
 
     @property
     def from_emissary(self) -> bool:
@@ -89,25 +90,36 @@ class Decision:
         return Attitude.from_label(self.title.split()[0])
 
     @property
-    def _speaker_word(self) -> str | None:
-        m = _EMISSARY.match(self.title) or _LEADER.search(self.title)
-        if m:
-            return m["people"]
-        if self.rules is None:
+    def _speaker(self) -> People | None:
+        """The people the title names, told apart as a player tells it (`Rulebook.people_told`): by the adjective or
+        the people's name, else by the leader the title names. A word that names no people of the game alone
+        (blank, two tribes called alike) and no leader that tells it gives None - never another people."""
+        rules = self.rules
+        if rules is None:
             return None
+        if m := _EMISSARY.match(self.title):
+            # the request for an audience names the leader as well ("An emissary from Dictator Botulf of the ..."):
+            # where the title's word tells no people apart, the leader may
+            leader = f'{self.params.get("STRING1", "")} {self.params.get("STRING2", "")}' \
+                if self.topic == Section.EMISSARY else ""
+            if (found := rules.people_told(m["people"], leader)) is not None:
+                return found
+        if (m := _LED.match(self.title)) and (found := rules.people_told(m["people"], m["leader"])) is not None:
+            return found
+        if m := _LEADER.search(self.title):
+            return rules.people_named(m["people"])
         # ... an emissary's title with no mood before the people ("Indian Emissary"), or in an audience the leader's
         # title and name ("Consul Mohandas Gandhi", as the greeting before it names them): the people whose leader
-        # that is, by the leader table's name in this game (b687 s2 t291: a demand with no people named)
+        # that is, by the name its leader has in this game (b687 s2 t291: a demand with no people named)
         bare = self.title[:-len(EMISSARY_TITLE)] if self.title.endswith(EMISSARY_TITLE) else self.title
-        found = self.rules.people_named(bare) if bare.strip() else None
-        found = found or self.rules.people_led_in(bare)
-        return found.plural if found is not None else None
+        found = rules.people_named(bare) if bare.strip() else None
+        return found or rules.people_led_in(bare)
 
     @property
     def event(self) -> AnyEvent | None:
         """The message as a typed event (events.py) – CityBuilt, TradeRouteEstablished ... – an UnknownEvent for a
         notice the API does not name, and None for a dialog that is a question (see `question`)."""
-        typed = parse_event(self.topic, self.params, self._speaker_word, self.message, self.rules, self.towns,
+        typed = parse_event(self.topic, self.params, self._speaker, self.message, self.rules, self.towns,
                             self.title)
         if typed is not None:
             return typed
@@ -119,7 +131,7 @@ class Decision:
         break, our reply to an emissary ... - with an Answer for each way to answer it; an UnknownQuestion for a
         choice the API does not name (its options and buttons, with the generic answers), and None for a dialog that
         is a notice (see `event`)."""
-        q = parse_question(self.topic, self.options, self.params, self._speaker_word, self.suggested_text,
+        q = parse_question(self.topic, self.options, self.params, self._speaker, self.suggested_text,
                            self.buttons, self.title, self.rules, self.towns)
         if isinstance(q, UnknownQuestion) and self.kind is DecisionKind.NOTICE:
             return None

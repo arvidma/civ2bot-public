@@ -435,7 +435,7 @@ def _index(options: Sequence[str], *starts: str) -> int | None:
     return None
 
 
-def parse_question(topic: str, options: Sequence[str], params: Mapping[str, str | int], speaker: str | None,
+def parse_question(topic: str, options: Sequence[str], params: Mapping[str, str | int], speaker: "str | People | None",
                    suggested: str | None = None, buttons: Sequence[str] = (), title: str = "",
                    rules: Rulebook | None = None, towns: TownLookup | None = None) -> AnyQuestion:
     """The question behind a dialog, its answers minted - or an UnknownQuestion when the API does not name it (or
@@ -445,13 +445,22 @@ def parse_question(topic: str, options: Sequence[str], params: Mapping[str, str 
     return raw if raw is not None else UnknownQuestion(topic, title, opts, tuple(buttons))
 
 
-def _parse(topic: str, opts: tuple[str, ...], params: Mapping[str, str | int], speaker: str | None,
+def _parse(topic: str, opts: tuple[str, ...], params: Mapping[str, str | int], speaker: "str | People | None",
            suggested: str | None = None, rules: Rulebook | None = None,
            towns: TownLookup | None = None) -> AnyQuestion | None:
     """The question with its answers minted, or None where the API does not name the dialog - or names a people
     there is no rulebook to look up."""
-    def people(name: str) -> People | None:      # the people a text names: the rules' own, or a tribe named at the start
-        return rules.people_shown(name) if rules is not None and name.strip() else None
+    def people(name: "str | People | None") -> People | None:
+        # the people a text names (the speaker: told apart by the title already) - an unknown one (id -1) where the
+        # name tells no people of the game apart, never another people
+        if isinstance(name, People):
+            return name
+        return rules.people_shown(name) if rules is not None and name and name.strip() else None
+
+    def slot_people(n: int) -> People | None:   # the people placeholder STRINGn names: the game's own mark first
+        marked = rules.people_in_slot(params, f"STRING{n}") \
+            if rules is not None and isinstance(params.get(f"PEOPLE{n}"), int) else None
+        return marked or people(str(params.get(f"STRING{n}", "")))
 
     def unit(name: str) -> UnitType | None:      # the unit type a text names
         return rules.unit_type(name.strip()) if rules is not None else None
@@ -502,23 +511,23 @@ def _parse(topic: str, opts: tuple[str, ...], params: Mapping[str, str | int], s
         proceed = next((i for i in range(len(opts)) if i != cancel), None)
         if cancel is None or proceed is None:
             return None
-        target = people(str(params.get("STRING1", "")))
+        target = slot_people(1)
         treaty, tribute = _BREACHES[topic]
         return ConfirmAttack(topic, target, treaty, tribute, pick(proceed), pick(cancel)) if target else None
     if topic in (Section.PRETEXT, Section.PRETEXTALLIED):
         decline = _index(opts, Phrase.NO_THANKS)
         use = next((i for i in range(len(opts)) if i != decline), None)
-        culprit = people(str(params.get("STRING0", "")))
+        culprit = slot_people(0)
         if decline is None or use is None or culprit is None:
             return None
         return Pretext(topic, culprit, Treaty.ALLIANCE if topic == Section.PRETEXTALLIED else None, pick(use), pick(decline))
     if topic == Section.PARLEYREQUEST:
         grant, refuse = _index(opts, Phrase.GRANTED), _index(opts, Phrase.GO_AWAY)
-        return AudienceRequest(topic, people(speaker or ""), pick(grant), pick(refuse)) \
+        return AudienceRequest(topic, people(speaker), pick(grant), pick(refuse)) \
             if grant is not None and refuse is not None else None
     if topic == Section.DIPLOMACY and opts:
         replies = {r: pick(i) for r in Reply for i, o in enumerate(opts) if r.value.lower() in o.lower()}
-        return ReplyToEmissary(topic, people(speaker or ""), replies)
+        return ReplyToEmissary(topic, people(speaker), replies)
     if topic == Section.COUNCILTIME:
         consult, decline = _index(opts, Phrase.CONSULT), _index(opts, Phrase.NO_THANKS)
         return HighCouncil(topic, pick(consult), pick(decline)) if consult is not None and decline is not None else None
@@ -538,7 +547,7 @@ def _parse(topic: str, opts: tuple[str, ...], params: Mapping[str, str | int], s
         return FavourToAsk(topic, asks, pick(never)) if never is not None else None
     if topic == Section.EXPEL:
         expel, attack, never = _index(opts, Phrase.EXPEL), _index(opts, Line.ATTACK), _index(opts, Phrase.NEVER_MIND)
-        owner, kind = people(str(params.get("STRING0", ""))), unit(str(params.get("STRING1", "")))
+        owner, kind = slot_people(0), unit(str(params.get("STRING1", "")))
         if None in (expel, attack, never) or owner is None or kind is None:
             return None
         return ExpelUnit(topic, owner, kind, pick(expel), pick(attack), pick(never))  # type: ignore[arg-type]
@@ -567,14 +576,18 @@ def _parse(topic: str, opts: tuple[str, ...], params: Mapping[str, str | int], s
             return None
         # STRING3 names the people; b373 t452 came without it (an embassy's "Check Intelligence" beside): the title's
         # adjective ("Receptive Egyptian Emissary") then
-        caller = people(str(params.get("STRING3", ""))) or (rules.people_named(speaker) if rules and speaker else None)
+        # (the text names the leader too - "An emissary from Dictator Botulf of the Moomins": where the people's word
+        # tells no people apart, a tribe named blank or two alike, the leader does)
+        word, leader = str(params.get("STRING3", "")), f'{params.get("STRING1", "")} {params.get("STRING2", "")}'
+        told = rules.people_told(word, leader) if rules is not None and (word.strip() or leader.strip()) else None
+        caller = told or people(word) or (people(speaker) if speaker else None)
         return AudienceRequest(topic, caller, pick(receive), pick(away)) if caller else None
     if topic == Section.DESERT2:
         forget, pay = _index(opts, Phrase.FORGET_IT), _index(opts, Phrase.PAY)
         price = params.get("NUMBER0")
         if forget is None or pay is None or not isinstance(price, int):
             return None
-        return BribeOffer(topic, people(str(params.get("STRING0", ""))), unit(str(params.get("STRING1", ""))), price,
+        return BribeOffer(topic, slot_people(0), unit(str(params.get("STRING1", ""))), price,
                           pick(forget), pick(pay))
     if topic == Section.FATIGUE:
         charge, rest = _index(opts, Phrase.CHARGE), _index(opts, Phrase.LET_THEM_REST)

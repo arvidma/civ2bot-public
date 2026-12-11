@@ -166,9 +166,12 @@ class FakePlayer:
     def active_unit(self) -> None:
         return None
 
+    section: str | None = None
+
     def census(self) -> Census:
         self.censuses += 1
-        return Census((seen(WindowRole.MAP, 2),), self.awaiting, unit=612 if self.awaiting is Awaiting.UNIT else None)
+        return Census((seen(WindowRole.MAP, 2),), self.awaiting, dialog_section=self.section,
+                      unit=612 if self.awaiting is Awaiting.UNIT else None)
 
 
 class StallGuardTest(unittest.TestCase):
@@ -191,6 +194,17 @@ class StallGuardTest(unittest.TestCase):
         p = FakePlayer(Awaiting.UNIT)
         self.assertIs(self.run_for(p, 12), Attention.UNIT)
         self.assertEqual(p.censuses, 1)
+
+    def test_a_dialog_waiting_on_another_player_is_no_decision(self) -> None:
+        """b019 s1 t254: "Awaiting Opponent's Response..." (PARLEYWAITING) up for minutes while another seat's audience
+        was refused again and again - its only button aborts, so the reading "waiting" stands; another dialog is
+        still taken as the decision it is."""
+        p = FakePlayer(Awaiting.DIALOG)
+        p.section = "PARLEYWAITING"
+        self.assertIs(self.run_for(p, 12, Attention.WAITING), Attention.WAITING)
+        p = FakePlayer(Awaiting.DIALOG)
+        p.section = "BADBUILD"
+        self.assertIs(self.run_for(p, 12, Attention.WAITING), Attention.DECISION)
 
     def test_the_game_moving_is_no_stall(self) -> None:
         p = FakePlayer(Awaiting.UNIT)

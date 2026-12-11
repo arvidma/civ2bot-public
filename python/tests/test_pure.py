@@ -422,6 +422,7 @@ class StackPickTest(unittest.TestCase):
         commander = Commander(p)
         up = lambda: ActiveUnit(state["up"], (), 1)                     # noqa: E731
         with mock.patch.object(Commander, "_active", lambda self, resume: up()), \
+                mock.patch.object(Commander, "_answered", lambda self: True), \
                 mock.patch.object(Commander, "_stack_order", lambda self, pos: [58, 56]), \
                 mock.patch.object(units, "_VIEWING_SETTLED", 0.05), mock.patch.object(units.time, "sleep"):
             start = __import__("time").monotonic()
@@ -649,6 +650,7 @@ class FieldClickTest(unittest.TestCase):
             turn=SimpleNamespace(resume_moving=resume_moving, close_city=lambda: None))
         commander = Commander(p)
         with mock.patch.object(Commander, "_active", look), \
+                mock.patch.object(Commander, "_answered", lambda self: True), \
                 mock.patch.object(Commander, "_stack_order", lambda self, pos: [58]), \
                 mock.patch.object(units, "_VIEWING_SETTLED", 0.05), mock.patch.object(units, "_FIRST_CLICK", 0.05), \
                 mock.patch.object(units.time, "sleep"):
@@ -1150,6 +1152,7 @@ class ClientRecoveryTest(unittest.TestCase):
         from civ2bot import Civ2Client
         server = FakeServer([[("PING", b"OK civ2bot 1\n"), ("DIALOG", None)], [("DIALOG", b"OK 7 1 MAINMENU\n")]])
         client = Civ2Client(port=server.port, timeout=2)
+        self.addCleanup(client.close)
         self.assertEqual(client.ping(), "civ2bot 1")
         self.assertEqual(client.dialog(), (7, 1, "MAINMENU"))           # the server closed; the client reconnected and asked again
         self.assertEqual(server.seen, ["PING", "DIALOG", "DIALOG"])
@@ -1158,6 +1161,7 @@ class ClientRecoveryTest(unittest.TestCase):
         from civ2bot import Civ2Client, Civ2Error
         server = FakeServer([[("KEY d", None)], [("PING", b"OK civ2bot 1\n")]])
         client = Civ2Client(port=server.port, timeout=2)
+        self.addCleanup(client.close)
         with self.assertRaises(Civ2Error):
             client.key(0x0D)                                             # another Enter could mean Cancel
         self.assertEqual(client.ping(), "civ2bot 1")                     # ... but the connection is usable again
@@ -1167,6 +1171,7 @@ class ClientRecoveryTest(unittest.TestCase):
         from civ2bot import Civ2Client, Civ2Error
         server = FakeServer([[("MENU", b"OK 3\n0 1 - Game\n")], [("PING", b"OK civ2bot 1\n")]])
         client = Civ2Client(port=server.port, timeout=2)
+        self.addCleanup(client.close)
         with self.assertRaises(Civ2Error):
             client.menu()                                                # three lines promised, one came
         self.assertEqual(client.ping(), "civ2bot 1")
@@ -1175,6 +1180,7 @@ class ClientRecoveryTest(unittest.TestCase):
         from civ2bot import Civ2Client, Civ2Error
         server = FakeServer([[("PING", b"OK civ2bot 1\n")]])
         client = Civ2Client(port=server.port, timeout=1)
+        self.addCleanup(client.close)
         client.ping()
         for _ in range(2):
             with self.assertRaises(Civ2Error):
@@ -1399,8 +1405,8 @@ class BotBaseTest(unittest.TestCase):
         """In the main menu the game has no civilizations to read: the people seen at the turn's start decides."""
         from civ2bot.events import CivilizationDestroyed
         bot, _ = self.bot()
-        bot.our_people = ("Babylonians", "Babylonian")  # type: ignore[attr-defined]
         from tests.rules_fixture import N
+        bot.our_people = N("Babylonian")  # type: ignore[attr-defined]
         bot.last_word = CivilizationDestroyed("DESTROYED", people=N("Babylonian"), destroyed_by=N("Sioux"))  # type: ignore[attr-defined]
         self.assertTrue(bot._ended_for_us())  # type: ignore[attr-defined]
         bot.last_word = CivilizationDestroyed("DESTROYED", people=N("Greek"), destroyed_by=N("Sioux"))  # type: ignore[attr-defined]
@@ -1449,6 +1455,25 @@ class BotBaseTest(unittest.TestCase):
         from types import SimpleNamespace
         from civ2bot.turn import Attention
         bot, _ = self.bot()
+        bot.p.windows = lambda: []  # type: ignore[attr-defined]
+        bot.p.lobby = SimpleNamespace(closing_score=lambda: self.fail("the referee's screens were answered"))  # type: ignore[attr-defined]
+        bot.step(Attention.GAME_OVER)  # type: ignore[attr-defined]
+        self.assertEqual((bot.set_up_anew, bot.game_over), (True, False))  # type: ignore[attr-defined]
+
+    def test_a_game_loaded_at_its_end_is_over_at_our_first_turn(self):
+        """A reprise from a save at or past the game's end (pass 112 (iv)): GAME_OVER before our first turn is the
+        game's real end, not a world retired at its opening - the bot reads the closing screens and is done."""
+        from types import SimpleNamespace
+        from civ2bot.lobby import FinalScore
+        from civ2bot.turn import Attention
+        bot, _ = self.bot()
+        bot.first_turn_seen = 470  # type: ignore[attr-defined]
+        bot.p.windows = lambda: []  # type: ignore[attr-defined]
+        bot.p.lobby = SimpleNamespace(closing_score=lambda: FinalScore(("Score 40",), 40, 2))  # type: ignore[attr-defined]
+        bot.step(Attention.GAME_OVER)  # type: ignore[attr-defined]
+        self.assertEqual((bot.set_up_anew, bot.game_over), (False, True))  # type: ignore[attr-defined]
+        bot, _ = self.bot()                             # the same at a new world's opening: retired, not over
+        bot.first_turn_seen = 1  # type: ignore[attr-defined]
         bot.p.windows = lambda: []  # type: ignore[attr-defined]
         bot.p.lobby = SimpleNamespace(closing_score=lambda: self.fail("the referee's screens were answered"))  # type: ignore[attr-defined]
         bot.step(Attention.GAME_OVER)  # type: ignore[attr-defined]

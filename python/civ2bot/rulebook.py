@@ -10,7 +10,7 @@ import re
 import struct
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterable, Mapping
 
 from .client import Civ2Client, Civ2Error
 
@@ -528,6 +528,37 @@ class Domain(Enum):
     SEA = "sea"
 
 
+_GAME_ACTIVE_CIVS = 0x655AE8 + 0x22               # the game header's bitmask of the civilizations in play
+_CIVS, _CIV_SIZE, _CIV_LEADER = 0x64C6A0, 0x594, 0x06
+#: each civilization's own names (8 × 0xF2: a word, then leader, tribe, adjective and seven titles of 24 characters):
+#: what it was given in place of the rules' names, which the leader table marks with a negative string number
+_CIV_NAMES, _CIV_NAMES_SIZE, _CIV_NAME_LEN = 0x64BCF8, 0xF2, 24
+_MAX_CIVS = 8
+
+
+def _civ_names(client: Civ2Client) -> tuple[frozenset[int], dict[int, tuple[str, str, str]]]:
+    """The peoples in play (leader ids of civilizations 1-7 the game header marks active) and, for each, the names
+    its civilization holds of its own: (leader, tribe, adjective). An older bot server that does not hand out the
+    names gives none - the rules' names stand."""
+    try:
+        active = client.read(_GAME_ACTIVE_CIVS, 1)[0]
+        civs = client.read(_CIVS, _CIV_SIZE * _MAX_CIVS)
+    except Civ2Error:
+        return frozenset(), {}
+    leaders = {c: struct.unpack_from("<h", civs, c * _CIV_SIZE + _CIV_LEADER)[0]
+               for c in range(1, _MAX_CIVS) if active >> c & 1}
+    played = frozenset(k for k in leaders.values() if 0 <= k < _LEADER_COUNT)
+    try:
+        raw = client.read(_CIV_NAMES, _CIV_NAMES_SIZE * _MAX_CIVS)
+    except Civ2Error:
+        return played, {}
+
+    def field(c: int, k: int) -> str:
+        at = c * _CIV_NAMES_SIZE + 2 + k * _CIV_NAME_LEN
+        return raw[at:at + _CIV_NAME_LEN].split(b"\0")[0].decode("cp1252", "replace").strip()
+    return played, {k: (field(c, 0), field(c, 1), field(c, 2)) for c, k in leaders.items() if 0 <= k < _LEADER_COUNT}
+
+
 def _read_up_to(client: Civ2Client, address: int, size: int, page: int = 0x1000) -> bytes:
     """Up to `size` bytes from `address`, page by page, stopping at memory that cannot be read: the string pool can
     lie near the end of what the game has mapped, and where it lies differs from one start of the game to the next."""
@@ -690,7 +721,9 @@ class Enables:
 class People:
     """A people: "Romans" (plural, as in the Foreign Minister's list) and "Roman" (the adjective, as in window titles).
     `id` is its number in the rules (the leader table), the one a power of the game (`ForeignPower.people`) is
-    played as - so a people and the power that plays it are matched by the object, not by a name."""
+    played as - so a people and the power that plays it are matched by the object, not by a name. The names are the
+    ones the game writes for it: the rules' own, or those its civilization was given in their place - a tribe a player
+    named at the start, which may be blank or another people's name. A name is therefore no key (`Rulebook.people_told`)."""
     id: int
     plural: str
     adjective: str
@@ -733,6 +766,10 @@ class Rulebook:
     #: unhappiness"). The rules hold this one number; the game's own scaling of it by government and difficulty is
     #: in no file a player reads, and is left out here.
     riot_factor: int = 14
+    #: the peoples (their ids) the game's civilizations play - every power in the game, met or not, as the leader
+    #: table says who plays (`ForeignPower.people`). Where two peoples go by the same name (a tribe a player named
+    #: after one of the rules'), the one in play is the one a list or a message means.
+    in_play: frozenset[int] = frozenset()
 
     @classmethod
     def read(cls, client: Civ2Client) -> "Rulebook":
@@ -800,14 +837,22 @@ class Rulebook:
                                                 advance_of(ends) if ends != _EXPIRY_NEVER else None))
 
         raw = client.read(_LEADERS, _LEADER_SIZE * _LEADER_COUNT)
+        played, own = _civ_names(client)
         peoples = []
         for k in range(_LEADER_COUNT):
             attack, expand, civilize = struct.unpack_from("<bbb", raw, k * _LEADER_SIZE)
-            leader, plural, adjective = struct.unpack_from("<HHH", raw, k * _LEADER_SIZE + 0x0A)
-            peoples.append(People(k, text(plural, ""), text(adjective, ""), text(leader, ""), attack, expand, civilize))
+            # A string's number in the rules' pool; a negative number is the game's mark for a name the civilization
+            # was given in place of the rules' - a tribe a player named at the start, a leader of their own - which
+            # stands in the civilization's own names (blank where it was given blank, as the game then writes it).
+            leader, plural, adjective = struct.unpack_from("<hhh", raw, k * _LEADER_SIZE + 0x0A)
+            mine = own.get(k, ("", "", ""))
+
+            def name(index: int, field: int) -> str:
+                return mine[field] if index < 0 else text(index, "")
+            peoples.append(People(k, name(plural, 1), name(adjective, 2), name(leader, 0), attack, expand, civilize))
         return cls(tuple(units), tuple(improvements), tuple(advances), tuple(peoples), row,
                    cosmic[_COSMIC_AQUEDUCT] or 8, cosmic[_COSMIC_SEWER] or 12,
-                   cosmic[_COSMIC_FIRST_UNHAPPY] or 7, cosmic[_COSMIC_RIOT_FACTOR] or 14)
+                   cosmic[_COSMIC_FIRST_UNHAPPY] or 7, cosmic[_COSMIC_RIOT_FACTOR] or 14, played)
 
     # --- names -----------------------------------------------------------------------
     @property
@@ -883,23 +928,64 @@ class Rulebook:
             found = next((a for a in self.advance_list if a.name == m[1]), None)
         return found
 
+    # A people's names are the game's: the rules' own, or those its civilization was given in their place (a tribe a
+    # player named at the start, which may be blank, or the name of another people). A name is therefore no key: a
+    # word that names two peoples of the game, or a blank one, names none here - the caller tells them apart the way
+    # a player does, by the leader the row or the title names, the tile a unit or a city stands on, the power it is.
+    def _peoples(self) -> list[People]:
+        """The peoples a name may mean: those in play, and the rules' others that have a name."""
+        return [p for p in self.peoples if p.plural or p.id in self.in_play]
+
+    def _alone(self, found: "list[People]") -> People | None:
+        """The one people of `found` - the one in play where others of the same name are not."""
+        if len(found) > 1:
+            found = [p for p in found if p.id in self.in_play] or found
+        return found[0] if len(found) == 1 else None
+
     def people_named(self, word: str) -> People | None:
-        """The people a message names, by its plural ("Egyptians"), its adjective ("Egyptian") or its leader."""
+        """The people a message names, by its plural ("Egyptians"), its adjective ("Egyptian") or else its leader.
+        None for a blank word, and for a word that names more than one people in play (two tribes called alike)."""
         w = word.strip()
-        found = next((p for p in self.peoples if p.plural and w in (p.plural, p.adjective, p.leader)), None)
-        return found if found is not None or w not in (BARBARIANS.plural, BARBARIANS.adjective) else BARBARIANS
+        if not w:
+            return None
+        if w in (BARBARIANS.plural, BARBARIANS.adjective) and not any(w in (p.plural, p.adjective) for p in self._peoples()):
+            return BARBARIANS
+        return self._alone([p for p in self._peoples() if w in (p.plural, p.adjective)]
+                           or [p for p in self._peoples() if w == p.leader])
 
     def people_led_in(self, title: str) -> People | None:
         """The people whose leader a dialog's title names, after the leader's title ("Consul Mohandas Gandhi"): the
-        leader table's name for each people in this game. None where no leader's name ends the title."""
+        name each people's leader has in this game. None where no leader's name ends the title, or the name is two
+        peoples' leaders'."""
         t = title.strip()
-        return next((p for p in self.peoples if p.plural and p.leader
-                     and (t == p.leader or t.endswith(" " + p.leader))), None)
+        found = [p for p in self._peoples() if p.leader and (t == p.leader or t.endswith(" " + p.leader))]
+        longest = max((len(p.leader) for p in found), default=0)    # "Genghis Khan" before a "Khan" of another
+        return self._alone([p for p in found if len(p.leader) == longest])
+
+    def people_told(self, word: str, leader: str = "", among: "Iterable[People] | None" = None) -> People | None:
+        """The people a row or a title names by its tribe's word and its leader ("King Tokugawa of the Japanese"),
+        told apart the way a player tells them: by the word where it names one people alone - a blank word names
+        the people whose name is blank - else by the leader (`leader`: the title and name the row writes). `among`:
+        the peoples the list can hold (the powers met), else every people in play. None where neither tells one
+        people apart."""
+        w, t = word.strip(), leader.strip()
+        pool = list(among) if among is not None else self._peoples()
+        found = [p for p in pool if w in (p.plural, p.adjective)] if w or among is not None \
+            else [p for p in pool if p.id in self.in_play and "" in (p.plural, p.adjective)]
+        if len(found) != 1 and t:
+            led = [p for p in (found or pool) if p.leader and (t == p.leader or t.endswith(" " + p.leader))]
+            if led:
+                longest = max(len(p.leader) for p in led)
+                found = [p for p in led if len(p.leader) == longest]
+        if len(found) > 1 and among is None:
+            found = [p for p in found if p.id in self.in_play] or found
+        return found[0] if len(found) == 1 else None
 
     def people_shown(self, word: str) -> People:
-        """The people a list on the screen shows: the rules' own, or - for a tribe a player named at the start, which
-        the rules' table does not hold - a People of that name with id -1."""
-        return self.people_named(word) or People(-1, word.strip(), word.strip(), "")
+        """The people a list on the screen shows by its name - or, where the name tells no people of the game apart
+        (blank, or two peoples' - see `people_told`), an unknown people of that name with id -1, which is no power's
+        and so never mistaken for one."""
+        return self.people_named(word) or People.named(word)
 
     def enabled_by(self, advance: Advance) -> Enables:
         """What the advance brings, as the Civilopedia lists it."""
@@ -913,8 +999,25 @@ class Rulebook:
                        tuple(u for u in self.unit_types if u.obsolete_with == advance),
                        tuple(i for i in self.improvement_types if i.expires_with == advance))
 
+    def people_in_slot(self, params: "Mapping[str, str | int]", slot: str) -> People | None:
+        """The people a dialog's placeholder (`slot`, "STRING0") names: the one the game itself named there where the
+        game handed the slot a people's own name (its "PEOPLE0", the leader id - a blank tribe's, or one named like
+        another, is told apart so), else by the word (`people_named`)."""
+        marked = params.get("PEOPLE" + slot.removeprefix("STRING"))
+        if isinstance(marked, int):
+            found = self.people(marked)
+            if found is not None:
+                return found
+        word = params.get(slot)
+        return self.people_named(word) if isinstance(word, str) else None
+
     def people(self, leader_id: int) -> People | None:
-        return self.peoples[leader_id] if 0 <= leader_id < len(self.peoples) and self.peoples[leader_id].plural else None
+        """The people at its place in the leader table (`TCiv.Leader`): one in play whatever it is called (a blank
+        name included), another where the rules name it."""
+        if not 0 <= leader_id < len(self.peoples):
+            return None
+        p = self.peoples[leader_id]
+        return p if p.plural or leader_id in self.in_play else None
 
     def path_to(self, goal: Advance, known: "frozenset[Advance] | set[Advance]") -> tuple[Advance, ...]:
         """The advances remaining to reach `goal`, in an order where the prerequisites come first."""

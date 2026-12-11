@@ -25,16 +25,16 @@ from .client import (Civ2Client, Civ2Error, DialogInfo, DialogTimeout, MapXY, Me
 from .plans import CityGone, DecisionPending, ModalWindowOpen
 from .raw import City, RawState, Unit
 from .view import PlayerView
-from .world import CityRef, Position, Town, TownLookup, World, city_position, distance
+from .world import CityRef, Position, Town, TownLookup, UnitOrders, World, city_position, distance
 from .screen import ControlKind
 from .census import Awaiting, Census, Evidence, SeenWindow, WindowRole, verdict
 from .questions import Answer
-from .words import Line, Phrase, Section
+from .words import HOLDING_SECTIONS, Line, Phrase, Section
 
 if TYPE_CHECKING:
     from .raw import City as RawCity
     from .screen import Layer, Screen, State
-    from .rulebook import Rulebook
+    from .rulebook import People, Rulebook
 
 VK_RETURN, VK_ESCAPE, VK_SPACE = 0x0D, 0x1B, 0x20
 #: direction → numpad key (the map is isometric: N = straight up on screen)
@@ -49,6 +49,12 @@ OVER_AFTER_CLICK = 0.5               # seconds a dialog may stand after its butt
 QUESTION_SETTLES = 1.0               # seconds another dialog stands before it counts as the game's own question
 CITY_WINDOW_HOLD = 2.0               # seconds no city window is opened after the game said it cannot proceed past one,
 CITY_WINDOW_HOLD_MAX = 10.0          # doubled for each time again in the same turn, at most this
+WALK_WAIT = 15.0                     # seconds a click on the map waits at most for the game to walk its Go To units
+                                     # (a campaign's dozen Horsemen on Go To walked for more than 5 s: k014b t260)
+WALK_POLL = 0.05
+WALK_REST_MS = 100                   # ... and then for the game to rest this long (the view centred on the next unit),
+WALK_REST_WAIT = 2.5                 # waited for at most this long - in a network game, which seldom rests, the
+WALK_REST_WAIT_NET = 0.3             # shorter wait (units.KEY_REST_WAIT)
 SAVE_DIALOG_WAIT = 10.0              # seconds a menu command waits once for a file dialog to go (the referee's save)
 EDGE_PAUSE = 1.0                     # seconds the game is given after the clicks that took the view as far as it goes
 #: the map's scales: a tile 8 px wide zoomed all the way out, 128 all the way in, 8 px a step of Zoom In/Out (64 is the
@@ -217,7 +223,14 @@ _STABLE_KINDS = frozenset({"map", "status", "world", "city"})
 #: the roles the bot server names by the game's object a window draws through (WINDOWS ROLES) that are kinds here
 _ROLE_KINDS = frozenset({"map", "status", "world", "city"})
 _DIALOG_ROLES = frozenset({"dialog", "dialog-below"})
-MAP_AREA = 600000                         # a window this large with no more than the two zoom buttons is the map
+#: the main window at 1280x960 (the frame 4 px beyond the screen's edges): STATUS_X and FULL_SCREEN were measured on
+#: it, and scale with the main window on another screen (`_Frame.scaled`) - the same numbers at 1280x960
+REFERENCE_MAIN = (1288, 968)
+# a window this large with no more than the two zoom buttons is the map. Not scaled with the screen: the shape test
+# also meets the windows of no role, and on a small screen the game's own pictures (the spaceship's 640x479 and the
+# backdrop behind it) are that large for the screen - as maps they hid the spaceship report (space_test at 640x480)
+MAP_AREA = 600000
+STATUS_X = 900                            # the status panel stands right of this (a window the bot server names no role)
 ZOOM_BUTTON = 24                          # the map's zoom buttons are at most this wide and high
 #: an advisor's note the game shows beside a dialog (ADVICE.TXT's titles): it goes with the dialog
 _ADVICE_TITLES = frozenset({Line.MILITARY_ADVISOR, Line.DOMESTIC_ADVISOR, Line.SCIENCE_ADVISOR})
@@ -240,6 +253,25 @@ class _Frame:
     chat: set[int]
     dlg_buttons: set[int]
     children: "dict[int, list[WindowInfo]]"
+
+    def scaled(self, measure: int, area: bool = True) -> float:
+        """A size measured at 1280x960 (an area, or a length across) on this screen: in proportion to the main
+        window's (REFERENCE_MAIN; as it is where no main window is listed). The game draws its map and panels to the
+        screen's size, and its own pictures over all of it."""
+        main = next((w["rect"] for w in self.wins if w["class"] == "MSWindowClass" and not w["parent"]), None)
+        if main is None or main[2] <= 0 or main[3] <= 0:
+            return float(measure)
+        across = main[2] / REFERENCE_MAIN[0]
+        return measure * (across * main[3] / REFERENCE_MAIN[1] if area else across)
+
+
+def _picture_sized(frame: _Frame, gw: "GameWindow") -> bool:
+    """Whether a window of no other kind is one of the game's full-screen pictures by its size: over FULL_SCREEN, or
+    - on a smaller screen than 1280x960, where nothing is that large - as large for its screen and bare of text and
+    controls (the black backdrop behind the spaceship picture at a launch); an advisor's report, which keeps its own
+    size whatever the screen, has both."""
+    area = gw.rect[2] * gw.rect[3]
+    return area > FULL_SCREEN or (area > frame.scaled(FULL_SCREEN) and not gw.texts and not gw.controls)
 
 
 TAX_SLIDERS = 3                           # the tax window's sliders: taxes, science, luxuries
@@ -337,6 +369,13 @@ def _click_point(m: "MapXY") -> "tuple[int, int] | None":
     if abs(px - cx) / (m["w"] / 2) + abs(py - cy) / (m["h"] / 2) < 0.7:
         return px, py
     return None
+
+
+def _shown_at_edge(where: "MapXY", moved: bool, same_point: bool) -> bool:
+    """After a click on the World window: whether the tile is in view as far as the map goes - the click moved
+    nothing, or the next would land on the same point of the panel and so move nothing either (the map stands at the
+    world's edge) - and enough of it is shown to be clicked (`_click_point`)."""
+    return (not moved or same_point) and _click_point(where) is not None
 
 
 def _shown_tiles(ref: "MapXY", x: int, y: int, width: int) -> "Callable[[int, int], bool] | None":
@@ -446,6 +485,7 @@ class Player:
         from .units import Commander
         from .world import Atlas
         self._rulebook: Rulebook | None = None
+        self._played_reread: frozenset[int] = frozenset()   # the peoples playing when the rulebook was last read anew
         self._kinds: dict[tuple[int, int, int, int, frozenset[int]], str] = {}          # window fingerprint → kind
         self._fixed_controls: dict[tuple[int, int, int, int, frozenset[int]], list[Control]] = {}
         self._tax_windows: set[tuple[int, int, int, int, frozenset[int]]] = set()   # fingerprints read as the tax window
@@ -477,6 +517,18 @@ class Player:
             self._rulebook = Rulebook.read(self.client)
         return self._rulebook
 
+    def rulebook_with(self, leaders: "Iterable[int]") -> "Rulebook":
+        """The rulebook, read anew where a people plays that it did not hold in play when it was read: a
+        civilization new to the game (a civil war's, one reborn as another people) brings names of its own. `leaders`:
+        the peoples (leader numbers) the game's civilizations play now. Read anew once for each new set of them."""
+        rules = self.rulebook
+        played = frozenset(k for k in leaders if 0 <= k < len(rules.peoples))
+        if rules.in_play and not played <= rules.in_play and played != self._played_reread:
+            self._played_reread = played
+            self._rulebook = None
+            rules = self.rulebook
+        return rules
+
     # --- state -----------------------------------------------------------
     def dialog(self) -> Dialog | None:
         info = self.client.dialog_info()
@@ -504,6 +556,7 @@ class Player:
                 shown = ""
             if shown:
                 b["text"] = shown
+        self._blank_rows_back(info, wins)
         indexes = [i["index"] for i in info["items"]]
         selected = indexes.index(info["selected"]) if info["selected"] in indexes else -1
         chat = _chat_windows(wins)
@@ -659,7 +712,7 @@ class Player:
                 # city window just opened is as large as the map and its buttons are not labelled yet
                 kind = "city"
                 evidence = Evidence.CITY_BUTTONS if labelled else Evidence.CITY_TITLE
-            elif w["rect"][0] > 900 and (Line.STATUS in all_text or any(t.startswith((Phrase.A_D, Phrase.B_C)) for t in all_text)):
+            elif w["rect"][0] > frame.scaled(STATUS_X, area=False) and (Line.STATUS in all_text or any(t.startswith((Phrase.A_D, Phrase.B_C)) for t in all_text)):
                 # the panel's heading is not always among the texts it has drawn; the year line always is
                 kind, evidence = "status", Evidence.STATUS_TEXT
             elif all_text == {Line.WORLD}:
@@ -1001,8 +1054,16 @@ class Player:
             # a tile the panel has scrolled away from (it keeps the view in its middle): its nearest drawn tile
             # first, and the panel, scrolled, then draws it
             point = geometry.point(x, y, w, wraps) or geometry.point(x, y, w, wraps, nearest=True)
-            if point is None or point == clicked:
-                return False                         # the same point again moves nothing: a row by the edge
+            if point is None:
+                return False
+            if point == clicked:
+                # the same point again moves nothing: the map stands at the world's edge. A tile shown as far as it
+                # comes is taken, not clicked towards on a map that no longer scrolls (api_test's t_center_on at
+                # 1280x960: 17 clicks and 9.6 s for four edge tiles, against 4 and 2.6 s at 1600x1200)
+                if not _shown_at_edge(where, moved=False, same_point=True):
+                    return False
+                time.sleep(EDGE_PAUSE)
+                return True
             self._no_dialog_under("a click on the World window")
             self.click_in(panel, *point)
             clicked, moved = point, False
@@ -1017,7 +1078,7 @@ class Player:
             where = self.client.map_xy(x, y)
             if _clickable(where):
                 return True
-            if not moved and _click_point(where) is not None:
+            if _shown_at_edge(where, moved=moved, same_point=False):
                 # centred as far as the view goes: a row by the world's edge, shown as much as it ever is (clicks on
                 # the map, each waited for in vain, took 4.5 s more for senior.sav's bottom row)
                 time.sleep(EDGE_PAUSE)
@@ -1085,6 +1146,35 @@ class Player:
                 return False
             time.sleep(0.02)
 
+    def _choose(self, wins: "Sequence[int]", idx: int, d: "Dialog", tries: int = 3) -> None:
+        """Clicks option `idx` of a dialog's radio buttons until the game shows it selected, as a player looks before
+        pressing OK: a click the game has not taken leaves the dialog's default (its first row) chosen, and OK then
+        answers with that one - "Select Unit To Activate" brought the stack's top unit up instead of the one asked
+        for (a Spy picked, the Diplomat above it activated, and taken for a Spy with no moves left). Refused
+        (`StaleDialog`) where the choice never shows, so the wrong answer is never given. Only that dialog insists:
+        the others (SPYMENU, REALLYCHEAT, PICKPLAYER) read as not chosen while their answers work, so their choice
+        is looked at once, as before."""
+        if d.title != Line.SELECT_UNIT_TO_ACTIVATE:
+            self.client.click(wins[idx])
+            self._settle(lambda: self._chosen(wins, idx, d))
+            return
+        for _ in range(tries):
+            self.client.click(wins[idx])
+            if self._settle(lambda: self._chosen(wins, idx, d)):
+                return
+        raise StaleDialog(f"option {idx} ({d.options[idx]!r}) of {d.section!r} would not be selected")
+
+    def _chosen(self, wins: "Sequence[int]", idx: int, d: "Dialog") -> bool:
+        """Whether option `idx` shows selected, read where the dialog keeps it: "Select Unit To Activate" keeps the
+        chosen row's unit in its own record (`selected` against the `items`' indices, the units), while its
+        controls' state reads 1 for every row; the others keep their record where it stood and the radio group's
+        state follows the click."""
+        if d.title == Line.SELECT_UNIT_TO_ACTIVATE:
+            info = self.client.dialog_info()
+            items = info.get("items") or []
+            return len(items) == len(wins) and info.get("selected") == items[idx]["index"]
+        return self.client.selected(wins[idx]) == idx
+
     def _typed(self, hwnd: int, text: str, stall: float = 0.6, limit: float = 30.0) -> bool:
         """Waits until the field holds `text`, for as long as what it holds keeps changing: a long name typed into a
         game under load arrives a character at a time (the file dialog kept 'Z' of a path when a fixed wait ran out
@@ -1150,6 +1240,15 @@ class Player:
             return towns.get(word, Town(word))
         return look
 
+    def people_of_civ(self, civ: int | None) -> "People | None":
+        """The people a civilization of the game plays, by its number (a `Town`'s owner, a sighted unit's): the colour
+        its cities and units are drawn in, which tells a player whose they are where a name does not (a tribe named
+        blank, two named alike). None for the barbarians, an unknown owner or a civilization not in play."""
+        if civ is None or civ <= 0:
+            return None
+        leader = next((c.leader for c in self._raw.civs() if c.index == civ), None)
+        return self.rulebook.people(leader) if leader is not None else None
+
     def own_city(self, city: CityRef, at: "Position | None" = None) -> "RawCity":
         """Our city that `city` means: by its tile (a `Position`, or a snapshot of the city), or by name. Two of our
         cities can bear the same name (the game runs out of names and starts again); then a name alone is refused,
@@ -1198,13 +1297,37 @@ class Player:
         self._city_window_held_until = time.time() + hold
         return hold
 
+    def _walks_over(self, timeout: float = WALK_WAIT, rest: bool = False) -> float:
+        """Waits, as a player does, until the game has walked the units it moves by itself - the unit just given Go To,
+        and each unit after it with a Go To of its own that the game hands the turn to and walks on at once - and a
+        unit stands blinking for orders (or none is up), then for the game to rest a moment: it centres the view on
+        that unit then. A click on the map before that is lost, or lands on a tile the view has since scrolled away
+        from (k014b t141-166: 24 city windows "did not open", right after a Go To; on its t165 save, a city
+        clicked at once after a Go To opened in 3 of 9 tries, after this wait in 20 of 20). With `rest` the rest is
+        waited for even with no unit walking: a click already lost was lost to work the active unit does not show -
+        a step by key that spent the unit's moves and handed the turn on, a walk that outlasted `timeout` (k014b t260:
+        both clicks on Lutetia lost, the second sent at once). Returns the seconds waited for the walk (0.0 when no
+        unit was walking)."""
+        began = time.time()
+        walked = False
+        while time.time() - began < timeout:
+            unit = self.active_unit()
+            if unit is None or unit.orders_name != UnitOrders.GOING_TO.value:
+                break
+            walked = True
+            time.sleep(WALK_POLL)
+        waited = time.time() - began
+        if walked or rest:
+            self.client.settled(WALK_REST_MS, WALK_REST_WAIT_NET if self.view._raw.game().multi_type else WALK_REST_WAIT)
+        return waited if walked else 0.0
+
     def open_city(self, city: CityRef, timeout: float = 5, at: "Position | None" = None) -> CityScreen:
         """Opens the city window by clicking the city on the map (`own_city` says which city `city` and `at` mean) -
         after the hold the game asked for, if any (`hold_city_windows`)."""
         target = self.own_city(city, at)
         if (held := self._city_window_held_until - time.time()) > 0:
             time.sleep(held)
-        for _ in range(2):                           # a click can get lost (right after loading, while the map scrolls)
+        for attempt in range(2):                     # a click can get lost (right after loading, while the map scrolls)
             other = self.city_screen()
             if other is not None and other.window is not None:
                 if other.city is not None and other.city.index == target.index:
@@ -1217,6 +1340,7 @@ class Player:
             # decision and keeps the click off the map: closed first (22 city operations refused in an hour of the
             # campaign with "the game is waiting on report")
             self.clear_for(f"opening {target.name}")
+            self._walks_over(rest=attempt > 0)
             self.center_on(target.x, target.y)
             self.pick_tile(target.x, target.y)
             end = time.time() + timeout / 2
@@ -1310,7 +1434,7 @@ class Player:
             if gw.kind == "dialog" and not dialog_shown:
                 continue                                # a dialog closing: its buttons already gone
             if gw.kind == "other":
-                kind = LayerKind.PICTURE if is_spaceship_picture(gw.texts) or gw.rect[2] * gw.rect[3] > FULL_SCREEN \
+                kind = LayerKind.PICTURE if is_spaceship_picture(gw.texts) or _picture_sized(frame, gw) \
                     else LayerKind.REPORT
             else:
                 kind = LayerKind[_LAYER_KINDS[gw.kind]]
@@ -1321,6 +1445,10 @@ class Player:
             layers.insert(0, Layer(LayerKind.DIALOG, 0, frame.dlg.get("title", ""), (0, 0, 0, 0)))   # a prompt
         self._disabled &= {layer.hwnd for layer in layers}
         section = frame.dlg.get("section") if dialog_shown else None
+        if frame.dlg.get("section") in HOLDING_SECTIONS:
+            # the host's notice while a player joins a game in progress: no button, so no dialog to answer - and it
+            # goes only once the game has had no input for 20 seconds (game-internals, "Network games")
+            return Screen(tuple(layers), section, holding=True)
         if not turn or any(not layer.kind.panel for layer in layers):
             return Screen(tuple(layers), section)
         # Only the map and its panels are open - no dialog, no city window - so the turn's three questions are the
@@ -1399,7 +1527,7 @@ class Player:
                         role, evidence = WindowRole.HOST_QUIT, Evidence.HOST_QUIT_TITLE
                     elif is_spaceship_picture(gw.texts):
                         role, evidence = WindowRole.PICTURE, Evidence.SPACESHIP_TITLE
-                    elif gw.rect[2] * gw.rect[3] > FULL_SCREEN:
+                    elif _picture_sized(frame, gw):
                         role, evidence = WindowRole.PICTURE, Evidence.PICTURE_SIZE
                     elif shown and title in _ADVICE_TITLES and not labels:
                         role, evidence = WindowRole.ADVICE, Evidence.ADVICE_TITLE
@@ -1516,9 +1644,15 @@ class Player:
     def do(self, label: str) -> None:
         """Picks a menu item by label, e.g. do("Fortify"). Error if the item does not exist or is greyed out;
         ModalWindowOpen, and nothing picked, while a window the game waits on stands (`Screen.allows(Gesture.MENU)`):
-        the game would take the command inside that window's loop - b728's second tax window over the first."""
+        the game would take the command inside that window's loop - b728's second tax window over the first;
+        DecisionPending while a notice that goes by itself holds the game (`Screen.holding`)."""
         from .screen import Gesture, LayerKind
         screen = self.screen(turn=False)
+        if screen.holding:
+            # the host's notice while a player joins (no window the game waits on: `modal` may be empty) - it goes by
+            # itself once nothing is pressed for 20 seconds; b051 s1 t302, an IndexError while seat 2 was revived
+            raise DecisionPending(f"the game holds a notice that goes by itself ({screen.dialog}): {label!r} from "
+                                  "the menu is not given now - wait until it is gone")
         if not screen.allows(Gesture.MENU) and screen.modal[0].kind is LayerKind.FILE_DIALOG \
                 and self._wait_file_dialog(screen.modal[0].hwnd):
             screen = self.screen(turn=False)
@@ -1566,9 +1700,24 @@ class Player:
             raise
 
     # --- dialogs -----------------------------------------------------------
-    def _option_windows(self, info: DialogInfo) -> list[int]:
+    def _blank_rows_back(self, info: DialogInfo, wins: "list[WindowInfo]") -> None:
+        """The rows with no word taken back among the options where each is a round button of its own: a tribe named
+        blank is a row a player sees and can pick (its button, no word beside it) - "Pick A Player", "Select Human
+        Player". Padding rows have no button, and stay out."""
+        blank = info.get("blank_rows") or []
+        if not blank or info.get("flags", 0) & DLG_HAS_LISTBOX:
+            return
+        if len(self._option_windows(info, wins)) != len(info["items"]) + len(blank):
+            return
+        rows = list(info["items"])
+        for place, item in blank:
+            rows.insert(place, item)
+        info["items"] = rows
+        info["blank_rows"] = []
+
+    def _option_windows(self, info: DialogInfo, wins: "list[WindowInfo] | None" = None) -> list[int]:
         """The options' controls in the same order as the options (column-wise, from the top)."""
-        wins = self.client.windows()
+        wins = self.client.windows() if wins is None else wins
         buttons = {b["hwnd"] for b in info["buttons"]}
         # the dialog is the window its buttons stand in - not simply the first child window: a city window left open
         # behind a question is one too, and its thirteen buttons were taken for the question's two options
@@ -1673,8 +1822,7 @@ class Player:
             elif len(wins) != len(d.options):
                 raise StaleDialog(f"cannot point out options in {d.section!r} ({len(wins)} controls, {len(d.options)} options)")
             else:
-                self.client.click(wins[idx])
-                self._settle(lambda: self.client.selected(wins[idx]) == idx)
+                self._choose(wins, idx, d)
         for label, want in (checkboxes or {}).items():
             box = next((c for c in info["checkboxes"] if c["text"] == label), None)
             if box is None:
@@ -1690,8 +1838,11 @@ class Player:
                 self.client.text("\b" * (len(d.edit) + 2))
             self.client.text(text)
             if d.edit is not None:
-                edit = info["edit_hwnd"]
-                self._settle(lambda: self.client.window_text(edit).endswith(text))
+                # the field cleared and typed anew holds the text alone once every key has come: on a loaded machine
+                # they arrive a few at a time, and an OK pressed after a fixed look (0.6 s) can come before the last
+                # of them (load study: a rename "still not named 'Cordoba'" at a load of 45) - waited on for as long
+                # as the field still changes
+                self._typed(info["edit_hwnd"], text)
         if fields is not None:
             boxes = self._dialog_fields(info)
             if len(boxes) != len(fields):

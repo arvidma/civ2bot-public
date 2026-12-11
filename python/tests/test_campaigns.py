@@ -281,8 +281,8 @@ class LastResortTest(unittest.TestCase):
             war, breaking = bot.senate_war(0.0, False)
             weight = bot.victory_weight()                                              # (e): on the realm's scale
             self.assertAlmostEqual(war, max(found.values()) / 20 / weight)             # at peace: one city's share
-            treaty = any(bot.belief.under_treaty(p.civ) for p in bot.belief.world.powers)
-            self.assertEqual(breaking, treaty)
+            self.assertTrue(any(bot.belief.under_treaty(p.civ) for p in bot.belief.world.powers))
+            self.assertFalse(breaking)                                                 # H141: no campaign on them
             self.assertEqual(bot.senate_war(1e9, True), (1e9 / weight, True))           # a larger war stands
         bot.victory_read = (-1, 0.0)
 
@@ -671,6 +671,62 @@ class LastResortTest(unittest.TestCase):
             self.assertAlmostEqual(war, max(broken, max(bot.victory_shares().values()) / 20 / weight))
             self.assertGreaterEqual(war, broken)                                   # the DONE record counts nothing
             self.assertEqual(bot.senate_war(1e9, True)[0], 1e9 / weight)          # a larger war still stands
+        bot.victory_read = (-1, 0.0)
+
+    def h141_bot(self, war: float, target: int = 3):  # type: ignore[no-untyped-def]
+        """The shape of pass 64's four senate exits: a campaign running on a people at war with us (a sneak attack
+        on us before it), a treaty with a third power, the running campaign's captures `war` a turn
+        (campaigns.senate_breaks: W x P over CAMPAIGN_TURNS)."""
+        bot = self.bot()
+        w = bot.belief.world
+        powers = [replace(p, treaties=frozenset({Treaty.WAR})) if p.civ == 3 else p for p in w.powers]
+        bot.belief = fixtures.belief(replace(w, powers=tuple(powers)))
+        assert bot.belief.at_war_with(3) and bot.belief.under_treaty(4)
+        r = Reckoning(worth=war * bot_module.CAMPAIGN_TURNS, odds=1.0, to_complete=0.0, to_drop=0.0, strike_in=0)
+        bot.campaign = None
+        bot.campaigns = {1: campaigns.Campaign(1, campaigns.Goal(Kind.CONQUEST, target),
+                                               campaigns.Target(TRONDHEIM, "T", 90), Phase.STRIKE, 90, 90,
+                                               reckoning=r, operation=replace(op(), owner=target))}
+        return bot
+
+    def test_h141_a_senate_overrules_only_a_war_on_a_treaty_partner(self) -> None:
+        """H141 (pass 64, adopted pass 80): under conquest pricing `senate_war` set `breaking` by a treaty with any
+        power, so a senate was charged a war on a people that had sneak-attacked us in full instead of its
+        cease-fires' share - h139s2b t231 (war 436-508, the Greeks), h139s3b t263 (252, Izumo), h139s4b t243 (118-180,
+        already at the cease-fire share: Fundamentalism near), h139s4a t251 (663-875 for Delhi, the Indians; a
+        democracy 370 -> -424). The running campaigns' owners decide, as `polity` asks of the slot's campaign
+        elsewhere: the senate is charged the cease-fires' share of the war."""
+        from civ2bot.bots.strategist import government
+        from civ2bot.bots.strategist.government import Government
+        for case, war in (("h139s2b t231", 508.0), ("h139s3b t263", 252.0), ("h139s4b t243", 180.0),
+                          ("h139s4a t251", 875.0)):
+            with self.subTest(case):
+                bot = self.h141_bot(war)
+                with mock.patch.object(bot, "_bloodlust", return_value=True):
+                    bot.victory_read = (-1, 0.0)
+                    charged, breaking = bot.senate_war(0.0, False)
+                self.assertGreaterEqual(charged, war)                       # the captures, undivided (H67 (e))
+                self.assertFalse(breaking)                                  # the Americans' peace is no war of ours
+                p = government.Polity(Government.DEMOCRACY, 20, 400.0, 150.0, 30, war=charged, breaking=breaking)
+                overruled = replace(p, breaking=True)
+                self.assertAlmostEqual(government.terms(Government.DEMOCRACY, p, government.Weights()).senate,
+                                       government.terms(Government.DEMOCRACY, overruled, government.Weights()).senate
+                                       * government.SENATE_CEASEFIRE)
+                waiting = replace(p, waiting=True)                          # Fundamentalism near: 0.3 as well
+                self.assertAlmostEqual(government.terms(Government.DEMOCRACY, waiting, government.Weights()).senate,
+                                       charged * government.SENATE_CEASEFIRE)
+                bot.victory_read = (-1, 0.0)
+
+    def test_h141_a_campaign_on_a_treaty_partner_is_overruled(self) -> None:
+        """A running campaign on the Americans, at peace with us: the senate overrules it; with no campaign running,
+        a senate at peace is charged the cease-fires' share."""
+        bot = self.h141_bot(300.0, target=4)
+        with mock.patch.object(bot, "_bloodlust", return_value=True):
+            bot.victory_read = (-1, 0.0)
+            self.assertTrue(bot.senate_war(0.0, False)[1])
+            bot.campaigns = {}
+            self.assertFalse(bot.senate_war(0.0, False)[1])
+            self.assertTrue(bot.senate_war(0.0, True)[1])                    # the slot's own word stands
         bot.victory_read = (-1, 0.0)
 
     def test_h67e_the_war_on_the_victorys_scale_is_shared_by_every_city_it_opens(self) -> None:
@@ -1065,7 +1121,7 @@ class TaggedCountTest(unittest.TestCase):
                                           1.0, 95, Position(20, 20))}, Needs({}, 0, 0, 0))
         calls: list[object] = []
 
-        def allocate(previous, barred, legs, shares, others=()):  # type: ignore[no-untyped-def]
+        def allocate(previous, barred, legs, shares, others=(), withheld_before=None):  # type: ignore[no-untyped-def]
             calls.append(shares)
             return first
         with mock.patch.object(bot, "attack_shares", return_value={1: 10.0, 2: 10.0, 3: 10.0}), \
@@ -1696,6 +1752,37 @@ class SeveralCampaignsTest(unittest.TestCase):
             self.assertIs(info.call_args.kwargs["why"], campaign.ClockCarried.HELD)
             self.assertEqual(info.call_args.kwargs["stalled"], 9)
 
+    def test_h168_a_force_coming_together_behind_a_peace_is_no_progress(self) -> None:
+        """H168 (b017 s3 Aurelianorum t200-230): a strike held 30 turns behind a peace, the stall clock restarted by
+        each arrival at the gathering. On the arm, under a peace the force coming together leaves the clock running;
+        under a cease-fire (it runs out into war) and off the arm it comes on as before."""
+        from civ2bot.bots.strategist import experiments
+        bot = self.bot()
+        self.side(bot)
+        self.paused(bot, breached=True)
+        turn = bot.belief.turn
+        timing = operation.Timing(when=3, best=100.0, now=0.0, ready_now=0, ready_best=2)
+        gathering = replace(op(stage=campaign.Stage.GATHER, started=turn - 12), progress=-50.0,
+                            progress_turn=turn - 12)
+        city = KnownCity("Trondheim", TRONDHEIM, 3, 6)
+        with mock.patch.object(type(bot.belief), "foreign_city_at", return_value=city), \
+                mock.patch.object(type(bot.belief), "my_city_at", return_value=None):
+            marching = campaign.advance(gathering, bot.belief, frozenset(), timing=timing)
+            assert marching is not None
+            bot.h99_came = {TRONDHEIM: turn}
+            bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H168}))
+            # a cease-fire: the coming together counts, on the arm too
+            self.assertEqual(bot.held_from_striking(marching, gathering, frozenset(), 7).progress_turn, turn)
+            bot.belief = replace(bot.belief, world=replace(bot.belief.world, powers=tuple(
+                replace(p, treaties=frozenset({Treaty.PEACE})) if p.civ == 3 else p
+                for p in bot.belief.world.powers)))
+            with mock.patch.object(bot.log, "info") as info:
+                held = bot.held_from_striking(marching, gathering, frozenset(), 7)
+            self.assertEqual(held.progress_turn, turn - 12)                # under a peace the clock runs on
+            self.assertEqual(info.call_args.kwargs["arm"], "on")
+            bot.experiments = experiments.Arms(frozenset())
+            self.assertEqual(bot.held_from_striking(marching, gathering, frozenset(), 7).progress_turn, turn)
+
     def test_walks_wasted_count_from_the_turn_each_attacker_was_tagged(self) -> None:
         """Pass 540: the walks a drop wastes were counted from the campaign's start for every attacker tagged that
         turn - a pool thrashing between five campaigns held a P-0 campaign by 300-2554. Each counts from its own
@@ -2283,7 +2370,9 @@ class BloodlustWarTest(unittest.TestCase):
         self.assertIsNone(self.plan(bot))
         with mock.patch.object(bot.log, "info") as info:
             bot.say_conquest_war(None)
-            self.assertEqual(info.call_args.kwargs["decision"], campaign.ConquestWar.NONE_WINNABLE.value)
+            self.assertEqual(info.call_args_list[0].kwargs["decision"], campaign.ConquestWar.NONE_WINNABLE.value)
+            # (H154: none winnable says the sweep of our lands on both arms)
+            self.assertTrue(info.call_args_list[-1].args[1].startswith("H154 sweep"))
         # a target the force cannot take opens no war, however cheap its entry
         terms = {"gain": 700.0, "cost": 70.0, "toll": 0.0, "treaty": 60.0, "war": 100.0}
         k = KnownCity("Trondheim", TRONDHEIM, 3, 6)
@@ -2293,6 +2382,36 @@ class BloodlustWarTest(unittest.TestCase):
         found = campaign.conquest_entry([(k, {**terms, "odds": 0.9})], {3})
         assert found is not None
         self.assertAlmostEqual(found.cost, 160.0)
+
+    def test_the_next_war_the_attackers_are_kept_for(self) -> None:
+        # H153: the wars we are in first, then the cheapest new war the war step would enter; none where neither
+        terms = {"gain": 700.0, "cost": 70.0, "toll": 0.0, "odds": 0.9, "worth": 300.0, "wanted": 6.0}
+        bergen = KnownCity("Bergen", Position(30, 24), 3, 6)
+        york = KnownCity("York", Position(16, 30), 4, 6)
+        oslo = KnownCity("Oslo", Position(32, 20), 3, 4)
+        accounts = [(bergen, {**terms, "treaty": 60.0, "war": 100.0, "wanted": 7.0}),
+                    (york, {**terms, "treaty": 0.0, "war": 0.0, "worth": 200.0, "wanted": 5.0})]
+        at_war = campaign.next_war(accounts, {4}, frozenset(), {3, 4}, busy=True)
+        assert at_war is not None
+        self.assertEqual((at_war.target, at_war.wanted, at_war.at_war), (york, 5, True))
+        # a target a campaign already goes for is not the next war: busy with it, no new one is kept for
+        self.assertIsNone(campaign.next_war(accounts, {4}, frozenset({york.position}), {3, 4}, busy=True))
+        # at total peace the cheapest entry (conquest_entry) - only of a winnable people, only one worth beginning
+        new = campaign.next_war(accounts + [(oslo, {**terms, "treaty": 60.0, "war": 500.0})], set(), frozenset(),
+                                {3}, busy=False)
+        assert new is not None
+        self.assertEqual((new.target, new.wanted, new.at_war), (bergen, 7, False))
+        self.assertIsNone(campaign.next_war([(bergen, {**terms, "treaty": 60.0, "war": 100.0, "worth": -5.0})],
+                                            set(), frozenset(), {3}, busy=False))
+        self.assertIsNone(campaign.next_war(accounts[:1], set(), frozenset(), {4}, busy=False))
+
+    def test_the_attackers_kept_for_the_wars_are_the_tagged_the_free_and_the_nearest(self) -> None:
+        # H153: (id, tagged, free to keep, distance): the tagged first, then those that cost nothing, then the nearest
+        fighters = [(1, False, False, 9.0), (2, True, False, 30.0), (3, False, True, 20.0), (4, False, False, 2.0),
+                    (5, False, False, 2.0)]
+        self.assertEqual(operations.kept_for_wars(fighters, 3), frozenset({2, 3, 4}))
+        self.assertEqual(operations.kept_for_wars(fighters, 0), frozenset())
+        self.assertEqual(operations.kept_for_wars(fighters, 9), frozenset({1, 2, 3, 4, 5}))
 
     def test_a_war_under_way_keeps_a_second_one_waiting(self) -> None:
         bot = self.bot()
@@ -2587,9 +2706,12 @@ class RivalSearchTest(unittest.TestCase):
 
     def test_the_bot_prices_the_stalled_search_under_bloodlust_only(self) -> None:
         from types import SimpleNamespace
+        from civ2bot.bots.strategist import bot as bot_mod
         bot = BloodlustWarTest().bot()
         bot.belief = self.shape()
-        with mock.patch.object(bot, "turns_left", return_value=240.0):
+        # (H145's floor by the map unknown aside: this is the bloodlust search's own price)
+        with mock.patch.object(bot, "turns_left", return_value=240.0), \
+                mock.patch.object(bot, "unknown_share", return_value=0.0):
             bot.victory_read = (-1, 0.0)
             self.assertTrue(bot.conquest_stalled())
             self.assertAlmostEqual(bot.finding(), campaign.stalled_finding(berserk.VALUE, 240.0))
@@ -2606,7 +2728,7 @@ class RivalSearchTest(unittest.TestCase):
         bot.victory_read = (-1, 0.0)
         self.assertIsNone(bot.rival_search())
         self.assertFalse(bot.conquest_stalled())
-        self.assertEqual(bot.finding(), bot.sea_search())
+        self.assertEqual(bot.finding(), max(bot.sea_search(), bot_mod.SCOUT_SEA_WORTH * bot.unknown_share()))
         bot.victory_read = (-1, 0.0)
 
 
@@ -2771,6 +2893,88 @@ class ProgramB1113Pass589Test(unittest.TestCase):
         refused = said.call_args.args[1]
         self.assertEqual([r.refusal for r in refused], [campaign.Refusal.VALUED])
         self.assertTrue(refused[0].why.startswith("turned on Boston"))
+
+    def test_h169_the_vet_turns_by_the_prospect_over_every_attacker(self) -> None:
+        """H169 (b017 s4 t230-237): the vet's measure turned Crete onto Milan by the odds model ("whole" 0.78), and
+        the trial's prospect then refused Milan ("strike 0, no force on its way") every turn. On the arm the vet's
+        first reconsider reads the prospect over every attacker, as the trial does; off it reads none."""
+        from civ2bot.bots.strategist import experiments
+        for on in (True, False):
+            bot = self.bot()
+            bot.buildable = [mock.Mock()]
+            bot.strategy = mock.Mock()
+            bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H169}) if on else frozenset())
+            avignon = op(TRONDHEIM, "Trondheim", campaign.Stage.GATHER)
+            seen: list[object] = []
+
+            def reconsider(c, *_a, prospect=None, **_k):  # type: ignore[no-untyped-def]
+                seen.append(prospect)
+                return None
+
+            with mock.patch.object(campaign, "plan", side_effect=lambda *_a, exclude=frozenset(), **_k:
+                                   avignon if avignon.target not in exclude else None), \
+                    mock.patch.object(campaign, "reconsider", side_effect=reconsider), \
+                    mock.patch.object(bot, "staged_as_reckoned", side_effect=lambda c, _f: c), \
+                    mock.patch.object(bot, "prospect", return_value=None) as prospect, \
+                    mock.patch.object(bot, "sized_at_arrival", return_value=None), \
+                    mock.patch.object(bot, "conquest_priced", return_value=False), \
+                    mock.patch.object(bot, "breach", return_value={}), mock.patch.object(bot, "fleet", return_value=0), \
+                    mock.patch.object(bot, "arms", return_value=None), \
+                    mock.patch.object(bot, "war_costs", return_value={}), \
+                    mock.patch.object(bot, "say_conquest_war"), \
+                    mock.patch.object(bot, "conduct_sides"), mock.patch.object(bot, "admit_side"), \
+                    mock.patch.object(bot.log, "important"):
+                bot.conduct_s2(None)
+                self.assertTrue(seen)
+                if on:
+                    assert callable(seen[0])
+                    seen[0](mock.sentinel.city)
+                    prospect.assert_called_with(mock.sentinel.city, None, beyond=True)
+                else:
+                    self.assertIsNone(seen[0])
+
+
+    def test_h171_a_turn_back_onto_a_city_tried_closes_the_vet_s_cycle(self) -> None:
+        """H171 (b017 s3 t281-290): Aurelianorum turned on Syracuse, Syracuse back on Aurelianorum, each kept above
+        nothing, the tries spent and nothing fielded. On the arm the turn back onto a city tried already tries the
+        city in hand for its force; off it is refused as before. A city whose own measure keeps it below nothing is
+        refused either way."""
+        from civ2bot.bots.strategist import experiments
+        from civ2bot.bots.strategist.bot import vet_kept
+        self.assertEqual(vet_kept(["kept at 435 (gather): worth 712"]), 435.0)
+        self.assertEqual(vet_kept(["kept at -480 (march)"]), -480.0)
+        self.assertEqual(vet_kept([]), -math.inf)
+        for on in (True, False):
+            bot = self.bot()
+            bot.buildable = [mock.Mock()]
+            bot.strategy = mock.Mock()
+            bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H171}) if on else frozenset())
+            avignon = op(TRONDHEIM, "Trondheim", campaign.Stage.GATHER)
+            boston = replace(op(self.BOSTON, "Boston", campaign.Stage.GATHER), value=900.0)
+
+            def plan(*_a, exclude=frozenset(), **_k):  # type: ignore[no-untyped-def]
+                return avignon if avignon.target not in exclude else None
+
+            def reconsider(c, *_a, account=None, **_k):  # type: ignore[no-untyped-def]
+                if account is not None:
+                    account.append("kept at 300 (gather): worth 500")
+                return boston if c.target == avignon.target else avignon     # each turns on the other
+
+            with mock.patch.object(campaign, "plan", side_effect=plan), \
+                    mock.patch.object(campaign, "reconsider", side_effect=reconsider), \
+                    mock.patch.object(bot, "staged_as_reckoned", side_effect=lambda c, _f: c), \
+                    mock.patch.object(bot, "_would_be_given", return_value=frozenset({7})) as given, \
+                    mock.patch.object(bot, "sized_at_arrival", return_value=None), \
+                    mock.patch.object(bot, "conquest_priced", return_value=False), \
+                    mock.patch.object(bot, "breach", return_value={}), mock.patch.object(bot, "fleet", return_value=0), \
+                    mock.patch.object(bot, "arms", return_value=None), mock.patch.object(bot, "_seed_full"), \
+                    mock.patch.object(bot, "war_costs", return_value={}), \
+                    mock.patch.object(bot, "say_conquest_war"), \
+                    mock.patch.object(bot, "conduct_sides"), mock.patch.object(bot, "admit_side"), \
+                    mock.patch.object(bot.log, "important"), mock.patch.object(bot.log, "info") as info:
+                bot.conduct_s2(None)
+            self.assertTrue(any("H171 cycle" in str(c) for c in info.call_args_list))
+            self.assertEqual(given.called, on)                 # Boston tried for its force only on the arm
 
 
 class ProgramB1113Pass590Test(unittest.TestCase):

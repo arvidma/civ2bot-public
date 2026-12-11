@@ -1,6 +1,6 @@
 [project]
 name = "civ2bot"
-version = "0.9.0"
+version = "0.10.0"
 description = "Bot API for Civilization II Multiplayer Gold Edition"
 readme = "README.md"
 license = { text = "MIT" }

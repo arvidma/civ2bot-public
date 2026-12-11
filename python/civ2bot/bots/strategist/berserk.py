@@ -226,7 +226,10 @@ def capital_of(belief: Belief, owner: int, named: Town | None,
     their ship standing (`not_capitals`). The largest city alone was wrong three times in three (b303, b309, b313)."""
     theirs = [k for k in belief.world.known_cities if k.owner == owner and k.position not in not_capitals]
     if named is not None:
-        hit = next((k for k in theirs if k.position == named.position or k.name == named.name), None)
+        # the report's city by its tile; one it named without a tile, by the world's lookup of the name (which gives
+        # no tile where the name is blank or given twice)
+        at = named.position if named.position is not None else belief.world.town_named(named.name).position
+        hit = next((k for k in theirs if at is not None and k.position == at), None)
         if hit is not None:
             return hit, CapitalBy.EMBASSY
     seen = [(f.looked_turn, k) for k in theirs if (f := belief.facts.get(k.position)) is not None

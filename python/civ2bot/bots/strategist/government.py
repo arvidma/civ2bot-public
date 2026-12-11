@@ -13,12 +13,12 @@ and the game plays it:
 - science: Fundamentalism halves it and caps the rate at half (FUNDAMENTALISM_SCIENCE_RATE); what is not
   science is gold, worth little to a treasury that has more than it can spend (`glut`, GLUT_GOLD), and the
   tithes come with it (each city's Temple, Colosseum and Cathedral as the rules pay them, `civilopedia.tithes`);
-- upkeep: each unit beyond a city's free ones costs a shield (three free under despotism, monarchy and
-  Communism, ten under Fundamentalism, none under a republic or a democracy);
+- upkeep: each unit beyond a city's free ones costs a shield (as many free as the city's citizens under despotism,
+  three under monarchy and Communism, ten under Fundamentalism, none under a republic or a democracy);
 - contentment: the luxuries the realm spends to keep the peace are spent for nothing under Fundamentalism, which
   knows no unhappiness, and partly so where martial law keeps citizens content (MARTIAL_SAVE); a republic's
-  units in the field make their cities unhappy, one citizen each, a democracy's two (WEARINESS), each
-  an entertainer's price;
+  units in the field make their cities unhappy, one citizen each after a city's first (H136), a democracy's two
+  each (WEARINESS), each an entertainer's price;
 - war: a senate (a republic's, a democracy's) overrules an attack on a treaty partner - a war of our own
   choosing is lost to it whole - and forces cease-fires on a war under way (SENATE_CEASEFIRE of its worth);
 - fragility: a democracy falls after two turns of disorder in a city - the chance of it a turn, times the
@@ -36,31 +36,31 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Iterable, Mapping, TypeVar
 
-from ...civilopedia import GOVERNMENT_RULES, Yield, govern
+from ...civilopedia import GOVERNMENT_RULES, Yield, free_support, govern
 from ...world import Government
 from .value import Weights
 
 TRADE_BONUS = 1.6                    # the trade a republic's or a democracy's tiles make against a monarchy's: a trade more
                                      # on every tile that makes one - a road's or a river's doubled, the ocean's half again
 TILE_PRIOR = 10.0                    # H61: the trade (under a monarchy) TRADE_BONUS weighs as in the realm's own ratio
-DESPOT_PENALTY = 0.7                 # ... and despotism's, one off every yield above two: the shields and the trade, and
-                                     # the food of an irrigated grassland or a special resource - the growth
-CORRUPTION = {Government.DESPOTISM: 0.3, Government.MONARCHY: 0.2, Government.COMMUNISM: 0.2,
-              Government.FUNDAMENTALISM: 0.15, Government.REPUBLIC: 0.15, Government.DEMOCRACY: 0.03,
-              Government.ANARCHY: 0.5}
-CORRUPTION_PER_CITY = 0.006          # ... and how it grows with the realm where it grows with the distance to the palace
-DISTANT = frozenset({Government.DESPOTISM, Government.MONARCHY, Government.FUNDAMENTALISM, Government.REPUBLIC})
+DESPOT_PENALTY = 0.7                 # ... and despotism's, one off every yield above two: the shields (its trade is
+                                     # seldom above two a tile - H42 below), and the food of an irrigated grassland or a
+                                     # special resource - the growth
 # H42: the shares as measured - trade per citizen 12-35 turns either side of 1050 revolutions (b277-b601), both ways
 # of each pair so the realm's growth cancels: a republic's TRADE_BONUS against a monarchy holds (1.13 and 1.08 of
 # the model forth and back), a democracy kept 0.82 of what the model gave it against a monarchy (0.85 and 1.27) and
 # against Communism (0.82 and 1.26) - its corruption a fifth, not 3 % - a Fundamentalism 1.5 times against either
 # (1.45 and 1.67 forth, 0.75 back) - its corruption small and not growing with the realm - and despotism took no
-# trade off (despotism → monarchy 0.63 of the model over 393 cases: its trade is seldom above two a tile).
+# trade off (despotism → monarchy 0.63 of the model over 393 cases: its trade is seldom above two a tile; so the
+# despotism's DESPOT_PENALTY is on its shields alone).
 # Communism's 0.2 is an effective share, not the rules' corruption: RULES.TXT puts it at palace distance 0 (none),
 # but with 0 there the democracy's two fits (against a monarchy and against Communism) cannot both hold - the
 # measured trade under Communism behaves as a fifth lost, and is kept as fitted
-CALIBRATED_CORRUPTION = {**CORRUPTION, Government.DEMOCRACY: 0.2, Government.FUNDAMENTALISM: 0.05}
-CALIBRATED_DISTANT = DISTANT - {Government.FUNDAMENTALISM}
+CORRUPTION = {Government.DESPOTISM: 0.3, Government.MONARCHY: 0.2, Government.COMMUNISM: 0.2,
+              Government.FUNDAMENTALISM: 0.05, Government.REPUBLIC: 0.15, Government.DEMOCRACY: 0.2,
+              Government.ANARCHY: 0.5}
+CORRUPTION_PER_CITY = 0.006          # ... and how it grows with the realm where it grows with the distance to the palace
+DISTANT = frozenset({Government.DESPOTISM, Government.MONARCHY, Government.REPUBLIC})
 CORRUPTION_MAX = 0.6
 FUNDAMENTALISM_SCIENCE_RATE = GOVERNMENT_RULES[Government.FUNDAMENTALISM].science_cap   # the highest science rate
                                      # Fundamentalism allows (the rules')
@@ -82,6 +82,15 @@ SENATE_LUXURY_UNDER = {Government.REPUBLIC: 0.10, Government.DEMOCRACY: 0.09}   
                                      # rate 8-30 turns under it, republic 0 → 12 % (median +0.10, n 122), democracy
                                      # 20 → 22 % (+0.09, n 141; pass 289) - with the realm's own trade bonus (H61)
 ANARCHY_TURNS = 2.0                  # turns of anarchy a revolution costs, the Oedo years taken into account
+COLLAPSE_TURNS = 5.0                 # turns of anarchy a Democracy's collapse costs a human seat (a bot's too): the
+                                     # second machine's L12, a human seat stood in Anarchy about five turns after
+                                     # one city's second turn of disorder (6 of 6 sites) before PICKGOVT - a fall is
+                                     # no revolution chosen at a good moment, so no Oedo years shorten it. The calm's
+                                     # price (bot.fall_cost) only: the government's choice (`value`'s fall) keeps
+                                     # ANARCHY_TURNS, its fall rate measured on the realm as it was calibrated
+STATUE_COLLAPSE_TURNS = 1.0          # ... where the realm holds the Statue of Liberty: the fall still comes, but PICKGOVT
+                                     # follows in the same processing - at most 1 turn of Anarchy against ~5 (the second
+                                     # machine's L14); a city left rioting brings it down again every turn
 ANARCHY_KEPT = 0.3                   # what the realm still makes in them: shields, and no trade to speak of
 ANARCHY_DANGER = 0.5                 # the share of the realm's worth at risk a revolution in danger costs besides
 RACE_SCIENCE = 1.0                   # what the space race at full urgency adds to the worth of science, as a share
@@ -89,8 +98,6 @@ SETTLE_TURNS = 20                    # turns a government just taken is kept whi
 SETTLE_DANGER = 0.2                  # ... unless danger presses that far (the cities taken of late, bot.polity's danger)
 CHURN = 0.5                          # what each revolution in the last CHURN_TURNS adds to the next one's cost
 CHURN_TURNS = 100
-UNTRIED_MARGIN = 0.15                # ... and more for a government the realm has never had
-GOVERNMENT_MARGIN = 0.12             # how much more a turn another government must be worth before a revolution
 HORIZON = 40                         # turns a new government is counted on for when the revolution is weighed
 LOSS_RATE_TURNS = 10                 # turns over which the cities taken from us of late make the realm's shrinking rate
 LOSS_RATE_MAX = 0.5                  # ... at most this share of the realm a turn
@@ -155,13 +162,14 @@ class Polity:
     since_revolution: int = 10 ** 6  # turns since the last revolution: a government just taken settles before it is judged
     worth: tuple[tuple[float, bool], ...] = ()   # each unit with a home: what its task is worth a turn, and whether it
                                      # is a settler (bot.polity) - the units are reckoned one by one (`_unit_costs`)
-    settlers: int = 0                # settlers and engineers: each eats from its city, two food under a senate
+    settlers: int = 0                # settlers and engineers: each eats from its city, two from Communism on
     idle_guards: int = 0             # guards beyond what the cities need (their second and further, in no danger)
     wanted_units: int = 0            # units the realm's cities ask for besides (the guards missing): upkeep to come
+    replacing: int = 0               # ... of them, the guards that replace one a city holds (obsolete, of another
+                                     # age, to modernise): the old one is given up, so they add no upkeep
     danger: float = 0.0              # the share of the realm's value at risk (defence.realm_risk)
     fall_rate: float = FALL_RATE     # a turn's chance a democracy falls, per unit of fragility
     trade_bonus: float = TRADE_BONUS # H61: a republic's tiles' trade against a monarchy's (tile_trade_bonus on the arm)
-    calibrated: bool = False         # H42: the trade each government makes as measured (CALIBRATED_CORRUPTION)
     no_anarchy: bool = False         # the realm's Statue of Liberty: a revolution without anarchy (H42's arm)
     science_made: float = 1.0        # H42: what the buildings make of the trade's science share (Library, University,
                                      # the wonders), as the windows read it: the beakers Fundamentalism halves
@@ -190,6 +198,12 @@ class Polity:
                                      # keeps its own free support (the city window's "Support"); empty: the free support
                                      # pooled over the realm (off the arm)
     homed: tuple[int, ...] = ()      # H112: for each unit in `worth`, the units its home city supports
+    home_sizes: tuple[int, ...] = () # the size of each city of `homes` (despotism's free support is the city's size)
+    homed_sizes: tuple[int, ...] = ()  # ... and of each unit's home city, in `homed`'s order
+    out_by_city: tuple[int, ...] = ()  # H136: the military units in the field of each city of ours (`attackers_out`'s
+                                     # count city by city) - a republic's first in each makes no one unhappy
+    out_unguessed: tuple[int, ...] = ()  # H136: ... those of the cities whose moods `luxury_guess` does not read
+    first_out_free: bool = False     # H136: a republic's first unit in the field of a city is reckoned free of discontent
     loss_rate: float = 0.0           # the share of the realm's cities taken from us a turn of late (bot.polity; famines
                                      # left out): the turns of a new government count for the realm left to enjoy them
                                      # each government the realm had before, with what was read under it of the
@@ -207,28 +221,25 @@ def lasting(w: Weights) -> Weights:
                    shields=min(w.shields, LASTING_SHIELDS))
 
 
-def _corruption(g: Government, cities: int, calibrated: bool = False) -> float:
-    share, distant = (CALIBRATED_CORRUPTION, CALIBRATED_DISTANT) if calibrated else (CORRUPTION, DISTANT)
-    c = share.get(g, 0.2) + (CORRUPTION_PER_CITY * cities if g in distant else 0.0)
+def _corruption(g: Government, cities: int) -> float:
+    c = CORRUPTION.get(g, 0.2) + (CORRUPTION_PER_CITY * cities if g in DISTANT else 0.0)
     return min(CORRUPTION_MAX, c)
 
 
-def _trade_factor(g: Government, cities: int, calibrated: bool = False, bonus: float = TRADE_BONUS) -> float:
-    rules = GOVERNMENT_RULES[g]
-    made = bonus if rules.trade_bonus else DESPOT_PENALTY if rules.tile_penalty and not calibrated else 1.0
-    return made * (1.0 - _corruption(g, cities, calibrated))
+def _trade_factor(g: Government, cities: int, bonus: float = TRADE_BONUS) -> float:
+    made = bonus if GOVERNMENT_RULES[g].trade_bonus else 1.0
+    return made * (1.0 - _corruption(g, cities))
 
 
 def trade_as_under(trade: float, measured_under: Government | None, now: Government | None, cities: int,
-                   calibrated: bool = False, bonus: float = TRADE_BONUS) -> float:
+                   bonus: float = TRADE_BONUS) -> float:
     """A city's trade, read from its window under one government, as it stands under another: the window's
     figure keeps until the city is looked at again, and a revolution does not open every window. Taken as the new
     government's, a republic's trade credited to the monarchy it had just become made a democracy worth 61 a turn
     against the monarchy's 48 the turn after the revolution (b242, turn 416) - the grass greener on every side."""
     if measured_under is None or now is None or measured_under is now:
         return trade
-    return trade * _trade_factor(now, cities, calibrated, bonus) \
-        / max(0.01, _trade_factor(measured_under, cities, calibrated, bonus))
+    return trade * _trade_factor(now, cities, bonus) / max(0.01, _trade_factor(measured_under, cities, bonus))
 
 
 def tile_trade_bonus(tiles: Iterable[Yield]) -> float:
@@ -259,14 +270,29 @@ def by_city(p: Polity) -> bool:
     return bool(p.homes) and len(p.homed) == len(p.worth)
 
 
+def free_in(g: Government, p: Polity, k: int | None = None, per_unit: bool = False) -> int:
+    """The units a city supports free under the government (`civilopedia.free_support`): city `k` of `homes` (or the
+    home city of unit `k` of `homed`, `per_unit`) by its size where it is known; else the realm's average city."""
+    sizes = p.homed_sizes if per_unit else p.home_sizes
+    if k is not None and k < len(sizes):
+        return free_support(g, sizes[k])
+    return free_support(g, round(p.citizens / p.cities) if p.cities and p.citizens else GOVERNMENT_RULES[g].free_units)
+
+
 def wanted_paid(g: Government, p: Polity) -> float:
     """H112: the share of a unit the cities ask for that pays its upkeep under the government: the share of our cities
     whose free support it supports already fills (a new unit there pays), the cities beyond those read counted as having
     room (the sites to be founded)."""
-    free = GOVERNMENT_RULES[g].free_units
-    if free == 0:
+    if GOVERNMENT_RULES[g].free_units == 0 and not GOVERNMENT_RULES[g].free_by_size:
         return 1.0
-    return sum(1 for n in p.homes if n >= free) / max(1, p.cities, len(p.homes))
+    return sum(1 for k, n in enumerate(p.homes) if n >= free_in(g, p, k)) / max(1, p.cities, len(p.homes))
+
+
+def wanted_new(p: Polity) -> int:
+    """The units the cities ask for that the realm does not have yet: the wanted less those that replace a unit it
+    keeps now (a city asking for Musketeers in place of its Phalanx keeps one unit, not two - h136s3a's 3 -> 25
+    units wanted as Musketeers came charged the republic 22 shields a turn more, and it went back to a monarchy)."""
+    return max(0, p.wanted_units - p.replacing)
 
 
 def upkeep(g: Government, p: Polity, wanted: bool = True) -> float:
@@ -276,17 +302,17 @@ def upkeep(g: Government, p: Polity, wanted: bool = True) -> float:
     where they cost nothing, and gives them up where they cost a shield each (the allocator's retirement) - counted
     as given up, or a monarchy's second and third Warriors in every city kept the republic out of reach for good
     (b223: 36 units, 40 shields)."""
-    units = p.units + (p.wanted_units if wanted else 0)
-    if wanted and GOVERNMENT_RULES[g].free_units == 0:
+    units = p.units + (wanted_new(p) if wanted else 0)
+    if wanted and GOVERNMENT_RULES[g].free_units == 0 and not GOVERNMENT_RULES[g].free_by_size:
         units -= max(0, p.idle_guards)
     if p.homes:
         # H112: each city pays for the units it supports beyond its own free ones - a city of eight units under a
         # monarchy pays five though its neighbours keep one each (METRICS, b1140-b1187: the support paid under a
         # monarchy 1.7 times the pooled reckoning, and paid in 265 of 523 readings the pooled one read nothing)
-        free = GOVERNMENT_RULES[g].free_units
         extra = units - p.units                         # the wanted, less a senate's idle guards
-        return float(max(0.0, sum(max(0, n - free) for n in p.homes) + extra * wanted_paid(g, p)))
-    return float(max(0, units - GOVERNMENT_RULES[g].free_units * p.cities))
+        return float(max(0.0, sum(max(0, n - free_in(g, p, k)) for k, n in enumerate(p.homes))
+                         + extra * wanted_paid(g, p)))
+    return float(max(0, units - free_in(g, p) * p.cities))
 
 
 def _unit_costs(g: Government, p: Polity, w: Weights) -> float:
@@ -296,22 +322,41 @@ def _unit_costs(g: Government, p: Polity, w: Weights) -> float:
     units the cities ask for besides are kept, at their upkeep. Not the units there are priced anew: under a republic
     a monarchy's spare Warriors and a crowd of settlers on the roads are not kept at a shield and two food each, they
     are given up where they bring less (the user, 2026-10-15)."""
-    rules = GOVERNMENT_RULES[g]
-    units = len(p.worth) + p.wanted_units
-    paid = 1.0 - min(1.0, rules.free_units * p.cities / max(1, units))          # the share beyond the free support
-    city_wise = by_city(p)
     total = 0.0
+    for cost, per_turn in _each_unit(g, p, w):
+        total += min(cost, max(0.0, per_turn))
+    return total + wanted_new(p) * (wanted_paid(g, p) if by_city(p) else _paid_share(g, p)) * w.shields
+
+
+def _paid_share(g: Government, p: Polity) -> float:
+    """The share of the units beyond the realm's free support, pooled (off H112's per-city reckoning)."""
+    units = len(p.worth) + wanted_new(p)
+    return 1.0 - min(1.0, free_in(g, p) * p.cities / max(1, units))
+
+
+def _each_unit(g: Government, p: Polity, w: Weights) -> Iterable[tuple[float, float]]:
+    """Each unit of `p.worth`: what keeping it costs a turn under the government (its share of the upkeep beyond the
+    free support, a settler's food), and what its task is worth a turn."""
+    rules = GOVERNMENT_RULES[g]
+    paid = _paid_share(g, p)
+    city_wise = by_city(p)
     for k, (per_turn, settler) in enumerate(p.worth):
         # (H112: the share of its home city's units beyond that city's free support)
-        share = max(0, p.homed[k] - rules.free_units) / max(1, p.homed[k]) if city_wise else paid
-        cost = share * w.shields + (rules.settler_food * w.food if settler else 0.0)
-        total += min(cost, max(0.0, per_turn))
-    return total + p.wanted_units * (wanted_paid(g, p) if city_wise else paid) * w.shields
+        share = max(0, p.homed[k] - free_in(g, p, k, True)) / max(1, p.homed[k]) if city_wise else paid
+        yield share * w.shields + (rules.settler_food * w.food if settler else 0.0), per_turn
+
+
+def kept_units(g: Government, p: Polity, w: Weights) -> int:
+    """The units the government's upkeep reckoning keeps (`_unit_costs`): those whose task is worth what they cost
+    there - a monarchy keeps every unit inside its free support, a senate only those worth a shield and their food.
+    Against the units there are it says how far the reckoning has the realm rebalance them (a human player keeps
+    about one unit a city under a republic); the GOVERNMENT line's `kept`."""
+    return sum(1 for cost, per_turn in _each_unit(g, p, w) if per_turn >= cost)
 
 
 def _trade_under(g: Government, p: Polity) -> float:
-    raw_trade = p.trade / max(0.01, _trade_factor(p.now, p.cities, p.calibrated, p.trade_bonus))   # before any government
-    return raw_trade * _trade_factor(g, p.cities, p.calibrated, p.trade_bonus)
+    raw_trade = p.trade / max(0.01, _trade_factor(p.now, p.cities, p.trade_bonus))   # before any government
+    return raw_trade * _trade_factor(g, p.cities, p.trade_bonus)
 
 
 def _rates(g: Government, p: Polity, trade: float) -> tuple[float, float]:
@@ -409,8 +454,32 @@ def treasury_worth(g: Government, p: Polity) -> float:
     return net * path + (made - net) * gold_damping(p)     # the upkeep, the same under any government, where it is
 
 
+@dataclass(frozen=True)
+class Terms:
+    """A government's worth a turn taken apart (`terms`): what the realm makes under it and each thing it costs, in
+    shield equivalents - the GOVERNMENT line's `terms`, so that what keeps a government out (a senate's upkeep on
+    every unit, its war, its discontent) is read from the log rather than guessed."""
+    made: float                      # science and gold from the trade
+    shields: float                   # the shields before any upkeep
+    units: float                     # the units' upkeep and the settlers' food, each kept where worth it
+    out: float                       # a senate's discontent over the units in the field, and the tasks given up for it
+    senate: float                    # a senate's war: a war of our own on a treaty partner lost, cease-fires forced
+    fall: float                      # a democracy's fall
+    way_back: float                  # a second anarchy to leave a government that cuts the science in a space race
+
+    @property
+    def worth(self) -> float:
+        """The worth a turn (`value`): the same sums in the same order."""
+        return self.made + self.shields - ((((self.units + self.out) + self.senate) + self.fall) + self.way_back)
+
+
 def value(g: Government, p: Polity, w: Weights) -> float:
     """What the realm makes a turn under the government, in shield equivalents, less what the government costs it."""
+    return terms(g, p, w).worth
+
+
+def terms(g: Government, p: Polity, w: Weights) -> Terms:
+    """`value` taken apart (Terms)."""
     trade = _trade_under(g, p)
     # ... more as the space race presses (RACE_SCIENCE): science is the ship's way, and b229's democracy of 37
     # cities was given up for Fundamentalism at turn 315, its science halved, for a few shields a turn more
@@ -425,23 +494,21 @@ def value(g: Government, p: Polity, w: Weights) -> float:
     shields = raw_shields * (DESPOT_PENALTY if rules.tile_penalty else 1.0) * w.shields
     if p.worth:
         # the units one by one, each kept where it is worth its upkeep and its food under the government (`_unit_costs`)
-        cost = _unit_costs(g, p, w)
+        units = _unit_costs(g, p, w)
     else:
-        cost = upkeep(g, p) * w.shields
-        # the settlers' food: one a turn under despotism, monarchy or Communism, two under a republic or a democracy
-        # (the Civilopedia) - b228's democracy, its sixteen settlers at work on roads, was worth 199 a turn reckoned
+        units = upkeep(g, p) * w.shields
+        # the settlers' food: one a turn under despotism or monarchy, two from Communism on (RULES.TXT, as the city
+        # window shows it) - b228's democracy, its sixteen settlers at work on roads, was worth 199 a turn reckoned
         # without it, and given up for its riots and its empty food boxes twenty-four turns later
-        cost += p.settlers * GOVERNMENT_RULES[g].settler_food * w.food
-    cost += units_out_cost(g, p) + p.home_cost.get(g, 0.0)
-    if g in SENATE:
-        cost += p.war if p.breaking and not p.waiting else p.war * SENATE_CEASEFIRE
-    if g is Government.DEMOCRACY:
-        # a fall is a revolution not chosen: its anarchy, and in danger what that anarchy may cost (b553 s1 held its
-        # democracy at war at t462-471 against the revolution's danger and fell to a senate scandal at t472)
-        cost += p.fragility * p.fall_rate * (ANARCHY_TURNS * (made + shields) + anarchy_danger(p, w))
-    if p.calibrated and p.race_open and rules.science < 1.0 and g is not p.now:
-        cost += way_back(p, w)
-    return made + shields - cost
+        units += p.settlers * GOVERNMENT_RULES[g].settler_food * w.food
+    out = units_out_cost(g, p) + p.home_cost.get(g, 0.0)
+    senate = (p.war if p.breaking and not p.waiting else p.war * SENATE_CEASEFIRE) if g in SENATE else 0.0
+    # a fall is a revolution not chosen: its anarchy, and in danger what that anarchy may cost (b553 s1 held its
+    # democracy at war at t462-471 against the revolution's danger and fell to a senate scandal at t472)
+    fall = p.fragility * p.fall_rate * (ANARCHY_TURNS * (made + shields) + anarchy_danger(p, w)) \
+        if g is Government.DEMOCRACY else 0.0
+    back = way_back(p, w) if p.race_open and rules.science < 1.0 and g is not p.now else 0.0
+    return Terms(made, shields, units, out, senate, fall, back)
 
 
 def units_out_cost(g: Government, p: Polity) -> float:
@@ -456,6 +523,12 @@ def units_out_cost(g: Government, p: Polity) -> float:
     weary = WEARINESS.get(g, 0)
     if not weary:
         return 0.0
+    free = GOVERNMENT_RULES[g].weariness_free if p.first_out_free else 0
+    if free and p.out_by_city:
+        # H136: each city's first unit out makes no one unhappy under a republic (the Happy panel; game-internals)
+        counted = p.out_by_city if g not in p.guess_out_cost else p.out_unguessed
+        charged = sum(max(0, n - free) for n in counted)
+        return charged * weary * ENTERTAINER + p.guess_out_cost.get(g, 0.0)
     if g not in p.guess_out_cost:
         return p.attackers_out * weary * ENTERTAINER
     return max(0, p.attackers_out - p.out_in_guess) * weary * ENTERTAINER + p.guess_out_cost[g]
@@ -526,17 +599,19 @@ def anarchy_danger(p: Polity, w: Weights) -> float:
     return p.danger * ANARCHY_DANGER * (p.trade * w.trade + p.shields * w.shields) * HORIZON
 
 
-def revolution_cost(p: Polity, w: Weights) -> float:
-    """What a revolution costs: ANARCHY_TURNS in which the realm makes ANARCHY_KEPT of what it makes now - and, in
-    danger, the cities those turns may cost it: no gold to buy a guard with, the government's units unsupported
-    (ANARCHY_DANGER of the realm's worth at risk; b206 left Fundamentalism for a democracy at turn 399 with the
+def revolution_cost(p: Polity, w: Weights, turns: float = ANARCHY_TURNS) -> float:
+    """What a revolution costs: ANARCHY_TURNS (`turns`: COLLAPSE_TURNS for a Democracy's fall) in which the realm
+    makes ANARCHY_KEPT of what it makes now - and, in danger, the cities those turns may cost it: no gold to buy a
+    guard with, the government's units unsupported (ANARCHY_DANGER of the realm's worth at risk; b206 left Fundamentalism for a democracy at turn 399 with the
     Indians taking a city every other turn, and lost Rome three turns later)."""
-    if p.no_anarchy:
+    if p.no_anarchy and turns == ANARCHY_TURNS:
         return 0.0                                     # the Statue of Liberty: the new government at once
+    if p.no_anarchy:
+        turns = min(turns, STATUE_COLLAPSE_TURNS)      # ... and after a Democracy's fall the government chosen again
     now = p.trade * w.trade + p.shields * w.shields
     # ... dearer for each revolution of late (CHURN): b211 went monarchy, republic, democracy, republic and monarchy
     # again in 250 turns, each one worth it on the day
-    return (ANARCHY_TURNS * (1.0 - ANARCHY_KEPT) * now + anarchy_danger(p, w)) * (1.0 + CHURN * p.revolutions)
+    return (turns * (1.0 - ANARCHY_KEPT) * now + anarchy_danger(p, w)) * (1.0 + CHURN * p.revolutions)
 
 
 VIEW_MEMORY = CHURN_TURNS             # turns over which what a government read of another fades from the choice (`gain`)
@@ -582,25 +657,14 @@ def choose(known: Iterable[Government], p: Polity, w: Weights) -> tuple[Governme
     # ... each weighed by what it adds over the government there is, as read from both sides (`gain`)
     held = p.now in worth and p.now is not Government.ANARCHY
     best = max(worth, key=lambda g: (round(gain(g, worth, p) if held else worth[g], 6),
-                                     _trade_factor(g, p.cities, p.calibrated, p.trade_bonus), g.value))
-    # ... and better by a margin (GOVERNMENT_MARGIN): the measures move from turn to turn, and b210 left its republic
-    # for a monarchy at turn 115 for two shields a turn in twenty - to want the republic back the turn after
-    # ... a margin the larger for a government never had, whose luxuries are a guess from another's (UNTRIED_MARGIN):
-    # b213's realm of 66 cities took a democracy at turn 291 and needed 30 % luxuries under it, riots and all, and
-    # gave it up for Fundamentalism twenty turns later
-    # (a realm on no luxuries at all is no surer of the next: b223's republic, at peace and calm, took a democracy at
-    # turn 335 and needed 40 % luxuries under it twenty turns later)
-    # ... not on H42's arm: the measured shares take a democracy's trade at 0.82 of the old model's, the margin's
-    # reason priced in - and both margins on it (27 % a turn) kept b593's monarchy at t242 against a democracy
-    # worth 19 % more a turn, 2000 over HORIZON against a revolution of 1500
-    # ... and on H42's arm no margin at all: the turns from turn to turn are the patience's to sit out (a change wanted
-    # for `patience` turns), a swing back is the churn's cost (CHURN), and a margin of 12 % a turn over HORIZON was a
-    # bar above the revolution's cost that no measure asked for
-    margin = 0.0 if p.calibrated else GOVERNMENT_MARGIN + (
-        UNTRIED_MARGIN if best not in p.luxury_seen and (p.luxury > 0.0 or best is Government.DEMOCRACY) else 0.0)
+                                     _trade_factor(g, p.cities, p.trade_bonus), g.value))
+    # ... with no margin over it (H42): the turns from turn to turn are the patience's to sit out (a change wanted
+    # for `patience` turns), a swing back is the churn's cost (CHURN); a margin of 12 % a turn over HORIZON was a bar
+    # above the revolution's cost that no measure asked for (b593's monarchy at t242 against a democracy worth 19 %
+    # more a turn)
     if p.now in worth and p.now is not best \
             and (gain(best, worth, p) * counted_turns(p, w.turns_left) <= revolution_cost(p, w)
-                 or worth[best] < worth[p.now] * (1.0 + margin)):
+                 or worth[best] < worth[p.now]):
         return p.now, worth
     return best, worth
 
@@ -664,6 +728,25 @@ def patience(gain: float, cost: float, turns: int) -> int:
 
 
 OEDO_PERIOD = 4                      # a revolution is begun only on every fourth turn (strategy.anarchy_ends_next_turn)
+
+
+def rates_ahead(taxes: int, science: int, luxury: int, share: float, top: int) -> tuple[int, int, int] | None:
+    """The rates set on the turn a one-turn revolution begins, so that the new government's first turn opens at the
+    luxury its valuation reckons with (`share`, luxury_share): the cities are reckoned under it at the turn's change,
+    at the rates left in force. Under the old government's rate the senate's first turns rioted - b017 s5 t220 7
+    cities, t252 33, s2 t336 13 (luxury 10 % where the valuation read 30 %), t360 4 - and every one of those turns
+    the rates review raised the rate after the riots. The luxury rounded up to a step of ten, at most `top` (the
+    government in force's maximum rate); science gives way first, the taxes only where the luxury needs them too.
+    None where the rate in force already carries the share."""
+    wanted = min(top, int(math.ceil(share * 10 - 1e-9)) * 10)
+    if wanted <= luxury:
+        return None
+    left = 100 - wanted
+    keep_taxes = min(taxes, left, top)
+    rest = left - keep_taxes
+    if rest > top:                      # science above the ceiling: the taxes take what it cannot
+        keep_taxes, rest = left - top, top
+    return keep_taxes, rest, wanted
 
 
 def patience_met(waited: int, patience: int) -> bool:

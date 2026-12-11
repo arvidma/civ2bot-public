@@ -481,6 +481,7 @@ class Outcome(_Outcome[CityDetail]):
 # ----------------------------------------------------------------------------- execution
 
 _CITIES, _CITY_SIZE = 0x64F340, 0x58
+FACES_SHOWN = 2                     # a foreign city record's number while the bot server hands out its citizens row
 _CITY_TOTAL_SHIELDS = 0x51            # what the game has worked out, before the window has redrawn it
 _SPIRAL_DX, _SPIRAL_DY = 0x628370, 0x6283A0
 _CITY_SPRITES, _SPRITE_RESOURCE_MAP, _SPRITE_CITIZEN = 0x6A9490, 1, 2
@@ -544,6 +545,23 @@ class CityGovernor:
         """The city's buildings and wonders, as the "City Improvements" list shows them."""
         self.inspect(city)
         return self.improvements_shown()
+
+    def citizens_shown(self) -> tuple[int, int] | None:
+        """The happy and unhappy citizens of whatever city window is open - a foreign one an agent is investigating
+        among them: the citizens row's faces (the bot server hands a foreign city's counts out only while the window
+        shows it). None: nothing read."""
+        from .player import CITY_WINDOW_ADDR, CITY_WINDOW_CITY_INDEX
+        try:
+            (idx,) = struct.unpack("<i", self._p.client.read(CITY_WINDOW_ADDR + CITY_WINDOW_CITY_INDEX, 4))
+            if not 0 <= idx < 256:
+                return None
+            raw = self._p.client.read(_CITIES + idx * _CITY_SIZE, _CITY_SIZE)
+        except Civ2Error:
+            return None
+        number = struct.unpack_from("<i", raw, 0x54)[0]
+        if not number or (raw[8] != self._p._raw.game().human_civ and number != FACES_SHOWN):
+            return None                                 # no city there, or a foreign city's faces withheld
+        return raw[0x52], raw[0x53]
 
     def improvements_shown(self) -> tuple[ImprovementType, ...]:
         """The same, from whatever city window is open - a foreign one an agent is investigating among them (a row

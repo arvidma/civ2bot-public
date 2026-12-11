@@ -486,8 +486,8 @@ def _number(text: str) -> int:
     return int(digits) if digits else 0
 
 
-_THIRD_PARTY = re.compile(r"^(?:At )?(?P<treaty>[A-Za-z][A-Za-z -]*?) with (?P<leader>.+) of the (?P<people>.+)$")
-_PARLEY_TITLE = re.compile(r"^Negotiating with the (?P<people>.+) \((?P<mood>[^)]+)\)$")
+_THIRD_PARTY = re.compile(r"^(?:At )?(?P<treaty>[A-Za-z][A-Za-z -]*?) with (?P<leader>.+) of the (?P<people>.*)$")
+_PARLEY_TITLE = re.compile(r"^Negotiating with the (?P<people>.*) \((?P<mood>[^)]+)\)$")
 _PARLEY_ACTIONS = tuple(b.value for b in ParleyButton)
 _PAGE_TREATIES: dict[str, Treaty] = {Line.CEASE_FIRE: Treaty.CEASE_FIRE, Line.PEACE_TREATY: Treaty.PEACE,
                                      Line.ALLIANCE: Treaty.ALLIANCE, Line.STRATEGIC_ALLIANCE: Treaty.ALLIANCE}
@@ -512,11 +512,13 @@ _PARLEY_CHAT = (Line.SEND, Line.CLEAR)                  # free text beside the b
 _PARLEY_REPLIES: dict[str, bool] = {Section.PARLEYOK: True, Section.PARLEYGOAWAY: False, Section.PARLEYCANCEL: False,
                                     Section.PARLEYBUSY: False}
 
-#: a row of the Foreign Minister's list; a power we only have contact with has no treaty word ("(Cordial, 405 Gold)")
-_ROW = re.compile(r"^(?P<leader>.+) of the (?P<people>.+) \((?P<attitude>[^,]+), (?:(?P<treaty>[^,]+), )?(?P<rest>[^)]+)\)$")
+#: a row of the Foreign Minister's list; a power we only have contact with has no treaty word ("(Cordial, 405 Gold)").
+#: A tribe named blank leaves its row "King Tokugawa of the  (Enthusiastic, Peace, No Embassy)": the people's word may
+#: be empty, and the row's leader is what tells it apart (`Rulebook.people_told`).
+_ROW = re.compile(r"^(?P<leader>.+) of the (?P<people>.*) \((?P<attitude>[^,]+), (?:(?P<treaty>[^,]+), )?(?P<rest>[^)]+)\)$")
 # "(Enthusiastic, Peace)" - and "(Neutral)" alone where no treaty stands (contact without one: replayb237's Romans)
-_HEAD = re.compile(r"^(?P<leader>.+) of the (?P<people>.+) \((?P<attitude>[^,)]+)(?:, (?P<treaty>[^)]+))?\)$")
-_TITLE = re.compile(r"^(?P<mood>\S+) (?P<people>.+) Emissary$")
+_HEAD = re.compile(r"^(?P<leader>.+) of the (?P<people>.*) \((?P<attitude>[^,)]+)(?:, (?P<treaty>[^)]+))?\)$")
+_TITLE = re.compile(r"^(?P<mood>\S+) (?P<people>.*) Emissary$")
 #: a unit given in an audience: the city it comes from ("Select Source City For Gift"), then the unit
 _GIFT_PICKERS, _UNIT_PICKER = ("MILITARYSOURCE",), "Select unit to offer "
 _MINISTER, _REPORT_TITLE = ("REPORTFOREIGN", "REPORTFOREIGNMULTI"), "FOREIGN MINISTER - Intelligence Report"   # MULTI = network game
@@ -554,7 +556,7 @@ class ForeignOffice:
         window = self._wait(lambda: next((w for w in self._p.windows() if w.title == _REPORT_TITLE), None))
         if window is None:
             raise Civ2Error("timed out waiting for the intelligence report")
-        report = self._report(window.lines())
+        report = self._report(window.lines(), people)
         self._p.click_control(window, Line.CLOSE)
         self._p.wait_gone(window.hwnd)
         # the report closed, the game puts the minister's list up again: closed too, as a player would (left standing,
@@ -621,7 +623,7 @@ class ForeignOffice:
         first = self._wait(lambda: self._emissary_dialog())
         if first is None:
             return Audience(people, None, (), "", (), "")
-        return self._listen(first, ())
+        return self._listen(first, (), people)
 
     @action(ActionKind.AUDIENCE_SAY)
     def say(self, audience: Audience, choice: "Reply | Answer | str") -> Audience:
@@ -669,7 +671,14 @@ class ForeignOffice:
         """Foreign Minister → Send Emissary to a human player. The counterpart gets the question as a `Decision` with the
         topic PARLEYREQUEST ("Go away" / "Granted"). Returns the negotiation window, or None if we were turned away
         (sent away, or busy negotiating with another: PARLEYBUSY). Where the counterpart's own request for the same
-        talk is already here - two requests crossing - it is granted instead: the talk both sides want."""
+        talk is already here - two requests crossing - it is granted instead: the talk both sides want.
+
+        A second parley between the same two seats in one turn never opens (measured between two human seats): asked
+        by the same side again, the counterpart grants it, PARLEYCANCEL follows at once and None comes back - and the
+        side that granted is left in a window waiting for an offer that never comes, which it must end itself; asked
+        by the other side, the request is turned away (PARLEYGOAWAY) some 15 s later. The talk opens normally the
+        next turn: a caller asks again in a later turn, and ends at once a window waiting on a people it has already
+        talked with this turn."""
         crossing, talk = self._grant_crossing(people, timeout)
         if crossing:
             return talk
@@ -728,7 +737,8 @@ class ForeignOffice:
         columns = self._columns(window, buttons)
         lists = tuple(self._list(window, c) for c in sorted(boxes, key=lambda c: c.rect[0]))
         rules = self._p.rulebook
-        return Parley(rules.people_shown(m["people"]) if m else None, Attitude.from_label(m["mood"]) if m else None,
+        return Parley((self._people_told(m["people"]) or People.named(m["people"])) if m else None,
+                      Attitude.from_label(m["mood"]) if m else None,
                       tuple(window.lines()[1:]), message,
                       tuple(o for c in columns for o in c.options), columns[0].selected if columns else None,
                       tuple(c.label for c in labels if c.label in _PARLEY_ACTIONS), amount, columns, lists, log, rules,
@@ -904,7 +914,11 @@ class ForeignOffice:
         away = False
         for _ in range(LISTEN_LINES):                # a line whose acknowledgement is not taken stands for ever otherwise
             if m := _TITLE.match(d.title):
-                people, mood = self._p.rulebook.people_shown(m["people"]), Attitude.from_label(m["mood"])
+                # the title's adjective; where it tells no people apart (blank, two peoples'), the people the
+                # audience was asked of
+                if people is None or m["people"].strip() not in (people.plural, people.adjective):
+                    people = self._people_told(m["people"]) or people or People.named(m["people"])
+                mood = Attitude.from_label(m["mood"])
             if d.options:
                 return Audience(people, mood, heard, " ".join(d.text), tuple(d.options), d.section,
                                 parse_proposal(d.section, d.params, self._p.rulebook, towns), events, self._p.rulebook,
@@ -985,9 +999,10 @@ class ForeignOffice:
         powers = self._p.world.survey(with_map=False).powers
         rows = [m for m in map(_ROW.match, d.options) if m]
         relations = []
+        met = [pw.people for pw in powers]
         for i, m in enumerate(rows):
             gold = re.match(r"(\d+) Gold", m["rest"])
-            people = self._p.rulebook.people_shown(m["people"])
+            people = self._people_told(m["people"], m["leader"], met) or People.named(m["people"])
             civ = next((pw.civ for pw in powers if pw.people == people), None)
             relations.append(Relation(m["leader"], people, Attitude.from_label(m["attitude"]), Treaty.from_label(m["treaty"]) if m["treaty"] else Treaty.CONTACT,
                                       m["rest"] != "No Embassy", int(gold[1]) if gold else None, civ))
@@ -996,14 +1011,25 @@ class ForeignOffice:
         reputation = next((r for r in Reputation if standing and r.value == standing["reputation"]), None)
         return ForeignAffairs(power, reputation, tuple(relations))
 
-    @staticmethod
-    def _row(d: "Dialog", people: People) -> int:
-        hits = [i for i, o in enumerate(d.options) if (m := _ROW.match(o)) and m["people"] in (people.plural, people.adjective)]
+    def _people_told(self, word: str, leader: str = "", among: "list[People] | None" = None) -> People | None:
+        """The people a row or a title names (`Rulebook.people_told`): among the powers met where they tell it, else
+        among every people in play (an emissary at first contact comes before the contact is made)."""
+        rules = self._p.rulebook
+        if among is None:
+            among = [pw.people for pw in self._p.world.survey(with_map=False).powers]
+        return rules.people_told(word, leader, among) or rules.people_told(word, leader)
+
+    def _row(self, d: "Dialog", people: People) -> int:
+        met = [pw.people for pw in self._p.world.survey(with_map=False).powers]
+        hits = [i for i, o in enumerate(d.options)
+                if (m := _ROW.match(o)) and self._people_told(m["people"], m["leader"], met) == people]
         if len(hits) != 1:
             raise PlanRejected(f"the Foreign Minister does not know {people!r}: {d.options}")
         return hits[0]
 
-    def _report(self, lines: list[str]) -> IntelligenceReport:
+    def _report(self, lines: list[str], people: People | None = None) -> IntelligenceReport:
+        """The intelligence report's lines; `people` the one asked about (the report's head names it again, by a word
+        that may tell no people apart: a tribe named blank, two named alike)."""
         head = next((m for m in map(_HEAD.match, lines) if m), None)
         if head is None:
             raise Civ2Error(f"cannot parse the intelligence report: {lines[:3]}")
@@ -1018,11 +1044,14 @@ class ForeignOffice:
             elif m := re.match(r"Treasury:\s+(\d+) Gold\s+Researching:\s+(.*)", line):
                 gold, researching = int(m[1]), m[2].strip()
             elif m := _THIRD_PARTY.match(line):
-                relations.append(ThirdPartyRelation(Treaty.from_label(m["treaty"]), m["leader"], rules.people_shown(m["people"]), line))
+                relations.append(ThirdPartyRelation(Treaty.from_label(m["treaty"]), m["leader"],
+                                                    rules.people_told(m["people"], m["leader"]) or People.named(m["people"]), line))
             else:
                 advances += [a.strip() for a in line.split("  ") if a.strip()]
         known = tuple(sorted((a for name in advances if (a := rules.advance_named(name)) is not None), key=lambda a: a.name))
-        return IntelligenceReport(head["leader"], rules.people_shown(head["people"]), Attitude.from_label(head["attitude"]),
+        if people is None:
+            people = rules.people_told(head["people"], head["leader"]) or People.named(head["people"])
+        return IntelligenceReport(head["leader"], people, Attitude.from_label(head["attitude"]),
                                   Treaty.from_label(head["treaty"] or ""), Character.from_text(lines[at + 1].strip()),
                                   Government.from_label(government), self._p.town_lookup()(capital), gold,
                                   rules.advance_named(researching),

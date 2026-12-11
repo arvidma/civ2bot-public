@@ -28,7 +28,7 @@ from .client import Civ2Client, Civ2Error
 
 # The library writes its log through civ2bot.logs: in a match to the seat's outbox, otherwise to stderr.
 
-__version__ = "0.9.0"          # the library's version; the bot packages' API version is in botkit.API_VERSION
+__version__ = "0.10.0"         # the library's version; the bot packages' API version is in botkit.API_VERSION
 from .plans import CityGone, NotActivated, NotBeside, Outcome, PlanRejected, Progress, StaleSnapshot
 from .player import Action, CityScreen, Control, Dialog, GameWindow, Player
 from .view import ForeignCiv, ForeignUnit, GameInfo, KnownCity, KnownTile, PlayerView

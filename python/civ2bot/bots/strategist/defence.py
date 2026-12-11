@@ -47,8 +47,9 @@ from ...civilopedia import (CITY_WALLS, COASTAL_FORTRESS, HORSE_MOVES, SAM_BATTE
                             attack_odds, is_mounted)
 from ... import civilopedia
 from ...rulebook import Ability, Domain, ImprovementKey
-from ...world import City, Improvement, Position, Unit, UnitOrders
+from ...world import City, Position, Unit, UnitOrders
 from .belief import PARADROP_REACH, THREAT_HORIZON, Belief, RAID_FADE
+from . import strike
 from .knowledge import Role, UnitStats
 from .value import Weights
 
@@ -116,6 +117,8 @@ ASSAULTS_PER_ATTACKER = 3.0          # assaults each attacker's worth of evidenc
 CITY_HEAL = 1.0 / 3.0                # the share of its hit points a unit regains a turn in a city without a Barracks (Civ2
                                      # rules: a third in a city, all of it with the Barracks of its kind)
 COUNTER_SHARE = 0.25                 # the share of the stake at risk a guard's attack may win back (counter_worth)
+INCITE_BASE = 1000                   # the gold the game adds to the owner's treasury in a revolt's price (incite_price)
+INCITE_UNKNOWN = 0.5                 # H166: the chance a people whose treasury no embassy shows can pay a revolt's price
 # H39, a counter-attack valued in the duel (h36a/h36b, b577's Romans t455-475: 43 cities fell to stacks of veteran
 # Howitzers at 108, which walls do not stop and which beat Riflemen (8) and Mech. Inf. (18) alike - while 93 Riflemen
 # were bought as guards, every one a life the Howitzer takes. In the open the Howitzer defends at 12 (18 veteran) and
@@ -196,108 +199,6 @@ def posts(belief: Belief, weights: Weights, limit: int) -> tuple[Post, ...]:
             taken.add(post.position)
             chosen.append(post)
     return tuple(chosen[:limit])
-
-
-# H28, a threat met in the field (intercepts): an enemy stack seen in the open near a city of ours is gone at the first
-# defeat of its best defender - the whole stack dies with it - and the counterstrike (bot.counterstrike) strikes it only
-# with the attackers that happen to stand next to it. The attackers within a walk are sent to stand beside it, each
-# on the tile approach.stand picks (attack now, the ground, the others there), and strike from there:
-INTERCEPT_REACH = 3                  # moves from one of our cities within which a stack is met (tactics.THREAT_REACH)
-INTERCEPT_STACKS = 4                 # stacks met at most a turn, the richest first
-INTERCEPT_PLACES = 3                 # attackers sent at one stack at most
-INTERCEPT_THREAT = 1.0               # what the threat to the city adds to the stack's shields (tactics.THREAT_WORTH) ...
-INTERCEPT_STAKE = 0.5                # ... and, where the city's standing is known, this share of the risk the evidence
-                                     # puts on it times what is lost with it, by the stack's share of the attack seen
-                                     # about the city: what the stack's death takes off it (others may come in its place)
-
-
-@dataclass(frozen=True)
-class Intercept:
-    """An enemy stack in the open near a city of ours, as a player sees it on the map."""
-    stack: Position
-    city: Position                   # the city of ours nearest to it
-    worth: float                     # what killing it brings: its shields, and INTERCEPT_THREAT as much again
-    defender: UnitStats              # its best defender in sight: the one that answers an attack
-    veteran: bool
-    attacker: UnitStats | None       # its strongest attacker: what strikes whoever stands beside it in its turn
-    size: int
-    damage: int = 0                  # the hit points its defender has lost (its health bar)
-
-
-def intercepts(belief: Belief, standings: "Mapping[Position, Standing] | None" = None,
-               limit: int = INTERCEPT_STACKS) -> tuple[Intercept, ...]:
-    """The enemy stacks worth meeting this turn, the richest first: seen this turn, at war with us, on land in the
-    open (no city, no fortress: there the stack does not die with its defender) and within INTERCEPT_REACH of a city
-    of ours. A stack with an aircraft in it is left out ("Only Fighters may attack enemy air units.").
-    `standings`: the cities' (`standings`), for the risk a stack's death takes off its city (INTERCEPT_STAKE)."""
-    if not belief.world.cities or limit <= 0:
-        return ()
-    stacks = _open_stacks(belief)
-    out: list[Intercept] = []
-    nearest = {at: min(belief.world.cities, key=lambda c: (belief.distance(at, c.position), c.position)).position
-               for at in stacks}
-    stakes = _stakes(stacks, nearest, belief, standings)
-    for at, seen in stacks.items():
-        if any(st.role is Role.AIR for st, _, _ in seen):
-            continue
-        city = nearest[at]
-        if belief.distance(at, city) > INTERCEPT_REACH:
-            continue
-        # the game's answer to an attack: the defender best for it, worn down as its health bar shows
-        best, veteran, hurt = max(seen, key=lambda sv: (sv[0].defense_value * (1.5 if sv[1] else 1.0)
-                                                         * (1.0 - min(0.9, sv[2] / max(1, sv[0].hit_points * 10))),
-                                                         sv[0].cost))
-        striker = max((st for st, _, _ in seen if st.attack > 0), key=lambda st: st.attack_value, default=None)
-        worth = sum(st.cost for st, _, _ in seen) * (1.0 + INTERCEPT_THREAT) + stakes.get(at, 0.0)
-        out.append(Intercept(at, city, worth, best, veteran, striker, len(seen), hurt))
-    out.sort(key=lambda i: (-i.worth, i.stack))
-    return tuple(out[:limit])
-
-
-def _open_stacks(belief: Belief) -> dict[Position, list[tuple[UnitStats, bool, int]]]:
-    """The enemy stacks seen this turn in the open (on land, no city, no fortress) of peoples at war with us: each
-    unit's stats, veteran flag and damage."""
-    stacks: dict[Position, list[tuple[UnitStats, bool, int]]] = {}
-    for x in belief.sightings:
-        if x.seen_turn != belief.turn or not belief.at_war_with(x.owner) or belief.foreign_city_at(x.position) is not None:
-            continue
-        t = belief.tile(x.position)
-        st = belief.knowledge.unit(x.kind)
-        if t is None or not t.terrain.is_land or Improvement.FORTRESS in t.improvements or st is None:
-            continue
-        stacks.setdefault(x.position, []).append((st, x.veteran, x.damage))
-    return stacks
-
-
-def _stakes(stacks: "Mapping[Position, list[tuple[UnitStats, bool, int]]]", nearest: Mapping[Position, Position],
-            belief: Belief, standings: "Mapping[Position, Standing] | None") -> dict[Position, float]:
-    """What each stack's death takes off the risk of the city of ours nearest it (INTERCEPT_STAKE): that city's risk
-    the evidence puts on it times what is lost with it, by the stack's share of the attack seen within
-    INTERCEPT_REACH of the city."""
-    attack_about: dict[Position, float] = {}             # the attack seen within reach of each city
-    for at, seen in stacks.items():
-        if belief.distance(at, nearest[at]) <= INTERCEPT_REACH:
-            attack_about[nearest[at]] = attack_about.get(nearest[at], 0.0) + sum(st.attack_value for st, _, _ in seen)
-    out: dict[Position, float] = {}
-    for at, seen in stacks.items():
-        city = nearest[at]
-        st_city = (standings or {}).get(city)
-        if st_city is None or belief.distance(at, city) > INTERCEPT_REACH or attack_about.get(city, 0.0) <= 0:
-            continue
-        share = sum(st.attack_value for st, _, _ in seen) / attack_about[city]
-        out[at] = INTERCEPT_STAKE * share * st_city.risk_seen() * st_city.at_stake
-    return out
-
-
-def stack_stakes(belief: Belief, standings: "Mapping[Position, Standing] | None") -> dict[Position, float]:
-    """What killing each enemy stack in the open near our cities takes off its city's risk (H46: the counterstrike's
-    and the air strikes' worth besides the stack's shields, as H28's intercepts): by the tile of the stack."""
-    if not belief.world.cities or not standings:
-        return {}
-    stacks = _open_stacks(belief)
-    nearest = {at: min(belief.world.cities, key=lambda c: (belief.distance(at, c.position), c.position)).position
-               for at in stacks}
-    return _stakes(stacks, nearest, belief, standings)
 
 
 def strength_of(stats: UnitStats | None, ground: float, walls: bool, veteran: bool = False, horse: float = 0.0) -> float:
@@ -563,8 +464,8 @@ class Standing:
         return (self.risk(beyond) - self.risk(beyond + extra)) * self.at_stake
 
     def wait_loss(self, turns: int, extra: float) -> float:
-        """What waiting `turns` turns for a guard of `extra` points costs a city standing empty: the chance it falls in
-        those turns as it is against with the guard in it - the evidence's risk spread evenly over THREAT_HORIZON
+        """What waiting `turns` turns for a guard of `extra` points costs a city standing empty or short: the chance it
+        falls in those turns as it is against with the guard in it - the evidence's risk spread evenly over THREAT_HORIZON
         turns, the wait counted no further than that horizon - times what is at stake. An empty city's emergency guard
         is worth this bought now, not its value had a few turns sooner: the city is lost at once, not by degrees."""
         if turns <= 0 or self.at_stake <= 0.0:
@@ -643,24 +544,39 @@ class Standing:
             return replace(self, strength=0.0, support=0.0, guards=())
         return replace(self, strength=values[0] + SPARE * sum(values[1:]), guards=tuple(values))
 
-    def sortie_cost(self, strength: float, p_win: float, wear: float, barracks: bool = False) -> float:
+    def sortie_cost(self, strength: float, p_win: float, wear: float, barracks: bool = False,
+                    walks_in: bool = False) -> float:
         """What a defender of this strength standing in the city risks of it by striking out of it: lost (1 -
         `p_win`), the city stands without it; won, it stands there worn by `wear` (the share of its hit points the
         win is expected to cost) until it heals - for `heal_turns` of the THREAT_HORIZON the risk looks over, not
         all of it (b661 s1: a Mech. Inf. at odds 0.99 against Partisans priced 44 for its wear). Each the risk it
         adds times what is at stake - the term the counterstrike's gain is net of, in place of a rule that kept a
         city's last guard in whatever the odds (b694 s1 t340: Artaxata's Riflemen struck at odds 0.63 from a city
-        already short, and the city fell)."""
+        already short, and the city fell).
+
+        H143 (`walks_in`, the stack struck can reach the city within its moves and holds a unit that takes cities):
+        the city's last guard lost leaves it empty before a stack that has just won beside it - not the risk curve's
+        empty city but one that falls as the enemy moves. u001a t38: Rome's last Phalanx struck a Chariot at 0.85
+        ("sortie 38" against a gain of 46), lost, and the capital fell held by nobody; k010b t87: Rome's Warriors and
+        then its last Phalanx struck barbarian Horsemen (0.53, 0.77), both lost, and the capital fell the same turn -
+        both seats' research stood still for 170-220 turns after."""
         if strength <= 0 or self.at_stake <= 0:
             return 0.0
         guards = list(self.guards) or [strength]
         k = min(range(len(guards)), key=lambda i: abs(guards[i] - strength))
         now = self.risk()
-        gone = self._guards_as(guards[:k] + guards[k + 1:]).risk()
+        rest = guards[:k] + guards[k + 1:]
+        gone = 1.0 if walks_in and not rest else self._guards_as(rest).risk()
         hurt = guards[k] * (1.0 - min(0.9, max(0.0, wear)))
         worn_ = self._guards_as(guards[:k] + [hurt] + guards[k + 1:]).risk()
         healing = min(1.0, heal_turns(wear, barracks) / THREAT_HORIZON)
         return ((1.0 - p_win) * max(0.0, gone - now) + p_win * healing * max(0.0, worn_ - now)) * self.at_stake
+
+    def without(self, strength: float) -> "Standing":
+        """The city with the defender nearest this strength gone out of it (`sortie_cost`'s pick)."""
+        guards = list(self.guards) or [strength]
+        k = min(range(len(guards)), key=lambda i: abs(guards[i] - strength))
+        return self._guards_as(guards[:k] + guards[k + 1:])
 
     def worth_of_walls(self) -> float:
         """What City Walls would be worth: they multiply what already stands there - on the risk curve, and in the
@@ -760,6 +676,66 @@ def _fall(a: float, assaults: float, strengths: tuple[float, ...]) -> float:
         poisson *= assaults / k
         out += poisson * alive[-1]
     return min(1.0, out)
+
+
+@dataclass(frozen=True)
+class Sortie:
+    """One attacker of a line struck at a stack in the open, as the city it stands in sees it (`line_sortie_cost`)."""
+    home: Standing | None               # the city it strikes out of; None, it stands in the field
+    strength: float = 0.0               # its strength as a defender of that city
+    wear: float = 0.0                   # the share of its hit points a win is expected to cost
+    barracks: bool = False
+    walks_in: bool = False              # H143: the stack can walk into its city should it lose
+
+
+def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won: "Sequence[float]") -> float:
+    """What the cities a line of attackers strikes out of risk by it, the line priced whole (`strike.Outcome`'s
+    `fought` / `won`, one each attacker in order): each unit's `Standing.sortie_cost` at its odds should it strike,
+    times the chance it strikes at all. Against a stack in the open the line goes on only past attacks that lost, so
+    a city's second unit in the line strikes out of a city the first has already left for good - priced on the city
+    without it. Judged one at a time, each of several units of a city beside a siege stack was kept home by its own
+    poor odds, and the line of all of them, which could kill the stack, was never tried (b045 s1 t457-459: a lone
+    Howitzer beside Aurelianorum, 4-12 Cannons each kept at odds 0.15)."""
+    total = 0.0
+    left: dict[Position, Standing] = {}
+    for s, f, w in zip(sorties, fought, won):
+        if s.home is None:
+            continue
+        st = left.get(s.home.position, s.home)
+        if f > 0:
+            total += f * st.sortie_cost(s.strength, min(1.0, w / f), s.wear, s.barracks, s.walks_in)
+        left[s.home.position] = st.without(s.strength)
+    return total
+
+
+def sortie_line(g: strike.Garrison, attackers: "Sequence[strike.Attacker]", homed: "Mapping[int, Sortie]",
+                worth: float, loss_worth: float) -> tuple[tuple[strike.Attacker, ...], strike.Outcome, float, tuple[int, ...]]:
+    """The line to strike a stack in the open with, priced whole: the attackers in `strike.order`, what killing the
+    stack brings (`worth` times the chance) less what is expected lost (`loss_worth` a shield) and what their cities
+    risk by it (`line_sortie_cost`; `homed`, by uid, the attackers standing in a city of ours). A unit of a city is
+    left home where the line does better without it, the worst first, until leaving out any other does no better.
+    Returns the line, its outcome, its gain, and the uids of the units left home."""
+    def price(pool: "Sequence[strike.Attacker]") -> tuple[tuple[strike.Attacker, ...], strike.Outcome, float]:
+        if not pool:
+            return (), strike.Outcome(0.0, 0.0, 0.0, g.expected), 0.0
+        line = strike.order(g, pool)
+        out = strike.simulate(g, line)
+        cost = line_sortie_cost([homed.get(a.uid, Sortie(None)) for a in line], out.fought, out.won)
+        return line, out, out.taken * worth - out.lost * loss_worth - cost
+
+    pool = list(attackers)
+    best = price(pool)
+    while True:
+        trials = [(price([b for b in pool if b is not a]), a) for a in pool if a.uid in homed]
+        if not trials:
+            break
+        trial, out_of = max(trials, key=lambda t: t[0][2])
+        if trial[2] <= best[2]:
+            break
+        best = trial
+        pool = [b for b in pool if b is not out_of]
+    on = {a.uid for a in pool}
+    return best[0], best[1], best[2], tuple(uid for uid in homed if uid not in on)
 
 
 def expected_loss(standings: "Mapping[Position, Standing]") -> float:
@@ -1217,3 +1193,30 @@ def starved_away(size: int, stored: int, surplus: int | None, hungry: bool) -> b
     Hispalis, Byzantium, all counted as fallen to an enemy). A size-1 city an enemy takes is destroyed too, so the
     food read decides."""
     return hungry and size <= 1 and surplus is not None and surplus < 0 and stored + surplus < 0
+
+
+def incite_distance(capital: Position, at: Position, width: int) -> int:
+    """The distance a revolt's price is reckoned by (game-internals, "The price of a revolt"): from the owner's capital
+    to the tile the inciting agent stands on, a diagonal step one and a half - in the game's doubled coordinates
+    u = (dx + dy) / 2 and v = |dx - dy| / 2 (dx the short way round where the world wraps), the longer plus half the
+    shorter, rounded down."""
+    dx = abs(capital.x - at.x)
+    if width:
+        dx = min(dx, width - dx)
+    dy = abs(capital.y - at.y)
+    u, v = (dx + dy) // 2, abs(dx - dy) // 2
+    return max(u, v) + min(u, v) // 2
+
+
+def incite_price(treasury: int, distance: int, size: int, courthouse: bool = False, disorder: bool = False,
+                 spy: bool = False) -> int:
+    """What the game asks to incite a revolt in a city (DISSIDENTS' %NUMBER0, measured to the gold in the dev game):
+    its owner's treasury + INCITE_BASE over the distance + 3 (`incite_distance`, halved by a Courthouse), times its
+    size; halved in civil disorder; a Spy is asked a sixth less than a Diplomat."""
+    d = distance // 2 if courthouse else distance
+    price = (max(0, treasury) + INCITE_BASE) // (d + 3) * size
+    if disorder:
+        price //= 2
+    if spy:
+        price -= price // 6
+    return price

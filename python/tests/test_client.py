@@ -29,12 +29,12 @@ class StandIn:
             threading.Thread(target=self._talk, args=(conn,), daemon=True).start()
 
     def _talk(self, conn):
-        with conn, conn.makefile("rb") as lines:
-            for line in lines:
-                try:
+        try:                                    # the client may reset the connection while a line is read
+            with conn, conn.makefile("rb") as lines:
+                for line in lines:
                     self.answer(line.decode().strip(), conn)
-                except OSError:
-                    return
+        except OSError:
+            return
 
     def close(self):
         self.listener.close()
@@ -124,6 +124,41 @@ class ScoreTest(unittest.TestCase):
     def test_a_bot_is_refused_with_a_type_of_its_own(self):
         with self.assertRaises(ScoreRefused):
             self.serve("ERR the score of other peoples is not shown to a player: the referee's only").score()
+
+
+class MapWindowTest(unittest.TestCase):
+    """MAPXY when the map window is missing for a moment (the bulk matches' "no map window")."""
+
+    def serve(self, missing: int) -> Civ2Client:
+        asked = []
+
+        def reply(line, conn):
+            if line == "PING":
+                text = "OK civ2bot 1.4 pid=1"
+            elif line.startswith("MAPXY"):
+                asked.append(line)
+                text = "ERR no map window" if len(asked) <= missing else "OK 1a2b 64 96 64 32 1 640 480"
+            else:
+                text = "OK 0"
+            conn.sendall((text + "\n").encode())
+        server = StandIn(reply)
+        self.addCleanup(server.close)
+        client = Civ2Client("127.0.0.1", server.port, timeout=1, token="")
+        self.addCleanup(client.close)
+        return client
+
+    def test_a_map_window_back_within_the_wait_is_read(self):
+        where = self.serve(missing=3).map_xy(5, 7)
+        self.assertEqual((where["hwnd"], where["x"], where["y"], where["visible"]), (0x1a2b, 64, 96, True))
+
+    def test_a_map_window_that_stays_away_is_refused_with_a_type_of_its_own(self):
+        from civ2bot import client as module
+        client = self.serve(missing=10 ** 6)
+        self.addCleanup(setattr, module, "MAP_WAIT", module.MAP_WAIT)
+        module.MAP_WAIT = 0.3
+        with self.assertRaises(module.NoMapWindow) as refused:
+            client.map_xy(5, 7)
+        self.assertIn("no map window after", str(refused.exception))
 
 
 if __name__ == "__main__":

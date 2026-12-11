@@ -22,11 +22,12 @@ import json
 import os
 import signal
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Callable, TextIO
 
-from . import logs
+from . import heartbeat, logs
 from .botkit import BotError, data_dir, load_bot
 from .client import Civ2Client, Civ2Error
 from .player import Player
@@ -40,23 +41,58 @@ PEOPLE_STEADY = 10.0                 # seconds the first reading of the seat's p
                                      # as the seat's own (b960 seat 2, from a one-seat save: kept the Romans, the
                                      # host's, while it played the Germans - refused after its first restart)
 PEOPLE_LOOK = 2.0                    # ... read this often
-SILENT_DUMP = 600.0                  # seconds without a record at INFO or above before the stacks are written out
+# seconds without a record at INFO or above before the stacks are written out; CIV2BOT_SILENT_DUMP sets it lower to try
+# the dump out in a test match
+SILENT_DUMP = float(os.environ.get("CIV2BOT_SILENT_DUMP", "600"))
+SILENT_LOOK = 10.0                   # seconds between the silence watch's looks
 
 _log = logs.Log(logs.Stream.API, logs.ApiTopic)
 
 
 class Pulse:
-    """A sink that counts a record at INFO or above as a sign of life: the silence is counted from it."""
+    """A sink that counts a record at INFO or above as a sign of life, and the watch on the silence between them: a
+    thread of its own looks every SILENT_LOOK seconds and writes the threads' stacks out after SILENT_DUMP seconds
+    without one while `watching` (again every SILENT_DUMP while it lasts). A look that came far later than asked
+    (`heartbeat.thawed`: the container stood paused) starts the silence anew. faulthandler's own timer
+    (`dump_traceback_later`) runs on in C and could not tell: at the thaw of a pause longer than SILENT_DUMP it dumped
+    every seat, and walking the threads as they ran again crashed one (b001-bot2, 139)."""
 
-    def __init__(self, dumps: TextIO) -> None:
-        self.dumps, self.watching = dumps, False
+    def __init__(self, dumps: TextIO, clock: Callable[[], float] = time.monotonic) -> None:
+        self.dumps, self.watching, self.clock = dumps, False, clock
+        self.since = self.looked = clock()               # the last sign of life; the last look
 
     def write(self, record: logs.Record) -> None:
-        if self.watching and record.level >= logs.Level.INFO:
-            faulthandler.dump_traceback_later(SILENT_DUMP, repeat=True, file=self.dumps)
+        if record.level >= logs.Level.INFO:
+            self.alive()
 
     def declare(self, declaration: logs.Declaration) -> None:
         pass
+
+    def alive(self) -> None:
+        self.since = self.clock()
+
+    def look(self) -> bool:
+        """One look of the watch: whether the stacks are to be written out now."""
+        now = self.clock()
+        frozen = heartbeat.thawed(now - self.looked, SILENT_LOOK)
+        self.looked = now
+        if frozen or not self.watching:
+            self.since = now
+            return False
+        if now - self.since < SILENT_DUMP:
+            return False
+        self.since = now
+        return True
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="silence watch", daemon=True).start()
+
+    def _run(self) -> None:
+        while True:
+            time.sleep(SILENT_LOOK)
+            if self.look():
+                faulthandler.dump_traceback(file=self.dumps, all_threads=True)
+                self.dumps.flush()
 
 
 def library_build() -> str:
@@ -86,8 +122,9 @@ START_CALM = 30.0                    # seconds a first turn without that notice 
 def wait_for_game(player: Player, timeout: float) -> None:
     """Waits until a game runs (`Lobby.in_game`) and has done so for a moment: the gaps between a game start's
     dialogs look like a running game for a moment. A new world is taken over while its first notice ("In the
-    Beginning", INIT) stands unanswered - the referee leaves it for the bot of the world it keeps and answers it at
-    once in a world it retires for another (too few civilizations placed); a first turn without it is taken over
+    Beginning", INIT) stands unanswered - the referee leaves it for the bot of the world it keeps (but where it saves
+    a new one-seat world's start first) and answers it at once in a world it retires for another (too few
+    civilizations placed); a first turn without it is taken over
     only after START_CALM seconds, time for such a retirement to reach the main menu. A bot that took over a world
     being retired played its first turn into the referee's Retire, and neither the closing screens nor the next
     world came (b354, b378: the match ended at turn 1)."""
@@ -217,9 +254,10 @@ def main(argv: list[str] | None = None) -> int:
         pulse = Pulse(dumps)
         logs.configure(*logs.sinks(), pulse)
 
+    pulse.start()
+
     def waiting_on_others() -> None:
-        if pulse.watching:
-            faulthandler.dump_traceback_later(SILENT_DUMP, repeat=True, file=dumps)
+        pulse.alive()
 
     from . import turn as turn_module
     turn_module.WAITING_ON_OTHERS = waiting_on_others
@@ -289,7 +327,6 @@ def main(argv: list[str] | None = None) -> int:
         if not getattr(bot, "set_up_anew", False):      # BotBase's; a bot of its own making plays as it will
             break
         pulse.watching = False
-        faulthandler.cancel_dump_traceback_later()
         if folder is not None:                          # the next world's people is the seat's own
             _keep_run_record(folder, people=None)
         _log.info(logs.ApiTopic.RUNNER, "the world was retired before our first turn, for another: waiting for the new one")

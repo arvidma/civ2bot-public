@@ -16,7 +16,7 @@ Civilopedia's terrain table (knowledge.py).
 from __future__ import annotations
 
 import heapq
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping, Sequence
 
 from ... import civilopedia
@@ -27,9 +27,8 @@ from ...world import Direction, Government, Improvement, MapTile, Position, Terr
 from .belief import Belief
 from .defence import REINFORCE
 from .knowledge import best_developed
-from .citizens import growth_worth
 from .settlement import WORKED_TILES
-from .value import CITIZEN_YIELD, Weights, annuity
+from .value import Weights, annuity
 
 GROWTH = 2                            # tiles beyond its size a city is expected to work over the horizon
 HORIZON = 40                          # turns what a job adds is counted for. Program F1 (pass 604): 60 (a city's works'
@@ -68,31 +67,9 @@ LINK_AT_WAR = 2.0                     # ... this much more while a war is on
 MAX_CREW = 3                          # settlers that may share one job
 FOOD_URGENCY = 3.0                    # food for a starving city (its store fell since the last turn) counts this much more
 TRADE_URGENCY = 2.0                   # trade counts this much more while the treasury runs short
-GREAT_LAND = 1.5                      # food on the land of the city kept to grow great counts this much more (its citizens weigh
-                                      # food as much: bot.GREAT_FOOD)
-# H33, the land's lasting worth (`jobs(lasting=True)`, operations.allocate). The King realms stood at 3.2 citizens a
-# city at t200 with 2-14 workers for 19-37 cities and 65-217 jobs open; from t150 on 70-100 % of the plans wanted no
-# further worker (worker_gains empty): a worker's forecast counted 30 turns of work, each improvement for 40 turns,
-# all at the posture's discount (0.93 expanding, 0.9 defending), against a whole citizen until the city's gate - a
-# first further worker's gross gain of 35-50 against 78 to keep. And a guard post stands a turn (median, p75 2-3)
-# where its fortress was counted for 40, so the few workers there were went to fortresses first.
-LAND_PATIENCE = 2.0                   # the land's reckoning discounts the future this much less than the posture (the
-                                      # gap of γ to 1 divided by it, as H22's patience): an improvement outlasts the
-                                      # posture's urgency of the day - the war, the race for land
-WORKER_LIFE = 60                      # turns a worker is counted to work when another is weighed, its keep alike
-# H50, the land's own discount for the workers it asks (`long_work`, operations.allocate): an improvement is capital
-# that outlasts the posture's urgency - a war's 0.9, the race for land's 0.93 - so the workforce is sized at the
-# land's discount, whatever the posture. At the posture's 0.93-0.95 a worker's keep and citizen outweighed what it
-# got done (pass 114: 75-80 % of plans t100-300 wanted no further worker; b686 1 worker for 12-19 cities and 100+
-# jobs, h50a 1 for 102 jobs and 0 mines built in 60 turns); H33's gap halved left a war posture at 0.95.
-LAND_DISCOUNT = 0.975
-INDUSTRY_SHIELDS = 2.0                # H50: a shield of the land at the weight the cities work their tiles for a build at
-                                     # (bot.arrange: 2.0 for a unit, more where the build is wanted sooner)
 CAPPED_FOOD = 0.25                    # the share of its weight a food counts on the tiles of a city that cannot grow
                                       # (jobs `capped`): its box throws the surplus away until an Aqueduct or Sewer
                                       # comes (a doubted constant: the work outlasts the cap, which a build may lift)
-FOOD_GATE = 8                         # the size a city needs an aqueduct to pass (operations.GROWS_UNTIL): its food
-                                      # grows it no further, so it weighs what the weights say alone
 POST_MEMORY = 20                      # turns over which a guard post's presence is counted (post_presence)
 # The b1113 program (F1, the main session's decision under the user's delegation, 2026-11-27): a job on a city's tile
 # is discounted at that city's own chance of being kept (`city_land_discount`), not the posture's rate - under DEFEND
@@ -105,25 +82,11 @@ LAND_RISK_TURNS = 5.0                 # the turns over which a city's risk of lo
                                       # is read as a chance a turn: risk 0.4 (broker.UNDER_ATTACK) → 0.89, 0.1 → 0.964
 
 
-def land_discount(discount: float, lasting: bool) -> float:
-    """The discount the land's reckoning uses: the posture's, or under H33 its gap to 1 divided by LAND_PATIENCE."""
-    return 1.0 - (1.0 - discount) / LAND_PATIENCE if lasting else discount
-
-
 def city_land_discount(posture: float, risk: float) -> float:
     """The discount a job on the city's tiles is reckoned at (F1): LAND_SAFE by the chance a turn the city is kept
     (its risk of loss on the evidence spread over LAND_RISK_TURNS), never steeper than the posture's own."""
     kept = max(0.0, 1.0 - min(1.0, max(0.0, risk))) ** (1.0 / LAND_RISK_TURNS)
     return float(max(posture, LAND_SAFE * kept))
-
-
-def long_work(jobs: "tuple[Job, ...]", discount: float) -> "tuple[Job, ...]":
-    """The jobs as the land itself reckons them when the workforce is sized (H50): each one's gain counted for the
-    game left (the improvement stays) at the land's discount - LAND_DISCOUNT, or the posture's where that is longer.
-    Only the number of workers asked is weighed so; the jobs' order and each settler's choice between a site and a
-    job stay on the posture's scale, the one the settlers' other offers are on."""
-    long = max(discount, LAND_DISCOUNT)
-    return tuple(replace(j, discount=long, horizon=1e9) for j in jobs)
 
 
 def post_presence(history: "Sequence[frozenset[Position]]", p: Position) -> float:
@@ -149,7 +112,7 @@ class Job:
     gain: float = 0.0                 # what it adds per turn once done, under the weights (and the urgency)
     discount: float = 0.95
     left: float = 1e9                 # turns the game has left
-    horizon: float = HORIZON          # turns what it adds is counted for (H33: the game's - the improvement stays)
+    horizon: float = HORIZON          # turns what it adds is counted for
     city: Position | None = None      # the city whose tile it is (None: a link, a fortress or an airbase no city works)
     shields: int = 0                  # the shields it adds that city a turn once done (a mine, a railroad, a transform)
 
@@ -174,35 +137,49 @@ class Worker:
 
 
 def _schedule(jobs: "tuple[Job, ...]", workers: "tuple[Worker, ...]", walk: "Mapping[Position, int]",
-              horizon: float) -> "list[tuple[Job, float]]":
-    """The jobs `workers` get done within `horizon` turns and the turn each is done on: best first - by what they add
-    per turn of work and walk - each by the worker that is free soonest; a job that would not be done within the
-    horizon is left, and the worker goes on to the next."""
+              horizon: float) -> "list[tuple[Job, float, float]]":
+    """The jobs `workers` get done within `horizon` turns: each with the turn it is done on and the share of its work
+    done within the horizon - best first, by what they add per turn of work and walk, the crew taking them in that
+    order as a pool. A job starts once the crew has worked off the jobs before it - their time over the crew's
+    number, less the k - 1 other workers' jobs still half to do when it is taken up (each half of the mean time of
+    the jobs taken so far and this one; one worker takes the jobs in turn exactly) - and takes its own walk and work
+    at the crew's mean pace. A job that starts within the horizon and ends beyond it counts the share of its work
+    done by then.
+
+    A pool, not a lane per worker: the lanes (each job to the worker free soonest, a job that would not end within
+    the horizon left out) made the worth of one more worker - the difference of two such schedules - jump by a
+    quarter to a half from a turn's small changes in the jobs' gains, and rise and fall with the crew's size, so the
+    worker need flipped from plan to plan (12 times in 956 plans, pass 13 of round 3; 84 times in 6632 plans of
+    21 seats, with 1641 turn pairs of steady inputs moving the next worker's gross by more than 12 % in a quarter
+    of them, pass 23 of round 3). The pool's worth moves with its inputs, and falls as the crew grows."""
     if not workers:
         return []
-    free = [(0.0, i) for i in range(len(workers))]
-    heapq.heapify(free)
+    k = len(workers)
+    rate = max(0.1, sum(w.rate for w in workers) / k)
+    moves = max(1.0, sum(w.moves for w in workers) / k)
     order = sorted(jobs, key=lambda j: (-j.gain / (j.turns + walk.get(j.position, 0)), j.position, j.order))
-    out: list[tuple[Job, float]] = []
-    for job in order:
-        at, i = free[0]
-        w = workers[i]
-        done = at + walk.get(job.position, 0) / max(1, w.moves) + job.turns / max(0.1, w.rate)
-        if done > horizon:
-            continue
-        heapq.heapreplace(free, (done, i))
-        out.append((job, done))
+    times = [walk.get(j.position, 0) / moves + j.turns / rate for j in order]
+    out: list[tuple[Job, float, float]] = []
+    queued = 0.0
+    for i, (job, t) in enumerate(zip(order, times)):
+        # (the other k - 1 workers are each half through a job like those taken so far and this one, on average)
+        start = (queued - (k - 1) * (queued + t) / (i + 1) / 2) / k
+        if start >= horizon:
+            break
+        done = max(0.0, start + t)
+        queued += t
+        out.append((job, done, 1.0 if done <= horizon or t <= 0 else (horizon - start) / t))
     return out
 
 
 def forecast_value(jobs: "tuple[Job, ...]", workers: "tuple[Worker, ...]", walk: "Mapping[Position, int]",
                    horizon: int = FORECAST_TURNS) -> float:
     """What `workers` get done of `jobs` within `horizon` turns, in present value: each job worth what it adds from the
-    turn it is done on (for the job's horizon, as `Job.value` counts it), in the order `_schedule` takes them. `walk`
-    is each job's tile's distance from the nearest city, in tiles (a worker comes from a city, or from the job
-    before, about as far)."""
-    return sum(annuity(job.gain, job.discount, start_in=done, horizon=job.horizon, left=job.left)
-               for job, done in _schedule(jobs, workers, walk, horizon))
+    turn it is done on (for the job's horizon, as `Job.value` counts it), times the share of it done within the
+    horizon, in the order `_schedule` takes them. `walk` is each job's tile's distance from the nearest city, in
+    tiles (a worker comes from a city, or from the job before, about as far)."""
+    return sum(share * annuity(job.gain, job.discount, start_in=done, horizon=job.horizon, left=job.left)
+               for job, done, share in _schedule(jobs, workers, walk, horizon))
 
 
 def job_walks(belief: Belief, jobs: "Iterable[Job]") -> dict[Position, int]:
@@ -218,10 +195,10 @@ def shields_to_come(jobs: "tuple[Job, ...]", crew: "tuple[Worker, ...]", walk: "
     the shields of the jobs on its tiles the crew gets done within the forecast's horizon (`_schedule`), each from
     the turn it is done on - the city's industry as the workers will have made it, where a Factory multiplies it."""
     out: dict[Position, float] = {}
-    for job, done in _schedule(jobs, crew, walk, horizon):
+    for job, done, share in _schedule(jobs, crew, walk, horizon):
         if job.city is None or job.shields <= 0 or done >= span:
             continue
-        out[job.city] = out.get(job.city, 0.0) + job.shields * (span - done) / span
+        out[job.city] = out.get(job.city, 0.0) + share * job.shields * (span - done) / span
     return out
 
 
@@ -243,22 +220,6 @@ def worker_gains(jobs: "tuple[Job, ...]", workers: "tuple[Worker, ...]", new: Wo
         out.append(gain)
         before = after
     return tuple(out)
-
-
-def abandoned_land(jobs: "tuple[Job, ...]", crew: "tuple[Worker, ...]", walk: "Mapping[Position, int]",
-                   kept: float, horizon: int = FORECAST_TURNS) -> "dict[Worker, float]":
-    """What the land plan loses when one worker of `crew` (of each kind there is in it) leaves it to found a city
-    (H50): the forecast's value with the crew less the value without that one - the jobs done later or never - less
-    `kept`, the keep the city saves over the horizon (the citizen goes on in the city). Never below nothing."""
-    if not jobs or not crew:
-        return {}
-    before = forecast_value(jobs, crew, walk, horizon)
-    out: dict[Worker, float] = {}
-    for kind in set(crew):
-        rest = list(crew)
-        rest.remove(kind)
-        out[kind] = max(0.0, before - forecast_value(jobs, tuple(rest), walk, horizon) - kept)
-    return out
 
 
 def _govern(y: Yield, government: Government | None) -> Yield:
@@ -403,8 +364,7 @@ def jobs(belief: Belief, weights: Weights, government: Government | None, exclud
          starving: frozenset[Position] = frozenset(), gold_short: bool = False, bridges: bool = False,
          railroad: bool = False, farmland: bool = False, transform: bool = False,
          fortresses: Mapping[Position, float] | None = None,
-         airbases: Mapping[Position, float] | None = None, great: Position | None = None,
-         lasting: bool = False, industry: bool = False, trade_worth: float = 0.0,
+         airbases: Mapping[Position, float] | None = None,
          city_discount: Mapping[Position, float] | None = None,
          supermarkets: frozenset[Position] | None = None,
          food_surplus: Mapping[Position, int] | None = None,
@@ -418,17 +378,7 @@ def jobs(belief: Belief, weights: Weights, government: Government | None, exclud
     counts for the share of the last POST_MEMORY turns the post has stood, post_presence: half the posts stand 1-3
     turns, b1113 h604-h605, and a fortress counted for the job's horizon at the post's worth read 100-340). `airbases`:
     where an airbase would carry our bombers to a campaign's target (air.airbase_site), and what that is worth a turn.
-    `great`: the city kept to grow great - food on its tiles counts GREAT_LAND more.
-    `lasting` (H33): what a job adds counts for the game left (the improvement stays) at the land's discount
-    (land_discount), and food weighs what the city working the tile weighs it for its growth (citizens.growth_worth,
-    as the city's own tile choice does) - more in a small city, whose box is small.
     Pollution is cleaned up anywhere in our cities' radius: it halves a tile and warms the world.
-    `industry` (H50): a shield counts at INDUSTRY_SHIELDS at least, in the tiles claimed and in the jobs - the weight
-    the cities put their citizens on tiles with (bot.arrange), one model of what a shield is worth. At the strategy's
-    1.0 against food's 1.1-1.4 a mined hill (1/3/0) ranked with bare plains, its 10 turns of work last by value a
-    turn: b677 s1 offered 0 mines in 416 turns, 3-4 shields a city at t300-t400 against 7-12 in the seats that won.
-    `trade_worth` (H74): a point of trade at the rates review's price of it (mood.trade_point_worth) where that is
-    above the strategy's weight - the science or gold the road's trade becomes at the rates set.
     `city_discount` (F1): the discount of the jobs on each city's tiles (city_land_discount), where longer than the
     land's own; the fortresses, airbases and links no city works stay at the land's.
     `supermarkets` (program F1, pass 587): the cities with a Supermarket - farmland gives its half again only there
@@ -448,20 +398,11 @@ def jobs(belief: Belief, weights: Weights, government: Government | None, exclud
     (The game's own Automate Settler is never used - it went astray and could not be stopped - so these are all the
     work the settlers and engineers are given.)"""
     out: list[Job] = []
-    if industry:
-        weights = replace(weights, shields=max(weights.shields, INDUSTRY_SHIELDS))
-    trade_weight = max(weights.trade, trade_worth)   # (the tiles the cities work are chosen at the weight)
-    discount = land_discount(weights.discount, lasting)
-    horizon = 1e9 if lasting else HORIZON            # (annuity stops at the game's end either way)
-    sizes = {c.position: c.size for c in belief.world.cities}
+    discount = weights.discount
+    horizon = HORIZON
 
     def food_weight(city: Position) -> float:
-        if city in capped:
-            return weights.food * CAPPED_FOOD
-        if not lasting:
-            return weights.food
-        size = sizes.get(city, FOOD_GATE)
-        return max(weights.food, growth_worth(size, CITIZEN_YIELD, size >= FOOD_GATE))
+        return weights.food * CAPPED_FOOD if city in capped else weights.food
 
     worked = worked_tiles(belief, weights, government)
     # what of each city's food surplus is left to the changes of terrain that take food (food_surplus): spent tile by
@@ -514,10 +455,9 @@ def jobs(belief: Belief, weights: Weights, government: Government | None, exclud
             lost = now.food - after.food if changed_to(order) is not None else 0
             if lost > 0 and food_surplus is not None and city in food_surplus and lost > spare.get(city, 0):
                 continue                              # what is left of the city's surplus does not cover the loss
-            food = (after.food - now.food) * food_weight(city) * (FOOD_URGENCY if city in starving else 1.0) \
-                * (GREAT_LAND if city == great else 1.0)
+            food = (after.food - now.food) * food_weight(city) * (FOOD_URGENCY if city in starving else 1.0)
             shields = (after.shields - now.shields) * weights.shields
-            trade = (after.trade - now.trade) * trade_weight * (TRADE_URGENCY if gold_short else 1.0)
+            trade = (after.trade - now.trade) * weights.trade * (TRADE_URGENCY if gold_short else 1.0)
             gain = food + shields + trade + (warming if order == CLEAN else 0.0) + linked.pop((p, order), 0.0)
             if gain <= 0:
                 continue

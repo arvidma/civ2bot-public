@@ -87,7 +87,8 @@ RUN set -eux; \
     done; \
     # A Wine virtual desktop the size of the screen: Wine places and maximises the game's windows itself instead of
     # asking the window manager, which does not always comply in time (the main window then stays small, and the
-    # window layout the bot API recognises the map and status windows by does not arise).
+    # window layout the bot API recognises the map and status windows by does not arise). The entrypoint sets it anew
+    # for a container started with another SCREEN_GEOMETRY.
     DISPLAY= wine reg add 'HKCU\Software\Wine\Explorer' /v Desktop /d Default /f; \
     DISPLAY= wine reg add 'HKCU\Software\Wine\Explorer\Desktops' /v Default /d "${SCREEN_GEOMETRY%x*}" /f; \
     wineserver -w; \

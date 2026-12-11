@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from civ2bot.dev.host import (ATTITUDE_ADDR, EDITBOX_ADDR, ROOT, VERSION, VERSION_ADDR, check_game_dir, compose_env,
+from civ2bot.dev.host import (ATTITUDE_ADDR, CITY0_ADDRS, EDITBOX_ADDR, ROOT, VERSION, VERSION_ADDR, check_game_dir, compose_env,
                               inspect_game_exe, selinux_enforcing, volume)
 
 BASE = 0x400000
@@ -56,6 +56,14 @@ class ExeTest(unittest.TestCase):
         exe = self.inspect({VERSION_ADDR: VERSION, EDITBOX_ADDR: bytes.fromhex("6a0a8b4508"), ATTITUDE_ADDR: b"\xe9" * 5})
         self.assertEqual(exe.attitude, "unknown")
         self.assertTrue(exe.supported)                       # left alone, the rest of the DLL works
+
+    def test_city0_sites(self) -> None:
+        base = {VERSION_ADDR: VERSION, EDITBOX_ADDR: bytes.fromhex("6a0a8b4508")}
+        jle, jl = bytes.fromhex("833d08cb6a00000f8e94000000"), bytes.fromhex("833d08cb6a00000f8c94000000")
+        self.assertEqual(self.inspect({**base, **{a: jle for a in CITY0_ADDRS}}).city0, "original")
+        self.assertEqual(self.inspect({**base, **{a: jl for a in CITY0_ADDRS}}).city0, "fixed")
+        mixed = self.inspect({**base, CITY0_ADDRS[0]: jl, CITY0_ADDRS[1]: jle})
+        self.assertEqual((mixed.city0, mixed.supported), ("unknown", True))   # left alone, the rest of the DLL works
 
     def test_x64_editbox_patcher(self) -> None:
         exe = self.inspect({VERSION_ADDR: VERSION, EDITBOX_ADDR: bytes.fromhex("6aee8b450850ff159c7e6e00")})

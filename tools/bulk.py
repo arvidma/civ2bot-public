@@ -44,7 +44,8 @@ queued on the same save (an on/off pair) start together or not at all. Idle core
 no test: the games poll the network, so the cores stay busy however little more seats cost (`tools/bulk.py capacity`
 measures that in turns per hour, which is what sets --max-seats). The state is in
 arena/bulk/campaign.json: `run` started again adopts the matches it left, and one whose games are no longer running
-(the computer restarted) is started again from the referee's latest save (`tools/arena.py resume`). To have the
+(the computer restarted) is started again from the referee's latest save (`tools/arena.py resume`) - a queued reprise
+too, on its own library, when it has a save of its own (else its mark is filed with the reason). To have the
 campaign go on after a restart, run it as a systemd user service with lingering on (`loginctl enable-linger`):
 
   [Service]
@@ -69,7 +70,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterable
 
 ROOT = Path(__file__).resolve().parent.parent
 ARENA = ROOT / "tools" / "arena.py"
@@ -89,6 +90,7 @@ QUEUE = BULK / "queue.json"                  # reprises to start ahead of the ne
 PAUSED = BULK / "paused.json"
 UNPAUSE_GRACE_S = 180.0              # after unpausing, before the match is supervised again: the turn under way moves on
 REPRISE_MARK = "queued-reprise.json"         # in a reprise's directory once the queue started it: taken down when done
+REPRISE_DONE = REPRISE_MARK + ".done"        # the mark of one taken down: its result is filed (file_results)
 CODE = BULK / "code"                 # the library the campaign's bots run: a copy per deploy (see deploy)
 DEPLOYED = CODE / "deployed"         # every copy the campaign was given, one name a line (a bench's copies are not)
 RESULTS = BULK / "results.jsonl"     # how each seat of each archived match ended (civ2bot.dev.results)
@@ -179,9 +181,10 @@ REPRISE_SEATS = [1, 1, 2, 2, 3]      # seats of a reprise from a network save (a
 SAVE_NAME = re.compile(r"^(b\d{3,})-auto-t(\d+)\.(net|sav)$", re.IGNORECASE)   # b001 ... b999, b1000 ...
 
 
-def settings(n: int, rng: random.Random) -> dict:
+def settings(n: int, rng: random.Random, seats: int | None = None) -> dict:
     """The n-th match's settings (0-based). The first two are the extremes; after that the lists are walked in steps
-    of different lengths, so that the combinations keep changing, with the rest drawn at random."""
+    of different lengths, so that the combinations keep changing, with the rest drawn at random. `seats`: the seat
+    count in place of the cycle's (`swap_seats`)."""
     if n == 0:
         return {"bots": ["bots/strategist"] * 7, "civs": 7, "difficulty": "Chieftain", "world_size": "Large",
                 "map_size": None, "land_form": "continents", "land_mass": "normal", "climate": "normal",
@@ -191,8 +194,9 @@ def settings(n: int, rng: random.Random) -> dict:
         return {"bots": ["bots/strategist"], "civs": 3, "difficulty": "Deity", "world_size": "Small",
                 "map_size": "40x25", "land_form": "varied", "land_mass": "small", "climate": "arid",
                 "temperature": "cool", "age": "old", "barbarians": "villages-only", "rules": None, "judged": False}
-    cycle = seat_cycle()
-    seats = cycle[n % len(cycle)]
+    if seats is None:
+        cycle = seat_cycle()
+        seats = cycle[n % len(cycle)]
     bots = ["bots/strategist"] * seats
     if seats >= 3 and rng.random() < 0.4:            # the simpler bots use other parts of the API
         bots[-1] = rng.choice(OTHER_BOTS)
@@ -205,6 +209,28 @@ def settings(n: int, rng: random.Random) -> dict:
             "temperature": rng.choice(TEMPERATURES), "age": rng.choice(AGES),
             "barbarians": BARBARIANS[(n // 2) % len(BARBARIANS)], "rules": rules,
             "judged": seats == 1 and rng.random() < 0.5}
+
+
+SWAP_WAIT_S = 12 * 3600             # the longest a match's seat count is passed on before the campaign waits for its room
+
+
+def swap_seats(n: int, cycle: list[int], swap: dict | None, fits: Callable[[int], bool], now: float) \
+        -> tuple[int, dict | None] | None:
+    """The seat count the n-th match starts with, and the swap left after it (None: wait). A match whose seats do not
+    fit beside those running trades its count with the next match's where that one fits (`swap`: {"n", "seats",
+    "since"} - the next match takes the count passed on): b021 over at 12:50 on 12-08, match 21 wanted 7 seats beside
+    b017's 6 and the reserve, and the campaign stood at one match for the day b017 still had to go. The counts stay
+    the cycle's, one match later; a count passed on for SWAP_WAIT_S is waited for, so a large match is never starved."""
+    owed = swap is not None and swap["n"] == n
+    due = swap["seats"] if owed else cycle[n % len(cycle)]
+    if fits(due):
+        return due, None if owed else swap
+    if owed and now - swap["since"] > SWAP_WAIT_S:
+        return None
+    alt = cycle[(n + 1) % len(cycle)]
+    if alt < due and fits(alt):
+        return alt, {"n": n + 1, "seats": due, "since": swap["since"] if owed else now}
+    return None
 
 
 def reprise(state: dict, rng: random.Random) -> dict | None:
@@ -435,21 +461,38 @@ def referee_up_to_date(referee: dict, name: str) -> None:
         cmd[cmd.index("--save-every") + 1] = str(SAVE_EVERY)
 
 
+def campaign_copy(source: str) -> bool:
+    """Whether a library mount's source is one a deploy moves on: a copy of the campaign's (CODE) or the working tree's.
+    Anything else is a seat's library of its own (arena.py start --seat-library: an older bot on its era's copy), which
+    no deploy may change."""
+    path = Path(source)
+    return path == ROOT / "python" / "civ2bot" or CODE in path.parents
+
+
 def point_at(compose: Path, dest: Path) -> dict[str, Any]:
-    """The match's compose file with every service's library mount on the copy `dest`, written back; the spec."""
-    ours = re.compile(r"^[^:]+(:" + re.escape(LIBRARY_IN_IMAGE) + r":.*)$")
+    """The match's compose file with every service's library mount on the copy `dest` - a seat's library of its own
+    left alone (`campaign_copy`) - written back; the spec."""
+    ours = re.compile(r"^([^:]+)(:" + re.escape(LIBRARY_IN_IMAGE) + r":.*)$")
     spec: dict[str, Any] = json.loads(compose.read_text())
     for service in spec["services"].values():
-        service["volumes"] = [ours.sub(lambda v: f"{dest}{v.group(1)}", v) if isinstance(v, str) else v
-                              for v in service.get("volumes", [])]
+        service["volumes"] = [ours.sub(lambda v: f"{dest}{v.group(2)}" if campaign_copy(v.group(1)) else v.group(0), v)
+                              if isinstance(v, str) else v for v in service.get("volumes", [])]
     compose.write_text(json.dumps(spec, indent=2) + "\n")
     return spec
 
 
+def own_library(service: dict[str, Any]) -> bool:
+    """Whether a service mounts a library of its own (`campaign_copy` says no): a deploy leaves its bot as it is."""
+    ours = re.compile(r"^([^:]+):" + re.escape(LIBRARY_IN_IMAGE) + r":")
+    return any(isinstance(v, str) and (m := ours.match(v)) is not None and not campaign_copy(m.group(1))
+               for v in service.get("volumes", []))
+
+
 def deploy(args: argparse.Namespace) -> int:
-    """The working tree's library to the campaign: copied (copy_library), each running match's bots pointed at the
-    copy and started again. The games and referees go on (a referee takes the copy when its match is next resumed).
-    Copies no compose file names any more are removed."""
+    """The working tree's library to every match the campaign started: copied (copy_library), each running match's
+    bots - the campaign's own and the queue's reprises and targeted pairs (`deploy_names`) - pointed at the copy and
+    started again; a reprise keeps its arms, they are its compose file's environment. The games go on, the referees
+    are made anew to follow them. Copies no compose file names any more are removed."""
     dest = copy_library()
     # the image the bots and referees are made from: its Python and the library it carries beneath the mounted copy -
     # built again (from its cache, as a rule) so that a container made anew takes what changed there too
@@ -462,13 +505,14 @@ def deploy(args: argparse.Namespace) -> int:
     if args.only_new:
         log(f"deployed {dest.parent.name} for the matches started from now on")
         return 0
-    for name, m in load_state()["matches"].items():
+    for name in deploy_names(load_state()["matches"], reprises_started()):
         compose = ROOT / "arena" / f"{name}-compose.json"
-        if m.get("finished") or not compose.exists() or not container_running(f"civ2-{name}-game1"):
+        if not compose.exists() or not container_running(f"civ2-{name}-game1"):
             continue
         spec = point_at(compose, dest)
-        seats = sorted(int(s[3:]) for s in spec["services"] if re.fullmatch(r"bot\d", s)
-                       and container_running(f"civ2-{name}-{s}"))
+        # a seat on a library of its own stays as it is: its bot is not made anew
+        bots = [s for s in spec["services"] if re.fullmatch(r"bot\d", s) and not own_library(spec["services"][s])]
+        seats = sorted(int(s[3:]) for s in bots if container_running(f"civ2-{name}-{s}"))
         # The referee too, made anew to follow the running match (--attach) rather than start one: it runs the new
         # copy from then on (its client, its status server, how it sees a game's end). A resume takes --attach out.
         referee = spec["services"].get("referee")
@@ -490,6 +534,12 @@ def deploy(args: argparse.Namespace) -> int:
             left = [n for n in left if mounted(f"civ2-{name}-bot{n}") != str(dest)]
         if seats:
             print(f"{name}: seats {seats} " + (f"- NOT on the new copy: {left}" if left else "on the new copy"))
+        # a stopped bot is not made anew (its seat may be over for good), and started again as it is it runs the old
+        # copy: x005a's, stopped by a fault the deploy fixed, came back on it - said, to restart with --recreate
+        stopped = sorted(int(s[3:]) for s in bots if int(s[3:]) not in seats)
+        if stopped:
+            print(f"{name}: seats {stopped} stopped, left on their copy (tools/arena.py restart --recreate "
+                  f"--game-name {name} SEAT to start one on the new)")
             restarted += [(name, n) for n in seats if n not in left]
         stale = stale_dll(name)
         if stale:
@@ -511,6 +561,20 @@ def deploy(args: argparse.Namespace) -> int:
     log(f"deployed {dest.parent.name}" + (f"; {len(restarted) - len(unconfirmed)} of {len(restarted)} seats confirmed it"
                                           if restarted else ""))
     return 0
+
+
+def reprises_started() -> list[str]:
+    """The queued reprises and targeted pairs this campaign started and has not taken down: the directories holding a
+    REPRISE_MARK (moved aside when the reprise is done)."""
+    return sorted(d.name for d in BULK.iterdir() if (d / REPRISE_MARK).is_file()) if BULK.is_dir() else []
+
+
+def deploy_names(matches: dict[str, dict], reprises: list[str]) -> list[str]:
+    """The matches a deploy reaches, the campaign's first: its matches not finished, then the reprises the queue
+    started (`reprises_started`). c001a / c001b, a targeted pair, stayed on the copy they began on while the
+    campaign's matches took two deploys - the pair's seats without the later experiments' arms and figures."""
+    campaign = [name for name, m in matches.items() if not m.get("finished")]
+    return campaign + [name for name in reprises if name not in matches]
 
 
 def confirm_build(seats: list[tuple[str, int]], build: str, since: float) -> list[tuple[str, int]]:
@@ -592,6 +656,9 @@ def run(args: argparse.Namespace) -> int:
     save_state(state)
     for name, what in reconcile_reprises():
         log(f"{name}: its queued start was cut short by the last run's stop - {what}")
+    for name, what in revive_reprises():
+        log(f"{name}: queued reprise found stopped (the computer restarted) - "
+            f"{'resumed from its latest save' if what == 'resumed' else f'taken down, its mark filed: {what}'}")
     while True:
         if logserver.running_pid() is None:
             # it takes in every match's outbox: gone (a fault of its own - arena/logs/server.err), the logs pile up
@@ -623,6 +690,7 @@ def run(args: argparse.Namespace) -> int:
                 file_results(name, m)
         running = {n: m for n, m in state["matches"].items() if not m.get("finished")}
         take_down_done_reprises()
+        supervise_reprises()
         if end and time.time() > end:
             if not running:
                 log("the campaign's time is up and every match is over")
@@ -631,6 +699,18 @@ def run(args: argparse.Namespace) -> int:
             continue
         due = state["next"] % REPRISE_EVERY == REPRISE_EVERY - 1
         s = (reprise(state, rng) if due else None) or settings(state["next"], rng)
+        swap = state.get("swap")
+        if not s.get("save") and (split := games_split()) is not None:
+            def fits(k: int) -> bool:
+                return (mem_available_gb() - (GB_PER_MATCH + GB_PER_SEAT * k) > args.reserve_gb
+                        and campaign_room(campaign_games(split[0], running, paused()["matches"]), split[1], k,
+                                          args.max_seats, args.reprise_seats))
+            picked = swap_seats(state["next"], seat_cycle(), swap, fits, time.time())
+            if picked is not None and picked[0] != len(s["bots"]):
+                s = settings(state["next"], rng, seats=picked[0])
+            swap = picked[1] if picked is not None else swap
+        elif swap is not None and swap["n"] == state["next"]:
+            swap = dict(swap, n=state["next"] + 1)         # a reprise goes first: the count passed on waits for the next
         need = GB_PER_MATCH + GB_PER_SEAT * len(s["bots"])
         idle = cores.sample()
         if time.time() - load_noted > LOAD_EVERY:    # for weighing what goes wrong against how loaded the machine was
@@ -639,12 +719,13 @@ def run(args: argparse.Namespace) -> int:
             with LOAD.open("a") as f:
                 f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')},{os.getloadavg()[0]:.2f},{idle if idle is not None else ''},"
                         f"{len(running)},{seats_running}\n")
-        room = (not start_queued(args.max_seats, args.reserve_gb)
+        room = (not start_queued(args.max_seats, args.reserve_gb, campaign_games(0, running, paused()["matches"]))
                 and not hold["campaign"]
                 and len(running) < args.max and time.time() - last_start > SETTLE_S
                 and mem_available_gb() - need > args.reserve_gb
                 and (games := games_split()) is not None
-                and campaign_room(*games, len(s["bots"]), args.max_seats, args.reprise_seats))
+                and campaign_room(campaign_games(games[0], running, paused()["matches"]), games[1], len(s["bots"]),
+                                  args.max_seats, args.reprise_seats))
         if room:
             used = {m["slot"] for m in running.values()}
             name = f"b{state['next'] + 1:03d}"
@@ -658,12 +739,15 @@ def run(args: argparse.Namespace) -> int:
             # meanwhile (a deploy) left a match running that no state knew of - its name given out again, the next
             # start refused, seven seats playing six hours unsupervised (b061). Adopted or taken down at the next run.
             state["next"] += 1
+            if swap is not None and swap != state.get("swap") and not s.get("save"):
+                log(f"{name}: {len(s['bots'])} seat(s), its {swap['seats']} passed on to the next match (no room)")
+            state["swap"] = swap
             if s.get("source"):
                 state.setdefault("reprises", {})[s["source"]] = state["reprises"].get(s["source"], 0) + 1
             state["matches"][name] = {"settings": s, "slot": slot, "started": time.time(), "starting": True}
             save_state(state)
             with open(BULK / name / "start.log", "w") as f:
-                # (the salt turned A/B arms round match by match; the Strategist reads no arm any more)
+                # the match's salt: the Strategist's open experiments draw their arms from it, match by match
                 code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT,
                                        env={**os.environ, "CIV2BOT_AB_SALT": str(state["next"])})
             last_start = time.time()
@@ -860,7 +944,7 @@ def file_results(name: str, m: dict) -> None:
 
 def report(args: argparse.Namespace) -> int:
     """How each seat of the matches over ended (or of the matches named, running or not), with a summary by level."""
-    matches = load_state()["matches"]
+    matches = all_books()
     since = time.time() - args.hours * 3600
     names = args.matches or sorted((n for n, m in matches.items() if m.get("finished", 0) >= since
                                     and not m.get("failed")), key=lambda n: matches[n]["finished"])
@@ -884,8 +968,9 @@ def report(args: argparse.Namespace) -> int:
 def placement(args: argparse.Namespace) -> int:
     """The tertiary goal's baseline over the filed rows (RESULTS): our place among each match's civilizations at the
     end, for the seats not won, per level and per period of the match's start; rows filed before the placement was
-    read get it from the logs (--write files it into them, keeping the old file as .bak)."""
-    books = load_state()["matches"]
+    read get it from the logs, and unscored rows the referee's points (--write files them into them, keeping the old
+    file as .bak)."""
+    books = all_books()
     rows, filled = [], 0
     lines = RESULTS.read_text().splitlines()
     out_lines = []
@@ -898,6 +983,11 @@ def placement(args: argparse.Namespace) -> int:
                 results.placement_of(standing.of_seat(d["match"], d["seat"]), d["end"], settings.get("civs")),
                 d.get("turn"))
             d |= dataclasses.asdict(got)
+            filled += 1
+        if d.get("end") == results.End.UNSCORED and d.get("score") is None and (read := results.score_reading(
+                results.score_readings(d["match"]), int(d["seat"][4:]) if d["seat"][4:].isdigit() else 0,
+                d.get("turn"))) is not None:
+            d["score"] = read[1]                  # over without closing screens: the referee's points (from_records)
             filled += 1
         out_lines.append(json.dumps(d, separators=(",", ":")))
         d["ranks"], d["techs_at"] = d.get("ranks") or {}, {int(k): v for k, v in (d.get("techs_at") or {}).items()}
@@ -927,21 +1017,35 @@ def placement(args: argparse.Namespace) -> int:
 # Targeted series (`target`): an A/B arm whose situation random worlds rarely make, measured on worlds made for it -
 # each pair of matches on the same settings, one with the arm's switch "on", the other "off". The matches go through
 # the queue (started within the cap, taken down when done, like a reprise) and are filed in TARGETED_FILE.
+_TARGET_WORLD = ["--world-size", "Normal", "--land-form", "varied", "--land-mass", "normal",
+                 "--climate", "normal", "--temperature", "temperate", "--age", "middle",
+                 "--barbarians", "roving-bands"]
 TARGETED = {
-    # H82 (an island-boxed realm reaches overseas): the user's 2026-11-16 directive - sea combat and overseas expansion
-    # on a crowded world (0 of 18 bulk seats read boxed at t100, pass 355); b869's kind of world (varied, small land)
-    # on a smaller map with every civ in play - a large archipelago boxed no seat (i001: 16-47 cities by t190, each
-    # island settled a home continent, pass 357); a Small world from i007 - on a Normal one i003-i005 boxed no seat
-    # and i006 one, the home land outlasting the boxed reading (pass 383); a Small archipelago with two of our seats
-    # from i009 - the Small varied world with three boxed no seat in i007-i008 (pass 397): smaller home islands, more
-    # AIs to outgrow a seat; one seat of ours from i010 - i009 with two boxed none either (pass 399); back to the Normal
-    # varied world with three seats from i011 - the only spec that boxed a seat (i002, i003, i006), while the Small
-    # worlds of i007-i010 boxed none (i010a: 23 cities and 12 good sites at t288; pass 400)
-    "island": {"hypothesis": "H82", "switch": "CIV2BOT_ISLAND_REACH", "prefix": "i", "seats": 3, "civs": 7,
-               "levels": ["Prince", "King"], "turns": 305,
-               "world": ["--world-size", "Normal", "--land-form", "varied", "--land-mass", "small",
-                         "--climate", "normal", "--temperature", "cool", "--age", "middle",
-                         "--barbarians", "roving-bands"]},
+    # H136 (a republic's first unit out of each city is free of discontent): a realm under a republic to t300 - on
+    # the levels the goal names, one seat a match, so that a pair fits beside the campaign's matches within the seats
+    # kept for the queue
+    "republic": {"hypothesis": "H136", "switch": "CIV2BOT_FIRST_OUT_FREE", "prefix": "f", "seats": 1, "civs": 7,
+                 "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
+    # H125 (fights weighed by the combat lab's measured model; reverted, its switch gone): city strikes and
+    # counterstrikes past t250 - a war is not in every match, under bloodlust it is the way to win; one seat a match.
+    # Kept so that the k series' rows still read their seats
+    "war": {"hypothesis": "H125", "switch": "CIV2BOT_COMBAT_MEASURED", "prefix": "k", "seats": 1, "civs": 7,
+            "levels": ["Prince", "King"], "turns": 305, "world": [*_TARGET_WORLD, "--rules", "bloodlust"]},
+    # H140 (a city bought under a treaty is a betrayal, not war; adopted, its switch gone): cities bought and lost
+    # while treaties stand - King, where the AI's agents and our own reach treaty partners' cities; no bloodlust, so
+    # that treaties are made. Kept so that the e series' rows still read their seats
+    "betrayal": {"hypothesis": "H140", "switch": "CIV2BOT_BOUGHT_BETRAYAL", "prefix": "e", "seats": 1, "civs": 7,
+                 "levels": ["King"], "turns": 305, "world": _TARGET_WORLD},
+    # H139 (the government's upkeep counts only the units a realm will pay for; adopted, its switch gone): the
+    # senate's choices to t300 - on the levels the goal names, no bloodlust (a bloodlust realm seldom has a senate to
+    # keep); one seat a match. Kept so that the u series' rows still read their seats
+    "upkeep": {"hypothesis": "H139", "switch": "CIV2BOT_UPKEEP_AS_PAID", "prefix": "u", "seats": 1, "civs": 7,
+               "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
+    # H137 (a democracy's city left short is penalised once, not by the step): a democracy's luxury rate, disorder
+    # and falls to t300 - on the levels the goal names, no bloodlust (a bloodlust realm seldom has a democracy); one
+    # seat a match
+    "luxury": {"hypothesis": "H137", "switch": "CIV2BOT_UNMET_BY_CITY", "prefix": "d", "seats": 1, "civs": 7,
+               "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
 }
 TARGETED_FILE = BULK / "targeted.json"          # name → {"spec", "hypothesis", "arm", "difficulty", "settings"}
 TARGET_PORTS = range(8600, 9000, 100)           # the reprises' ports (the loop's targeted range)
@@ -969,8 +1073,11 @@ def target(args: argparse.Namespace) -> int:
                      "--civs", str(spec["civs"]), *spec["world"]]
             entry: dict = {}
             for base in TARGET_PORTS:
-                entry = {"name": name, "seats": spec["seats"], "env": {spec["switch"]: arm},
-                         "pair": f"{spec['prefix']}{n + k:03d}", "args": [*start, "--port-base", str(base), *["bots/strategist"] * spec["seats"]]}
+                pair = f"{spec['prefix']}{n + k:03d}"
+                # the pair's salt filed with the entry: the two halves draw every other experiment alike, whichever
+                # run starts them
+                entry = {"name": name, "seats": spec["seats"], "env": {spec["switch"]: arm, "CIV2BOT_AB_SALT": pair},
+                         "pair": pair, "args": [*start, "--port-base", str(base), *["bots/strategist"] * spec["seats"]]}
                 if ports_clash(entry, entries) is None:
                     break
             else:
@@ -1093,6 +1200,15 @@ def reprise_turns(start: list[str], until: int | None) -> list[str]:
     return ["--turns", str(until - int(at.group(1)))]
 
 
+def campaign_games(seen: int, running: dict[str, dict], frozen: Iterable[str]) -> int:
+    """The campaign's games for its room: those seen running, or - where more - the seats of its matches not finished
+    and not paused, whose games a resume has down for a minute (b001's resume at 19:51 showed 4 campaign games of 11,
+    and b004 started into the seats it was to take back, leaving the H134 pair queued behind a full cap for hours)."""
+    held = set(frozen)
+    booked = sum(len(m.get("settings", {}).get("bots", [])) for name, m in running.items() if name not in held)
+    return max(seen, booked)
+
+
 def campaign_room(campaign: int, others: int, seats: int, max_seats: int, reserved: int) -> bool:
     """Whether a new campaign match of `seats` fits beside the `campaign` games running and the `others` (reprises,
     a test game): the campaign within --max-seats less the seats kept for the reprise queue (RESERVED_FOR_REPRISES).
@@ -1120,9 +1236,13 @@ def next_group(entries: list[dict]) -> list[dict]:
     left, i002b (off) two hours later."""
     if not entries:
         return []
-    save, pair = save_of(entries[0]), entries[0].get("pair")
+    # (on the same save and of the same series - the name less its arm's letter: h151s1a / h151s1b and h149s2a /
+    # h149s2b from one save are two comparisons, and grouped as one their four seats waited behind a cap that had
+    # room for two)
+    save, pair, series = save_of(entries[0]), entries[0].get("pair"), entries[0]["name"][:-1]
     return [entries[0]] + [e for e in entries[1:]
-                           if (save and save_of(e) == save) or (pair and e.get("pair") == pair)]
+                           if (save and save_of(e) == save and e["name"][:-1] == series)
+                           or (pair and e.get("pair") == pair)]
 
 
 def group_fits(games: int | None, group: list[dict], max_seats: int, memory_gb: float, reserve_gb: float) -> bool:
@@ -1133,13 +1253,22 @@ def group_fits(games: int | None, group: list[dict], max_seats: int, memory_gb: 
     return games is not None and games + seats <= max_seats and memory_gb - need > reserve_gb
 
 
-def start_queued(max_seats: int, reserve_gb: float) -> bool:
-    """The reprises first in the queue (`next_group`) started where there is room for all of them. Whether any is still
-    waiting: the campaign's next match waits behind it, or a match started at every free slot would keep it out for good."""
+def queue_games(split: tuple[int, int] | None, booked: int) -> int | None:
+    """The games the queue's head is counted against: the campaign's as `campaign_games` books them (a match whose games
+    are down in a resume, or not yet up after its start, keeps its seats) and the others. Counted as seen alone, a
+    reprise - or the reference series' run, which goes first in the queue - could start into a resuming match's seats
+    and take the machine past --max-seats once its games came back."""
+    return None if split is None else max(split[0], booked) + split[1]
+
+
+def start_queued(max_seats: int, reserve_gb: float, booked: int = 0) -> bool:
+    """The reprises first in the queue (`next_group`) started where there is room for all of them, the campaign's
+    `booked` seats counted (`queue_games`). Whether any is still waiting: the campaign's next match waits behind it,
+    or a match started at every free slot would keep it out for good."""
     group = next_group(queued())
     if not group:
         return False
-    if not group_fits(games_running(), group, max_seats, mem_available_gb(), reserve_gb):
+    if not group_fits(queue_games(games_split(), booked), group, max_seats, mem_available_gb(), reserve_gb):
         return True
     # The group's marks written and its entries out of the queue before any start: a run stopped mid-start (a deploy,
     # pass 260) left h257a playing unmarked - never taken down when done - and both arms still queued.
@@ -1151,15 +1280,18 @@ def start_queued(max_seats: int, reserve_gb: float) -> bool:
     write_queue([x for x in queued() if x["name"] not in names])
     for e in group:
         with open(BULK / e["name"] / "start.log", "w") as f:
+            # The salt (the experiments' arms other than a pair's own switch) is the pair's: its two halves differ
+            # in that switch alone.
             # Detached, always: an attached start blocks the campaign's loop for as long as the reprise plays (h14k,
             # h14l - and the queue entry outlived the loop's restart, so it was started a second time)
             code = subprocess.call([sys.executable, str(ARENA), "start", "--game-name", e["name"], "-d", *e["args"]],
                                    cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
-                                   env={**os.environ, **e["env"], "CIV2BOT_LIBRARY": str(library())})
+                                   env={**os.environ, "CIV2BOT_AB_SALT": e.get("pair", e["name"]), **e["env"],
+                                        "CIV2BOT_LIBRARY": str(library())})
         log(f"{e['name']}: queued reprise {'started' if code == 0 else f'failed to start ({code})'}"
             + (f" (with {', '.join(x['name'] for x in group if x is not e)})" if len(group) > 1 else ""))
         if code == 0:
-            (BULK / e["name"] / REPRISE_MARK).write_text(json.dumps({"started": time.time()}))
+            (BULK / e["name"] / REPRISE_MARK).write_text(json.dumps({"started": time.time(), "entry": e}))
         else:
             (BULK / e["name"] / REPRISE_MARK).unlink(missing_ok=True)
     return bool(queued())
@@ -1289,7 +1421,7 @@ def reconcile_reprises(states: dict[str, str] | None = None) -> list[tuple[str, 
             continue
         entry = m["entry"]
         if start_whole(d.name, int(entry["seats"]), states):
-            mark.write_text(json.dumps({"started": m["starting"]}))
+            mark.write_text(json.dumps({"started": m["starting"], "entry": entry}))
             done.append((d.name, "adopted"))
         else:
             if any(n.startswith(f"civ2-{d.name}-") for n in states):
@@ -1299,6 +1431,62 @@ def reconcile_reprises(states: dict[str, str] | None = None) -> list[tuple[str, 
             write_queue(requeued(queued(), entry))
             mark.unlink()
             done.append((d.name, "queued again"))
+    return done
+
+
+def stopped_reprises(marks: dict[str, dict[str, Any]], states: dict[str, str]) -> list[str]:
+    """The queued reprises started (their REPRISE_MARK says `started`) whose match stands stopped - its first game
+    there, none of its containers running: what the machine's nightly power-off leaves of a reprise (bk1211w3 and
+    h188s1a/b stood dead with their marks until a pass found them; the campaign's own matches were resumed)."""
+    return sorted(n for n, mark in marks.items()
+                  if "started" in mark and "finished" not in mark and f"civ2-{n}-game1" in states
+                  and not any(state == "running" for c, state in states.items() if c.startswith(f"civ2-{n}-")))
+
+
+def own_saves(name: str, files: Iterable[str]) -> list[str]:
+    """The saves in `files` the match `name` wrote itself (NAME-auto-tNNN, and -2 ... for a name taken already):
+    what `arena.py resume` loads, as against the save it was started from."""
+    return sorted(f for f in files if re.fullmatch(rf"{re.escape(name)}-auto-t\d+(-\d+)?\.(sav|net)", f))
+
+
+def revive_reprises(states: dict[str, str] | None = None) -> list[tuple[str, str]]:
+    """Each queued reprise the machine's stop left stopped (`stopped_reprises`) started again from its latest save of
+    its own (`arena.py resume`: its compose file keeps the reprise's arguments and pinned library, unlike a campaign
+    match's, which `run` points at the current copy). One with no save of its own (stopped before its first) or whose
+    resume fails is taken down and its mark filed as REPRISE_DONE with the reason (`stopped`): nothing to file as a
+    result. What was done, (name, "resumed" | the reason)."""
+    if not BULK.is_dir():
+        return []
+    if states is None:
+        states = container_states()
+        if states is None:
+            return []
+    marks: dict[str, dict[str, Any]] = {}
+    for d in BULK.iterdir():
+        try:
+            marks[d.name] = json.loads((d / REPRISE_MARK).read_text())
+        except (OSError, ValueError):
+            continue
+    done: list[tuple[str, str]] = []
+    for name in stopped_reprises(marks, states):
+        with open(BULK / name / "resume.log", "a") as f:
+            code = subprocess.call([sys.executable, str(ARENA), "resume", "--game-name", name], cwd=ROOT,
+                                   stdout=f, stderr=subprocess.STDOUT)
+        mark = BULK / name / REPRISE_MARK
+        if code == 0:
+            mark.write_text(json.dumps(marks[name] | {"resumed": int(marks[name].get("resumed", 0)) + 1}))
+            done.append((name, "resumed"))
+            continue
+        saves = ROOT / "saves"
+        reason = ("stopped before a save of its own" if not own_saves(name, (p.name for p in saves.iterdir())
+                                                                       if saves.is_dir() else ())
+                  else f"its resume failed ({code}; see arena/bulk/{name}/resume.log)")
+        with open(BULK / name / "down.log", "a") as f:
+            subprocess.call([sys.executable, str(ARENA), "down", "--game-name", name], cwd=ROOT,
+                            stdout=f, stderr=subprocess.STDOUT)
+        mark.write_text(json.dumps(marks[name] | {"finished": time.time(), "stopped": reason}))
+        mark.rename(BULK / name / REPRISE_DONE)
+        done.append((name, reason))
     return done
 
 
@@ -1321,9 +1509,13 @@ def done_of(lines: list[str], marked: set[str]) -> list[str]:
     """`reprises_done` on `ps -a` lines "NAME STATE EXITCODE": every bot exited 0 while the match still stands - its
     referee or a game still running. A machine shut down stops the bots with 0 too, and the referee and the games with
     them: h314a, cut at t216 of t240 by a reboot, was taken down as done (pass 315). A game over (a ship landed) stops
-    the referee with the bots, the games standing: h317b, won at t380 of t390, kept its cap slot (pass 318)."""
+    the referee with the bots, the games standing: h317b, won at t380 of t390, kept its cap slot (pass 318). A reprise
+    loaded from a save past its game's end stops its referee too, but its bots exit 1 (no game to play): with the
+    referee gone and every bot stopped, whatever their codes, nothing plays there any more - done (the second
+    machine's H204 pairs from t470 of a game over at t462 kept their seats counted)."""
     bots: dict[str, list[tuple[str, str]]] = {}
     standing: set[str] = set()
+    referee_gone: set[str] = set()
     for line in lines:
         parts = line.split()
         if len(parts) != 3:
@@ -1332,8 +1524,52 @@ def done_of(lines: list[str], marked: set[str]) -> list[str]:
             bots.setdefault(m.group(1), []).append((parts[1], parts[2]))
         elif (m := re.fullmatch(r"civ2-(.+)-(?:referee|game\d+)", parts[0])) is not None and parts[1] == "running":
             standing.add(m.group(1))
+        if (m := re.fullmatch(r"civ2-(.+)-referee", parts[0])) is not None and parts[1] == "exited":
+            referee_gone.add(m.group(1))
     return sorted(n for n in marked & set(bots) & standing
-                  if all(state == "exited" and code == "0" for state, code in bots[n]))
+                  if all(state == "exited" and code == "0" for state, code in bots[n])
+                  or (n in referee_gone and all(state == "exited" for state, _ in bots[n])))
+
+
+REPRISE_SUPERVISORS: set[int] = set()       # the reprises' supervisors this run started (`supervise_reprises`)
+
+
+def unsupervised(marks: dict[str, dict], standing: set[str], supervised: set[str]) -> list[str]:
+    """The queued reprises started (their REPRISE_MARK says `started`) whose match stands (`standing`: its host game
+    running) with no supervisor of their own (`supervised`)."""
+    return sorted(n for n, mark in marks.items() if "started" in mark and n in standing and n not in supervised)
+
+
+def supervise_reprises() -> None:
+    """Each queued reprise standing without a supervisor given one (`arena.py supervise --resume`, as a campaign
+    match's): a bot that ends its STUCK ladder in "leave" expects to be started again, and a game that holds a unit
+    no order moves is played again from its save. k003a t220 stood 27 min with its bot exited 1: a Caravan with 1/3
+    moves taking no Sleep, Skip Turn or End Player Turn (b711's shape, which the supervisor cures). The supervisor
+    ends by itself when the reprise is taken down (the match gone)."""
+    for pid in list(REPRISE_SUPERVISORS):            # those that ended reaped (no zombie left to the campaign's run)
+        try:
+            if os.waitpid(pid, os.WNOHANG)[0]:
+                REPRISE_SUPERVISORS.discard(pid)
+        except ChildProcessError:
+            REPRISE_SUPERVISORS.discard(pid)
+    if not BULK.is_dir():
+        return
+    marks: dict[str, dict] = {}
+    for d in BULK.iterdir():
+        try:
+            marks[d.name] = json.loads((d / REPRISE_MARK).read_text())
+        except (OSError, ValueError):
+            continue
+    if not marks:
+        return
+    standing = {n for n in marks if container_running(f"civ2-{n}-game1")}
+    supervised = {n for n in standing
+                  if subprocess.run(["pgrep", "-f", f"arena.py supervise --game-name {n} "], capture_output=True,
+                                    text=True).stdout.split()}
+    for name in unsupervised(marks, standing, supervised):
+        pid = supervise(name)
+        REPRISE_SUPERVISORS.add(pid)
+        log(f"{name}: queued reprise supervised (pid {pid})")
 
 
 def take_down_done_reprises() -> None:
@@ -1343,7 +1579,102 @@ def take_down_done_reprises() -> None:
             code = subprocess.call([sys.executable, str(ARENA), "down", "--game-name", name], cwd=ROOT,
                                    stdout=f, stderr=subprocess.STDOUT)
         log(f"{name}: queued reprise done, its seats stopped - {'taken down' if code == 0 else f'take-down failed ({code})'}")
-        (BULK / name / REPRISE_MARK).rename(BULK / name / (REPRISE_MARK + ".done"))
+        mark = BULK / name / REPRISE_MARK
+        try:
+            mark.write_text(json.dumps(json.loads(mark.read_text()) | {"finished": time.time()}))
+        except (OSError, ValueError):
+            pass
+        mark.rename(BULK / name / REPRISE_DONE)
+        books = queued_books(name)
+        if books is not None:
+            file_results(name, books)
+
+
+def start_settings(start: list[str]) -> dict:
+    """arena.py start's arguments as a campaign match's settings (`settings`' keys, where given): what the result rows
+    and their summaries are told about a match."""
+    out: dict = {"bots": bots_given(start)}
+    names = {"--difficulty": "difficulty", "--civs": "civs", "--world-size": "world_size", "--map-size": "map_size",
+             "--land-form": "land_form", "--land-mass": "land_mass", "--climate": "climate",
+             "--temperature": "temperature", "--age": "age", "--barbarians": "barbarians", "--rules": "rules",
+             "--save": "save", "--turns": "turns"}
+    i = 0
+    while i < len(start):
+        flag, eq, value = start[i].partition("=")
+        if flag in names and (eq or i + 1 < len(start)):
+            out[names[flag]] = value if eq else start[i + 1]
+        i += 1 if eq or flag in ARENA_FLAGS or not flag.startswith("-") else 2
+    for key in ("civs", "turns"):
+        if str(out.get(key, "")).isdigit():
+            out[key] = int(out[key])
+    out["judged"] = "--judged" in start
+    return out
+
+
+def books_of(mark: dict, filed: dict | None, done_at: float | None) -> dict | None:
+    """A queued match's entry as the campaign's books hold one for a match of its own (settings, started, finished),
+    from its mark (REPRISE_MARK: when it started, the queue's entry, when it was taken down) and its row among the
+    targeted series (TARGETED_FILE), where it has one: the settings say `targeted` - the series, its hypothesis and
+    the arm - and `stopped_at`, the turn the seats were started to stop at (a save's turn, read from its name, plus
+    --turns: h137s1a/b read "cut off" at the t305 they were sent to). `done_at`: when the mark was
+    moved aside, for a mark that does not say. None: nothing says how it was started."""
+    entry = mark.get("entry") or {}
+    start = list(entry.get("args") or (filed or {}).get("settings") or [])
+    if not start and filed is None:
+        return None
+    s = start_settings(start)
+    if filed is not None:
+        s.setdefault("difficulty", filed.get("difficulty"))
+        s["targeted"] = {"spec": filed.get("spec"), "hypothesis": filed.get("hypothesis"), "arm": filed.get("arm")}
+        if not s["bots"]:                    # the row files the start without its bots: the series' seats
+            s["bots"] = ["bots/strategist"] * int((TARGETED.get(str(filed.get("spec"))) or {}).get("seats") or 0)
+    if entry.get("env"):
+        s["env"] = dict(entry["env"])
+    if "turns" in s and not s.get("save"):
+        s["stopped_at"] = s["turns"]
+    elif "turns" in s and (saved := logstore.SAVE_TURN.search(str(s["save"]))):    # --turns counts from the save's
+        s["stopped_at"] = int(saved[1]) + s["turns"]
+    books = {"settings": s, "started": mark.get("started") or (filed or {}).get("queued"), "queued": True}
+    finished = mark.get("finished") or done_at
+    return books | ({"finished": finished} if finished else {})
+
+
+def queued_books(name: str) -> dict | None:
+    """`books_of` the queued match `name`, from its directory: running, or taken down."""
+    for file, done in ((BULK / name / REPRISE_MARK, False), (BULK / name / REPRISE_DONE, True)):
+        try:
+            mark = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        return books_of(mark, targeted().get(name), file.stat().st_ctime if done else None)   # the rename's time
+    return None
+
+
+def all_books() -> dict[str, dict]:
+    """Every match's entry: the campaign's own (STATE) and the queued ones (`queued_books`)."""
+    books = dict(load_state()["matches"])
+    if BULK.is_dir():
+        for d in sorted(BULK.iterdir()):
+            if d.name not in books and (got := queued_books(d.name)) is not None:
+                books[d.name] = got
+    return books
+
+
+def file_queued(args: argparse.Namespace) -> int:
+    """The result rows of queued matches taken down, filed where they are not (RESULTS): the matches named, or every
+    one over. `run` files each as it takes it down; this is for those a run before that took down."""
+    have = {json.loads(line)["match"] for line in RESULTS.read_text().splitlines()} if RESULTS.exists() else set()
+    books = {n: m for n, m in all_books().items() if m.get("queued")}
+    for name in args.matches or sorted(n for n, m in books.items() if m.get("finished")):
+        if name not in books:
+            print(f"{name}: not a queued match")
+        elif not books[name].get("finished"):
+            print(f"{name}: not taken down yet")
+        elif name in have:
+            print(f"{name}: filed already")
+        else:
+            file_results(name, books[name])
+    return 0
 
 
 def campaigns_tally(args: argparse.Namespace) -> int:
@@ -1494,6 +1825,8 @@ def main() -> int:
     bt = sub.add_parser("builds", help="what changing builds costs in these matches, by H20's arm")
     bt.add_argument("matches", nargs="+", metavar="MATCH")
     bt.add_argument("--since", type=float, default=0.0, help="from this time on (seconds since the epoch)")
+    fq = sub.add_parser("file", help="the result rows of queued matches taken down, where none is filed")
+    fq.add_argument("matches", nargs="*", help="queued matches (default: every one taken down)")
     pl = sub.add_parser("placement", help="the seats not won: our place among the civilizations at the end")
     pl.add_argument("--periods", default="", metavar="YYYY-MM-DD,...", help="split by the match's start at these days")
     pl.add_argument("--reprises", action="store_true", help="matches started from a save too")
@@ -1513,7 +1846,7 @@ def main() -> int:
     args = ap.parse_args()
     return {"run": run, "status": status, "plan": plan, "turns": turns, "deploy": deploy,
             "report": report, "campaigns": campaigns_tally, "builds": builds_tally, "capacity": capacity_report, "queue": queue,
-            "placement": placement, "target": target, "pause": pause, "unpause": unpause}[args.cmd](args)
+            "placement": placement, "file": file_queued, "target": target, "pause": pause, "unpause": unpause}[args.cmd](args)
 
 
 if __name__ == "__main__":

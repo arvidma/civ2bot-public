@@ -15,9 +15,14 @@
  *                     it is on top of its stack; then: position, type, owner, veteran, damage, order, and whether
  *                     units stand below it (the map draws a stack with a second shield behind the first)
  *   foreign city      if the game has marked it as known to us AND the tile is explored: position, owner, name, last
- *                     seen size
- *   other civ         leader; with an embassy also treasury, research, number of advances, government, treaties
- *   map tile          explored: terrain and river; last seen improvements live in our own layer
+ *                     seen size, City Walls and civil disorder (both drawn live, fog or not); its happy and
+ *                     unhappy citizens while the city window shows it (an investigation)
+ *   other civ         leader; with an embassy also treasury, research, number of advances, government, treaties;
+ *                     where one of its cities is drawn for us, the advances its cities' era shows (Industrialization,
+ *                     Automobile + Electronics) - and no others
+ *   map tile          explored: terrain and river, and whether the map draws a village there (the visitor nibble
+ *                     as "nobody" where it does, else 0) - both as last seen; last seen improvements live
+ *                     in our own layer
  */
 #include <stdlib.h>
 #include "civ2bot.h"
@@ -42,9 +47,19 @@
 #define STRING_POOL_LEN 0x8000ul
 #define TREATY_EMBASSY 0x80
 #define CITY_WALLS_BIT 8                           /* improvement 8 in the bitmask at +0x34 */
+#define CITY_DISORDER 0x01                         /* the attributes at +0x04: civil disorder */
+#define CITY_HAPPY    0x52                         /* the citizens drawn happy ... */
+#define CITY_UNHAPPY  0x53                         /* ... and unhappy */
+#define CITY_FACES_SHOWN 2                         /* a foreign record's number (+0x54) while its faces are handed out */
+#define CIV_ADVANCES 0x58                          /* the advances held: bit (a & 7) of byte (a >> 3) (0x4BD9F0) */
+#define ADV_AUTOMOBILE 5                           /* the advances that choose the style a city is drawn in */
+#define ADV_ELECTRONICS 24
+#define ADV_INDUSTRIALIZATION 37
 #define UNIT_SIGHT 1                               /* tiles from one of our units within which a city is watched */
 #define CITY_SIGHT 2                               /* ... and from one of our cities, whose area overlaps its own */
 #define CITY_WINDOW_CITY (0x6A91B8ul + 0x159Cul)   /* which city the city window shows */
+#define CIV_NAMES_ADDR 0x64BCF8ul                  /* each civilization's own names: a word, then leader, tribe, */
+#define CIV_NAMES_SIZE 0xF2ul                      /* adjective and seven titles, 24 characters each */
 
 /* Public, static areas: rules (Civilopedia), the city window's position on screen, geometry. */
 static const struct { unsigned long addr, len; } PUBLIC[] = {
@@ -171,7 +186,7 @@ static void clean_unit(const unsigned char *src, unsigned char *rec, int me)
     *(int *)(rec + 0x1A) = 1;                     /* "record in use" – the game's serial number is not handed out */
 }
 
-static void clean_city(const unsigned char *src, unsigned char *rec, int me)
+static void clean_city(const unsigned char *src, unsigned char *rec, int index, int me)
 {
     if (!*(const int *)(src + 0x54) || src[8] == me) {
         memcpy(rec, src, CITY_SIZE);
@@ -185,14 +200,60 @@ static void clean_city(const unsigned char *src, unsigned char *rec, int me)
     rec[0x0C] = (unsigned char)(1u << me);
     rec[0x0D + me] = src[0x0D + me];              /* the size when we last saw it */
     memcpy(rec + 0x20, src + 0x20, 16);           /* name */
-    /* City Walls, and nothing else of what the city holds. The game draws walls around a walled city - but only
-     * where the player is looking: walls that go up behind the fog are not seen until something of ours is near
-     * enough again. So the bit is handed out only while the city is watched, and a client that looks away learns
-     * nothing new about it. (Walls from the Great Wall are drawn too but are not in this bit; that wonder is
-     * public in Wonders of the World, which is where it would have to come from.) */
-    if (watched(*(const short *)src, *(const short *)(src + 2), me))
-        rec[0x34 + CITY_WALLS_BIT / 8] = src[0x34 + CITY_WALLS_BIT / 8] & (1u << (CITY_WALLS_BIT % 8));
+    /* City Walls, and nothing else of what the city holds. The game draws walls around a walled city, and it reads
+     * them live on every redraw - also on a fogged tile: only the size is drawn from what we last saw (civ2.exe
+     * 0x56D289; a scroll repaints a fogged city with walls that went up behind the fog). (Walls from the Great Wall
+     * are drawn too but are not in this bit; that wonder is public in Wonders of the World, which is where it would
+     * have to come from.) */
+    rec[0x34 + CITY_WALLS_BIT / 8] = src[0x34 + CITY_WALLS_BIT / 8] & (1u << (CITY_WALLS_BIT % 8));
+    /* Civil disorder: the map draws a raised fist in place of the size box, read live from the city's attributes on
+     * every redraw like the walls (civ2.exe 0x56D760, bit 0x01 of +0x04; seen on a fogged Mongol city). That bit and
+     * no other attribute. */
+    rec[0x04] = src[0x04] & CITY_DISORDER;
     *(int *)(rec + 0x54) = 1;
+    /* The citizens row: while the city window shows this foreign city (an investigation opens it), its happy and
+     * unhappy faces are on the screen - the counts the row is drawn from, and nothing else of the city's moods. The
+     * record's number says so (CITY_FACES_SHOWN), so that a reader tells counts of nought from counts withheld. */
+    if (*(const int *)CITY_WINDOW_CITY == index && botserver_city_window_shown()) {
+        rec[CITY_HAPPY] = src[CITY_HAPPY];
+        rec[CITY_UNHAPPY] = src[CITY_UNHAPPY];
+        *(int *)(rec + 0x54) = CITY_FACES_SHOWN;
+    }
+}
+
+static int holds(const unsigned char *civ, int advance)
+{
+    return civ[CIV_ADVANCES + advance / 8] >> (advance % 8) & 1;
+}
+
+/* Whether the map draws a city of `owner` for us: one the game marks as known to us on an explored tile. */
+static int city_drawn(int owner, int me)
+{
+    unsigned long i;
+
+    for (i = 0; i < MAX_CITIES; i++) {
+        const unsigned char *c = (const unsigned char *)(CITIES_ADDR + i * CITY_SIZE);
+        if (*(const int *)(c + 0x54) && c[8] == owner && (c[0x0C] >> me & 1)
+            && explored(*(const short *)c, *(const short *)(c + 2), me))
+            return 1;
+    }
+    return 0;
+}
+
+/* The era a people's cities are drawn in (civ2.exe 0x56D410-0x56D459): modern where the owner holds Automobile and
+ * Electronics, else industrial where it holds Industrialization, else its culture's ancient style. It is the owner's,
+ * read live, so every city of a people shows it on every redraw. Handed out as the advance bits that choose it and
+ * no others: modern as Automobile + Electronics alone (it says nothing of Industrialization), industrial as
+ * Industrialization alone. The barbarians hold no advances (0x4BD9F0 answers no for civilization 0). */
+static void drawn_era(const unsigned char *src, unsigned char *rec, int index, int me)
+{
+    if (index == 0 || !city_drawn(index, me))
+        return;
+    if (holds(src, ADV_AUTOMOBILE) && holds(src, ADV_ELECTRONICS)) {
+        rec[CIV_ADVANCES + ADV_AUTOMOBILE / 8] |= (unsigned char)(1u << (ADV_AUTOMOBILE % 8));
+        rec[CIV_ADVANCES + ADV_ELECTRONICS / 8] |= (unsigned char)(1u << (ADV_ELECTRONICS % 8));
+    } else if (holds(src, ADV_INDUSTRIALIZATION))
+        rec[CIV_ADVANCES + ADV_INDUSTRIALIZATION / 8] |= (unsigned char)(1u << (ADV_INDUSTRIALIZATION % 8));
 }
 
 static void clean_civ(const unsigned char *src, unsigned char *rec, int index, int me)
@@ -206,6 +267,7 @@ static void clean_civ(const unsigned char *src, unsigned char *rec, int index, i
     }
     memset(rec, 0, CIV_SIZE);
     memcpy(rec + 6, src + 6, 2);                  /* leader (the name appears in every contact) */
+    drawn_era(src, rec, index, me);               /* the era its cities are drawn in */
     if (relation & TREATY_EMBASSY) {              /* the intelligence report */
         memcpy(rec + 0x02, src + 0x02, 4);        /* treasury */
         memcpy(rec + 0x0A, src + 0x0A, 2);        /* researching */
@@ -216,7 +278,7 @@ static void clean_civ(const unsigned char *src, unsigned char *rec, int index, i
 }
 
 /*
- * What the player last saw of a tile's terrain.
+ * What the player last saw of a tile's terrain, and of its village.
  *
  * The game draws a tile the player is not looking at exactly as it was when they last looked: an enemy's engineers
  * turning a swamp into plains behind the fog changes nothing on the screen until something of ours comes near
@@ -224,14 +286,19 @@ static void clean_civ(const unsigned char *src, unsigned char *rec, int index, i
  * is spoken for by the improvements - so it simply never repaints what nobody watches. The shim therefore keeps
  * the memory itself: the terrain of a watched tile is recorded as it is seen, and an unwatched tile is handed out
  * as it was recorded. A tile never yet handed out is recorded on the spot, which is the first time the player
- * could have seen it.
+ * could have seen it. A village goes the same way: the map draws one where the special-resource pattern holds on
+ * land nobody has set foot on (MapSquareHasVillage 0x5B8FFA: civilopedia.hut), and a village taken behind the fog
+ * stays on the screen until we look again.
  */
 static int view_read_locked(unsigned long addr, unsigned long len, unsigned char *out);
 
-static unsigned short *seen_terrain;             /* RECORDED | the terrain byte; 0 = nothing recorded yet */
+static unsigned short *seen_terrain;             /* RECORDED | VILLAGE | the terrain byte; 0 = nothing recorded yet */
 static unsigned long seen_tiles;
 static unsigned long seen_map;                     /* the map these memories belong to: a new game starts afresh */
 #define RECORDED 0x100u                            /* apart from the byte: a desert without river or flags is 0 */
+#define VILLAGE  0x200u                            /* the map draws a village on the tile */
+#define TERRAIN_OCEAN 10
+#define NOBODY 15                                  /* a tile's last visitor (byte 5 >> 4): nobody has stood on it */
 
 static void forget_on_a_new_map(unsigned long map, unsigned long tiles)
 {
@@ -243,13 +310,25 @@ static void forget_on_a_new_map(unsigned long map, unsigned long tiles)
     seen_map = map;
 }
 
-static unsigned char remembered(unsigned long index, unsigned char live, int watching)
+static unsigned remembered(unsigned long index, unsigned live, int watching)
 {
     if (!seen_terrain || index >= seen_tiles)
         return live;
     if (watching || !seen_terrain[index])
         seen_terrain[index] = (unsigned short)(RECORDED | live);
-    return (unsigned char)(seen_terrain[index] & 0xFFu);
+    return seen_terrain[index] & ~RECORDED;
+}
+
+/* Whether the map draws a village on tile (x, y) (x with the row's parity): land, the pattern of the special
+ * resources (one tile in 32, by the map's resource seed), and nobody has stood on it yet - civilopedia.hut. */
+static int village_drawn(const unsigned char *t, int x, int y)
+{
+    int seed = ((const short *)MAP_HEADER)[4];
+    int a = (x + y) >> 1, b = x - a;
+
+    if ((t[0] & 0x0F) == TERRAIN_OCEAN || t[5] >> 4 != NOBODY)
+        return 0;
+    return (b & 3) * 4 + (a & 3) == (((a >> 2) * 11 + (b >> 2) * 13 + seed + 8) & 0x1F);
 }
 
 static void clean_tile(const unsigned char *src, unsigned char *rec, int me)
@@ -259,10 +338,13 @@ static void clean_tile(const unsigned char *src, unsigned char *rec, int me)
         const unsigned char *data = (const unsigned char *)civ2_rd32((void *)MAP_DATA_PTR, 0);
         const short *hdr = (const short *)MAP_HEADER;
         unsigned long i = data && src >= data ? (unsigned long)(src - data) / TILE_SIZE : 0;
-        int x = hdr[0] > 0 ? (int)((i % (unsigned long)(hdr[0] / 2)) * 2) : 0;
         int y = hdr[0] > 0 ? (int)(i / (unsigned long)(hdr[0] / 2)) : 0;
-        rec[0] = remembered(i, src[0], watched(x + (y & 1), y, me));   /* terrain, river */
+        int x = hdr[0] > 0 ? (int)((i % (unsigned long)(hdr[0] / 2)) * 2) + (y & 1) : 0;
+        unsigned seen = remembered(i, src[0] | (village_drawn(src, x, y) ? VILLAGE : 0u), watched(x, y, me));
+
+        rec[0] = (unsigned char)(seen & 0xFFu);   /* terrain, river */
         rec[4] = (unsigned char)(1u << me);
+        rec[5] = seen & VILLAGE ? NOBODY << 4 : 0; /* the village drawn: its last visitor "nobody", else not given */
     }
 }
 
@@ -292,7 +374,7 @@ static void copy_records(unsigned long addr, unsigned long len, unsigned char *o
         unsigned long from = lo > addr ? lo : addr, to = hi < addr + len ? hi : addr + len;
 
         if (kind == 0)      clean_unit(src, rec, me);
-        else if (kind == 1) clean_city(src, rec, me);
+        else if (kind == 1) clean_city(src, rec, (int)i, me);
         else if (kind == 2) clean_civ(src, rec, (int)i, me);
         else                clean_tile(src, rec, me);
         memcpy(out + (from - addr), rec + (from - lo), to - from);
@@ -368,6 +450,20 @@ static int view_read_locked(unsigned long addr, unsigned long len, unsigned char
     }
     if (pool && within(addr, len, pool, STRING_POOL_LEN)) {
         memcpy(out, (const void *)addr, len);
+        return 1;
+    }
+    if (within(addr, len, CIV_NAMES_ADDR, CIV_NAMES_SIZE * MAX_CIVS)) {
+        /* The names a civilization was given in place of the rules' (a tribe a player named at the start, a leader of
+         * their own): the names every list, title and report of the game writes for that people. The texts alone -
+         * the word before them is not handed out. */
+        unsigned long k;
+        memcpy(out, (const void *)addr, len);
+        for (k = 0; k < MAX_CIVS; k++) {
+            unsigned long word = CIV_NAMES_ADDR + k * CIV_NAMES_SIZE, b;
+            for (b = word; b < word + 2; b++)
+                if (b >= addr && b < addr + len)
+                    out[b - addr] = 0;
+        }
         return 1;
     }
     if (within(addr, len, CITY_GLOBALS_ADDR, CITY_GLOBALS_SIZE)) {

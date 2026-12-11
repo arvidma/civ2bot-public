@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from typing import Callable, Iterable, Mapping, Sequence
+from typing import Callable, Iterable, Sequence
 
 from ... import civilopedia
 from ...civilopedia import fight
@@ -117,15 +117,14 @@ def strike_odds(stats: UnitStats, veteran: bool, damage: int, theirs: UnitStats,
     return fight(stats, theirs, None if aloft or tile is None else tile.terrain,
                  river=bool(tile and tile.river) and not aloft,
                  fortified=not aloft and (in_city or theirs.role is Role.DEFENDER), in_city=in_city, sam=sam,
-                 attacker_veteran=veteran, defender_veteran=their_veteran, attacker_damage=damage)
+                 attacker_veteran=veteran, defender_veteran=their_veteran, attacker_damage=damage,
+                 attacker_side=civilopedia.Side.OURS, defender_side=civilopedia.Side.RIVAL)
 
 
-def strikes(unit: Unit, stats: UnitStats, belief: Belief, fuel_left: int | None = None,
-            stakes: "Mapping[Position, float] | None" = None) -> list[Strike]:
+def strikes(unit: Unit, stats: UnitStats, belief: Belief, fuel_left: int | None = None) -> list[Strike]:
     """The strikes this aircraft could fly now, best first: every enemy it may attack within its fuel (the whole
     tank at a base; `fuel_left` in the air), with a base in reach afterwards. What a strike is worth is the enemy's
-    cost times the odds, less our own cost times the odds against. `stakes` (H46, defence.stack_stakes): what a
-    stack's death in the open takes off the risk of the city of ours it threatens, added to the gain."""
+    cost times the odds, less our own cost times the odds against."""
     if stats.domain is not Domain.AIR or stats.attack == 0 or is_nuclear(stats):
         return []
     fuel = fuel_left if fuel_left is not None else stats.fuel
@@ -163,8 +162,6 @@ def strikes(unit: Unit, stats: UnitStats, belief: Belief, fuel_left: int | None 
         gain = theirs.cost * (1 + STACK_BONUS * others)
         if any(belief.distance(s.position, c.position) <= MENACE for c in belief.world.cities):
             gain += theirs.cost * MENACE_BONUS            # an enemy at our gates is worth more than its price
-        if not sheltered and stakes:
-            gain += stakes.get(s.position, 0.0)           # ... and as much again as its death takes off the city's risk
         if stats.attacks_air and theirs.attacks_air:
             gain += sweep_bonus(belief, s.position)       # a sky cleared for our bombers
         loss = stats.cost if not stats.is_missile else 0

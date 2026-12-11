@@ -165,5 +165,9 @@ The generated services and the variables are described in [Compose profiles and 
 seats, a `.sav` for one, looked for in `saves/` and `tools/fixtures/` too. The games come up first, the file is copied
 into every seat's game directory, and the referee loads it (`python -m civ2bot.referee --save`). A save from a match's
 own autosaves (`tools/arena.py fetch auto-t040.net`) is how a situation from a long run is played again.
-`tools/arena.py put FILE` copies a file into the running match's game directories. A human can take a seat by playing in the browser (noVNC) instead of a bot:
-start the match with the bots, and the seat whose bot you stop (`podman stop civ2-botN`) is yours.
+`tools/arena.py put FILE` copies a file into the running match's game directories.
+
+A person takes a seat of their own beside the bots' with `tools/arena.py start --human BOT ...` (joined from their
+own copy of the game) or `--human-browser` (played in the browser): [Play against the bots yourself](play-against-the-bots.md).
+A bot's seat can be taken over in the browser too: stop its bot (`podman stop civ2-botN`) and play on at the seat's
+noVNC, with the game as the bot left it - `supervise` starts a bot that has left again, so not while it runs.

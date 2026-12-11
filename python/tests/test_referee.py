@@ -308,6 +308,18 @@ class ScoreKeeperTest(unittest.TestCase):
                          [(False, [1]), (True, [1])])
         self.assertIsInstance(logs, Memory)
 
+    def test_a_landed_ship_is_kept_for_the_games_end(self) -> None:
+        """b001 t306: the Germans' ship landed and the boxes of the host's quit stood two hours - a landing read
+        shortens the referee's wait on a hosting that will never move."""
+        from civ2bot.client import CivScore, ScoreBoard
+        flying = ScoreBoard(305, False, (CivScore(3, 716, 600, 0, 0, 0, 0, 0, 0, False),))
+        landed = ScoreBoard(306, False, (CivScore(3, 717, 600, 0, 0, 0, 0, 0, 0, True),))
+        p = self.seat(flying, landed)
+        keeper = referee.ScoreKeeper([p])
+        with mock.patch.object(referee, "seat_people", lambda q: (3, "Germans")):
+            self.assertTrue(keeper.read(p) and not keeper.landed)
+            self.assertTrue(keeper.read(p) and keeper.landed)
+
     def test_a_refusal_or_an_old_bot_server_ends_the_readings(self) -> None:
         from civ2bot.client import ScoreRefused
         for answer in (ScoreRefused("no"), None):
@@ -367,3 +379,69 @@ class RefereeLogTest(unittest.TestCase):
             self.assertEqual((log.saved, log.stall and log.stall[0], log.rejoin), (1, 11, {3: "no bot"}))
             log.read(host_turn=12)                 # nothing new: the save is not counted twice; the turn moved on
             self.assertEqual((log.saved, log.stall), (1, None))
+
+
+class StartSaveTest(unittest.TestCase):
+    """A new one-seat world's start: the game's first notice (INIT) answered by the referee and the start saved
+    before the bot takes over (w005-w010 missed it with the notice left for the bot); any other dialog is the bot's."""
+
+    def host(self, section: str | None) -> Any:
+        """A host showing `section` until it is answered, then nothing."""
+        dialog = SimpleNamespace(section=section, buttons=["OK"]) if section else None
+        host = mock.Mock()
+        host.dialog.side_effect = lambda: None if host.answer.called else dialog
+        return host
+
+    def test_the_first_notice_answered_then_saved(self) -> None:
+        host = self.host(referee.Section.INIT)
+        self.assertIsNone(referee._start_save(host, 0))
+        host.answer.assert_called_once_with(button="OK")
+        host.save_game.assert_called_once_with("auto-t000.sav")
+
+    def test_another_dialog_is_left_alone(self) -> None:
+        host = self.host("FOUNDED")
+        host.save_game.side_effect = referee.Civ2Error("the game is waiting for a decision")
+        self.assertIsNotNone(referee._start_save(host, 0))
+        host.answer.assert_not_called()
+
+    def test_the_bot_answering_first_is_no_save(self) -> None:
+        host = self.host(referee.Section.INIT)
+        host.answer.side_effect = referee.Civ2Error("no dialog to answer")
+        self.assertIsNotNone(referee._start_save(host, 0))
+        host.save_game.assert_not_called()
+
+    def test_the_historians_first_report_answered_too(self) -> None:
+        host = self.host(referee.Section.INIT)
+        host.dialog.side_effect = [SimpleNamespace(section=s, buttons=["OK"]) if s else None
+                                   for s in (referee.Section.INIT, referee.Section.INIT, referee.Section.HISTORY, None)]
+        self.assertIsNone(referee._start_save(host, 0))
+        self.assertEqual(host.answer.call_count, 2)
+        host.save_game.assert_called_once_with("auto-t000.sav")
+
+    def test_the_save_tried_again_while_the_first_turn_is_set_up(self) -> None:
+        host = self.host(referee.Section.INIT)
+        host.save_game.side_effect = [referee.Civ2Error("no such menu item"), None]
+        with mock.patch.object(referee.time, "sleep"):
+            self.assertIsNone(referee._start_save(host, 0))
+        self.assertEqual(host.save_game.call_count, 2)
+
+
+class HostWaitTest(unittest.TestCase):
+    def test_seats_back_in_the_main_menu_do_not_hold_the_end(self) -> None:
+        # b007 t571: three seats in the Host Quit Sequence box, two at the main menu after their closing screens
+        seats = [(True, "host"), (False, None), (True, "client"), (False, None), (True, "client")]
+        self.assertTrue(referee.all_wait_on_host(seats))
+
+    def test_a_seat_in_the_game_and_not_in_the_box_holds_it(self) -> None:
+        self.assertFalse(referee.all_wait_on_host([(True, "host"), (True, None), (False, None)]))
+
+    def test_no_seat_in_the_game_is_no_wait(self) -> None:
+        self.assertFalse(referee.all_wait_on_host([(False, None), (False, None)]))
+        self.assertFalse(referee.all_wait_on_host([]))
+
+    def test_with_no_bot_left_on_any_seat_nobody_takes_the_hosting(self) -> None:
+        # b029 at A.D. 2020: every bot gone after the game's end, the referee's and the status server's connections left
+        self.assertTrue(referee.no_bot_left([(2, True), (1, False), (2, True)]))
+        self.assertFalse(referee.no_bot_left([(2, True), (3, True), (1, False)]))   # seat 2's bot still there
+        self.assertFalse(referee.no_bot_left([(2, True), (None, False)]))           # a shim that does not say
+        self.assertFalse(referee.no_bot_left([]))

@@ -14,10 +14,10 @@ import math
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from enum import Enum
-from typing import TYPE_CHECKING, Callable, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Callable, Container, Iterable, Mapping, Sequence
 
 from ...rulebook import ImprovementKey
-from ...civilopedia import TERRAIN_DEFENSE
+from ...civilopedia import terrain_defense
 from ...units import Battle
 from ...world import KnownCity, Position, Terrain
 from . import air
@@ -42,6 +42,8 @@ MARCH_SHARE = 0.75                   # the share of the force that must be at th
 ASSAULT_SHARE = 0.6                  # ... and at the siege tile before it attacks
 MIN_LANDING = 3                      # units a transport must carry for a war across the sea: two attackers and a defender
 OVERSEAS_DISTANCE = 30               # moves from our nearest port to a target across the sea worth a campaign
+LIFT_TRIPS = 3                       # H155: the most trips of our transports a war across the sea plans its force over
+                                     # (each further trip a round trip later: lift_turns)
 SEA_WORTH = 0.6                      # what a target across the sea is worth against one at home: the crossing, and the
                                      # force that can be landed at once
 RIVAL_LOSS = 0.5                     # what a city taken is worth besides, as a share of what it yields us: its owner's loss
@@ -102,9 +104,12 @@ DELAY_FLOOR_TURNS = 20               # ... the fewest turns left a turn's wait i
                                      # of the conquest there is)
 SEARCH_SHIP_WORTH = 500.0            # the search's worth a ship must carry to be sent and built for it (search_ships)
 FIND_SHIPS_MAX = 6                   # the most ships searching at once
+SEARCH_KEEP_TURNS = 20               # H182: the turns a hull built for the search is kept at it, its upkeep counted
 MARGIN = 0.3                         # how much better another city must look before the force turns on it instead
 DROP_TOLL = 0.5                      # the share of a dropped force's shields a begin that goes nowhere loses (H25)
 DROP_FADE = 0.93                     # ... a turn: half gone in ten
+TURN_BACK_FADE = 0.9                 # H163: the swing a turn away claimed, charged to a turn back - a turn: half gone in
+                                     # seven (reconsider's `turned_back`)
 TRAVEL = 0.93                        # how a target's worth falls per move the force must still walk to reach it
 RESISTANCE_STEP = 1.0                # attackers the force wants more of, per assault that got nowhere
 RESISTANCE_DECAY = 0.93              # ... fading with the turns: walls come down and defenders die
@@ -161,6 +166,20 @@ class Campaign:
         return f"campaign against {self.city} {self.target} ({self.stage.value}, force {self.force}, worth {self.value:.0f})"
 
 
+def size_at_fall(belief: Belief, city: KnownCity) -> int:
+    """H165: the size `city` is expected to have when its last defender is beaten - each defender a land unit beats in
+    a city without City Walls costs it a citizen (the game's rule, docs/reference/game-internals.md), a walled city
+    keeps its size. The defenders expected: the garrison prior by its size (its ruler's garrison_base, garrison_per_size), or
+    the foreign units seen standing in it where more. Off the arm (`belief.assault_shrinks`), the size seen."""
+    size = city.size_when_seen
+    if not belief.assault_shrinks or intelligence.defences_expected(belief, city, ImprovementKey.CITY_WALLS) >= 0.5:
+        return size
+    seen = sum(1 for s in belief.sightings if s.position == city.position and s.owner == city.owner)
+    ruler = belief.figures(city.owner)
+    beaten = max(int(ruler.garrison_base + int(size * ruler.garrison_per_size)), seen)
+    return max(0, size - beaten)
+
+
 def target_value(belief: Belief, city: KnownCity) -> float:
     """What taking the city is worth, before its cost.
 
@@ -174,11 +193,14 @@ def target_value(belief: Belief, city: KnownCity) -> float:
     what it is worth is discounted by the pressure it will sit under once it is ours - counted without itself, since
     it stops being theirs the moment it falls."""
     at_war = belief.at_war_with(city.owner)
-    if city.size_when_seen <= RAZED_SIZE:
+    # (H165: at the size the assault leaves it - an unwalled city whose defenders outnumber its citizens falls as
+    # rubble: b017 s1 Athens t170, b018 s1 four of seat 3's cities t319-373, every city assaulted destroyed)
+    size = size_at_fall(belief, city)
+    if size <= RAZED_SIZE:
         return RAZED_WORTH * (1.5 if at_war else 1.0)
     # what the city yields, ours from now on - and what its owner loses with it (RIVAL_LOSS): a city that was theirs
     # and is ours is conquest and expansion in one move
-    worth = (40.0 + 35.0 * city.size_when_seen) * (1.0 + RIVAL_LOSS) + SACK_BASE + SACK_PER_SIZE * city.size_when_seen
+    worth = (40.0 + 35.0 * size) * (1.0 + RIVAL_LOSS) + SACK_BASE + SACK_PER_SIZE * size
     if at_war:
         worth *= 1.5
     # ... and the relief: the pressure a hostile city puts on ours (defence.war_pressure) ends when it is taken - the
@@ -368,11 +390,18 @@ def stalled_finding(game_worth: float, turns_left: float) -> float:
     return game_worth * (1.0 + DELAY_DEFENCE) / max(DELAY_FLOOR_TURNS, turns_left) * SEARCH_TURNS_SAVED
 
 
-def search_ships(finding: float) -> int:
+def search_ships(finding: float, floor: float = SEARCH_SHIP_WORTH) -> int:
     """The ships to search for the unseen peoples' cities at once: FIND_SHIPS, and more while the search's worth
-    shared among them leaves each SEARCH_SHIP_WORTH (the stalled conquest's: several fast hulls, not one token
-    scout), FIND_SHIPS_MAX at most."""
-    return max(FIND_SHIPS, min(FIND_SHIPS_MAX, int(finding // SEARCH_SHIP_WORTH)))
+    shared among them leaves each `floor` (the stalled conquest's: several fast hulls, not one token scout; off H182
+    the flat SEARCH_SHIP_WORTH, on it the price of a hull and its keep, `search_hull_price`), FIND_SHIPS_MAX at most."""
+    return max(FIND_SHIPS, min(FIND_SHIPS_MAX, int(finding // max(1.0, floor))))
+
+
+def search_hull_price(shields: float, upkeep: float, w_shields: float) -> float:
+    """H182: what a ship built for the sea search costs - its hull's shields and its upkeep over SEARCH_KEEP_TURNS, at
+    the weights' shields. b017 s2 knew 32-34 % of the map at t530 with "worth 1364 a ship" and 2-3 ships searching:
+    the flat SEARCH_SHIP_WORTH (500) let the 1364 carry two, where a 40-shield hull is a tenth of the share."""
+    return (shields + upkeep * SEARCH_KEEP_TURNS) * w_shields
 
 
 def search_worth(belief: Belief, rivals: int = SEARCH_RIVALS) -> float:
@@ -515,6 +544,48 @@ class Arms:
                                                    # under bloodlust at total peace, the conquest's entry waived for
                                                    # each people a war on can be won (conquest_entry): what no
                                                    # target of theirs pays of its treaty and war
+    knee: bool = False                             # H151: where not even FORCE_CAP more reach FORCE_ODDS,
+                                                   # force_wanted is the force in the field, not the whole pool
+    bare: Mapping[Position, float] = field(default_factory=dict)
+                                                   # H148: by a campaign's target, the chance its walls are gone when
+                                                   # the force strikes - the spies walking with the force, each going
+                                                   # in for them on the day (bot.wall_agents): the force's odds and
+                                                   # the attackers it wants read with them
+    lift: "Lift | None" = None                     # H155: what our transports carry over a crossing (bot.lift); None:
+                                                   # an overseas force is one transport's hold, a defender with it
+
+
+@dataclass(frozen=True)
+class Lift:
+    """H155: what our transports can carry across the sea for a campaign - every transport of ours, and one more a
+    port can build, each its hold less a defender, a trip; and over up to LIFT_TRIPS trips, each a round trip of the
+    slowest of them later (lift_turns). The gaps' known world (pass 85): with one Caravel's hold (2 attackers) every
+    overseas city of size 4 up read odds 0.00 while 2-4 Caravels stood on the sea search."""
+    per_trip: int                                  # attackers the transports carry in one trip, a defender each
+    ship_moves: int                                # the moves a turn of the slowest of them
+    transports: int = 0                            # transports of ours counted (the one to build not among them)
+    to_build: int = 0                              # ... and the one more a port builds (0 or 1)
+    trips: int = LIFT_TRIPS                        # the most trips planned
+
+
+def lift_cap(fleet: int, arms: "Arms | None") -> int:
+    """The most attackers a force across the sea is planned with: one transport's hold less its defender (`fleet`, the
+    largest hold we have or can build), or under H155 what the transports bring over their trips (Arms.lift)."""
+    one = fleet - 1
+    lift = arms.lift if arms is not None else None
+    if lift is None or lift.per_trip <= one:
+        return one
+    return lift.per_trip * max(1, lift.trips)
+
+
+def lift_turns(arms: "Arms | None", fleet: int, carried: int, distance: int) -> int:
+    """H155: the turns the trips beyond the first add before `carried` attackers stand across a crossing of `distance`
+    tiles - a round trip of the transports' moves each (0 for one trip, or without Arms.lift)."""
+    lift = arms.lift if arms is not None else None
+    if lift is None or lift.per_trip <= fleet - 1:
+        return 0
+    trips = -(-carried // max(1, lift.per_trip))
+    return max(0, trips - 1) * 2 * -(-distance // max(1, lift.ship_moves))
 
 
 def odds(arms: "Arms | None", city: KnownCity, carried: int, wanted: int, ahead: int = 0,
@@ -533,9 +604,12 @@ def odds(arms: "Arms | None", city: KnownCity, carried: int, wanted: int, ahead:
     if g is not None and arms.attacker is not None:
         # the assault fought out (strike.py): the city's defenders one by one, the damage carried from fight to fight
         pool = force_pool(arms, of)
+        bare = arms.bare.get(city.position, 0.0)
         if pool:
-            return _fielded(grown(g, ahead), pool[:carried]) if carried > 0 else 0.0
-        return _simulated(grown(g, ahead), arms.attacker, carried)
+            return _with_agents(grown(g, ahead), pool[:carried], bare) if carried > 0 else 0.0
+        if bare <= 0.0 or carried <= 0:
+            return _simulated(grown(g, ahead), arms.attacker, carried)
+        return _with_agents(grown(g, ahead), (strike.Attacker(0, arms.attacker),) * carried, bare)
     seen = arms.defence.get(city.owner, 0.0)
     r = (arms.attack / (seen if seen > 0 else arms.attack)) ** ODDS_STEEPNESS
     p = float(r / (1.0 + r))
@@ -576,22 +650,42 @@ def force_wanted(belief: Belief, city: KnownCity, arms: "Arms | None" = None, re
         return force_for(city, resistance, walls_expected(belief, city))
     g = grown(g, ahead)
     pool = force_pool(arms, of)
+    bare = arms.bare.get(city.position, 0.0)
     if pool:
         # the fewest of the pool, by halves: the odds rise with every attacker added (a weaker one adds a try)
         lo, hi = 1, len(pool)
-        if _fielded(g, pool) < FORCE_ODDS:
-            return hi
+        if _with_agents(g, pool, bare) < FORCE_ODDS:
+            # H151: not even FORCE_CAP more reach the odds - a city that wants more is not taken by size, and the
+            # whole pool as the want rose by one with each attacker that came (b014's Philadelphia 70, Washington 71,
+            # Boston 75: the yards built on for targets no count took); on the arm the want is what stands in the
+            # field, so nothing more is asked for it and its odds say what that force makes
+            return max(1, len(pool) - FORCE_CAP) if arms.knee else hi
         while lo < hi:
             mid = (lo + hi) // 2
-            if _fielded(g, pool[:mid]) >= FORCE_ODDS:
+            if _with_agents(g, pool[:mid], bare) >= FORCE_ODDS:
                 hi = mid
             else:
                 lo = mid + 1
         return lo
     for n in range(1, FORCE_CAP + 1):
-        if _simulated(g, arms.attacker, n) >= FORCE_ODDS:
+        if (_simulated(g, arms.attacker, n) if bare <= 0.0
+                else _with_agents(g, (strike.Attacker(0, arms.attacker),) * n, bare)) >= FORCE_ODDS:
             return n
     return FORCE_CAP
+
+
+def past_knee(city: KnownCity, arms: "Arms | None", of: Position | None) -> int | None:
+    """H151's case for a campaign's force (`of`: its target): where not even FORCE_CAP more of our best than its own in
+    the field reach FORCE_ODDS against `city`, the attackers it has in the field - what the knee holds the want at
+    (force_wanted with Arms.knee); None where the pool reaches the odds or nothing is reckoned. Read on both arms, so
+    the log shows where the knee binds and where it would."""
+    g = arms.garrisons.get(city.position) if arms is not None else None
+    if arms is None or g is None or arms.attacker is None:
+        return None
+    pool = force_pool(arms, of)
+    if not pool or _with_agents(g, pool, arms.bare.get(city.position, 0.0)) >= FORCE_ODDS:
+        return None
+    return len(pool) - FORCE_CAP
 
 
 def with_crossing_spare(force: int) -> int:
@@ -645,12 +739,31 @@ def fielded_odds(arms: "Arms | None", city: KnownCity, ahead: int = 0, of: Posit
     g = arms.garrisons.get(city.position)
     if g is None:
         return None
-    return _fielded(grown(g, ahead), force)
+    return _with_agents(grown(g, ahead), force, arms.bare.get(city.position, 0.0))
 
 
 @lru_cache(maxsize=1024)
 def _fielded(g: Garrison, force: tuple[strike.Attacker, ...]) -> float:
     return strike.simulate(g, strike.order(g, list(force)), runs=PLAN_RUNS).taken
+
+
+def _with_agents(g: Garrison, force: tuple[strike.Attacker, ...], bare: float) -> float:
+    """`_fielded` where the city's walls are gone with chance `bare` before the assault (H148: the spies with the
+    force, Arms.bare) - the walls expected (g.walls) count only in the rest."""
+    p = _fielded(g, force)
+    if bare <= 0.0 or g.walls <= 0.0:
+        return p
+    return (1.0 - bare) * p + bare * _fielded(replace(g, walls=0.0), force)
+
+
+def sabotage_chance(chances: "Iterable[float]") -> float:
+    """H148: the chance the walls are gone after spies go in one after another for them, each with its own chance
+    of getting them (bot.SABOTAGE_SUCCESS, by veterancy; one caught leaves the next to try): 1 - the product of the
+    misses."""
+    miss = 1.0
+    for q in chances:
+        miss *= 1.0 - q
+    return 1.0 - miss
 
 
 @lru_cache(maxsize=1024)
@@ -731,13 +844,15 @@ def candidates(belief: Belief, toll: "Mapping[Position, float] | None" = None,
             continue
         ahead = turns_to(arms, d)
         wanted = force_wanted(belief, k, arms, ahead=ahead)
-        carried = max(1, min(wanted, fleet - 1)) if overseas else wanted
-        chance = odds(arms, k, carried, wanted, ahead)
+        carried = max(1, min(wanted, lift_cap(fleet, arms))) if overseas else wanted
+        later = lift_turns(arms, fleet, carried, d) if overseas else 0      # H155: the trips beyond the first
+        chance = odds(arms, k, carried, wanted, ahead + later)
         value, prize = target_value(belief, k), (prizes or {}).get(k.position, 0.0)
         # (H101: across the sea, less what the ships of ours sunk near the crossing lately say it keeps)
         gain = (value + prize) * share * (favour or {}).get(k.owner, 1.0) \
-            * (SEA_WORTH * 0.97 ** d * belief.sunk_keep(staging, k.position) if overseas else 0.93 ** d) * chance
-        paid = cost(arms, carried, d, chance)
+            * (SEA_WORTH * 0.97 ** (d + later) * belief.sunk_keep(staging, k.position) if overseas else 0.93 ** d) \
+            * chance
+        paid = cost(arms, carried, d + later, chance)
         tolled = (toll or {}).get(k.position, 0.0)
         treaty = TREATY_BREAK + (arms.senate if arms is not None else 0.0) if bound else 0.0
         warred = war_cost(belief, k.owner, war) if war_at is None or belief.at_war_with(k.owner) else war_at(k)
@@ -861,6 +976,37 @@ def conquest_entry(accounts: "Iterable[tuple[KnownCity, Mapping[str, float]]]",
     return best
 
 
+@dataclass(frozen=True)
+class NextWar:
+    """The war the attackers kept between the campaigns are kept for (next_war, H153)."""
+    target: KnownCity
+    wanted: int                      # attackers its campaign would want (candidates' "wanted")
+    at_war: bool                     # a people we are at war with already; else the cheapest new war (conquest_entry)
+
+
+def next_war(accounts: "Iterable[tuple[KnownCity, Mapping[str, float]]]", at_war: "Container[int]",
+             running: "Container[Position]", winnable: "Iterable[int]", busy: bool) -> NextWar | None:
+    """H153: the next war the realm's attackers are kept for, by the war step's own order (the user, 2026-12-06: the
+    wars we are in first, then the cheapest and least risky new war; no free treaty break): of the targets
+    `candidates` reckons worth beginning (`accounts`, worth above nothing) that no campaign of ours goes for
+    (`running`), the best of a people we are at war with; where there is none and no war of ours is under way
+    (`busy`), the new war conquest_entry would enter (a winnable people, the force takes the city, the cheapest
+    treaty and war). None where neither: no war could reasonably be begun, and the attackers beyond the wars under
+    way are surplus."""
+    open_ = [(k, t) for k, t in accounts if t["worth"] > 0.0 and k.position not in running]
+    ours = [(k, t) for k, t in open_ if k.owner in at_war]
+    if ours:
+        k, t = max(ours, key=lambda a: (a[1]["worth"], a[0].position))
+        return NextWar(k, int(t["wanted"]), True)
+    if busy:
+        return None
+    entry = conquest_entry(open_, winnable)
+    if entry is None:
+        return None
+    wanted = next(t["wanted"] for k, t in open_ if k is entry.target)
+    return NextWar(entry.target, int(wanted), False)
+
+
 class WinnableBy(Enum):
     """Which of war_winnable's two tests found a war winnable - said on the BLOODLUST WAR line (bot.say_conquest_war)
     so the arms test's reach can be read: b1022 t395 counted the 3.6x-stronger Zulus winnable by it alone."""
@@ -924,14 +1070,17 @@ class Drop:
     tagged: int = 0                    # the attackers of its force at the drop
     force: int = 0                     # the force it wanted
     failed: bool = True                # a remembered drop of it was a real failure (failed_drop), not a turn or a pause
+    stalled_since: int = -1            # the stall clock the drop ended (stall_since of the campaign dropped), -1 unknown
+                                       # (read by nothing since H162's removal; kept for the memories that hold it)
 
 
 def drop_noted(old: "Drop | None", turn: int, stake: float, attackers: int, bound: bool, tagged: int = 0,
-               force: int = 0, failed: bool = True) -> Drop:
+               force: int = 0, failed: bool = True, stalled_since: int = -1) -> Drop:
     """The memory of a campaign dropped now, over what was still remembered of the city: `failed` stays while any
-    drop of it still remembered was a real failure (failed_drop)."""
+    drop of it still remembered was a real failure (failed_drop); the stall clock is the oldest remembered (H162)."""
+    clocks = [t for t in (stalled_since, old.stalled_since if old is not None else -1) if t >= 0]
     return Drop(turn, (old.times if old is not None else 0) + 1, stake, attackers, bound, tagged, force,
-                failed or (old is not None and old.failed))
+                failed or (old is not None and old.failed), min(clocks, default=-1))
 
 
 def failed_drop(c: Campaign, tagged: int) -> bool:
@@ -960,6 +1109,17 @@ def begin_again_toll(drop: Drop, turn: int, attackers: int, bound: bool) -> floa
     return DROP_TOLL * drop.stake * drop.times * DROP_FADE ** max(0, turn - drop.turn)
 
 
+def turn_back_costs(claims: "Mapping[Position, tuple[int, float]]", turn: int) -> dict[Position, float]:
+    """H163: what a turn back onto each city a force turned away from is charged now - the swing that turn claimed
+    (`claims`: the city turned from -> the turn and the swing), faded by TURN_BACK_FADE a turn; under 1 forgotten."""
+    out: dict[Position, float] = {}
+    for at, (when, swing) in claims.items():
+        left = max(0.0, swing) * TURN_BACK_FADE ** max(0, turn - when)
+        if left >= 1.0:
+            out[at] = left
+    return out
+
+
 def alternative_carried(worth: float, fade: float, have: int) -> float:
     """What a city the force could turn on is worth on the kept campaign's terms (H58 item 2): the same stall fade -
     the turned force keeps its turns - and a turn of the force's upkeep where it stalls. Without them a kept campaign
@@ -982,7 +1142,7 @@ def siege_tile(belief: Belief, target: Position, staging: Position) -> Position:
 
     def score(p: Position) -> tuple[float, int]:
         t = belief.tile(p)
-        defence = TERRAIN_DEFENSE.get(t.terrain, 1.0) * (1.5 if t.river else 1.0) if t is not None else 1.0
+        defence = terrain_defense(t.terrain, t.river) if t is not None else 1.0
         if t is not None and t.terrain is Terrain.MOUNTAINS:
             defence *= 0.8                              # slow to reach and to leave
         return (-defence, belief.distance(p, staging))
@@ -990,12 +1150,8 @@ def siege_tile(belief: Belief, target: Position, staging: Position) -> Position:
 
 
 def walls_expected(belief: Belief, city: KnownCity) -> float:
-    """How much to expect walls there, from 0 to 1.
-
-    The game draws walls, but only where we are looking: away from the city the map shows what it showed last.
-    What we saw is therefore remembered and fades slowly - walls do not walk away, so a city walled when we last
-    looked is very probably walled still. An agent's look inside counts for more than a look from outside, because
-    it saw the whole list and not only what is drawn."""
+    """How much to expect walls there, from 0 to 1: the game draws every known city's walls as they stand now, also
+    on a fogged tile (intelligence.defences_expected; H158 off: read only near ours, remembered and fading away)."""
     return intelligence.defences_expected(belief, city, ImprovementKey.CITY_WALLS)
 
 
@@ -1070,17 +1226,20 @@ def plan(belief: Belief, toll: "Mapping[Position, float] | None" = None,
     overseas = belief.continent(k.position) not in belief.my_continents
     force = force_wanted(belief, k, arms, ahead=turns_to(arms, belief.distance(staging, k.position)))
     if overseas:
-        force = max(1, min(with_crossing_spare(force), fleet - 1))   # what the transports carry, a defender with them
+        force = max(1, min(with_crossing_spare(force), lift_cap(fleet, arms)))   # what the transports carry, a
+        #                                                                          defender with them (H155: trips)
     return Campaign(k.name, k.position, k.owner, staging, siege_tile(belief, k.position, staging),
                     force, Stage.GATHER, belief.turn, belief.turn, value, overseas=overseas,
                     war=war_charged(belief, k.owner, war, arms))
 
 
-def staged(c: Campaign, belief: Belief, staging: Position, overseas: bool, fleet: int) -> Campaign:
+def staged(c: Campaign, belief: Belief, staging: Position, overseas: bool, fleet: int,
+           arms: "Arms | None" = None) -> Campaign:
     """A gathering campaign gathered at `staging` instead: across the sea from a port (`overseas`, its force what
     the transports carry, a defender with them, as `plan` sizes one), or overland from a city on the target's land -
     the way its prospect reckons the force that can be had (bot.staged_as_reckoned, berserk.reckonings)."""
-    force = max(1, min(c.force if c.overseas else with_crossing_spare(c.force), fleet - 1)) if overseas else c.force
+    force = max(1, min(c.force if c.overseas else with_crossing_spare(c.force), lift_cap(fleet, arms))) \
+        if overseas else c.force
     return replace(c, staging=staging, siege=siege_tile(belief, c.target, staging), overseas=overseas, force=force)
 
 
@@ -1118,7 +1277,9 @@ def clock_carried(c: Campaign, belief: Belief, force_ids: frozenset[int], since:
     """`c` - the force turned on another city (reconsider), a city on the way taken first (the bot's waypoint), a
     stage stepped back (an assault beaten off, a strike held back) - keeps `since`'s stall clock: only the force coming
     on from where it stands now (its mark, came_on of `c`) restarts it. Before, each of them restarted it, and a force
-    that never came was kept by a fresh STALL_GRACE every turn it turned (pass 540)."""
+    that never came was kept by a fresh STALL_GRACE every turn it turned (pass 540). (A turn onto a city dropped and
+    still remembered keeping the older clock its drop ended - H162 - read no effect on two save pairs and was
+    removed; `Drop.stalled_since` still records it.)"""
     return replace(c, progress=came_on(c, belief, force_ids), progress_turn=stall_since(since))
 
 
@@ -1202,6 +1363,8 @@ def advance(c: Campaign, belief: Belief, force_ids: frozenset[int], patient: boo
     return c
 
 
+
+
 def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
                toll: "Mapping[Position, float] | None" = None,
                barred: "Mapping[Position, int] | None" = None,
@@ -1217,7 +1380,9 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
                sized: "Callable[[KnownCity, float, int], int] | None" = None,
                surplus: frozenset[int] = frozenset(),
                go_ahead: "Callable[[int, float, float], BreakTerms] | None" = None,
-               night: float = 0.0) -> Campaign | None:
+               night: float = 0.0,
+               turned_back: "Mapping[Position, float] | None" = None,
+               claim: "list[float] | None" = None) -> Campaign | None:
     """The campaign to run this turn: the same one, the same force turned on a better city, or none at all.
     `night`: the cost of a risky night the force held enough for (bot.night_charged), charged to what is
     kept: the campaign goes on through it only where it is still worth it.
@@ -1227,6 +1392,12 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
     and senate.
     `surplus`: the attackers of the force beyond its strike's own (the minimal mix, bot.strike_surplus) - not counted
     in the floor of the force it asks for, so a force grown past its strike does not ask its own size again.
+    `turned_back` (H163, bot.turn_back_costs): for each city this force turned away from lately, the swing that turn
+    claimed (what the city turned onto was reckoned worth above the one kept), faded with the turns - charged to a turn
+    back onto it: a force that turned on the strength of one reading goes back only where the next reading moves by
+    more than the first one did (h152s2a / h162s1a: Tlatelolco and Boston turned on each other every three turns,
+    the force re-gathered each time and struck neither). `claim`, where given, gets the swing a turn made now claims
+    (the city turned onto over the kept, the kept at no less than nothing).
 
     A campaign is a plan like any other, and a plan is worth what it is worth *now*, from where the force actually
     stands. When the target turns out to be harder than it looked - the assaults get nowhere, the resistance rises,
@@ -1293,7 +1464,7 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
         # (an overseas force still to cross asks its spare; one landed has the crossing behind it)
         crossing = belief.continent(origin) != belief.continent(nxt.target)
         asked = max(with_crossing_spare(force) if crossing else force, enlisted)
-        nxt = replace(nxt, force=max(1, min(asked, fleet - 1)) if nxt.overseas else force)
+        nxt = replace(nxt, force=max(1, min(asked, lift_cap(fleet, arms))) if nxt.overseas else force)
     target = belief.foreign_city_at(nxt.target)
     # what is kept and what the force could turn on are both what they are expected to bring: worth times the odds
     # of taking it with the attackers in the field
@@ -1367,6 +1538,7 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
         parts += f" - dropped before {again[nxt.target]:.0f}"
     if account is not None:
         account.append(f"kept at {keep:.0f} ({nxt.stage.value}): {parts} - war {begins:.0f}")
+    back = turned_back or {}
     best: tuple[KnownCity, Position, float] | None = None
     for k, staging, _ in candidates(belief, toll, barred, favour, breach, prizes, fleet, arms, war):
         # the force turns on a city it can reach as it is: on the same continent as its target
@@ -1387,7 +1559,7 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
             worth = worth * chance - cost(arms, carried, belief.distance(origin, k.position), chance)
         else:
             worth *= min(1.0, have / max(1, wanted))
-        worth -= war_charged(belief, k.owner, war, arms) + again.get(k.position, 0.0)
+        worth -= war_charged(belief, k.owner, war, arms) + again.get(k.position, 0.0) + back.get(k.position, 0.0)
         if best is None or worth > best[2]:
             best = (k, staging, worth)
     if best is not None and prospect is not None:
@@ -1396,7 +1568,8 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
         if other is not None:
             best = (best[0], best[1], min(best[2], max(other.now, other.best)
                                              - war_charged(belief, best[0].owner, war, arms)
-                                             - again.get(best[0].position, 0.0)))
+                                             - again.get(best[0].position, 0.0)
+                                             - back.get(best[0].position, 0.0)))
             if other.ready_best == 0:
                 best = None                           # no strike there with anything we have or build: not an option
     if best is not None:
@@ -1410,11 +1583,15 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
         return replace(nxt, value=keep, war=begins)
     if reaim and account is not None:
         account.append(f"re-aimed with {have} in the field: {best[0].name} at {best[2]:.0f} against the walks {switch:.0f}")
+    if account is not None and best[0].position in back:
+        account.append(f"turned back onto {best[0].name} past the swing its turn away claimed ({back[best[0].position]:.0f})")
+    if claim is not None:
+        claim.append(best[2] - max(0.0, keep))
     k, staging, worth = best
     stage = Stage.GATHER if nxt.stage is Stage.GATHER else Stage.MARCH   # the army is in the field: it marches on
     force = max(force_wanted(belief, k, arms, ahead=turns_to(arms, belief.distance(origin, k.position))), have)   # the army turns whole
     if nxt.overseas:
-        force = max(1, min(force, fleet - 1))
+        force = max(1, min(force, lift_cap(fleet, arms)))
         staging = nxt.staging                           # the port the force sailed from
     turned = Campaign(k.name, k.position, k.owner, staging, siege_tile(belief, k.position, staging),
                       force, stage, nxt.started_turn, belief.turn, worth, overseas=nxt.overseas,

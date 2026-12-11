@@ -8,7 +8,9 @@ seat, the Japanese in the second, at war. The Spanish act, and each step is chec
 the notices a single-player game shows the computer, never the player: a unit bribed away, a city investigated, a
 missile attack, fighters scrambling to a city's defence. First, the host's turn start: the Spanish buy a unit, both
 end the turn, and the bot kit starts the host's next turn only once the game has gone through its cities - the bought
-box read delivered, not full (pass 686: the host's city pass follows its word as a client's does).
+box read delivered, not full (pass 686: the host's city pass follows its word as a client's does). Last, a Go To the
+game cuts short beside an enemy unit: the unit is left with orders NONE, comes up again at once and walks on the same
+turn.
 """
 from __future__ import annotations
 
@@ -23,18 +25,19 @@ if "--coverage" in sys.argv:                     # before the library is importe
     os.environ["CIV2BOT_COVERAGE"] = str(ROOT / "arena/coverage/duel-test")
 
 from civ2bot import Player                           # noqa: E402
-from civ2bot.botkit import BotBase, BotTopic         # noqa: E402
+from civ2bot.botkit import BotBase, BotTopic, GoToEnd  # noqa: E402
 from civ2bot.rulebook import UnitType                # noqa: E402
 from civ2bot.turn import Attention                   # noqa: E402
-from civ2bot.espionage import UnitMission            # noqa: E402
-from civ2bot.events import (CityInvestigated, FightersScrambled, MissileAttack,   # noqa: E402
-                            UnitBribed)
+from civ2bot.espionage import Mission, UnitMission   # noqa: E402
+from civ2bot.events import (CityInvestigated, FightersScrambled, ImprovementSabotaged,   # noqa: E402
+                            MissileAttack, UnitBribed)
 from civ2bot.match import Match                      # noqa: E402
-from civ2bot.world import Direction, Position        # noqa: E402
+from civ2bot.world import Direction, Position, UnitOrders  # noqa: E402
 
 SAVE = "duel.sav"
 SPANISH_ROW, JAPANESE_ROW = 3, 1                     # the rows of the "Player N:" list the two seats take
 KYOTO, OSAKA = Position(11, 23), Position(4, 20)
+PAST_THE_BOMBER = Position(25, 23)                   # east of Toledo, past the Japanese Bomber standing at (21,23)
 PHALANX_BESIDE_TOLEDO, PHALANX_BY_KYOTO = Position(19, 25), Position(10, 24)
 
 
@@ -47,6 +50,9 @@ def settle(p: Player, quiet: float = 2.5, limit: float = 40) -> None:
             p.decisions.decide(d)
             calm = time.time() + quiet
         time.sleep(0.2)
+
+
+told_params: dict[type, dict] = {}                   # the placeholders of the last notice of each kind told
 
 
 def told(p: Player, kind: type, timeout: float = 15) -> object:
@@ -62,6 +68,7 @@ def told(p: Player, kind: type, timeout: float = 15) -> object:
         event = d.event
         p.decisions.decide(d)
         if isinstance(event, kind):
+            told_params[kind] = dict(d.params)
             return event
     raise AssertionError(f"no {kind.__name__} was shown; the notices were {seen}")
 
@@ -131,6 +138,88 @@ def host_turn_start(spanish: Player, japanese: Player) -> str:
     return f"host turn start: {city.name} box {full.shields_stored} bought, {stored} ({building}) at the start"
 
 
+def until(probe, timeout: float = 20):
+    end = time.time() + timeout
+    while time.time() < end:
+        got = probe()
+        if got:
+            return got
+        time.sleep(0.2)
+    raise AssertionError("timed out")
+
+
+def peace_at_war(spanish: Player, japanese: Player) -> str:
+    """The Spanish ask the Japanese for a parley at war and offer peace at once - no cease-fire first."""
+    import threading
+    from civ2bot.bots.strategist.negotiation import Move, marked, next_move
+    from civ2bot.diplomacy import ParleyAction, ParleyButton
+    from civ2bot.proposals import OfferKind
+    from civ2bot.questions import AudienceRequest
+    from civ2bot.world import Treaty
+    result: list = []
+    asker = threading.Thread(target=lambda: result.append(
+        spanish.diplomacy.request_parley(spanish.rulebook.people_named("Japanese"))))
+    asker.start()
+    ask = until(lambda: (d := japanese.decisions.pending()) and d.topic == "PARLEYREQUEST" and d)
+    q = ask.question
+    assert isinstance(q, AudienceRequest), q
+    japanese.decisions.decide(ask, option=q.grant)
+    asker.join()
+    talk = result[0]
+    assert talk is not None, "the parley was not opened"
+    war = frozenset({Treaty.CONTACT, Treaty.WAR})
+    if talk.picked_action is not ParleyAction.OFFER_TREATY:
+        talk = spanish.diplomacy.parley_choose(talk, ParleyAction.OFFER_TREATY)
+    assert marked(talk, ParleyAction.OFFER_TREATY), talk
+    talk = spanish.diplomacy.parley_press(talk, ParleyButton.CONTINUE)
+    first = talk.picked_treaty
+    move = next_move(talk, hostile=False, done=False, standing=war)
+    assert move == Move("choose", Treaty.PEACE), (move, talk)
+    talk = spanish.diplomacy.parley_choose(talk, Treaty.PEACE)
+    assert marked(talk, Treaty.PEACE), talk
+    assert next_move(talk, hostile=False, done=False, standing=war) == Move("press", ParleyButton.TRANSMIT), talk
+    spanish.diplomacy.parley_press(talk, ParleyButton.TRANSMIT)
+    offer = until(lambda: (t := japanese.diplomacy.parley()) and ParleyButton.ACCEPT.value in t.actions and t)
+    assert offer.offer is not None and offer.offer.kind is OfferKind.TREATY and offer.offer.treaty is Treaty.PEACE, offer
+    japanese.diplomacy.parley_press(offer, ParleyButton.DECLINE)         # the war stands for any test after this
+    rejected = until(lambda: (d := spanish.decisions.pending()) and d.topic == "PARLEYNOTHANKS" and d)
+    spanish.decisions.decide(rejected)
+    time.sleep(1)
+    for side in (spanish, japanese):                     # whoever holds the floor ends it; the other is told
+        t = side.diplomacy.parley()
+        if t is not None and ParleyButton.END.value in t.actions:
+            side.diplomacy.parley_press(t, ParleyButton.END)
+            break
+    for side in (spanish, japanese):
+        settle(side)
+    return f"peace at war: the page marked {first.value if first else None} first; {offer.message!r} sent"
+
+
+def cut_walk(spanish: Player) -> str:
+    """A fighter's Go To from Toledo past the Japanese Bomber: the game stops it on the first tile beside the enemy
+    with orders NONE, short of its target; the unit comes up again at once, and a Go To given again (as a bot's
+    `on_unit` does from the unit's kept task) walks it on the same turn."""
+    bot = BotBase(spanish, "host", BotTopic)
+    w = spanish.world.survey(with_map=False, foreign=False)
+    toledo = w.city("Toledo")
+    assert toledo is not None
+    fighter = next(u for u in w.units_at(toledo.position) if u.kind.name == "Fighter")
+    turn = w.clock.turn
+    first = bot.go_to_target(spanish.units.activate(fighter), PAST_THE_BOMBER, turn)
+    assert first.end in (GoToEnd.TAKEN, GoToEnd.INTERRUPTED), first
+    cut = spanish.world.survey(with_map=False, foreign=False).unit(fighter.id)
+    assert cut is not None and cut.orders is UnitOrders.NONE, cut
+    assert cut.position not in (fighter.position, PAST_THE_BOMBER), cut
+    again = spanish.units.active()
+    assert again is not None and again.unit.id == fighter.id, (again, cut)    # up again at once, not left behind
+    second = bot.go_to_target(again, PAST_THE_BOMBER, turn)
+    assert second.end in (GoToEnd.TAKEN, GoToEnd.INTERRUPTED), second
+    on = spanish.world.survey(with_map=False, foreign=False)
+    walked = on.unit(fighter.id)
+    assert on.clock.turn == turn and walked is not None and walked.position != cut.position, (cut, walked)
+    return f"cut walk: {fighter.kind} stopped at {cut.position} ({cut.orders.value}), on to {walked.position} the same turn"
+
+
 def main() -> int:
     t0 = time.time()
     m = Match(players=2, slot=4)
@@ -152,6 +241,7 @@ def main() -> int:
     toledo = w.city("Toledo").position
     spy = next(u for u in w.units if u.kind.name == "Spy")
     diplomat = next(u for u in w.units if u.kind.name == "Diplomat")
+    saboteur = next(u for u in w.units if u.kind.name == "Spy" and u.position == diplomat.position)
     missile = next(u for u in w.units_at(toledo) if u.kind.name == "Cruise Msl.")
     bomber = next(u for u in w.units_at(toledo) if u.kind.name == "Bomber")
 
@@ -167,7 +257,27 @@ def main() -> int:
     settle(spanish)
     looked = told(japanese, CityInvestigated)
     assert looked.by.plural == "Spanish" and looked.city.name == "Kyoto" == report.city.name, (looked, report.city)
+    # the packet of another seat's investigation carries no people: the slot naming the actor is marked unknown
+    # (dlgparams.c), and the people is read from the word alone - never a guess beyond it
+    marks = {k: v for k, v in told_params[CityInvestigated].items() if k.startswith("PEOPLE")}
+    assert marks.get("PEOPLE0") == "?", told_params[CityInvestigated]
+    results.append(f"marked: {marks}")
     results.append(f"investigated: {looked}")
+
+    # 2b. the spy beside Kyoto wrecks a building the investigation saw: the Japanese are told what was destroyed. The
+    # packet names the actor (SABOTAGEONE's a6), the text does not: no slot shows a people, so none is marked
+    target = next(b for b in report.buildings if b.name not in ("Palace", "City Walls"))
+    wrecked = spanish.espionage.send(saboteur, KYOTO, Mission.SABOTAGE, want=target)
+    settle(spanish)
+    if not wrecked.destroyed and not wrecked.agent_survived:
+        results.append(f"sabotage: the spy was caught (the game's draw) - 2b not checked this run: {wrecked}")
+    else:
+        assert wrecked.destroyed, wrecked
+        lost = told(japanese, ImprovementSabotaged)
+        assert lost.improvement == target, (lost, target)
+        marks = {k: v for k, v in told_params[ImprovementSabotaged].items() if k.startswith("PEOPLE")}
+        assert not marks, told_params[ImprovementSabotaged]
+        results.append(f"sabotaged: {lost} {told_params[ImprovementSabotaged]}")
 
     # 3. the cruise missile strikes the Phalanx by Kyoto: both sides hear of a missile attack near Kyoto
     towns = {c.position for c in w.cities} | {k.position for k in w.known_cities}
@@ -191,6 +301,14 @@ def main() -> int:
     assert scrambled.city.name == "Osaka", scrambled
     settle(spanish)
     results.append(f"scrambled: {scrambled}")
+
+    # 5. at war, the Spanish offer the Japanese peace directly: the treaty page marks Cease Fire first, the Strategist
+    # marks Peace Treaty, reads that it stands (a mark refused would leave Cease Fire on, and a Transmit send that),
+    # and the Japanese are offered a peace treaty
+    results.append(peace_at_war(spanish, japanese))
+
+    # 6. a Go To cut short beside an enemy unit: the unit comes up again with orders NONE and walks on the same turn
+    results.append(cut_walk(spanish))
 
     for line in results:
         print(line)

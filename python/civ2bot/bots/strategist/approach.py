@@ -19,7 +19,7 @@ from __future__ import annotations
 import heapq
 from collections import Counter
 
-from ...civilopedia import TERRAIN_DEFENSE
+from ...civilopedia import terrain_defense
 from ...world import Improvement, Position, Unit
 from .belief import Belief
 from .knowledge import Role
@@ -34,12 +34,12 @@ EXPOSED = 1.0                        # what an enemy unit seen next to the tile 
 
 
 def ground(belief: Belief, p: Position) -> float:
-    """The defence a unit standing on the tile has from the ground: the terrain's, a river's half again, and a
-    fortress's double."""
+    """The defence a unit standing on the tile has from the ground: the terrain's with a river's
+    (`civilopedia.terrain_defense`), and a fortress's double."""
     t = belief.tile(p)
     if t is None:
         return 1.0
-    g = TERRAIN_DEFENSE.get(t.terrain, 1.0) * (1.5 if t.river else 1.0)
+    g = terrain_defense(t.terrain, t.river)
     return g * (FORTRESS if Improvement.FORTRESS in t.improvements else 1.0)
 
 

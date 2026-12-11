@@ -28,6 +28,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Callable
 
 from .logs import ApiTopic, Log, Stream
+from .words import WAIT_SECTIONS, Section
 
 if TYPE_CHECKING:
     from .player import Player
@@ -303,6 +304,12 @@ class StallGuard:
             self._logged = census.awaiting
             _log.info(ApiTopic.CENSUS, f"the game stood still {stalled:.0f} s in our move ({a.value}): census "
                       f"{census.describe()}", stalled=round(stalled, 1), reading=a.name, **census.fields())
+        if verdict_a is not None and verdict_a is not a and census.awaiting is Awaiting.DIALOG \
+                and (census.dialog_section in WAIT_SECTIONS or census.dialog_section == Section.PARLEYWAITING):
+            # a dialog that waits on another player ("Awaiting Opponent's Response...", decisions.is_waiting_dialog):
+            # its only button, Cancel, aborts - no decision, so the reading "waiting" stands. Taken as one, the bot
+            # loop was handed it three times a second for minutes in a parley storm (b019 s1 t254: 64 times)
+            return a
         if verdict_a is not None and verdict_a is not a:
             if verdict_a in self._overruled:
                 # its word was taken once in this stall and the game did not move: not pressed on it again - the

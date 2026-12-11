@@ -58,6 +58,7 @@ UNIT = {
     "id": Field(0x1A, "i"),
 }
 UNIT_VETERAN = 0x2000
+CITY_DISORDER = 0x01                       # a city's attributes: civil disorder (the map draws a raised fist)
 ORDERS = {
     -1: "none", 1: "fortify", 2: "fortified", 3: "sleep", 4: "fortress", 5: "road",
     6: "irrigate", 7: "mine", 8: "transform", 9: "clean", 10: "airbase", 11: "goto", 27: "goto",
@@ -103,9 +104,14 @@ CIV = {
     "reputation": Field(0x1E, "B"),
     "treaties": Field(0x20, "8i"),
     "attitude": Field(0x40, "8B"),
+    "advances": Field(0x58, "13s"),       # bit (a & 7) of byte (a >> 3): advance a held (civ2.exe 0x4BD9F0)
 }
 TREATY_CONTACT, TREATY_CEASE_FIRE, TREATY_PEACE, TREATY_ALLIANCE = 0x01, 0x02, 0x04, 0x08
 TREATY_VENDETTA, TREATY_EMBASSY, TREATY_WAR = 0x10, 0x80, 0x2000
+# The advances that choose the era a people's cities are drawn in (civ2.exe 0x56D410): modern with Automobile and
+# Electronics, else industrial with Industrialization. A foreign record holds these bits and no others, and only
+# where one of its cities is drawn for us (viewfilter.c).
+ADV_AUTOMOBILE, ADV_ELECTRONICS, ADV_INDUSTRIALIZATION = 5, 24, 37
 ATTITUDES = ["worshipful", "enthusiastic", "cordial", "receptive", "neutral",
              "uncooperative", "icy", "hostile", "enraged"]
 GOVERNMENTS = ["anarchy", "despotism", "monarchy", "communism", "fundamentalism", "republic", "democracy"]

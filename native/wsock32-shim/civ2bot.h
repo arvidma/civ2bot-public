@@ -113,5 +113,6 @@ int  score_reckon(unsigned long unused, unsigned long len, unsigned char *out); 
 /* botserver.c */
 void botserver_start(void);
 int  botserver_map_window_exists(void);
+int  botserver_city_window_shown(void);   /* 1 = the city window is on screen */
 
 #endif

@@ -1,7 +1,7 @@
 # Known limitations
 
-What does not work yet, or not well: the included bot's strength, the bot API's gaps and the environment. The
-[roadmap](ROADMAP.md) says what is planned about them.
+What does not work yet, or not well: the included bot's strength, the bot API's gaps, a person in a match and the
+environment. The [roadmap](ROADMAP.md) says what is planned about them.
 
 ## How strong the Strategist is
 
@@ -68,6 +68,47 @@ What they say:
 - **Snapshots taken while the game works** (another power's turn) can be inconsistent: read when `Attention` says
   the game is waiting.
 - **The wonder movies** are never shown: the container leaves them out.
+- **On a heavily loaded machine the API is slower, and a few calls give up where the game is slower still.**
+  Measured at a load average of 45 on 6 cores: `tools/api_test.py` takes 1.7 times as long, a Strategist's turns
+  1.3-1.5 times, and `lan_test`, `human_test` and the match pass. What the calls then report, each in its documented
+  way:
+    - a menu command or a click on the map given while the game still carries a unit on its Go To can go
+      unanswered: an advisor's report or a city window does not open within its wait (4-5 s) - `Civ2Error`, the
+      bot reads it another time;
+    - after a Go To, or a step that spends a unit's last move (a missile then lost for want of fuel), the game
+      puts up the next unit a moment later than the call returns: the next order for the old unit is refused with
+      `StaleSnapshot` (read again);
+    - in a network game, where the game never rests for long, a unit picked from a stack is judged spent
+      (`NoMovesLeft`) when another unit stands up for a second after the pick; a seat's game slower than that
+      can have a unit with moves left refused so (in a game of one seat the game's rest decides instead).
+
+## A person in a match
+
+[Play against the bots yourself](guides/play-against-the-bots.md) says what works; this is what does not, or is not
+known.
+
+- **The game as shipped joins no network game on Windows 8 and later, nor under Wine** - this match or any other:
+  its network library keeps the socket's receive buffer size in 16 bits, and today's 65 536 bytes read as none
+  ([game internals](reference/game-internals.md#network-games)). Players cure it with Civilization II UI Additions,
+  a community patch; the project puts nothing into a person's installation and does not look at it.
+- **The person's game runs on the computer the match runs on.** The game port is published on `127.0.0.1` and on
+  no other address.
+- **The game says nothing when the join fails.** "We are waiting for the game machine to connect" stands whether the
+  host has not started, is gone, or the handshake stopped; only the referee's log tells them apart.
+- **One person, one such match at a time.** The game dials port 4993 and no other, so two matches with `--human`
+  cannot both publish it; and `tools/arena.py` makes one seat for a person, not several.
+- **Coming back into a game in progress, the game chooses the people.** It hands a joining player the first people
+  no player holds, whatever row of its list is chosen (above, and [Roadmap](ROADMAP.md) 2.7), and counts a player who
+  left as holding their people for a while after: a person who presses OK while their own people is greyed gets a
+  civilization of the AI's instead.
+- **A host that is given input while a player joins a game in progress keeps that player out.** The host's notice
+  goes only after 20 seconds without a key or a click ([game internals](reference/game-internals.md#network-games)).
+  The library reads the game as waiting under it (`Screen.holding`); a tool that sends input past that - or a person
+  at the host's own screen - still holds it up.
+- **`resume` puts the person out of the game:** the match goes again from the referee's latest save and the person
+  joins it anew. Their moves since that save are lost with everyone's, as in any resume. A resume with a person in
+  the match has not been tried.
+- **Nobody holds the person's place while they are away:** the game's AI rules their people, as the game has it.
 
 ## The environment
 

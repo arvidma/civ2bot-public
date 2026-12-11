@@ -1,7 +1,7 @@
 """What is worth knowing about a foreign city, and what a look inside one is worth.
 
-Three things stand between a campaign and the truth. The map draws a city's walls, but only where something of ours
-is near enough to see them. An attack dialog announces walls, coastal defence and air defence at the moment of the
+Three things stand between a campaign and the truth. The map draws a city's walls (live, on every known city), and
+nothing else of what it holds. An attack dialog announces walls, coastal defence and air defence at the moment of the
 attack - too late to choose a force by. An agent walked inside brings back the whole list, and it is the only way
 to learn of a barracks at all.
 
@@ -33,16 +33,21 @@ LOOK_HORIZON = 30                                  # turns a look keeps being us
 IDLE_WORTH = 0.15                                  # share of the full worth for a city no campaign is aimed at
 
 
-def certainty(fact: CityFact | None, city: "KnownCity", turn: int) -> float:
+def certainty(belief: Belief, city: "KnownCity") -> float:
     """How sure we are of what stands in that city's way, from 0 (never looked) to 1 (looking now).
 
-    A city in sight tells its walls and nothing else, so it counts for part of the answer; an agent's report counts
-    for the whole of it, fading as the turns pass."""
-    inside = fact.inside_confidence(turn) if fact is not None else 0.0
-    if city.walled is not None:
+    An agent's report counts for the whole of it, fading as the turns pass. The map draws a city's walls and nothing
+    else: with H158 on it draws them for every known city, so the doubt left is what only a look inside shows (the
+    garrison, its veterans, the coastal and air defences) and the map counts for none of it; off, a city in sight
+    tells its walls and counts for part of the answer, remembered and fading away from it."""
+    fact = belief.facts.get(city.position)
+    inside = fact.inside_confidence(belief.turn) if fact is not None else 0.0
+    if belief.drawn_defence:
+        return inside
+    if city.position in belief.walls_seen:
         seen = 1.0
     elif fact is not None:
-        seen = fact.confidence(turn)
+        seen = fact.confidence(belief.turn)
     else:
         seen = 0.0
     return max(inside, 0.6 * seen)
@@ -55,8 +60,7 @@ def worth_of_looking(belief: Belief, city: "KnownCity", w: Weights, marching: bo
     how sure we are: certain, nothing is gained by looking; knowing nothing, the chance is even. A city no campaign
     is aimed at is worth a fraction of that - what is learnt now will be there when the campaign comes, provided it
     comes soon enough to remember."""
-    fact = belief.facts.get(city.position)
-    doubt = 1.0 - certainty(fact, city, belief.turn)
+    doubt = 1.0 - certainty(belief, city)
     mistake = 3.0 * ATTACKER_COST                    # the walls' worth in attackers, built or lost for nothing
     worth = doubt * mistake
     if marching:
@@ -77,7 +81,7 @@ def defences_expected(belief: Belief, city: "KnownCity", building: ImprovementKe
     because it has none, but because nothing we have seen says it has. Walls are the exception: the map draws them.
     """
     fact = belief.facts.get(city.position)
-    if building is I.CITY_WALLS and city.walled is not None:
+    if building is I.CITY_WALLS and (belief.drawn_defence or city.position in belief.walls_seen):
         return 1.0 if city.walled else 0.0
     if fact is None:
         return 0.0

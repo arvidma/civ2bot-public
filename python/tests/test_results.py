@@ -171,6 +171,18 @@ class SeatResultTest(unittest.TestCase):
                            "Spaceship: (100 possible)", "Total Score: 1419"])
         self.assertEqual(results.from_records("b376", "seat1", landing + [early], finished=True).end, End.WON)
 
+    def test_a_seat_that_played_to_the_turn_it_was_started_for_is_stopped(self) -> None:
+        """c001a: a targeted match's seats stop at their --turns with no close - nothing was cut off."""
+        row = results.from_records("c001a", "seat1", [metrics(304, 37, 60, "democracy")], "Prince", finished=True,
+                                   settings={"targeted": {"spec": "caravan", "hypothesis": "H128", "arm": "on"}})
+        self.assertEqual(row.end, results.End.CUT_OFF)
+        self.assertEqual(results.stopped_as_asked(row, 305).end, results.End.STOPPED)
+        self.assertEqual(results.stopped_as_asked(row, None).end, results.End.CUT_OFF)
+        early = results.from_records("c001a", "seat1", [metrics(120, 9, 20, "monarchy")], "Prince", finished=True)
+        self.assertEqual(results.stopped_as_asked(early, 305).end, results.End.CUT_OFF)
+        self.assertIn("targeted caravan H128 on", results.row(row))
+        self.assertNotIn("targeted", results.row(early))
+
     def test_a_turn_not_reached_has_no_advances_counted(self) -> None:
         r = results.from_records("b1", "seat1", [metrics(170, 4, 18, "monarchy"), metrics(200, 5, 22, "monarchy")])
         self.assertEqual(r.techs_at, {175: 18})
@@ -276,6 +288,17 @@ class PlacementTest(unittest.TestCase):
             r = results.from_records("b1", "seat1", records, "King", settings={"civs": 4}, finished=True,
                                      scores=scores)
             self.assertEqual((r.placement, r.placed_by), (2, "POPULATION"), scores)
+
+    def test_a_seat_over_without_closing_screens_takes_the_referees_points(self) -> None:
+        """b017 s1 / s4 / s5: "THE GAME IS OVER without a score (no closing screens)" ten seconds before the other
+        seats were shown theirs - the referee's reading at t570 has their totals."""
+        records = [metrics(570, 20, 80, "democracy"), rec(571, "GAME_OVER", lines=[])]
+        scores = [{"turn": 570, "seats": [3], "scores": [{"civ": 1, "total": 900}, {"civ": 3, "total": 450}]}]
+        r = results.from_records("b1", "seat1", records, "King", settings={"civs": 2}, finished=True, scores=scores)
+        self.assertEqual((r.end, r.score, r.rating, r.placement), (End.UNSCORED, 450, None, 2))
+        stale = [{**scores[0], "turn": 500}]
+        r = results.from_records("b1", "seat1", records, "King", settings={"civs": 2}, finished=True, scores=stale)
+        self.assertEqual((r.end, r.score), (End.UNSCORED, None))
 
 
 if __name__ == "__main__":

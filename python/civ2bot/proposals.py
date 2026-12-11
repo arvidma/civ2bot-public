@@ -159,7 +159,8 @@ def parse_proposal(topic: str, params: Mapping[str, str | int], rules: Rulebook 
         if name in ("we_teach", "they_teach", "against"):
             if rules is None:
                 return None
-            entity = rules.advance_named(str(value)) if name != "against" else rules.people_shown(str(value))
+            entity = rules.advance_named(str(value)) if name != "against" else \
+                (rules.people_in_slot(params, source) or rules.people_shown(str(value)))
             if entity is None:
                 return None
             values[name] = entity

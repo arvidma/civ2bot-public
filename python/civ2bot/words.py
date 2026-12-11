@@ -189,6 +189,7 @@ class Section(StrEnum):
     CONTINUEWAR = 'CONTINUEWAR'
     COUNCILTIME = 'COUNCILTIME'
     CRUSADE = 'CRUSADE'
+    CURSES = 'CURSES'
     CUSTOMAGE = 'CUSTOMAGE'
     CUSTOMCITY = 'CUSTOMCITY'
     CUSTOMCLIMATE = 'CUSTOMCLIMATE'
@@ -284,10 +285,12 @@ class Section(StrEnum):
     INIT = 'INIT'
     INTRUDER = 'INTRUDER'
     INTRUDERS = 'INTRUDERS'
+    IPOFGAME = 'IPOFGAME'
     JIHAD = 'JIHAD'
     KEEPPLAYING = 'KEEPPLAYING'
     LAN1 = 'LAN1'
     LANDFALL = 'LANDFALL'
+    LANDING = 'LANDING'
     LAUNCHED = 'LAUNCHED'
     LIFTPLANE = 'LIFTPLANE'
     LIFTSHIP = 'LIFTSHIP'
@@ -507,6 +510,9 @@ class Section(StrEnum):
 #: the game's dialogs that wait - for the network, another player, the AI's moves - with Cancel alone: Enter on one is
 #: Cancel, and it goes by itself (every section of GAME.TXT whose name begins WAIT)
 WAIT_SECTIONS = frozenset({Section.WAITAIMOVES, Section.WAITHUMANMOVES, Section.WAITINGFORCONNECT, Section.WAITINGFORSERVER, Section.WAITINGJOINLAN, Section.WAITINGONFULLGAMESTATE, Section.WAITINGONJOIN, Section.WAITONGAMEXMIT, Section.WAITPRODUCTION, Section.WAITTOJOIN})
+#: the notice among them that stands with no button on a host and goes only when the game has had no input for 20
+#: seconds ("New Player Receiving Game State"): every key and click meant for the game under it keeps it up
+HOLDING_SECTIONS = frozenset({Section.WAITONGAMEXMIT})
 
 
 @game_words(Fit.LINE)
@@ -561,6 +567,7 @@ class Line(StrEnum):
     HOST_QUIT_SEQUENCE = 'Host Quit Sequence'
     HUNGER = 'Hunger'
     INFO = 'Info'
+    INTERNET_GAME = 'Internet Game'
     JOIN_A_MULTIPLAYER_GAME = 'Join a Multiplayer Game'
     LOAD_A_GAME = 'Load a Game'
     LOAD_A_SAVED_MULTIPLAYER_GAME = 'Load a Saved Multiplayer Game'

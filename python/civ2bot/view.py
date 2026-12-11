@@ -8,7 +8,8 @@ player in the same place – nothing from the game's internal state beyond that.
                                      (what the game itself uses to draw them);
                                      without home city, goto target and internal counters
   Foreign cities                     only if known to us; last SEEN size,
-                                     not the current one; nothing about production, storage etc.
+                                     not the current one; the walls and the era it is drawn in
+                                     (both drawn live); nothing about production, storage etc.
   Map                                only explored tiles; improvements as in our
                                      last seen picture, not the tile's real state
   Foreign civilizations              only on contact: treaties and attitude (the Foreign
@@ -83,8 +84,10 @@ class KnownCity:
     name: str
     owner: int
     size: int            # last seen size
-    walled: bool | None = None   # walls the map shows us now; None = nothing of ours is near enough to be looking
+    walled: bool = False         # the walls the map draws: read live, also on a fogged tile
     occupied: bool = False       # the flag the map draws beside a city with units inside, as we last saw it
+    drawn_era: str = "ancient"   # the style its owner's cities are drawn in: "ancient", "industrial", "modern"
+    in_disorder: bool = False    # the raised fist the map draws in place of the size box: read live, also fogged
 
 
 @dataclass
@@ -108,6 +111,17 @@ class KnownTile:
     features: int        # last seen improvements (bitmask like TMapSquare.TerrainFeatures)
     special: int = 0     # the special resource the map draws: 0 none, 1 or 2 the terrain's first or second
     hut: bool = False    # the village the map draws, until someone sets foot there (civilopedia.hut)
+
+
+def drawn_era(civ: Civ) -> str:
+    """The era a people's cities are drawn in (civ2.exe 0x56D410-0x56D459): "modern" where it holds Automobile and
+    Electronics, else "industrial" where it holds Industrialization, else "ancient" (its culture's style). The
+    barbarians hold no advances. A foreign record holds just the bits that choose it (viewfilter.c)."""
+    if civ.index == 0:
+        return "ancient"
+    if civ.holds(L.ADV_AUTOMOBILE) and civ.holds(L.ADV_ELECTRONICS):
+        return "modern"
+    return "industrial" if civ.holds(L.ADV_INDUSTRIALIZATION) else "ancient"
 
 
 class PlayerView:
@@ -162,14 +176,10 @@ class PlayerView:
         m = self._raw.map()
         # The game may know of a city we have never seen on the map (mentioned in a report about a wonder): the "known"
         # bit is then set but the tile unexplored and the seen size 0. The map does not show it, so it is not given out with a position.
-        # Walls are drawn, but only where we are looking. The same rule as in viewfilter.c: a unit beside the city,
-        # or a city of ours whose own area takes it in. Away from that, the map shows what it showed last - so the
-        # answer is "not known now" rather than "no walls", and remembering it is the caller's business.
-        eyes = [(u.x, u.y, 2) for u in self._raw.units() if u.owner == me and u.id > 0] + \
-               [(c.x, c.y, 4) for c in self._raw.cities() if c.owner == me]
-
-        def watched(x: int, y: int) -> bool:
-            return any(abs(ex - x) <= r and abs(ey - y) <= r for ex, ey, r in eyes)
+        # Walls, the era and civil disorder (the raised fist in place of the size box, 0x56D760) are drawn from the
+        # city's state live on every redraw, also on a fogged tile (civ2.exe 0x56D289: only the size is the one we
+        # last saw). The same rule as in viewfilter.c.
+        eras = {c.index: drawn_era(c) for c in self._raw.civs()}
         # The flag beside a city that holds units: bit 0x01 ("a unit here") of the city's tile in our own layer of
         # what we last saw (MAP_CIV_DATA_PTRS) - the map draws it from there, under the fog as last seen. Its units
         # stay hidden, but their zone of control is felt by every step beside the city.
@@ -179,8 +189,8 @@ class PlayerView:
         def occupied(x: int, y: int) -> bool:
             i = y * row + x // 2
             return bool(known[i] & 0x01) if 0 <= i < len(known) else False
-        return [KnownCity(c.x, c.y, c.name, c.owner, c.revealed_size[me],
-                          bool(c.improvements[1] & 0x01) if watched(c.x, c.y) else None, occupied(c.x, c.y))
+        return [KnownCity(c.x, c.y, c.name, c.owner, c.revealed_size[me], bool(c.improvements[1] & 0x01),
+                          occupied(c.x, c.y), eras.get(c.owner, "ancient"), bool(c.attributes & L.CITY_DISORDER))
                 for c in self._raw.cities()
                 if c.owner != me and c.known_to & (1 << me) and m.tile(c.x, c.y).visible_to(me)]
 
@@ -308,6 +318,8 @@ def _known(m: MapInfo, known: bytes, terrains: "dict[str, Terrain]", me: int, x:
     # bit 0-1 = unit/city: given via visible_units/known_cities - except that the city bit with the
     # fortress bit is an airbase, which the map draws
     airbase = 0x02 if feats & 0x42 == 0x42 else 0
+    # The village: the tile's last visitor is not given out (viewfilter.c), only "nobody" where the map draws a
+    # village as we last saw the tile - taken behind the fog it stays drawn until we look again, as the terrain does
     village = hut(x, y, terrains[t.terrain_name], t.owner != 15, m.seed) if t.terrain_name in terrains else False
     # The tile's city-radius field (TMapSquare) is not given out: it is the game's current state and would reveal
     # a new foreign city under fog; the map never shows it to a human.

@@ -25,6 +25,14 @@ class ScreenTest(unittest.TestCase):
         self.assertIs(Screen(PANELS).state, State.WAITING)
         self.assertTrue(Screen(PANELS).allows(Gesture.MAP_CLICK) and Screen(PANELS).allows(Gesture.MENU))
 
+    def test_a_notice_the_game_takes_down_itself_holds_everything(self) -> None:
+        # "New Player Receiving Game State" on a host: no button, gone after 20 seconds without input - whatever the
+        # turn shows under it (a unit up, the End of Turn prompt) is not acted on, and no gesture is let through
+        for under in (Screen(PANELS, unit_waiting=True, holding=True), Screen(PANELS, end_of_turn=True, holding=True),
+                      Screen((layer(LayerKind.DIALOG), *PANELS), "WAITONGAMEXMIT", holding=True)):
+            self.assertIs(under.state, State.WAITING)
+            self.assertFalse(any(under.allows(g) for g in Gesture))
+
     def test_a_windows_file_box_comes_first(self) -> None:
         s = Screen((layer(LayerKind.FILE_DIALOG), layer(LayerKind.DIALOG), *PANELS), "SAVEOK")
         self.assertIs(s.state, State.FILE_DIALOG)
@@ -174,6 +182,19 @@ class MenuGuardTest(unittest.TestCase):
         with self.assertRaises(ModalWindowOpen):
             Player.do(p, "Tax Rate")  # type: ignore[arg-type]
         self.assertEqual(p.client.commands, [])
+
+    def test_no_menu_command_under_a_notice_that_goes_by_itself(self) -> None:
+        # b051 s1 t302: "New Player Receiving Game State" while seat 2 was revived - no modal window in the look, and
+        # the guard read the first of none (IndexError); it is a question pending, retried, and nothing is picked
+        from civ2bot.player import Player
+        from civ2bot.plans import DecisionPending, ModalWindowOpen
+        for screen in (Screen(PANELS, holding=True), Screen((layer(LayerKind.DIALOG), *PANELS), "WAITONGAMEXMIT",
+                                                            holding=True)):
+            p = _MenuPlayer(screen)
+            with self.assertRaises(DecisionPending) as refused:
+                Player.do(p, "Tax Rate")  # type: ignore[arg-type]
+            self.assertNotIsInstance(refused.exception, ModalWindowOpen)
+            self.assertEqual(p.client.commands, [])
 
     def test_a_menu_command_waits_once_for_the_referees_save(self) -> None:
         # b1217 s1: a one-seat game's referee saves on the player's turn; an order under its file dialog was refused

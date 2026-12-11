@@ -26,6 +26,7 @@ python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
 |---|---|
 | watch a match (half an hour the first time) | [Your first match](docs/getting-started/first-match.md) |
 | write a bot | [Your first bot](docs/getting-started/first-bot.md), [Bot API overview](docs/bot-api.md), [A planning bot, the Strategist](docs/explanation/strategist.md) |
+| play against the bots yourself, from your own copy of the game | [Play against the bots yourself](docs/guides/play-against-the-bots.md) |
 | run someone else's bot without trusting it | [Using other bots](docs/guides/using-other-bots.md), [The security model](docs/explanation/security-model.md) |
 | understand how it fits together | [The architecture](docs/explanation/architecture.md), [Parity](docs/explanation/parity.md), [The shape of the API](docs/api-design.md) |
 | know what does not work yet | [Known limitations](docs/known-limitations.md), [Roadmap](docs/ROADMAP.md) |

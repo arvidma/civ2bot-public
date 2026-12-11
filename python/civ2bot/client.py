@@ -52,6 +52,9 @@ class DialogInfo(TypedDict):
     self: NotRequired[int]
     edit_hwnd: NotRequired[int]
     params: NotRequired[dict[str, str | int]]    # the template's placeholders: {"STRING0": "Cordoba", "NUMBER0": 12}
+    #: the rows with no word, kept aside from `items` with their place among all the rows: padding as a rule, but
+    #: a round button where a row names a tribe called blank (Player.dialog takes those back)
+    blank_rows: NotRequired[list[tuple[int, DialogItem]]]
 
 
 def _is_colour(fields: list[str]) -> bool:
@@ -126,6 +129,8 @@ class Civ2Error(RuntimeError):
 DISABLED = "the window is disabled"
 #: the bot server's refusal of SCORE to anyone but the referee (botserver.c cmd_score)
 SCORE_REFUSED = "the score of other peoples is not shown to a player"
+NO_MAP_WINDOW = "no map window"                  # MAPXY: the main window has no visible map child (botserver.c)
+MAP_WAIT = 2.0                                   # seconds `map_xy` waits for a missing map window to come back
 
 
 _QUICKACK = getattr(socket, "TCP_QUICKACK", None)
@@ -167,6 +172,12 @@ class StaleDialog(Civ2Error):
     dialog twice: the second answer arrives when the window is already closing. Callers that poll the game's own
     sequence of dialogs - the start of a game, backing out of the setup, a warning after a change of build - treat
     this as "nothing to do this lap" and look again. Elsewhere it is an error like any other."""
+
+
+class NoMapWindow(Civ2Error):
+    """MAPXY found no map window: the main window had no visible child to draw the map in. Seen 1-5 times a match,
+    at a turn's start and in the middle of a unit's moves, each time gone by the next try (`Civ2Client.map_xy` waits
+    for it a moment)."""
 
 
 class ScoreRefused(Civ2Error):
@@ -391,6 +402,8 @@ class Civ2Client:
             raise WindowDisabled(message)
         if message.startswith(SCORE_REFUSED):
             raise ScoreRefused(message)
+        if message.startswith(NO_MAP_WINDOW):
+            raise NoMapWindow(message)
         raise Civ2Error(message)
 
     def ping(self) -> str:
@@ -448,7 +461,8 @@ class Civ2Client:
          checkboxes: [{index, hwnd, checked, text}], buttons: [{n, std, hwnd, text}]}
         """
         info: dict[str, Any] = {"section": "-", "title": "", "flags": 0, "selected": -1,
-                "text": [], "items": [], "checkboxes": [], "buttons": [], "params": {}}
+                "text": [], "items": [], "checkboxes": [], "buttons": [], "params": {}, "blank_rows": []}
+        rows = 0
         for row in self._rows("DLGINFO"):
             key, _, val = row.decode("cp1252", "replace").rstrip("\n").partition(" ")
             if key in ("section", "title"):
@@ -461,13 +475,18 @@ class Civ2Client:
                 info[key] = int(val)
             elif key == "param":                      # the template's placeholders: STRING0 → text, NUMBER0 → integer
                 name, _, value = val.partition(" ")
-                info["params"][name] = int(value) if name.startswith("NUMBER") and value.lstrip("-").isdigit() else value
+                # PEOPLE0 → the leader id of the people STRING0 names (the game's own pointer, dlgparams.c)
+                info["params"][name] = int(value) if name.startswith(("NUMBER", "PEOPLE")) and value.lstrip("-").isdigit() else value
             elif key == "text":
                 info["text"].append(val)
             elif key == "item":
                 i, h, *t = val.split(" ", 2)
-                if t and t[0].strip():               # empty rows are padding, not options
-                    info["items"].append({"index": int(i), "hwnd": int(h, 16), "text": t[0]})
+                item: DialogItem = {"index": int(i), "hwnd": int(h, 16), "text": t[0] if t else ""}
+                if item["text"].strip():
+                    info["items"].append(item)
+                else:                                # empty rows are padding, not options - as a rule
+                    info["blank_rows"].append((rows, item))
+                rows += 1
             elif key == "checkbox":
                 i, h, c, *t = val.split(" ", 3)
                 info["checkboxes"].append({"index": int(i), "hwnd": int(h, 16), "checked": c != "0", "text": t[0] if t else ""})
@@ -592,8 +611,22 @@ class Civ2Client:
         return self._game_dir
 
     def map_xy(self, x: int, y: int) -> MapXY:
-        """Where the map tile (x, y) is drawn in the map window: {hwnd, x, y, w, h, visible, view_w, view_h}."""
-        hwnd, wx, wy, cw, ch, vis, *view = self._request(f"MAPXY {x} {y}").split()
+        """Where the map tile (x, y) is drawn in the map window: {hwnd, x, y, w, h, visible, view_w, view_h}.
+
+        The map window is missing for a moment now and then (`NoMapWindow`: the bulk matches' "no map window", 1-5 a
+        match, the unit's order lost for the turn); a player waits until the map is back, so this asks again for up
+        to MAP_WAIT seconds - MAPXY is a pure query - and only then refuses, naming the windows that stood."""
+        deadline = time.monotonic() + MAP_WAIT
+        while True:
+            try:
+                reply = self._request(f"MAPXY {x} {y}")
+                break
+            except NoMapWindow:
+                if time.monotonic() >= deadline:
+                    standing = ", ".join(f"{w.get('role', '-')} {w['title']!r}" for w in self.windows()[:8])
+                    raise NoMapWindow(f"no map window after {MAP_WAIT:.0f} s (standing: {standing or 'nothing'})") from None
+                time.sleep(0.1)
+        hwnd, wx, wy, cw, ch, vis, *view = reply.split()
         out: MapXY = {"hwnd": int(hwnd, 16), "x": int(wx), "y": int(wy), "w": int(cw), "h": int(ch), "visible": vis == "1"}
         if len(view) >= 2:
             out["view_w"], out["view_h"] = int(view[0]), int(view[1])

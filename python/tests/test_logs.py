@@ -1,6 +1,7 @@
 """The log: records, the library's own (commands, actions, a turn's summary), the outbox, the rules and the server."""
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import tempfile
@@ -225,9 +226,12 @@ class StoreTest(unittest.TestCase):
         for seat, fn in (("seat1", "a"), ("referee", "b")):
             (self.arena / "coverage" / f"m1-{seat}").mkdir(parents=True)
             (self.arena / "coverage" / f"m1-{seat}" / "1-1.json").write_text(json.dumps({"functions": [fn]}))
+        (self.arena / "m1-seat2" / "bot.log").write_text("[strategist-1001 t5] plan: 2 cities\n")   # an old runner's
         left = logstore.finish("m1")
         self.assertFalse((self.arena / "m1-seat2").exists())
-        self.assertEqual(sorted(p.name for p in (self.store / "m1").iterdir()), ["seat2.jsonl.gz"])
+        self.assertEqual(sorted(p.name for p in (self.store / "m1").iterdir()), ["evidence", "seat2.jsonl.gz"])
+        with gzip.open(self.store / "m1" / "evidence" / "m1-seat2" / "bot.log.gz", "rt") as f:
+            self.assertIn("plan: 2 cities", f.read())
         kept = sorted(int(p.name[9:12]) for p in saves.iterdir())
         self.assertEqual(kept, [25, 50, 75, 100, 125, 150, 175, 190, 195, 200])
         self.assertEqual(left.saves, 1000)

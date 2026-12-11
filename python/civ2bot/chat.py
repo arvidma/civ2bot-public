@@ -188,16 +188,31 @@ class Herald:
         return tuple(line for line in self._p.client.window_text(fields[1]["hwnd"]).split("\n") if line.strip())
 
     def _people(self, window: "GameWindow") -> tuple[dict[People, "Control"], dict[People, "Control"]]:
-        """Per people: (the Mute box, the Send box). The Send box carries the people's adjective; the Mute box is
-        unlabelled just before it."""
+        """Per people: (the Mute box, the Send box). Each other human player has a row below the options: the Mute
+        box unlabelled, and to its right the Send box with the people's adjective - blank for a tribe named blank."""
+        rules = self._p.rulebook
+        mine = rules.people(self._p.view.me().leader)
+        others = [p for p in rules.peoples if p.id in rules.in_play and p != mine]   # the window lists no one else
+        boxes = [c for c in window.controls if c.label not in _BUTTONS + _OPTIONS and c.rect[1] > 60]
         mute: dict[People, "Control"] = {}
         send: dict[People, "Control"] = {}
-        shown = self._p.rulebook.people_shown
-        rows = sorted((c for c in window.controls if c.label not in _BUTTONS + _OPTIONS and c.rect[1] > 60),
-                      key=lambda c: (c.rect[1], c.rect[0]))
-        for before, control in zip([None, *rows], rows):
-            if control.label:
-                send[shown(control.label)] = control
-                if before is not None and not before.label:
-                    mute[shown(control.label)] = before
+        for mute_box, send_box in chat_rows(boxes):
+            who = rules.people_told(send_box.label, among=others) or rules.people_shown(send_box.label)
+            send[who] = send_box
+            if mute_box is not None:
+                mute[who] = mute_box
         return mute, send
+
+
+def chat_rows(boxes: "Iterable[Control]") -> "list[tuple[Control | None, Control]]":
+    """The chat window's player rows, from the top: (the Mute box, the Send box) - the boxes on one line, the
+    rightmost the Send box (its label the people's adjective, which may be blank) and the one before it the Mute
+    box; a line with a single box is a Send box alone."""
+    lines: dict[int, list["Control"]] = {}
+    for box in boxes:
+        lines.setdefault(box.rect[1], []).append(box)
+    rows: list[tuple["Control | None", "Control"]] = []
+    for y in sorted(lines):
+        line = sorted(lines[y], key=lambda c: c.rect[0])
+        rows.append((line[-2] if len(line) > 1 else None, line[-1]))
+    return rows

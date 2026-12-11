@@ -65,6 +65,7 @@ nav:
       - Your first bot: getting-started/first-bot.md
   - Guides:
       - Running matches: guides/running-matches.md
+      - Play against the bots yourself: guides/play-against-the-bots.md
       - Using other people's bots: guides/using-other-bots.md
       - Sharing a bot: guides/sharing-a-bot.md
       - Develop and debug: guides/develop-and-debug.md
@@ -99,3 +100,6 @@ nav:
   - Project:
       - Known limitations: known-limitations.md
       - Roadmap: ROADMAP.md
+  - Weekly:
+      - All issues: weekly/index.md
+      - "Issue 1, 10 December 2026": weekly/2026-12-10.md

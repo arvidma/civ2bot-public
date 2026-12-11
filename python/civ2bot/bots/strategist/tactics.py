@@ -14,7 +14,7 @@ from typing import Union
 from typing import Callable, Collection
 
 from ...rulebook import Ability, Domain
-from ...civilopedia import fight
+from ...civilopedia import Side, fight
 from ...kit import Sighting
 from ...units import UnitAction
 from ... import kit
@@ -23,7 +23,8 @@ from . import air, approach, campaign, intelligence, shelter
 from . import belief as belief_mod
 from .belief import Belief
 from .knowledge import Role, UnitStats
-from .operations import Leg, Task, TaskKind, Voyage
+from .operations import Leg, Task, TaskKind, Voyage, agent_in_reach, unseen_stage
+from .opponents import Opponent
 
 ATTACK_FLOOR = 0.3                   # odds below which no attack is worth its expected value however rich the prize
 THREAT_REACH = 3                     # moves from one of our cities within which an enemy is a threat to it ...
@@ -31,6 +32,7 @@ THREAT_WORTH = 1.0                   # ... and what that adds to the worth of ki
 IN_THE_WAY = 0.5                     # ... and what standing on our way adds
 SIEGE_FLOOR = 0.6                    # the odds a siege engine (attack thrice its defence) needs for a fight of its own choosing
 LOSS_WORTH = 1.5                     # what our unit lost is worth against its cost: its veterancy, its place in a force
+LAST_GUARD_ODDS = 0.9                # the odds the last unit of ours inside a city of ours needs to attack out of it
 GOTO_REACH = 8                       # moves a single Go To is given; a farther target is reached in legs
 SEA_ROUTE_LIMIT = 20000              # tiles a ship's own route search across the map's edge may look at: the whole sea
 FLEE_THREAT = 2.0                    # a civilian outside a city flees when the threat next turn exceeds this
@@ -229,6 +231,7 @@ def zoc_step(unit: Unit, target: Position, belief: Belief) -> Direction | None:
 ROUTE_REACH = 12                     # tiles from the target within which a ground unit's way is costed (way_cost)
 ROUTE_SEARCH = 1500                  # tiles that search looks at
 ENEMY_NEAR = 3                       # an enemy within this many tiles: the way is costed, not left to the game's Go To
+AGENT_STEPWISE = 4                   # an agent this many tiles from its target walks a step at a time (_walk stepwise)
 LOST_TURNS = belief_mod.CLEAR_LOST_TURNS   # what losing the unit costs, in turns of its time (about its build time) - the
                                      # costed way's too (Belief.clearing_moves): one estimate of a fight on the way
 FIGHT_FLOOR = belief_mod.CLEAR_FLOOR   # odds under which a fight on the way is not a way
@@ -296,18 +299,21 @@ def _way(unit: Unit, target: Position, belief: Belief,
         total = 0.0
         city = belief.foreign_city_at(p)
         walls, coastal, sam = intelligence.city_defences(belief, city) if city is not None else (False, False, False)
+        fortress = city is None and Improvement.FORTRESS in t.improvements
         for s in enemies.get(p, ()):
             theirs = belief.knowledge.unit(s.kind)
             if theirs is None or mine.attack == 0:
                 return None
+            side = Side.BARBARIAN if s.owner == belief_mod.BARBARIANS else Side.RIVAL
             odds = fight(mine, theirs, t.terrain, river=t.river, attacker_veteran=unit.veteran,
                          attacker_damage=unit.damage, defender_veteran=s.veteran, defender_damage=s.damage,
                          fortified=theirs.role is Role.DEFENDER, in_city=city is not None, walls=walls,
-                         coastal=coastal, sam=sam)
+                         coastal=coastal, sam=sam, fortress=fortress, attacker_side=Side.OURS, defender_side=side)
             if (cover := covering_defender(belief, s)) is not None:
                 odds = min(odds, fight(mine, cover, t.terrain, river=t.river, attacker_veteran=unit.veteran,
                                        attacker_damage=unit.damage, fortified=cover.role is Role.DEFENDER,
-                                       in_city=city is not None, walls=walls, coastal=coastal, sam=sam))
+                                       in_city=city is not None, walls=walls, coastal=coastal, sam=sam,
+                                       fortress=fortress, attacker_side=Side.OURS, defender_side=side))
             if odds < FIGHT_FLOOR:
                 return None
             total += 1.0 / odds + (1.0 - odds) * LOST_TURNS
@@ -331,7 +337,9 @@ def _way(unit: Unit, target: Position, belief: Belief,
         theirs = g.defenders[0].stats
         odds = fight(mine, theirs, t.terrain, river=t.river, attacker_veteran=unit.veteran,
                      attacker_damage=unit.damage, defender_veteran=g.defenders[0].veteran >= 0.5, fortified=True,
-                     in_city=True, walls=g.walls >= 0.5, coastal=g.coastal >= 0.5, sam=g.sam >= 0.5)
+                     in_city=True, walls=g.walls >= 0.5, coastal=g.coastal >= 0.5, sam=g.sam >= 0.5,
+                     sdi=g.sdi >= 0.5, attacker_side=Side.OURS,
+                     defender_side=Side.BARBARIAN if g.barbarian else Side.RIVAL)
         if odds < FIGHT_FLOOR:
             return None
         return g.expected * (1.0 / odds + (1.0 - odds) * LOST_TURNS) + (0.0 if war else THIRD_PARTY_TURNS)
@@ -410,17 +418,60 @@ def _foreign_near(belief: Belief, p: Position, reach: int) -> bool:
     return any(belief.distance(q, p) <= reach for q in belief.foreign_occupied)
 
 
-def _walk(unit: Unit, target: Position, belief: Belief, moves_left: int | None = None) -> Action:
+def night_stop(unit: Unit, target: Position, belief: Belief, home: Position,
+               moves_left: int | None = None) -> Position | None:
+    """H132 rev 8: where an exploring non-combat unit (a Diplomat, a Spy, an Explorer) walking to `target` ends this
+    turn, where that is not where its walk would. The walk is free to pass beside a treaty partner's cities and units
+    - an expulsion comes only in their turn, never on our step - so only the night is priced: the walk's end (the
+    tile of its moves this turn nearest the target, over the roads) is sent home to `home` with the chance
+    `Belief.expulsion_risk`, the rest of the way then from there; a tile of the turn's moves with no such chance is
+    taken instead where its way left is shorter than the walk's expected one - (1 - risk) x the walk's end's way
+    left + risk x the way from home, in tiles. None: the walk ends where it would (no risk there, or no safe tile
+    worth the delay)."""
+    stats = belief.stats(unit)
+    moves = float(moves_left if moves_left is not None else max(1, stats.moves if stats else 1))
+    land = belief.continent(unit.position)
+    ends = []
+    for q, m in belief.travel(unit.position, moves).items():
+        t = belief.tile(q)
+        if t is None or not t.terrain.is_land or belief.continent(q) != land \
+                or q != unit.position and q in belief.foreign_occupied:
+            continue
+        ends.append((belief.distance(q, target), -m, q))
+    if not ends:
+        return None
+    left, _, end = min(ends)
+    risk = belief.expulsion_risk(end)
+    if risk <= 0.0:
+        return None
+    expected = (1.0 - risk) * left + risk * belief.distance(home, target)
+    # the safe tiles nearest the target first, of those the fewest moves away: a stop reached holds there
+    for d, m, q in sorted((d, -m, q) for d, m, q in ends):
+        if d >= expected:
+            break
+        if belief.expulsion_risk(q) <= 0.0:
+            return q
+    return None
+
+
+def _walk(unit: Unit, target: Position, belief: Belief, moves_left: int | None = None,
+          stepwise: bool = False) -> Action:
+    """The unit's next action toward `target`: the game's Go To, or a step at a time where the way is costed.
+    `stepwise`: an agent's walk - within AGENT_STEPWISE tiles of its target it is a step at a time on the costed way,
+    each step asked again from where it got (the second machine's L50 / L54: four Diplomats sent one two-step Go To
+    to a city stopped a tile short and died to the hunter's next turn; walked step by step they arrived 8 of 8)."""
     if Ability.STAYS_NEAR_LAND in unit.kind.abilities:
         return _along_the_coast(unit, target, belief, moves_left)
     ground = belief.role(unit) not in (Role.SHIP, Role.AIR)
     about = ground and belief.distance(unit.position, target) <= ROUTE_REACH \
         and (_in_zoc(belief, unit.position) or _enemy_near(belief, unit.position, ENEMY_NEAR))
+    steps = stepwise and ground and belief.distance(unit.position, target) <= AGENT_STEPWISE
     start = COSTED.get(unit.id) if ground else None
     kept = start is not None and belief.distance(unit.position, target) <= ROUTE_REACH \
         and (_foreign_near(belief, unit.position, KEPT_NEAR)  # on the costed way this turn, the zones still about
              or belief.distance(unit.position, target) >= belief.distance(start, target))   # or on its detour
-    if (about or kept) and (target not in belief.foreign_occupied or belief.distance(unit.position, target) > 1):
+    if (about or kept or steps) \
+            and (target not in belief.foreign_occupied or belief.distance(unit.position, target) > 1):
         # the enemy about: the way is costed - round the zone of control, over roads, through what can be
         # cleared - where the game's Go To is refused or blind
         left = LEFT.get(unit.id, set())
@@ -435,7 +486,7 @@ def _walk(unit: Unit, target: Position, belief: Belief, moves_left: int | None =
         if about:
             cause = no_way_cause(unit, target, belief)
             return Failed(f"boxed in by the enemy's zone of control ({cause.value}, from {unit.position})", boxed=True)
-        # kept, but beyond the costed way's search with the enemy not about: the game's Go To, as before
+        # kept (or an agent's steps), but beyond the costed way's search with the enemy not about: the game's Go To
     if belief.distance(unit.position, target) == 1:
         if target in belief.foreign_occupied and belief.my_city_at(target) is None:
             # a step onto a foreign unit or city is an attack, or a question about a treaty - never a walk: wait
@@ -463,6 +514,16 @@ def _walk(unit: Unit, target: Position, belief: Belief, moves_left: int | None =
         # across a hundred tiles of ocean on a world of ten thousand, its force for a capital aboard - b237)
         way = kit.route(belief.world.map, unit.position, lambda q: q == target, passable,
                         limit=SEA_ROUTE_LIMIT if at_sea else 3000)
+        if not way and not at_sea:
+            # the free land to the target is held by foreign units - a front across the way, or every tile beside
+            # the city taken (k009a t194-208: fourteen Horsemen and a Chariot held 3-13 turns short of Kaupang by
+            # "no way over land") - so the way through them: the first step never onto one, and once the enemy is
+            # about the costed way above takes over, as the game's Go To would walk up to them on this side
+            def through(q: Position) -> bool:
+                t = tiles.get(q)
+                return t is not None and t.terrain.is_land \
+                    and (q not in belief.foreign_occupied or q == target or belief.distance(unit.position, q) > 1)
+            way = kit.route(belief.world.map, unit.position, lambda q: q == target, through, limit=3000)
         d = belief.world.map.direction_towards(unit.position, way[0]) if way else None
         if d is not None:
             return Step(d, "across the map's edge")
@@ -621,7 +682,8 @@ def attack_gain(unit: Unit, mine: UnitStats, s: Sighting, belief: Belief, target
                 at: Position | None = None) -> tuple[float, float, str] | None:
     """What attacking the sighted enemy is worth to the unit (`_attack`'s arithmetic, from `at` - the tile it attacks
     from, its own by default): (gain, odds, what) where the fight is worth having - a power at war with us, on land
-    and out of a city, the odds above the floor (SIEGE_FLOOR for a siege engine) and the gain above nothing - else
+    and out of a city, the odds above the floor (SIEGE_FLOOR for a siege engine, LAST_GUARD_ODDS for the last unit
+    inside a city of ours: `last_inside`) and the gain above nothing - else
     None. H99 rev 5's raids weigh the same fight a waiting unit would take from the tile beside it."""
     if s.seen_turn != belief.turn or not belief.at_war_with(s.owner) or belief.foreign_city_at(s.position) is not None:
         return None
@@ -633,14 +695,18 @@ def attack_gain(unit: Unit, mine: UnitStats, s: Sighting, belief: Belief, target
         return None                                   # "Only Fighters may attack enemy air units."
     # A defensive unit is taken to be fortified: the sighting does not say, and one that is defends half as
     # well again (a Catapult attacked Pikemen on hills at 0.81 unfortified - 0.50 fortified - and died)
+    fortress = Improvement.FORTRESS in tile.improvements
+    side = Side.BARBARIAN if s.owner == belief_mod.BARBARIANS else Side.RIVAL
     odds = fight(mine, theirs, tile.terrain, river=tile.river, attacker_veteran=unit.veteran,
                  defender_veteran=s.veteran, attacker_damage=unit.damage, defender_damage=s.damage,
-                 fortified=theirs.role is Role.DEFENDER)
+                 fortified=theirs.role is Role.DEFENDER, fortress=fortress, attacker_side=Side.OURS,
+                 defender_side=side)
     prize = float(theirs.cost)
     under = ""
     if (cover := covering_defender(belief, s)) is not None:
         hidden = fight(mine, cover, tile.terrain, river=tile.river, attacker_veteran=unit.veteran,
-                       attacker_damage=unit.damage, fortified=cover.role is Role.DEFENDER)
+                       attacker_damage=unit.damage, fortified=cover.role is Role.DEFENDER, fortress=fortress,
+                       attacker_side=Side.OURS, defender_side=side)
         odds = min(odds, hidden)
         prize += cover.cost               # all die with the defender that loses
         under = f", a stack: {cover.name} likely under the {theirs.name}"
@@ -649,6 +715,11 @@ def attack_gain(unit: Unit, mine: UnitStats, s: Sighting, belief: Belief, target
     # a siege engine is the force, not a skirmisher: it does not throw itself at a Partisans in the open at one
     # chance in three (two Cannon of the last resort by Rome, replay2b237)
     floor = SIEGE_FLOOR if mine.attack >= 3 * max(1, mine.defense) else ATTACK_FLOOR
+    if last_inside(unit, belief):
+        # the last guard of a city does not throw it away on a fight it may lose: h188s2a t262, #255 Musketeers, the
+        # one unit inside Londinium at danger 1.00, attacked out at 0.63 and died - the city fell held by nobody next
+        # turn. Its own shields are not the whole price of losing it
+        floor = max(floor, LAST_GUARD_ODDS)
     if odds < floor:
         return None
     if any(belief.distance(s.position, c.position) <= THREAT_REACH for c in belief.world.cities):
@@ -660,6 +731,18 @@ def attack_gain(unit: Unit, mine: UnitStats, s: Sighting, belief: Belief, target
     if gain <= 0:
         return None
     return gain, odds, f"on the {theirs.name} (worth {gain:.0f}{under})"
+
+
+def last_inside(unit: Unit, belief: Belief) -> bool:
+    """The unit stands in a city of ours and no other ground unit of ours able to defend stands there with it: lost
+    in a fight out of the city, it leaves the city held by nobody."""
+    if belief.world.city_at(unit.position) is None:
+        return False
+    for other in belief.world.units_at(unit.position):
+        st = belief.stats(other)
+        if other.id != unit.id and st is not None and st.defense > 0 and st.domain is Domain.GROUND:
+            return False
+    return True
 
 
 COUNTER_EXPOSURE = 0.3               # the share of an attacker's shields lost where it stays out beside the stack's tile
@@ -913,7 +996,36 @@ def stays_resting(task: Task, unit: Unit, belief: Belief) -> bool:
     ~0.8 s each."""
     return task.voyage is None and belief.role(unit) in CIVILIANS \
         and unit.orders in (UnitOrders.SLEEPING, UnitOrders.FORTIFIED, UnitOrders.FORTIFYING) \
+        and not _agent_goes_in(task, unit, belief) \
         and _flee(unit, belief) is None and _waits_out_danger(task, unit, belief)
+
+
+def _agent_goes_in(task: Task, unit: Unit, belief: Belief, moves_left: int | None = None) -> bool:
+    """An agent whose errand's city its moves (`moves_left`, else its whole moves) reach from where it rests (operations.agent_in_reach: roads and
+    railroads counted): it acts on arrival and ends no turn in the open, so the danger about its shelter is no reason
+    to keep it resting (h183r2s2a t428-431: a Diplomat asleep in Tarentum, Leptis Parva's revolt worth 15330 three
+    road tiles off, "waits out the danger" four turns until the errand was dropped)."""
+    if task.kind not in (TaskKind.SUBVERT, TaskKind.ESPIONAGE, TaskKind.LOOK) or task.target is None:
+        return False
+    stats = belief.stats(unit)
+    moves = moves_left if moves_left is not None else stats.moves if stats is not None else 1
+    return agent_in_reach(belief, unit.position, task.target, moves)
+
+
+def _stage(task: Task, unit: Unit, belief: Belief, moves_left: int | None) -> Position | None:
+    """H183 rev 5 (L41): where an agent on an errand to a player's city whose owner killed a stack of ours lately
+    waits out the turns it cannot get in - a tile out of the sight of all of theirs we see, from which its whole moves
+    reach the city (operations.unseen_stage) - or None: it walks to the city (rev 4 prices such a walk at nought
+    where there is no stage; the AI's hunters found the agents out of sight all the same). Only on H183's arm
+    (`belief.stack_hunters` is set there alone)."""
+    if task.kind is not TaskKind.ESPIONAGE or task.target is None or not belief.stack_hunters:
+        return None
+    city = belief.foreign_city_at(task.target)
+    if city is None or city.owner not in belief.stack_hunters or belief.ruler(city.owner) is not Opponent.PLAYER \
+            or _agent_goes_in(task, unit, belief, moves_left):
+        return None
+    stats = belief.stats(unit)
+    return unseen_stage(belief, task.target, stats.moves if stats is not None else 1, unit.position)
 
 
 def boxed_in(task: Task, unit: Unit, belief: Belief) -> str | None:
@@ -927,10 +1039,12 @@ def boxed_in(task: Task, unit: Unit, belief: Belief) -> str | None:
 
 
 def act(task: Task, unit: Unit, offered: Offered, belief: Belief, moves_left: int | None = None,
-        fuel_left: int | None = None, labels: Collection[str] = ()) -> tuple[Action, ...]:
+        fuel_left: int | None = None, labels: Collection[str] = (), home: Position | None = None) -> tuple[Action, ...]:
     """The actions to try, best first. `moves_left`: the unit's whole moves this turn, where known (a trireme
     crosses open water only with the moves to reach the far coast); `fuel_left`: an aircraft's moves aloft;
-    `labels`: the Orders menu's lines as it writes them (a change of terrain is ordered by its whole label)."""
+    `labels`: the Orders menu's lines as it writes them (a change of terrain is ordered by its whole label);
+    `home`: where an expelled non-combat unit of ours lands, our capital - H132's night stop for an exploring agent
+    (`night_stop`); None: no such stop."""
     role = belief.role(unit)
     if task.voyage is not None:                       # carried for its task: the ferry's leg is what it does now
         return _ferry(task.voyage, unit, offered, belief, moves_left)
@@ -977,7 +1091,7 @@ def act(task: Task, unit: Unit, offered: Offered, belief: Belief, moves_left: in
         flee = _flee(unit, belief)
         if flee is not None:
             return (flee,) + _hold(offered)
-        if _waits_out_danger(task, unit, belief):
+        if _waits_out_danger(task, unit, belief) and not _agent_goes_in(task, unit, belief, moves_left):
             return _hold(offered)
 
     if task.kind is TaskKind.SETTLE:
@@ -1032,6 +1146,12 @@ def act(task: Task, unit: Unit, offered: Offered, belief: Belief, moves_left: in
             search = campaign.rival_search(belief) if task.leg == campaign.SEARCH_LEG and role is Role.SHIP else None
             if search is not None:
                 target = campaign.search_target(belief, unit.position, rest, unit.kind.moves, search) or target
+        if home is not None and role in (Role.DIPLOMAT, Role.EXPLORER):
+            stop = night_stop(unit, target, belief, home, moves_left)
+            if stop == unit.position:
+                return (Order(UnitAction.SKIP_TURN),)
+            if stop is not None:
+                return (_walk(unit, stop, belief), Order(UnitAction.SKIP_TURN))
         return (_walk(unit, target, belief),) + _hold(offered)
 
     if task.kind is TaskKind.CONTACT:
@@ -1052,7 +1172,7 @@ def act(task: Task, unit: Unit, offered: Offered, belief: Belief, moves_left: in
             return ((out,) if out is not None else ()) + _hold(offered)
         if belief.distance(unit.position, task.target) <= 1:
             return _hold(offered)
-        return (_walk(unit, task.target, belief),) + _hold(offered)
+        return (_walk(unit, task.target, belief, stepwise=role is Role.DIPLOMAT),) + _hold(offered)
 
     if task.kind in (TaskKind.LOOK, TaskKind.ESPIONAGE):
         assert task.target is not None
@@ -1060,7 +1180,10 @@ def act(task: Task, unit: Unit, offered: Offered, belief: Belief, moves_left: in
         # and the bot answers it (`_look`). Until the agent stands next to the city, this is a walk like any other.
         if belief.distance(unit.position, task.target) <= 1:
             return _hold(offered)
-        return (_walk(unit, task.target, belief),) + _hold(offered)
+        stage = _stage(task, unit, belief, moves_left)
+        if stage == unit.position:
+            return _hold(offered)                        # H183 rev 5: out of the hunter's sight until it can go in
+        return (_walk(unit, stage or task.target, belief, stepwise=True),) + _hold(offered)
 
     if task.kind is TaskKind.ATTACK:
         assert task.target is not None
@@ -1127,6 +1250,9 @@ def act(task: Task, unit: Unit, offered: Offered, belief: Belief, moves_left: in
         # h290b's two Triremes given up mid-voyage, six refusals each every turn for 40 turns)
         rests: tuple[UnitAction, ...] = (UnitAction.SLEEP, UnitAction.SKIP_TURN) if belief.my_city_at(unit.position) is not None \
             else (UnitAction.SKIP_TURN,)
+        if task.target is not None and unit.position != task.target:
+            # called into a port of ours from the sea (operations.PORT_HOLD)
+            return (_walk(unit, task.target, belief), Order(UnitAction.SKIP_TURN))
         return tuple(Order(o) for o in rests if o in offered) or (Order(UnitAction.SKIP_TURN),)
     if task.target is not None and unit.position != task.target:
         # an idle fighter sent from the open to wait in a city of ours (operations.SHELTER_HOLD)

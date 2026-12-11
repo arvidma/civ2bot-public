@@ -8,7 +8,9 @@ containers). Elsewhere the option is left out: it is not needed there, and a Pod
 from __future__ import annotations
 
 import os
+import re
 import struct
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +38,34 @@ def compose_env(relabel: bool | None = None) -> dict[str, str]:
     return {"CIV2_MOUNT_OPTS": ",z" if (selinux_enforcing() if relabel is None else relabel) else ""}
 
 
+#: the game's screen in the image (SCREEN_GEOMETRY in docker/civ2-base/Dockerfile): what a container gets unless asked
+SCREEN = "1280x960"
+_SCREEN_SHAPE = re.compile(r"^([1-9]\d{2,3})x([1-9]\d{2,3})$")
+
+
+def screen_size(text: str) -> str:
+    """A screen size given as WIDTHxHEIGHT ("1024x768"), checked; for argparse's `type`."""
+    if not _SCREEN_SHAPE.match(text):
+        raise ValueError(f"not a screen size WIDTHxHEIGHT: {text!r}")
+    return text
+
+
+def screen_env(screen: str | None) -> list[str]:
+    """`-e` arguments that give a game container its screen: the Xvfb screen and the Wine desktop (the entrypoint
+    sets both from SCREEN_GEOMETRY). None: the image's own, no argument."""
+    return [] if screen is None else ["-e", f"SCREEN_GEOMETRY={screen_size(screen)}x24"]
+
+
+def container_screen(name: str) -> str | None:
+    """The screen a game container was started with (WIDTHxHEIGHT), None when it is not there."""
+    r = subprocess.run([ENGINE, "inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", name],
+                       capture_output=True, text=True)
+    if r.returncode:
+        return None
+    found = [line.split("=", 1)[1] for line in r.stdout.splitlines() if line.startswith("SCREEN_GEOMETRY=")]
+    return found[-1].rsplit("x", 1)[0] if found else SCREEN
+
+
 def build_dll_command() -> list[str]:
     """Builds native/out/wsock32.dll in the civ2-build container."""
     return [ENGINE, "run", "--rm", *volume(ROOT, "/src"), "civ2-build", "make", "-C", "native"]
@@ -56,6 +86,11 @@ ATTITUDE_ADDR = 0x00560DA6                           # the AI's change of attitu
 ATTITUDE_VARIANTS = {
     bytes.fromhex("e82424eaff"): "original",         # call CalcViolation: the DLL zeroes the uninitialised change first
 }
+CITY0_ADDRS = (0x0058074F, 0x005807F0)               # the defence's Coastal Fortress and SAM/SDI tests of the city index
+CITY0_VARIANTS = {                                   # (civ2bot.cfg city0fix: record 0's missing defences)
+    bytes.fromhex("833d08cb6a00000f8e"): "original",  # cmp [0x6ACB08],0 / jle: the DLL makes it jl
+    bytes.fromhex("833d08cb6a00000f8c"): "fixed",     # already jl
+}
 
 
 @dataclass(frozen=True)
@@ -65,6 +100,7 @@ class GameExe:
     supported: bool           # 5.4.0f Patch 3: the DLL and all addresses apply
     editbox: str              # "original" (the DLL installs its fix), "x64-editbox-patcher" (already fixed), "unknown"
     attitude: str             # "original" (the DLL can fix MGE's attitude bug), "unknown" (left alone)
+    city0: str = "unknown"    # "original" (the DLL fixes record 0's defences), "fixed" (already), "unknown" (left alone)
 
     def problem(self) -> str | None:
         """Why the file cannot be used, or None."""
@@ -101,7 +137,10 @@ def inspect_game_exe(path: str | os.PathLike[str]) -> GameExe:
 
     editbox = next((name for sig, name in EDITBOX_VARIANTS.items() if at(EDITBOX_ADDR, len(sig)) == sig), "unknown")
     attitude = next((name for sig, name in ATTITUDE_VARIANTS.items() if at(ATTITUDE_ADDR, len(sig)) == sig), "unknown")
-    return GameExe(path, at(VERSION_ADDR, len(VERSION)) == VERSION, editbox, attitude)
+    found = {next((name for sig, name in CITY0_VARIANTS.items() if at(addr, len(sig)) == sig), "unknown")
+             for addr in CITY0_ADDRS}
+    city0 = found.pop() if len(found) == 1 else "unknown"
+    return GameExe(path, at(VERSION_ADDR, len(VERSION)) == VERSION, editbox, attitude, city0)
 
 
 def game_file(game_dir: str | os.PathLike[str], name: str) -> Path:
@@ -128,4 +167,8 @@ def check_game_dir(game_dir: str | os.PathLike[str]) -> GameExe:
     if found.attitude == "unknown":
         print(f"warning: {exe} has an unknown modification at the AI's change of attitude; "
               "the attitude fix (config/civ2bot.cfg) cannot be installed", file=sys.stderr)
+    if found.city0 == "unknown":
+        print(f"warning: {exe} has an unknown modification at the defence's city tests; "
+              "the fix for the first city's Coastal Fortress, SAM and SDI (config/civ2bot.cfg city0fix) cannot be "
+              "installed", file=sys.stderr)
     return found

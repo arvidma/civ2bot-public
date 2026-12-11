@@ -94,6 +94,10 @@ class Deed(Enum):
     TREATY_BROKEN = "broke a treaty"           # declared war on, or cancelled a treaty with, someone at peace with it
     WAR_DECLARED = "declared war"              # on someone it had no treaty with
     CITY_TAKEN = "took a city"
+    CITY_BOUGHT = "bought a city under a treaty"   # H140: a city of ours incited to revolt by a treaty partner, as the
+                                                   # notice names it - a breach of the treaty, not war; in our own
+                                                   # ledger, a city we bought from a treaty partner of ours, or an
+                                                   # agent's mission in its city that brought no war (a betrayal)
     GIFT = "gave us a gift"
     DEMAND = "made a demand of us"
     OFFER_ACCEPTED = "accepted our offer"
@@ -183,7 +187,7 @@ class Ledger:
         for e in sorted((e for e in self.entries if e.turn <= now), key=lambda e: e.turn):
             if e.deed is Deed.TREATY_KEPT:
                 kept += 1.0
-            elif e.deed is Deed.TREATY_BROKEN:
+            elif e.deed in (Deed.TREATY_BROKEN, Deed.CITY_BOUGHT):
                 faded = BREACH_FADE ** max(0, now - e.turn)
                 if e.victim == US:
                     left = 1.0 - min(1.0, e.impact)
@@ -234,7 +238,7 @@ class Ledger:
     def aggression(self, now: int) -> float:
         """Wars begun and cities taken, against anyone, faded with the turns (a treaty broken is a war begun too)."""
         return (self._weight(Deed.WAR_DECLARED, now) + self._weight(Deed.TREATY_BROKEN, now)
-                + 0.5 * self._weight(Deed.CITY_TAKEN, now))
+                + 0.5 * (self._weight(Deed.CITY_TAKEN, now) + self._weight(Deed.CITY_BOUGHT, now)))
 
     def goodwill(self, now: int) -> float:
         """What it has done to us: gifts and accepted offers against demands, intrusions and attacks."""
@@ -243,13 +247,21 @@ class Ledger:
                 - 0.25 * self._weight(Deed.OFFER_DECLINED, now)
                 - 3 * (self._weight(Deed.TREATY_BROKEN, now, against_us=True)
                        + self._weight(Deed.WAR_DECLARED, now, against_us=True)
-                       + self._weight(Deed.CITY_TAKEN, now, against_us=True)))
+                       + self._weight(Deed.CITY_TAKEN, now, against_us=True)
+                       + self._weight(Deed.CITY_BOUGHT, now, against_us=True)))
 
     def grievance(self, now: int) -> float:
         """The worst wrong against us still unanswered by time: its severity while its grudge lasts, else 0."""
         return max((e.severity for e in self.entries
                     if e.deed in (Deed.TREATY_BROKEN, Deed.CITY_TAKEN, Deed.WAR_DECLARED) and e.victim == US
                     and now - e.turn < grudge_turns(e.severity)), default=0.0)
+
+    def betrayal(self, now: int) -> float:
+        """H140: the worst city of ours it bought under a treaty, by severity, for BREACH_HALF_LIFE turns: a betrayal
+        that shuts it out of treaties, alliances and exchanges that long - and, unlike a grievance, is answered by no
+        war (no retribution: its cities are worth no more for it)."""
+        return max((e.severity for e in self.entries
+                    if e.deed is Deed.CITY_BOUGHT and e.victim == US and now - e.turn < BREACH_HALF_LIFE), default=0.0)
 
     def betrayed_us(self, now: int, at_least: float = 1.0) -> bool:
         """A wrong against us of at least that severity whose grudge still lasts."""
@@ -278,19 +290,36 @@ class Reputations:
         aggressive, and no betrayal of us."""
         ledger = self.of(player)
         return ledger.reliability(now) >= TRUSTED and ledger.aggression(now) < AGGRESSIVE \
-            and ledger.grievance(now) == 0 and ledger.goodwill(now) >= 0
+            and ledger.grievance(now) == 0 and ledger.betrayal(now) == 0 and ledger.goodwill(now) >= 0
 
-    def threat_weight(self, player: People, now: int, base: float, covered: float = PAUSE_RECALL) -> float:
+    def shunned(self, player: People, now: int) -> bool:
+        """Whether no treaty with it is signed now: a betrayal of us whose grudge lasts (SHUNNED), or a city of ours
+        it bought under a treaty (H140, `betrayal`)."""
+        ledger = self.of(player)
+        return ledger.betrayed_us(now, SHUNNED) or ledger.betrayal(now) > 0
+
+    def threat_weight(self, player: People, now: int, base: float, covered: float = PAUSE_RECALL,
+                      reprisal: float = 0.0) -> float:
         """How much its units count as a threat, from the treaty's base weight (Belief's hostility by the treaty, a
         cease-fire's expiry in it): the treaty takes off the threat only by the chance it holds the `covered` turns
         - PAUSE_RECALL, or what is left of a cease-fire within them (after its expiry the base is war's) - and an
-        aggressive player's units count for more."""
+        aggressive player's units count for more. `reprisal` (H140): the least chance its treaty breaks, where we
+        bought a city of its under one (`reprisal`) - its hostility expected, not its war."""
         ledger = self.of(player)
-        return min(1.0, base + (1.0 - base) * ledger.breaks_within(min(PAUSE_RECALL, covered), now)
-                   + 0.1 * min(3.0, ledger.aggression(now)))
+        breaks = max(ledger.breaks_within(min(PAUSE_RECALL, covered), now), reprisal)
+        return min(1.0, base + (1.0 - base) * breaks + 0.1 * min(3.0, ledger.aggression(now)))
 
 
 ME = People(-2, "(ourselves)", "our", "")   # our own ledger's key (no people of the game's)
+
+
+def reprisal(bought: int | None, now: int) -> float:
+    """H140: the least chance a treaty partner we bought a city from (on turn `bought`) breaks its treaty with us
+    within PAUSE_RECALL turns - its hostility expected, not its war: a short pause at first (SHORT_PAUSE, as likely to
+    break as not), fading as a breach does (BREACH_FADE). None: we bought none."""
+    if bought is None:
+        return 0.0
+    return float(SHORT_PAUSE * BREACH_FADE ** max(0, now - bought))
 
 
 def treaty_breach(change_is_war_or_cancel: bool, had_treaty: bool) -> Deed | None:

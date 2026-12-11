@@ -83,6 +83,14 @@ class ArenaTest(unittest.TestCase):
             self.assertTrue(bot["read_only"])
             self.assertEqual(bot["cap_drop"], ["ALL"])
             self.assertEqual(game["ports"], [f"127.0.0.1:{6100 + i}:6080"])
+        # The starter's own CIV2BOT_* settings reach the bots (a trial's switch, a match's salt), never its tokens
+        with mock.patch.dict(os.environ, {"CIV2BOT_AB_SALT": "7", "CIV2BOT_TOKEN": "mine", "CIV2BOT_LIBRARY": "/x"}):
+            trial = compose_spec(match, MatchSettings(turns=40, civs=5, save_every=10), mount_opts=",z")["services"]
+        for i in (1, 2, 3):
+            self.assertEqual(trial[f"bot{i}"]["environment"]["CIV2BOT_AB_SALT"], "7")
+            self.assertNotEqual(trial[f"bot{i}"]["environment"]["CIV2BOT_TOKEN"], "mine")
+            self.assertNotIn("CIV2BOT_LIBRARY", trial[f"bot{i}"]["environment"])
+            self.assertNotIn("CIV2BOT_AB_SALT", trial[f"game{i}"]["environment"])
         referee = services["referee"]
         # The referee's own token reaches the games and the referee, and no bot: saving and loading are its business
         umpire = referee["environment"]["CIV2BOT_REFEREE"]
@@ -162,6 +170,26 @@ class ArenaTest(unittest.TestCase):
         self.assertEqual(command[command.index("--save") + 1], "auto-t171.net")
         self.assertNotIn("--save", compose_spec(seats([alpha]), MatchSettings())["services"]["referee"]["command"])
         self.assertEqual(spec["services"]["vncgrid"]["ports"][1], "127.0.0.1:5909:5900")   # 5910+ are tools/match.py's
+
+    def test_a_match_screen_reaches_every_game_and_only_them(self) -> None:
+        alpha = self.package("alpha")
+        default = compose_spec(seats([alpha] * 3), MatchSettings())
+        self.assertFalse(any("SCREEN_GEOMETRY" in s.get("environment", {}) for s in default["services"].values()))
+        # the image's own size asked for: the compose file is the default's, byte for byte
+        self.assertEqual(json.dumps(compose_spec(seats([alpha] * 3), MatchSettings(screen="1280x960"))),
+                         json.dumps(default))
+        spec = compose_spec(seats([alpha] * 3), MatchSettings(screen="1600x1200", human=arena.Human.BROWSER))
+        given = {name: s["environment"].get("SCREEN_GEOMETRY") for name, s in spec["services"].items()
+                 if "environment" in s}
+        self.assertEqual({given[g] for g in ("game1", "game2", "game3", "human")}, {"1600x1200x24"})
+        self.assertFalse({name for name, value in given.items() if value} - {"game1", "game2", "game3", "human"})
+
+    def test_a_match_screen_is_4_3_within_the_tested_range(self) -> None:
+        for good in ("640x480", "1024x768", "1600x1200", "1920x1440"):
+            self.assertEqual(MatchSettings(screen=good).screen, good)
+        for bad in ("1920x1080", "956x1076", "512x384", "2048x1536", "1600 x 1200", "1600x1200x24", "big"):
+            with self.assertRaises(ArenaError, msg=bad):
+                MatchSettings(screen=bad)
 
     def test_one_seat_judged_is_a_network_game(self) -> None:
         alpha = self.package("alpha")
@@ -380,6 +408,12 @@ class SaveDueTest(unittest.TestCase):
         self.assertFalse(save_due(20, 20, 10))      # already saved on this turn
         self.assertFalse(save_due(20, 1, 0))        # no saves asked for
 
+    def test_a_fresh_world_saves_its_start_position(self):
+        from civ2bot.referee import start_save
+        self.assertEqual(start_save(0, 5, fresh=True), 0)          # auto-t000: what a same-world pair plays from
+        self.assertIsNone(start_save(1, 0, fresh=True))            # no saves asked for
+        self.assertIsNone(start_save(171, 5, fresh=False))         # a loaded or followed match has its save
+
     def test_the_referee_follows_a_seat_still_playing(self):
         """A destroyed player's instance goes back to the main menu: the turn stood at 65 there, and no save was made
         while the others played on to turn 100."""
@@ -592,10 +626,12 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual((c.seat, c.rule), (1, "hung"))
 
     def test_the_host_waited_on_a_seat_then_the_match_goes_again_from_the_save(self) -> None:
-        from civ2bot.dev.arena import STILL_WAITED_ON, WAITED_ON, Cure, SeatView
+        from civ2bot.dev.arena import STILL_WAITED_ON, WAITED_ON, WAITED_ON_SHOWN, Cure, SeatView
         host = SeatView(1, "", (72, 2, 1), idle_ms=0, quiet_ms=1000, bot_running=True)   # the host shows seat 2's move
         self.host = host
+        self.fine = SeatView(3, "", (72, 2, 3), idle_ms=0, quiet_ms=8_000, bot_running=True, heartbeat_age=1.0)
         resting = SeatView(2, "", (72, 2, 2), idle_ms=int(WAITED_ON * 1000) + 1, quiet_ms=1000, bot_running=True)
+        self.assertEqual(self.look(100 - WAITED_ON_SHOWN - 1, resting), [])        # shown only just: not yet
         [v] = self.look(100, resting)
         self.assertEqual((v.rule, v.cure), ("waited on", Cure.REVIVE))
         from civ2bot.dev.arena import Look
@@ -605,6 +641,23 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual((again.seat, again.rule, again.cure), (1, "still waited on", Cure.RESUME))
         self.watch.acted(again, Look({1: host, 2: resting}, 100 + STILL_WAITED_ON + 1, 1_800_000))
         self.assertEqual(self.watch.revived_waited_on, {})
+
+    def test_a_cityless_seat_resting_between_its_quick_moves_is_not_revived(self) -> None:
+        """b010 s5 (no city, one Settlers asleep): its game did no work for twenty minutes at a time while its bot
+        ended each move within seconds, and the first look that found the host on its move revived it (t160, t295,
+        t357). A move shown at one look and gone at the next is no wait."""
+        from civ2bot.dev.arena import WAITED_ON, WAITED_ON_SHOWN, SeatView
+        rest = int(WAITED_ON * 1000) + 1
+        for k in range(3):
+            now = 1000.0 * k
+            self.host = SeatView(1, "", (357 + k, 5, 1), idle_ms=0, quiet_ms=1000, bot_running=True)    # on seat 5
+            self.fine = SeatView(3, "", (357 + k, 5, 3), idle_ms=0, quiet_ms=1000, bot_running=True, heartbeat_age=1.0)
+            on_it = SeatView(5, "", (357 + k, 5, 5), idle_ms=rest, quiet_ms=1000, bot_running=True)
+            self.assertEqual(self.look(now, on_it), [])
+            self.host = SeatView(1, "", (357 + k, 6, 1), idle_ms=0, quiet_ms=1000, bot_running=True)    # moved on
+            self.fine = SeatView(3, "", (357 + k, 6, 3), idle_ms=0, quiet_ms=1000, bot_running=True, heartbeat_age=1.0)
+            gone_on = SeatView(5, "", (357 + k, 6, 5), idle_ms=rest, quiet_ms=1000, bot_running=True)
+            self.assertEqual(self.look(now + WAITED_ON_SHOWN / 2, gone_on), [])
 
     def test_a_turn_standing_twice_the_limit_goes_again_unless_a_bot_plays(self) -> None:
         from civ2bot.dev.arena import Cure
@@ -673,3 +726,19 @@ class JudgeTest(unittest.TestCase):
         self.host = SeatView(1, "", (0, 1, 1), idle_ms=0, quiet_ms=1000, bot_running=True)
         early = SeatView(4, "", (0, 1, 4), idle_ms=0, quiet_ms=1000, bot_running=False, plays_until=1000, bot_done_at=1)
         self.assertEqual([(v.seat, v.rule) for v in self.look(3, early)], [(4, "bot left")])
+
+    def test_a_game_ended_at_its_last_turn_shows_the_clock_one_past_the_bots(self) -> None:
+        """b007: every bot "done" at t570, the last year; the last turn's end moved every seat's clock to 571 before
+        the game ended, and the supervisor started all five bots again into a game over. Two turns past the bot's
+        last is the game going on without it (b047)."""
+        from civ2bot.dev.arena import Cure, SeatView
+        self.host = SeatView(1, "", (571, 0, 1), idle_ms=0, quiet_ms=1000, bot_running=False, bot_done_at=570)
+        self.fine = SeatView(3, "", (571, 0, 3), idle_ms=0, quiet_ms=1000, bot_running=False, bot_done_at=570)
+        over = SeatView(4, "", (571, 0, 4), idle_ms=0, quiet_ms=1000, bot_running=False, plays_until=1000,
+                        bot_done_at=570)
+        menu = SeatView(2, "", None, bot_running=False, bot_done_at=570)
+        self.assertEqual(self.look(0, over, menu), [])
+        self.host = SeatView(1, "", (572, 2, 1), idle_ms=0, quiet_ms=1000, bot_running=True)    # the game went on
+        self.fine = SeatView(3, "", (572, 2, 3), idle_ms=0, quiet_ms=1000, bot_running=True, heartbeat_age=1.0)
+        gone = SeatView(6, "", None, bot_running=False, rejoin="no bot", bot_done_at=570)
+        self.assertEqual([(v.seat, v.rule, v.cure) for v in self.look(1, gone)], [(6, "no bot", Cure.START_BOT)])

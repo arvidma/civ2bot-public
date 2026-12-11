@@ -75,6 +75,9 @@ class ParseEventTest(unittest.TestCase):
         self.assertEqual(parse_event("FUEL", {}, rules=RULES), OutOfFuel("FUEL"))
         self.assertEqual(parse_event("SCRAMBLE", {"STRING0": "Japanese", "STRING1": "Fighter", "STRING2": "Kyoto"}, rules=RULES),
                          FightersScrambled("SCRAMBLE", N("Japanese"), U("Fighter"), Town("Kyoto")))
+        from civ2bot.events import EnemyLanded
+        self.assertEqual(parse_event("LANDING", {"STRING0": "Japanese", "STRING1": "Lugdunum"}, rules=RULES),
+                         EnemyLanded("LANDING", N("Japanese"), Town("Lugdunum")))
         self.assertEqual(parse_event("SHOTDOWN", {"STRING0": "Japanese"}, rules=RULES), AirliftIntercepted("SHOTDOWN", by=N("Japanese")))
         self.assertEqual(parse_event("SDI", {"STRING0": "Kyoto"}, rules=RULES), NuclearAttackStopped("SDI", Town("Kyoto")))
         self.assertEqual(parse_event("PLANTEDNUKE", {"STRING0": "Kashgar"}, rules=RULES), NuclearBlast("PLANTEDNUKE", Town("Kashgar")))
@@ -283,6 +286,12 @@ class ParseEventTest(unittest.TestCase):
                          AudienceEnded("CONTINUEWAR", N("Spanish"), Dismissal.WAR_GOES_ON))
         self.assertEqual(parse_event("PARLEYBUSY", {}, rules=RULES), ParleyAnswered("PARLEYBUSY", False, True))
         self.assertEqual(parse_event("PARLEYOK", {"STRING0": "Romans"}, rules=RULES), ParleyAnswered("PARLEYOK", True))
+        # b046 s2 t154: the game's own request as a unit of ours stepped next to a player's (message only, no params)
+        from civ2bot.events import ParleyPending
+        self.assertEqual(parse_event("PARLEYWAITING", {}, rules=RULES, message='Our Offer: "We request an audience with '
+                                     'Frederick, great leader of the Germans."'), ParleyPending("PARLEYWAITING", N("Germans")))
+        self.assertEqual(parse_event("PARLEYWAITING", {"STRING1": "Caesar", "STRING2": "Romans"}, rules=RULES),
+                         ParleyPending("PARLEYWAITING", N("Romans")))
         from civ2bot.events import AdvanceDiscovered, AirliftDone, LeaderAppointed, OfferAccepted, RetirementPlanned
         self.assertEqual(parse_event("RID0", {}, speaker="Chinese", rules=RULES), TreatyChanged("RID0", TreatyChange.WAR_DECLARED, N("Chinese")))
         self.assertEqual(parse_event("SNEAK", {"STRING0": "Zulu"}, rules=RULES), TreatyChanged("SNEAK", TreatyChange.WAR_DECLARED, N("Zulu"), by_arms=True))

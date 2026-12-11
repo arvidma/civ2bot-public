@@ -7,11 +7,15 @@ the action its task calls for, and questions are routed by their topic.
 """
 from __future__ import annotations
 
+import itertools
 import math
+import re
+import os
 import time
 from collections import Counter, deque
-from dataclasses import MISSING, fields, replace
+from dataclasses import MISSING, asdict, fields, replace
 from contextlib import contextmanager
+from enum import Enum
 from typing import Callable, Iterable, Iterator, Mapping, Sequence, TypeVar, assert_never
 
 from ...city import Citizen, CityDetail, CityTotals, Happiness, Outcome, Specialist, TileOffset, TileTaken
@@ -24,14 +28,14 @@ from ...client import Civ2Error, QuestionPending
 from ...decisions import Decision
 from ...advisors import Demographic, Measure
 from ...lobby import Difficulty
-from ...events import (AdvanceDiscovered, AudienceEnded, Dismissal, AlreadyBuilt, BarbariansSighted, Celebration, CelebrationEnded, CityBuilt,
+from ...events import (AdvanceDiscovered, PlayerRetired, AudienceEnded, Dismissal, AlreadyBuilt, BarbariansSighted, EnemyLanded, Celebration, CelebrationEnded, CityBuilt,
                        CityCaptured, CityDemands, CivilDisorder, Pollution, WithdrawalDemanded,
                        GiftReceived, EmissaryGreeting, NuclearWeaponsUsed, SpaceshipDestroyed, SpaceshipLaunched, WorldRevealed,
                        GovernmentChanged, GovernmentFell, OrderRestored, RuleSubject, RuleExplained, Overruled, ProductionUpgraded,
                        TreatyChange, TreatyChanged, AmphibiousAssault, ShipsCaughtInPort, WonderCaptured,
                        BarracksSold, BribeUnaffordable, ReputationWarned, UnitsUpgraded,
                        WonderProgress, WonderStage, HistoryWritten,
-                       AdvanceStolen, CityInvestigated, ProductionSabotaged, UnitBribed, OurTurn)
+                       AdvanceStolen, CityInvestigated, ProductionSabotaged, UnitBribed, OurTurn, CivilWar)
 from ...plans import CityGone, DecisionPending, NoMovesLeft, NotActivated, NotBeside, NotPickable, PlanRejected, StaleSnapshot
 from ...rulebook import (Ability, Advance, AdvanceKey, Buildable, Domain, ImprovementKey, ImprovementType, People, UnitKey,
                          UnitType)
@@ -47,10 +51,10 @@ from ...questions import (Answer, AudienceRequest, CaravanArrives, ChooseAdvance
 from ...turn import Attention
 from ...words import Section
 from ...diplomacy import Attitude, Audience, Parley, ParleyButton
-from ...espionage import CityIntelligence, Mission, Payment
+from ...espionage import CityIntelligence, Mission, NotOfferedHere, Payment
 from ...space import Spaceship
 from ...units import ActiveUnit, Delivery, UnitAction, changed_to, terrain_change
-from ...world import AnyGood, City, Direction, ForeignPower, Government, Improvement, KnownCity, Position, Terrain, Town, Treaty, Unit, UnitOrders, World
+from ...world import AnyGood, City, CityEra, Direction, ForeignPower, Government, Improvement, KnownCity, Position, Terrain, Town, Treaty, Unit, UnitOrders, World
 from ... import civilopedia, kit
 from . import campaign
 from .belief import BARBARIANS as BARBARIANS_CIV, CEASE_FIRE_TURNS, FORCE_FADE, NUCLEAR_HOSTILITY, SUNK_MEMORY, \
@@ -59,12 +63,15 @@ from . import air, convoy, defence, ferry, government, improvements, negotiation
 from . import belief as belief_mod
 from .campaign import Campaign, ClockCarried, Stage
 from .topics import Topic
+from . import experiments
+from .experiments import Experiment
+from .opponents import FIGURES, Figures, Opponent, by_turn, figures_for, refusal_floor
 from .ferry import ColonyReckoning, Ferry
 from .improvements import Job
 from .recent import Recent
 from .settlement import SettlementPlan
 from .prices import estimated_price
-from .broker import SWITCH_LOSS, TOP_RATE, worthless_work
+from .broker import SWITCH_LOSS, TOP_RATE, GateGrowth, gate_aqueduct, worthless_work
 from .broker import (as_built, earmark_worth, earmarked_gold, gold_worth, shortfall_filled, treasury_damping, PurchaseRound, purchase_gain, IDLE_GOLD, BUY_RESERVE, BUY_RESERVE_PER_CITY, COINAGE, UNDER_ATTACK, BuildChoice, PurchaseCandidate, max_price, Purpose, Urgency,
                      choose_build, fallback_build, fallback_purpose, plan_purchases, remaining_needs,
                      still_needed, purpose_holds, SpareGold, palace_trade, worker_box_kept,
@@ -73,14 +80,14 @@ from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose
                        settler_tiles, settler_turns, tile_yield, worth_trying)
 from .knowledge import Knowledge, Role, UnitStats
 from .trade import TradeOutlook, choose_goods
-from .operations import (WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
+from .operations import (FOUND_CAPTURE_SWING, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
                          TaskKind, WonderHelp, allocate, bare_exposure, guarded, opening, quiet_start, short_exposure)
 from . import mood, rapture
 from .moves import own_way_reason
 from .mood import MARGIN_AT_PEACE, RIOT_COST, STEP_LUXURIES, CalmPrices, CalmRemedy, CityMood, Peace, calm_empties, \
     luxury_step_cost, plan_peace, programme_relief, unseen_at_cut, work_relief
 from .rapture import Rapture
-from .strategy import (GOLD_GLUT, anarchy_ends_next_turn, DANGER_ENTER, FIRST_GOVERNMENT, GOOD_SITE, MAX_CITIES, RESEARCH_PLAN, planning_government, GrandStrategy, Posture, assess, choose_research, goals_by_weight, reconsider, SPACE_BOOST, SPACE_CLOCK_LEFT, SPACE_CLOCK_TURNS, SPACE_GOALS, space_last, MILITARY_BOOST, RIOT_WINDOW)
+from .strategy import (GOLD_GLUT, anarchy_ends_next_turn, DANGER_ENTER, DANGER_LEAVE, defend_fade, FIRST_GOVERNMENT, GOOD_SITE, MAX_CITIES, RESEARCH_PLAN, planning_government, GrandStrategy, Posture, assess, choose_research, goals_by_weight, reconsider, SPACE_BOOST, SPACE_CLOCK_LEFT, SPACE_CLOCK_TURNS, SPACE_GOALS, space_last, MILITARY_BOOST, RIOT_WINDOW)
 from . import approach, berserk, broker, campaigns, image, ledger, operations, shelter, space, wonders
 from . import garrison as garrisons
 from .garrison import Fought
@@ -89,7 +96,7 @@ from .strike import Garrison
 from ...kit import Sighting
 from .image import Deed
 from .tactics import HOLD_ORDERS, Failed, GoTo, Order, Step, act
-from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, Weights, annuity
+from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, Weights, annuity, citizen_worth
 
 GOTO_BALKED_TURNS = 10               # turns a unit whose Go To the game stopped at a treaty walks our own way (b972 #103)
 POCKET_BARS_LOGGED = 8               # foreign tiles named in the line about a pocket of land
@@ -97,6 +104,8 @@ BOXED_HOLD_TURNS = 5                 # turns a unit boxed in by a zone of contro
 STEPWISE_TURNS = 5                   # turns a unit steps along its own way to a target the game's Go To finds no path to
 STEPS_AT_ONCE = 8                    # steps of our own way sent in one plan (the game stops it when the moves are spent)
 REVIEW_EVERY = 8                     # turns between routine reviews of a city's build
+H184_SCOUT_SHIELDS = 2               # H184: a lone capital making this many shields a turn or fewer builds its first
+                                     # Settlers before the opening's scout (bot._settlers_before_scout)
 SETTLER_DELAY_WORTH = 130.0          # a new city's settler as the review values it (b602 t6: "settler for a new city, value 130"):
                                       # what a guard put before it costs is this, discounted over the guard's turns
 UPKEEP_EVERY = 20            # turns between asking the trade advisor what the buildings actually cost to keep
@@ -134,6 +143,10 @@ STARVING_ENTERTAINER = 2.0           # an entertainer whose tile's food the city
                                      # tile: the food box runs down and a citizen goes with it
 LAND_FOOD_FRESH = 10                 # turns a city window's food surplus is taken to say what a change of terrain would cost it
 STARVED_FRESH = 3                    # turns a city window's food surplus is taken to tell a city starved away from one taken
+FIRST_TURN_LUXURY = 0.3             # the luxury beyond the valuation's set as a one-turn revolution to a senate begins: its
+                                    # share is the peace's, with the cities arranged and their works bought; the first turn
+                                    # has the units away just made unhappy, the martial law gone and nothing rearranged yet
+                                    # (b020 t175: the valuation read 9 %, 10 % left five cities rioting, 20 % too, 40 % none)
 CALM_FAIL_RISK = 0.06                # the share of starving calms of a city in disorder for its units away that did
                                      # not hold at the turn's end under a democracy (b800-b841: 2 of 34, each followed by
                                      # the government's fall: b833 Hispalis t398, b838 Pompeii t374)
@@ -200,11 +213,25 @@ NOOP_KINDS = frozenset({TaskKind.GARRISON, TaskKind.ESCORT, TaskKind.PICKET, Tas
                         TaskKind.COVER, TaskKind.ATTACK})   # tasks whose wake retask_noop can foresee (tactics.act alone)
 STRIKE_LIMIT = 30                    # attacks one strike makes at most in a turn
 STRIKE_RUNS = 4                      # strikes planned again in a turn as attackers come up beside the city
+ASKS_SAID = 3                        # charged asks a turn (asks_counted) past which each order given the unit is said at
+                                     # INFO: a unit the game will not let go is read from what it was told (k003a t220,
+                                     # Caravan #62: seven asks, none of its orders in the log kept)
 STRIKE_FLIGHT_STEPS = 8              # an aircraft of the strike brought up this often at most on its way in
+ESPIONAGE_HOLD = 10                  # H148 rev 2: the turns a Spy's strike gain read keeps Espionage boosted (research_boosts)
 SABOTAGE_WALLS_MIN = 0.3             # walls expected at least this likely before a spy goes in for them ...
 SABOTAGE_SHARE = 0.002               # what a sabotage at a rival's ship yard is worth, as a share of the game's worth
 STEAL_WORTH = 60.0                   # ... and an advance stolen from the last resort's people
 ESPIONAGE_AGAIN = 8                  # turns before a city an agent went into is tried again
+STEAL_CHANCE = 0.82                  # H180: the chance a Diplomat's theft brings an advance home - by the agent
+                                     # inside (the second machine's L11 and its follow-up 3, and game-internals'
+                                     # "Counter-espionage"): none 1.0 (24/24), a Diplomat 0.85 (foiled 9/64 at King
+                                     # and Deity, 7/45 here), a Spy 0.62 (foiled 9/24). Investigate does not tell the
+                                     # units inside, so the mean of the three. A foiled thief is kept and tries again
+                                     # the next turn (_espionage).
+STEAL_SPY_CHANCE = 0.7               # ... a Spy's in a city robbed once, where no Diplomat is offered the theft (L11:
+STEAL_SPY_LOST = 0.71                # 48 of 72) - and the Spy is lost in 51 of 72 tries, done or not
+STEAL_LACK_CHANCE = 0.3              # ... that a people with no more advances than ours still holds one we lack
+STEAL_LACK_SPAN = 5                  # ... counted only within this many advances short of ours
 YARD_MEMORY = 10                     # turns a city seen building a ship's part counts as one of its yards
 EMERGENCY_GOLD_FLOOR = 0.2           # the least a gold counts for when an emergency guard is chosen by its price ...
 EMERGENCY_SWITCH = 0.2               # ... and how much better another guard must come out before the build is changed
@@ -214,6 +241,8 @@ RELAY_TURNS = 2                      # turns after a neighbour's guard is bought
 CAMPAIGN_PURPOSES = frozenset({Purpose.ATTACK, Purpose.CARRY, Purpose.AIR_STRIKE, Purpose.ESCORT})
 COUNTER_TARGETS = 3                  # enemy stacks near our cities struck at most in a turn (counterstrike)
 WORD_TURNS = 16                      # a cease-fire's length: the worth a pause was signed at is owed, fading, over it
+PROVOKED_TURNS = 2                   # turns after our refusal of a people's withdraw demand within which its war is the
+                                     # one we provoked, not its breach (_treaty_deed)
 FRESH_PAUSE_TURNS = 2                # turns a pause just signed counts as fresh: a war on its people at a third's demand
                                      # risks all the pause spared, whatever the snapshot shows of the treaty yet
 PEACE_FORECLOSED = 0.5               # the chance a people we have not betrayed would have made peace with us later in
@@ -234,9 +263,268 @@ STAKE_SPEND = 1.0                    # the shields the yards may put into a war 
                                      # and berserk.BUILD_SHARE of the cities' shields)
 STAKE_HORIZON = 30                   # the most turns a prospect reckons its force's builds and arrival over
 VET_TRIES = 3                        # S2: the best campaigns to begin tried in turn against the measure they are kept by
-SABOTAGE_SUCCESS = 0.5               # ... and the odds it gets them: a spy may be caught, or blow up something else
+SABOTAGE_SUCCESS = {True: 0.71, False: 0.37}   # ... and the odds it gets them, veteran or not: else it is caught (the
+                                     # lab, 179 targeted tries on walls: 71 / 100 veterans, 29 / 79 others; nothing else
+                                     # was ever blown up instead, and a capital or the city's buildings moved it little)
+# H170: a Spy's targeted sabotage of a mood building or a Courthouse before a city is bought (the sabotage lab,
+# game-internals "Industrial Sabotage at a chosen building")
+SABOTAGE_BUILDING = {True: 0.70, False: 0.70}   # the odds the chosen building goes, veteran or not: ~0.70 a try
+                                     # whatever the veterancy of our Spy or of a defending one (a matched lab, 6 sites x
+                                     # 4 loads a cell, ~350 tries: veteran 0.69 / 0.72, green 0.70 / 0.71 / 0.63, each
+                                     # +-0.15; an earlier unmatched lab's veteran 123 / 146 was not borne out)
+SPY_LOST = {True: 0.80, False: 0.80}  # the share of tries that cost the Spy: every failure nailed, most successes
+                                     # captured - an escape about 0.2 a try, veteran or not (the matched lab: 0.06-0.34
+                                     # by cell, 0.16 for veterans)
+COURT_CUT = 0.37                     # what a Courthouse wrecked takes off the revolt's price (-33 % to -42 %: d no
+                                     # longer halved)
+RIOT_SIZE = 5                        # a city this big or bigger riots at its owner's reckoning once a mood building
+                                     # goes, at the ruler's kind's riot_chance (opponents.FIGURES; the AI: the lab's
+                                     # sizes 5-7 three of three, size 4 calm, order restored within one or two of its
+                                     # turns - the purchase is the next turn)
+RIOT_MOOD = (I.TEMPLE, I.COLOSSEUM, I.CATHEDRAL)   # the buildings whose loss sets the people rioting, the first known
+# H170 rev 9: a Temple lost alone sets a city rioting only where its margin is thin. The second machine's L27 (an AI
+# Democracy at war, King and Deity: the Temple alone wrecked in 9 cities of size 12-16, happy 8, margins 3+) set none
+# rioting - unhappy rose 0-3 and every margin stayed 3 or more; the riot_chance figure came from cities of size 5-7
+# (the pass-94 lab). L26 (a player who keeps happy - unhappy at 2 or more by luxuries): no disorder. So the margin
+# decides, as a player sees it: an investigation's city screen (the citizens row, `CityIntelligence.margin`) or the
+# raised fist seen lately on the map
+# H170 rev 10 (the second machine's L36 / L37): L27's calm came from its owner's mood wonders (Egypt: Michelangelo's,
+# Bach's), and against owners without them (14 Temples wrecked alone, sizes 7-12) size told nothing apart - the margin
+# did, and a Cathedral or a Colosseum standing absorbed the Temple's loss even at a margin of 1. n is small: an order of
+# the cases, not measured rates
+TEMPLE_ALONE_RIOT = 0.05             # a Temple wrecked alone: a margin of 3+ seen, or a Cathedral / Colosseum standing
+TEMPLE_RIOT_BY_MARGIN = {1: 0.5, 2: 0.3}   # ... a margin seen at 1 or less / at 2, no Cathedral or Colosseum seen
+TEMPLE_RIOT_UNSEEN = 0.125           # ... the margin unseen, no Cathedral or Colosseum known
+TEMPLE_RIOT_MOOD_WONDER = 0.0        # ... its owner holds Michelangelo's or Bach's (the Wonders of the World report)
+THIN_MARGIN = 2                      # happy - unhappy at or below which a city's margin is thin (L26's careful owner)
+RIOTED_LATELY = 10                   # turns a city seen in disorder counts as near the edge
+SPY_SHIELDS = 30                     # a Spy's shields where its kind is not read (the game's rules: 30)
+# H170 rev 5: toppling a Democracy at war by its riots. Built on a debug lab's rule that a Democracy falls when ONE of
+# its cities riots two turns running; a lab against a stable AI Democracy (15 cities; one city's three mood buildings
+# wrecked, with and without a second Spy at the rebought Temple; 18 runs at King and Deity) refuted it for the AI: the
+# city rioted two turns on its own in 18 of 18 (the AI switches to the Temple, raises luxuries a step, buys the Temple
+# back in 1-2 turns and adds an entertainer) and the Democracy fell in none. One city's riot buys nothing:
+# A second lab (L9, 60 runs at King and Deity: every mood building wrecked in 1-6 cities on one turn, by hand-picked
+# cities and by the smallest happy margin, up to 4 of 30 cities rioting at once) toppled none either: the AI raises
+# luxuries a step or two and buys the Temples back within 1-4 turns. Government collapse is not a lever; a riot is
+# worth only its damage - 1-2 turns of the city's production, about 3 Spies a city.
+# L12 (the second machine, King and Deity) found why: the collapse binds human seats only. A Democracy played by a
+# person or a bot fell at one city's second turn of disorder at 6 of 6 sites, then about five turns of Anarchy; the
+# AI's never fell (0 of 6, the disorder flag standing two turns and more) and the AI never passes through Anarchy. So
+# the branch is priced by the opponent's kind (`opponent`: the chat's list of the human peoples met, what a human
+# player sees) - against the AI the fall's chance is nought and nothing is offered.
+DEMOCRACY_BRANCH = True              # the Democracy branch played at all (on H170's arm); the kind prices it
+
+
+# By the ruler's kind (opponents.FIGURES): the chance a Democracy falls at one city's second riot turn (L12: 6 / 6 a
+# human seat, 0 / 6 the AI), and the chance the city still riots at the next turn change (the AI's rioted on its own,
+# 18 / 18; a person or a bot can calm it before its second reckoning - L15, 2 / 2 at King)
+DEMOCRACY_BUYS = 2                   # the purchases after the fall counted as opened by it (agents and gold to make them)
+# H170 rev 8, the two-round plan against a player's Democracy (the second machine's L23 / L23b, two human seats at King:
+# 3 / 3 and 4 / 4 fell, the controls 0 / 6): round 1 wrecks two mood buildings of one city (the Temple and the next
+# seen) and it riots at its owner's reckoning; the player calms it - with luxuries or with entertainers alike - only
+# to the smallest margin (0-1 citizen); round 2, on our next turn, wrecks ANY mood building still standing (the
+# MarketPlace, which the luxuries lean on, counts) and the second disorder brings the collapse. A building rebought
+# appears only after our move, so it is no round-2 target. Not measured: a cautious player who keeps a margin of 2+.
+DEMOCRACY_MOOD = (I.TEMPLE, I.COLOSSEUM, I.CATHEDRAL, I.MARKETPLACE)   # what round 1 and round 2 wreck, in this order
+DEMOCRACY_FIRST = 2                  # the buildings round 1 wrecks
+DEMOCRACY_SPIES = (3, 2)             # the Spies sent at most in round 1 (two of three to succeed) and in round 2
+STATUE_OPEN = 0.2                    # ... their share where the Democracy holds the Statue of Liberty (the Wonders of the
+                                     # World show its owner): the second machine's L14 - the collapse still comes, but
+                                     # PICKGOVT follows in the same processing and the Democracy is back, at most 1 turn
+                                     # of Anarchy against ~5 without it; its cities refuse a revolt again by our turn
+# H179: a siege by sabotage - Diplomats sent in at random (the sabotage labs: never caught before acting in 571 tries -
+# 411 in a debug lab, 160 / 160 against real AI cities at war (L10) - the Diplomat always spent; while any building
+# stands a try takes one, each standing building alike but the walls (below), once none stands every try takes the
+# production; the Palace never hit). What is wrecked stays down while the city stays quiet: the AI rebuilt or bought
+# back no City Walls (0 / 15) and no Temple (0 / 15) over 4-9 turns at Prince to Deity, and no Courthouse in 12
+# (0 / 30, never queued: COURT_CUT holds for good) - a MarketPlace came back within 12 turns in 7 / 24 (by city), a
+# Library 4 / 6 at +6 to +12, beyond a siege's few turns; only a city that riots gets its Temple back, within 1-2 turns.
+# A stream of two a turn (L10, 9-13 buildings at King and Deity) had nothing rebuilt or rebought while it lasted, and it
+# did not thin the defenders - some rose (3 -> 12, 9 -> 14): a siege by sabotage lowers no defence count
+SIEGE_BUILDING = 0.70                # the share of a Diplomat's random sabotages that take a building while any stands
+                                     # (real AI cities at war: 0.83 of 180 tries, 0.63 of 310 - the production's share
+                                     # varies; 0.70 pooled)
+# H179 rev 7: the walls are not taken like any other building, and their share a try (production tries counted)
+# climbs as the buildings standing fall - against real AI cities at war, L10 final (5 walled cities of 9-13 buildings,
+# 2 a turn for 8 turns, King and Deity, 3 reps): 9 / 306 tries at 9-13 standing, 15 / 332 at 6-8, 17 / 122 at 4-5,
+# 19 / 41 at 3, 5 / 7 at 2; L8c (cities of 4-6 at s003): 1 / 14 at 6, 0 / 42 at 4-5, 13 / 59 at 3, 12 / 12 at 2 - the
+# second machine's pooled curve. A median 12 tries strip walls and Temple from a 9-13 building city, about half are
+# cleared within 16, and the AI rebuys nothing while a stream lasts
+WALLS_TRY = ((6, 0.03), (4, 0.13), (3, 0.35), (1, 0.9))   # (buildings standing at least, the walls' chance a try)
+WALLS_SEEN_STANDING = 11             # the buildings standing in a walled city with nothing seen inside (9-13 above)
+# (rev 5's lab: the stack of 2 Musketeers and a Diplomat left beside the city was killed whole 4 times in 13 stack-turns;
+# L10's force cell: 3 Musketeers kept beside a walled modern-era city were wiped out within 2-3 turns in every run)
+# (opponents.FIGURES: stack_lost 0.3 against the AI)
+# H179 rev 7 (L8b, a lone Diplomat beside an AI city at war, King and Deity, 6 each): beside a city of 9-13 buildings
+# about half are lost an AI turn (L8b final, 12 cities: ~0.6 beside, ~0.5 two tiles off - staging there buys half a
+# turn at most; L10's force cell ~0.5), beside one of 4-6 about a tenth (none in the first two turns), beside
+# a city rioting after a sabotage about 0.6 on the first turn (the AI hits the tile after the act)
+# (opponents.FIGURES: beside_lost, beside_riot_lost by the ruler's kind)
+HUNTED_ROLES = (Role.SETTLER, Role.EXPLORER, Role.TRADER, Role.DIPLOMAT)   # H183: the units whose loss near a city at
+                                     # war tells its owner's hunting (bot.watch_hunting)
+SIEGE_WAIT = 0.5                     # the share of a siege's agents that arrive with no move left and stand an AI turn
+                                     # beside the city before they go in (those with a move left act on arrival)
+WALL_WAIT = 2                        # the AI turns the force's stack stands beside the city before its strike
+SIEGE_MOST = 12                      # the most Diplomats a siege is planned for, and sent into one city in all
+# H179 rev 8 (the second machine's L33, the revolt's price measured to the gold: (owner's treasury + 1000) // (d + 3)
+# x size, d from the owner's capital, halved by a Courthouse): a city named just above the budget is mostly one or two
+# turns' income away (b028 / b031: 8 of 10 cities held touched price / budget 1.00-1.03, never bought) - the purchases
+# keep the treasury the price needs back while the income reaches it within SIEGE_SAVE_TURNS, the price taken
+# SIEGE_SAVE_MARGIN up for the owner's treasury moving meanwhile
+SIEGE_SAVE_TURNS = 2
+SIEGE_SAVE_MARGIN = 1.05             # rev 10 (L34 full, 8393 AI cities two turns apart): the owner's treasury moves the
+                                     # price past x1.05 in ~3 % of peoples before t350 ...
+SIEGE_SAVE_MARGIN_LATE = 1.15        # ... and the late game's rich treasuries (t400-470, 2000+ gold) past x1.08 in most
+SIEGE_SAVE_LATE = 350                # of the overshoots: from this turn the wider margin
+# Growth no treasury margin covers (a city that grows by t+2 overshoots x1.08 in 90 % of cases, 10 % of cities grow):
+# the price is taken at the size seen now (named_now, rev 9), not one size up - holding (size+1)/size would want an
+# income of over half the price a turn before the saving ever acted (the window between the budget and the need)
+DIPLOMAT_SHIELDS = 30                # a Diplomat's shields where its kind is not read (the game's rules: 30)
+SIEGE_PRIOR = (I.TEMPLE, I.BARRACKS, I.GRANARY, I.LIBRARY, I.MARKETPLACE, I.CITY_WALLS)   # H179 rev 2: what a city
+                                     # with nothing seen inside is taken to hold (the Palace aside) for a look's worth -
+                                     # a Temple among six (b017 s3 t359-362: three cities named too dear, no agent ever
+                                     # inside - the siege was never priced); rev 11: the Temple a lone mood building, a
+                                     # Courthouse and the Walls at their ruler's chances by turn (look_finds)
 READ_ATTEMPTS = 6                    # tries a GUI read gets past the game's questions (read_past_questions)
 ENVOYS_FOR_A_SHIP = 2                # agents shipped for an embassy with a people building a ship
+
+
+def siege_hits(standing: int, groups: Sequence[int]) -> float:
+    """H179: the buildings a random sabotage is expected to destroy before at least one of each of `groups` (their
+    sizes, disjoint, within the `standing` buildings) has gone - each hit any standing building alike (the lab). By
+    inclusion-exclusion over the groups: the chance some group is still whole after k hits, summed over k."""
+    groups = [g for g in groups if g > 0]
+    if not groups or sum(groups) > standing:
+        return math.inf
+    total = 0.0
+    for k in range(standing):
+        every = 0.0                         # the chance every group has lost one within the first k hits
+        for r in range(len(groups) + 1):
+            for chosen in itertools.combinations(groups, r):
+                every += (-1) ** r * math.comb(standing - sum(chosen), k) / math.comb(standing, k)
+        total += 1.0 - every
+    return total
+
+
+def walls_a_try(standing: int) -> float:
+    """H179 rev 7: the chance one Diplomat's random sabotage takes a city's walls with `standing` buildings (the
+    walls among them, the Palace not) - the measured curve WALLS_TRY: ~3 % at 6 or more, 13 % at 4-5, 35 % at 3, nearly
+    every try at 1-2."""
+    if standing <= 0:
+        return 0.0
+    return next(p for least, p in WALLS_TRY if standing >= least)
+
+
+def revolt_distance(a: Position, b: Position, width: int) -> int:
+    """The distance a revolt's price counts from the owner's capital (game-internals, "The price of a revolt"): with dx
+    wrapped, u = (dx + dy) / 2, v = |dx - dy| / 2, d = max(u, v) + min(u, v) // 2 - a step of (+-2, 0) one and a
+    half."""
+    dx = abs(a.x - b.x)
+    if width:
+        dx = min(dx, width - dx)
+    dy = abs(a.y - b.y)
+    u, v = (dx + dy) // 2, abs(dx - dy) // 2
+    return max(u, v) + min(u, v) // 2
+
+
+def approach_tile(here: Position, capital: Position, width: int, open_tiles: Iterable[Position]) -> Position | None:
+    """H179 rev 9 (c), the second machine's L33: a revolt's price counts d from the owner's capital to the tile the
+    inciting agent stands on (game-internals, "The price of a revolt"), one tile farther taking 1 / (d + 4) off - 12 %
+    at d 4, 7 % at d 10. Of `open_tiles` (beside the city, a step from `here`), the one farthest from the capital
+    where it stands farther than `here`; else None (ties: the first by position)."""
+    d0 = revolt_distance(capital, here, width)
+    best = max(sorted(open_tiles), key=lambda p: revolt_distance(capital, p, width), default=None)
+    return best if best is not None and revolt_distance(capital, best, width) > d0 else None
+
+
+def named_now(named: float, size_named: int | None, size_now: int) -> float:
+    """H179 rev 9 (the second machine's L34): a price named for a city, as it stands at the city's size seen now - the
+    price is linear in the size (game-internals, "The price of a revolt"), and a city that grew moved it past
+    SIEGE_SAVE_MARGIN in about one city of eight within two turns, its owner's treasury in about one people of a
+    hundred. Unchanged where the size at the naming is not known."""
+    if not size_named or size_now <= 0:
+        return named
+    return named * size_now / size_named
+
+
+def siege_need(calm: float, turn: int) -> int:
+    """H179 rev 10 (the second machine's L34 full): the treasury to keep for a revolt priced `calm` (at the size seen
+    now, named_now): the price SIEGE_SAVE_MARGIN up for the owner's treasury moving within SIEGE_SAVE_TURNS
+    (SIEGE_SAVE_MARGIN_LATE from SIEGE_SAVE_LATE), over the bribe budget's share, plus its reserve."""
+    drift = SIEGE_SAVE_MARGIN_LATE if turn >= SIEGE_SAVE_LATE else SIEGE_SAVE_MARGIN
+    return math.ceil(calm * drift / operations.SUBVERT_SHARE + operations.GOLD_RESERVE)
+
+
+def court_cut(d: int) -> float:
+    """H179 rev 8 (L33): the share a Courthouse wrecked takes off a revolt's price at distance `d` from the owner's
+    capital - the Courthouse halves d, so the price goes from 1 / (d // 2 + 3) to 1 / (d + 3): 29 % at d 4, 38 % at
+    10 (COURT_CUT's fixed 0.37 fits d 8-10 alone)."""
+    return 1.0 - (d // 2 + 3) / (d + 3)
+
+
+def beside_lost(standing: int, rioting: bool = False, ruler: Figures = FIGURES[Opponent.AI]) -> float:
+    """H179 rev 7: the chance an agent of ours standing beside a city at war is lost in one of its owner's turns, by
+    the buildings standing there (the ruler's beside_lost; a rich city is a strong one) - beside_riot_lost where it
+    riots."""
+    if rioting:
+        return ruler.beside_riot_lost
+    return next(p for least, p in ruler.beside_lost if standing >= least)
+
+
+def siege_kept(standing: int, ruler: Figures = FIGURES[Opponent.AI]) -> float:
+    """H179 rev 7: the share of a siege's agents that go in: those arriving with a move left act on arrival, the
+    rest (SIEGE_WAIT) stand an AI turn beside the city at beside_lost."""
+    return 1.0 - SIEGE_WAIT * beside_lost(standing, ruler=ruler)
+
+
+def wall_stack_kept(standing: int = 0, ruler: Figures = FIGURES[Opponent.AI]) -> float:
+    """The chance the agents walking with a force for the walls are still beside the city on the strike's day: the
+    stack stands there WALL_WAIT of the owner's turns, each losing it whole at the ruler's stack_lost - rev 7: or at what a lone
+    agent loses beside a city of `standing` buildings where that is more (a rich modern-era city wiped the force
+    out within 2-3 turns in every run of L10)."""
+    return (1.0 - max(ruler.stack_lost, beside_lost(standing, ruler=ruler))) ** WALL_WAIT
+
+
+def walls_gone(standing: int, tries: int) -> float:
+    """H179 rev 4: the chance a city's walls are gone after `tries` Diplomats' random sabotages. Rev 6: try by try,
+    the walls at walls_a_try of the buildings still standing, another building at what is left of SIEGE_BUILDING
+    (one fewer standing), the production at the rest - so a long stream takes the walls at its end."""
+    if standing <= 0 or tries <= 0:
+        return 0.0
+    still = {standing: 1.0}                 # the chance the walls stand with n buildings standing
+    gone = 0.0
+    for _ in range(tries):
+        after: dict[int, float] = {}
+        for n, p in still.items():
+            walls = walls_a_try(n)
+            other = max(0.0, SIEGE_BUILDING - walls) if n > 1 else 0.0
+            gone += p * walls
+            after[n - 1] = after.get(n - 1, 0.0) + p * other
+            after[n] = after.get(n, 0.0) + p * (1.0 - walls - other)
+        still = after
+    return gone
+
+
+def wall_stream_places(gains: Sequence[float], shields: float) -> tuple[float, ...]:
+    """H179 rev 6: the places of the best stream of Diplomats for the walls, from `gains` (what each more adds, in
+    order): the length whose summed gain net of `shields` each is the most, every place worth the stream's average
+    net - empty where no stream nets more than its Diplomats."""
+    best, length, total = 0.0, 0, 0.0
+    for m, g in enumerate(gains, start=1):
+        total += g - shields
+        if total > best:
+            best, length = total, m
+    return (best / length,) * length if length else ()
+
+
+def vet_kept(account: Sequence[str]) -> float:
+    """H171: what campaign.reconsider's account says the city in hand is kept at ("kept at N (stage): ...") - minus
+    infinity where it says nothing."""
+    for line in account:
+        if (m := re.match(r"kept at (-?\d+)", line)) is not None:
+            return float(m.group(1))
+    return -math.inf
 
 
 def _brief(action: "Order | GoTo | Step | Failed") -> str:
@@ -271,6 +559,17 @@ BREACH_ODDS = 3.0                    # how many times a people's known cities ou
 ALLIANCES_EVERY = 20                 # turns between looks at the intelligence reports for the alliances between peoples
 ALLIANCES_LOSING_EVERY = 3           # ... while a war is being lost (the emissaries' cancel and join-war demands come then)
 REVOLT_LEARN = 0.2                   # how far each price named moves the guess of a citizen's revolt
+SCOUT_SEA_WORTH = 2000.0             # H145: the sea search's worth a ship with the whole map unknown, by its unknown share
+CIRCUIT_WORTH = 25.0                 # H145: an agent's walk past a foreign city not watched for CIRCUIT_TURNS ...
+CIRCUIT_TURNS = 20                   # ... less in proportion for one watched more lately
+CIRCUIT_SIGHT = 2                    # a foreign city counts as watched while a unit of ours stands this near it
+EXPEL_NIGHT = 0.17                   # the share of nights in a treaty partner's land that end with the agent expelled
+                                     # (game-internals, "A non-combat unit is expelled": 127 of ~157)
+IDLE_SPARE = 8                       # H146: idle attackers from which side campaigns are begun on them ...
+IDLE_BEGINS = 3                      # ... at most this many a turn
+ATTACK_ALL_ODDS = 0.6                # H144 (the all-out attack): the least odds of taking a city a campaign is begun on
+ATTACK_ALL_SHARE = 3                 # ... the most times its fewest attackers a land campaign is sized to (the free shared)
+ATTACK_ALL_BEGINS = 6                # ... and the most campaigns begun beside the others in one turn
 BEACHHEAD_MIN = 150.0                # what a city across the sea must be worth to ship an agent over to buy it
 BANKRUPT_TURNS = 2                   # a treasury that runs dry within this many turns at the net income sells a building
 SELL_LOOK_EVERY = 10                 # turns between looks for something to sell, when the last found nothing
@@ -326,6 +625,8 @@ WONDER_RIVAL = 0.5                   # what a wonder taken is worth besides its 
                                      # loss of it
 ATTITUDE_EVERY = 3                   # turns between looks at the Foreign Minister's list: each power's attitude towards us
 ATTITUDE_KEPT = 20                   # turns an attitude seen is believed (an emissary's title, the minister's list)
+EMBASSY_REFUSED_TURNS = 10           # turns no agent is sent for an embassy the game did not offer at a people's city
+                                     # (b003 s4: Spies walked into German cities up to 50 times a turn for it)
 SUE_IN_TRUCE_EVERY = 8               # ... and in a cease-fire (sixteen turns): each audience may cost an advance demanded,
                                      # every SUE_EVERY once fewer turns than this are left of it: it expires into war
 TYPED_SHAPE = 2                      # what is kept names builds, advances, goods and peoples by the rulebook's objects
@@ -382,15 +683,16 @@ def works(items: "Iterable[Buildable]") -> frozenset[ImprovementKey]:
 
 
 def units_kept_out(worth: Mapping[Position, Sequence[float]], fresh: Iterable[Position],
-                   price: float) -> tuple[Counter[Position], float]:
+                   price: float, free: int = 0) -> tuple[Counter[Position], float]:
     """H109: of each city's units in the field (`worth`: what each one's task is worth a turn), those a senate keeps
     out - worth at least `price`, the discontent each makes there - by home city, and what the tasks of the rest,
-    brought home, were worth a turn; only the cities in `fresh` (their moods read) count."""
+    brought home, were worth a turn; only the cities in `fresh` (their moods read) count. H136: a city's `free` units
+    out of most worth make no one unhappy and are kept whatever they are worth (a republic's first)."""
     kept: Counter[Position] = Counter()
     given_up = 0.0
     for at in fresh:
-        for w in worth.get(at, ()):
-            if w >= price:
+        for k, w in enumerate(sorted(worth.get(at, ()), reverse=True)):
+            if k < free or w >= price:
                 kept[at] += 1
             else:
                 given_up += max(0.0, w)
@@ -424,6 +726,50 @@ def work_key(item: Buildable) -> ImprovementKey | None:
 def _people_key(people: People | None) -> int:
     """A people's number in the rules, the key of the negotiations held with it (-1: no people named)."""
     return people.id if people is not None else -1
+
+
+def democracy_rounds(second: bool, standing: int, spies: int, odds: float, ruler: "Figures", worth: float,
+                     spent: float) -> tuple[float, int] | None:
+    """H170 rev 8 (L23 / L23b): the two-round plan's worth at one city of a Democracy at war - (net, the Spies this
+    round sends) - or None where it cannot be played (too few mood buildings seen, too few Spies). Round 1 (`second` False) wants DEMOCRACY_FIRST buildings down this turn and one more standing for round 2:
+    two successes of up to three Spies, the riot at the ruler's riot_chance, then round 2 at its own odds. Round 2
+    (the city rioting since our Spies) wants any one building standing: one success of up to two Spies. The fall
+    after round 2 is the round's success x the ruler's thin_margin (the share of owners who calm to the smallest
+    margin; cautious - a player who keeps two or more was not measured) x democracy_falls."""
+    first, again = DEMOCRACY_SPIES
+    collapse = ruler.thin_margin * ruler.democracy_falls * worth
+    if second:
+        if standing < 1:
+            return None
+        n = min(again, spies)
+        hit = 1.0 - (1.0 - odds) ** n
+        return hit * collapse - n * spent, n
+    if standing < DEMOCRACY_FIRST + 1 or spies < DEMOCRACY_FIRST:
+        return None
+    n = min(first, spies)
+    two = sum(math.comb(n, j) * odds ** j * (1.0 - odds) ** (n - j) for j in range(DEMOCRACY_FIRST, n + 1))
+    later = min(again, spies)        # the Spies of round 2: those still to come, cautious - as many as now
+    hit = 1.0 - (1.0 - odds) ** later
+    return two * ruler.riot_chance * hit * collapse - (n + later) * spent, n
+
+
+def mood_riot_chance(ruler: "Figures", mood: ImprovementKey, margin: int | None = None, rioted: bool = False,
+                     deep: bool = False, mood_wonder: bool = False) -> float:
+    """H170 rev 10 (L36, L37): the chance a city of RIOT_SIZE+ riots once `mood` goes. A Colosseum or a Cathedral
+    wrecked, or a city seen in disorder lately (`rioted`), keeps the ruler's riot_chance. A Temple lost: about nothing
+    where its owner holds Michelangelo's or Bach's (`mood_wonder`); TEMPLE_ALONE_RIOT where a Cathedral or a
+    Colosseum stands (`deep`); else by the margin an investigation's citizens row showed (`margin`, happy - unhappy):
+    TEMPLE_RIOT_BY_MARGIN at 2 or less, TEMPLE_ALONE_RIOT above, TEMPLE_RIOT_UNSEEN unseen. The city's size does not
+    enter: across 7-12 it told nothing apart."""
+    if mood is not I.TEMPLE or rioted:
+        return ruler.riot_chance
+    if mood_wonder:
+        return TEMPLE_RIOT_MOOD_WONDER
+    if deep:
+        return TEMPLE_ALONE_RIOT
+    if margin is None:
+        return TEMPLE_RIOT_UNSEEN
+    return TEMPLE_RIOT_BY_MARGIN[max(1, margin)] if margin <= THIN_MARGIN else TEMPLE_ALONE_RIOT
 
 
 class TileRefused(PlanRejected):
@@ -565,6 +911,44 @@ def search_hull_research(knowledge: Knowledge, known: frozenset[Advance], builda
     return opens, min(SEARCH_HULL_BOOST, ships_wanted * worth / negotiation.ADVANCE_WORTH * BOOST_NEAR ** max(0, steps - 1))
 
 
+def scout_research(knowledge: Knowledge, known: frozenset[Advance], needs: Needs, w: Weights) \
+        -> tuple[Advance, float] | None:
+    """H132: the advance that opens the agent who explores for good (Writing, the Diplomat), and what it weighs among
+    the research goals while no such unit can be built: the first scout's own worth as the broker would price it now
+    (broker.scout_choice: the land its frontier opens, the peoples not met and their embassies, `finding`, by the
+    brake on agents - and the errand it is kept for), from the city that would build it best, over the research of
+    the way (negotiation.ADVANCE_WORTH an advance, as the gap's seen term). None with the hidden land not reckoned (`needs.hidden`), with
+    an Explorer or an agent buildable or in service (the scout's build answers then, or the frontier is covered),
+    or where no frontier is worth the scout. x001a (Prince, on): Writing at t74 in the plan's order, the scout
+    Diplomat chosen at 327 the turn after against Settlers at 145-161 - 74 turns in which the term could not act
+    and research did not know it, 2-4 Warriors scouting meanwhile (0.036 -> 0.06 of the map in 45 turns)."""
+    if needs.hidden is None or needs.agents_have > 0 or not needs.scouts:
+        return None
+    scouts = [st for st in knowledge.units.values() if st.role in (Role.EXPLORER, Role.DIPLOMAT)]
+    if any(st.requires is None or st.requires in known for st in scouts):
+        return None
+    ways = sorted((wonders.advances_to(st.requires, knowledge, known), st.cost, st.requires.id, st)
+                  for st in scouts if st.role is Role.DIPLOMAT and st.requires is not None)
+    if not ways:
+        return None
+    steps, _, _, agent = ways[0]
+    assert agent.requires is not None
+    worth = max((c.value for city in needs.scouts
+                 if (c := broker.scout_choice(city, needs, {agent.kind: agent}, w)) is not None), default=0.0)
+    if worth <= 0.0:
+        return None
+    return agent.requires, worth / (negotiation.ADVANCE_WORTH * max(1, steps))
+
+
+def scout_waits(government: Government | None) -> bool:
+    """Monarchy strictly first: whether the scout's research weight (scout_research) stands off - while no government
+    better than despotism has been held (despotism, or the anarchy of the way out of it). Writing first (the scout's
+    weight, 4.1 against Monarchy's 0.7 in x002a, King) learned Writing ~30 turns sooner and Monarchy ~13 later; over 18
+    same-world pairs (Prince, one seat, to t100: H134, the user's controlled test) Monarchy strictly first had more
+    at t100 - the game's score +7.4 (13 worlds of 16 not tied), citizens +3.1, cities +1.0, advances +0.8 - and the
+    map known the same (-0.01)."""
+    return (government or Government.DESPOTISM) in (Government.DESPOTISM, Government.ANARCHY)
+
 
 def gap_seen_share(ratio: float) -> float:
     """H65: how much of the military-tech gap counts by the strongest hostile attacker seen over our best guard
@@ -586,8 +970,38 @@ def science_per_point(science_now: float, science_rate: int, realm_trade: float)
     return realm_trade / 100
 
 class StrategistBot(BotBase[Topic]):
+    # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
+    # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
+    # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"gate_said", "experiments", "experiments_said", "peace_inputs", "civil_wars",
+                                               "betrayal_read", "broken_word_read", "h144_home", "h144_known",
+                                               "espionage_read", "h153_read", "h153_said", "h149_said",
+                                               "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
+                                               "h172_said", "build_turns", "riot_errands_read", "h173_said", "dear",
+                                               "riot_now", "democracy_want", "units_alone", "dear_looks",
+                                               "siege_sent", "siege_read", "siege_planned",
+                                               "siege_want", "siege_wrecked", "siege_looks", "asks_read",
+                                               "siege_save_read", "dear_size",
+                                               "wall_diplomats_read", "_palace_where", "parley_chosen",
+                                               "steal_read", "level_read", "h182_said", "riots_noted"}
+
     def __init__(self, player: Player, name: str = "strategist"):
         super().__init__(player, name, Topic)
+        self.experiments = experiments.arms(os.environ)  # the arm of every open experiment this seat plays
+        self.experiments_said = False                    # ... said in the log once a run
+        self.h144_home: tuple[int, bool] | None = None   # H144: (turn, a beatable city left on our continents)
+        self.h144_known: tuple[frozenset[Position], frozenset[int]] | None = None   # ... the cities, lands known
+        # H153: (turn, campaigns under way, the next war, attackers wanted, attackers, kept by their option, surplus)
+        self.h153_read: "tuple[int, int, campaign.NextWar | None, int, int, int, int] | None" = None
+        self.h153_said = -1                              # ... the turn it was said (say_next_war_keep)
+        self.h149_said = -1                              # H149: the turn the netting was said (say_idle_netted)
+        self.h167_said = -1                              # H167: the turn the weak slots were said (say_weak_slots)
+        self.h155_said = -1                              # H155: the turn the lift was said (say_lift)
+        self.h158_said = -1                              # H158: the turn the eras were said (say_eras)
+        self.h172_said = -1                              # H172: the turn the threats were said (threat_turns)
+        self.h158_era: tuple[CityEra, int] | None = None  # H158: our own cities' era and the turn it was first ours
+        self.threatened_since: dict[Position, int] = {}   # H172: a foreign city at war -> the turn our attackers
+                                                          # first stood within garrisons.THREAT_REACH of it, this stretch
         self.shape = TYPED_SHAPE                         # the shape of what is kept (after_recall)
         self.knowledge: Knowledge | None = None
         self.belief: Belief | None = None
@@ -609,6 +1023,7 @@ class StrategistBot(BotBase[Topic]):
         self.drag_refused: Recent[Position] = Recent(STEPWISE_TURNS)                 # a tile a drag Go To there was not taken to, by any unit
         self.shut_steps: Recent[tuple[Position, Position]] = Recent(1)               # (from, to): a step the game did not take
         self.pillage_tried: Recent[tuple[int, Position]] = Recent(1)                 # (unit, tile) told to pillage there
+        self.sail_failed: dict[int, int] = {}            # a ferry's ship → the turn its sail last failed (_give_up)
         self.gave_up: Recent[int] = Recent(1)                                        # a unit that lost a task it could not carry out
         self.march_stuck: Recent[int] = Recent(CLOSING_TURNS)                         # an attacker that gave up its march lately
         self.march_boxed: Recent[tuple[int, Position]] = Recent(BOXED_TURNS)             # (attacker, where) its march found no way
@@ -621,7 +1036,7 @@ class StrategistBot(BotBase[Topic]):
         self.city_since: dict[Position, int] = {}      # city of ours → the first turn we saw it (its founding)
         self.went_hungry: set[Position] = set()        # cities of ours seen starving
         self.held_by: dict[Position, tuple[Unit, ...]] = {}   # city of ours → its guards as last read while ours
-        self.last_guarded: dict[Position, tuple[int, int, str]] = {}   # city → (turn, unit, kind) last seen inside
+        self.last_guarded: dict[Position, tuple[int, int, UnitType]] = {}   # city → (turn, unit, kind) last seen inside
         self.last_city: dict[Position, City] = {}      # ... and the city itself (its size, its food box)
         self.starved_sites: dict[Position, settlement.Starved] = {}   # sites where a young city of ours starved
         # Cities are known by their tile (world.CityRef): it never changes, and two of them never share one.
@@ -663,12 +1078,18 @@ class StrategistBot(BotBase[Topic]):
                                                          # reallocations
         self.riot_reach: dict[Position, int] = {}        # cities in disorder this turn: the unhappy (angry twice) and the
                                                          # specialists their panel left after the improvements (calms_here)
+        self.dear_looks: dict[Position, float] = {}      # H170 rev 4: a Spy's look at a too-dear city, by its worth
+        self.danger_high_turn: int | None = None         # H177: the last turn the danger stood at DANGER_ENTER
+        self.units_alone: set[Position] = set()          # H174: ... those whose panel left nobody unhappy after the
+                                                         # improvements, specialists or not (retire_for_calm)
         self.away_at_review: Counter[Position] = Counter()  # home city → its units out of our cities when governed
         self.parleyed: dict[int, int] = {}               # power → the turn we last made or took an offer from it
         self.parley_wait: float | None = None            # when the negotiation window began waiting for the other side
         self.parley_held: dict[int, int] = {}            # power → the turn a negotiation with it was last opened
         self.parley_window: tuple[int, bool] | None = None   # the open window's counterpart, and whether it is a
                                                              # second one that turn (ended at once)
+        self.parley_chosen: tuple[int, object] | None = None   # the open window's counterpart and the choice last
+                                                               # marked in it, no button pressed since
         # city → (build, guards wanted, guarded, quiet start) when a review last kept it: a guard walking out, or the
         # first people met, asks the build again (b602: Rome's scout left, its settler kept for 13 turns empty)
         self.kept: dict[Position, tuple[Buildable, int, bool, bool]] = {}
@@ -758,7 +1179,45 @@ class StrategistBot(BotBase[Topic]):
         self.peace_asked: dict[int, int] = {}            # power → the turn we last suggested a permanent peace to it
         self.landings: dict[Position, int] = {}          # our city → the turn barbarians were announced landing near it
         self.took_from_us: dict[int, int] = {}           # power → the turn it last took a city of ours
+        # H183 (watched on both arms): our non-combat units near a city at war at our turn's end → its owner ...
+        self.hunt_watch: dict[int, operations.HuntWatched] = {}
+        self.hunt_watch_game: tuple[int | None, int] | None = None   # ... the game process and turn it was watched in
+        # ... power → (turn, those watched, those gone by our next turn) for operations.HUNT_TURNS, and every one gone
+        self.hunt_record: dict[int, list[tuple[int, int, int]]] = {}
+        self.hunt_kills: dict[int, int] = {}
+        # ... rev 3 (L25): power -> our units counted into its reach -> the turn first counted (each once while
+        # HUNT_TURNS keeps it), and power -> the turn it last destroyed two or more of ours at once (a stack)
+        self.hunt_counted: dict[int, dict[int, int]] = {}
+        self.hunt_stack_killed: dict[int, int] = {}
         self.took_at: dict[int, Position] = {}           # power → the tile of the city of ours it last took (Belief.blows)
+        self.civil_wars: dict[Position | Town, tuple[People, int]] = {}   # H140: a city of ours in revolt this turn → the people the
+                                                         # notice names behind it, and the turn (CIVILWAR)
+        self.bought_from: dict[int, int] = {}            # H140: power → the turn we last bought a city of its under a
+                                                         # treaty (its reprisal expected: image.reprisal)
+        self.betrayal_read: tuple[int, dict[int, float]] = (-1, {})   # H140: the turn's reaction prices (betrayal_prices)
+        self.broken_word_read: dict[int, tuple[int, float]] = {}   # power → the turn, its treaty's worth over war (broken_word)
+        self.democracies: dict[int, int] = {}            # H170 rev 5: power → the turn an embassy last showed it a Democracy
+        self.riots_seen: dict[Position, int] = {}        # H170 rev 9: a foreign city → the last turn its raised fist was seen
+        self.riots_noted = -1                            # ... the turn they were last noted (riot_odds)
+        self.democracy_riot: dict[Position, int] = {}    # ... a city of it → the turn our Spy wrecked its mood building
+        self.riot_errands_read: tuple[int, dict[Position, tuple[str, float]]] = (-1, {})   # H170 rev 2 (riot_errands)
+        self.h173_said: dict[Position, int] = {}          # H173: the turn each campaign's zones line was said
+        self.dear: dict[Position, float] = {}             # H170 rev 3: the calm price named for a city found too dear
+        self.dear_size: dict[Position, int] = {}         # H179 rev 9: the city's size when its price in `dear` was named
+        self.riot_now: dict[Position, ImprovementKey] = {}   # H170 rev 3: the building each errand's Spy goes in for
+        # H170 rev 8: a round against a Democracy's city this turn - (turn, the buildings still to wreck, Spies left)
+        self.democracy_want: dict[Position, tuple[int, list[ImprovementKey], int]] = {}
+        self.democracy_wrecked: dict[Position, set[ImprovementKey]] = {}   # ... what our Spies wrecked there
+        self.siege_sent: dict[Position, int] = {}        # H179: the Diplomats sent into each city found too dear
+        self.siege_save_read: tuple[int, int] = (-1, 0)  # H179 rev 8 (siege_saving): the turn's gold kept back
+        self.siege_read: tuple[int, dict[Position, tuple[str, float]]] = (-1, {})   # H179 (siege_errands), a turn's
+        self.siege_planned: dict[Position, int] = {}     # ... and the agents each siege is planned for
+        self.siege_want: dict[Position, ImprovementKey] = {}   # ... the building a siege's Spy goes in for
+        self.siege_looks: dict[Position, float] = {}     # ... rev 2: an agent's look into a city with nothing seen inside
+        self.asks_read: tuple[int, dict[Position, float]] = (-1, {})   # ... rev 2: the campaigns' targets asked (siege_asks)
+        self.siege_wrecked: dict[Position, set[ImprovementKey]] = {}   # ... the buildings our Spies wrecked there
+        # ... rev 4: (turn, by the slot campaign's target the escort's places for Diplomats, each net of its shields)
+        self.wall_diplomats_read: tuple[int, dict[Position, tuple[float, ...]]] = (-1, {})
         self.nuclear_used: dict[int, tuple[int, ...]] = {}   # power → every turn it was reported using nuclear weapons (Belief.nuclear_used)
         self.nuclear_armed: dict[int, int] = {}          # power → the turn its emissary first boasted nuclear weapons (Belief.nuclear_armed)
         self.sinkings: list[Sinking] = []                # H101: ships of ours found gone under way on a ferry (Belief.sunk)
@@ -846,6 +1305,8 @@ class StrategistBot(BotBase[Topic]):
         self.named_capitals: dict[int, Town] = {}         # civ → the capital its intelligence report named, last read
         self.reputations = image.Reputations()           # every other player's record, and ours (image.py)
         self.players: frozenset[People] = frozenset()       # the other players (people and bots), as the chat lists them
+        self.level_read: int | None = None                  # the game's difficulty, read once a run (game_level)
+        self.h182_said = -1                                 # the turn the H182 search line was said
         self.players_read = -PLAYERS_EVERY
         self.we_broke: dict[int, int] = {}               # power → the turn we broke a treaty with it ourselves
         self.pauses_signed: dict[int, tuple[int, float]] = {}   # power → the turn we signed a pause, its worth then
@@ -915,6 +1376,7 @@ class StrategistBot(BotBase[Topic]):
         self.taken_by_us: set[Position] = set()          # cities we took rather than founded, by their tile
         self.capital_at: Position | None = None          # where the Palace is: the one city whose list lacks it
         self._palace_read: tuple[int, bool] = (-2, False)  # (turn, no city of ours with a Palace) - palace_missing
+        self._palace_where: tuple[int, Position | None] = (-2, None)   # (turn, the city of ours with it) - palace_at
         # every long plan of the realm in one format (campaigns.py): the last resort lives here; a conquest in the
         # old slot (`campaign`) is read into it each turn (review_campaigns)
         self.campaigns: dict[int, campaigns.Campaign] = {}
@@ -956,6 +1418,10 @@ class StrategistBot(BotBase[Topic]):
         # (turn, the smoothed offers before it, as smoothed in it): operation.smoothed
         self.slot_why = ""                     # why the slot's campaign ended this turn: its record's account
         self.drops: dict[Position, campaign.Drop] = {}   # campaigns given up, against beginning them again (H25)
+        # H163: each city a force turned away from -> the turn and the swing the turn claimed (turn_back_costs)
+        self.turn_claims: dict[Position, tuple[int, float]] = {}
+        # H164: each city's last build change across the game's kinds that lost shields -> (turn, the build left, lost)
+        self.build_turns: dict[Position, tuple[int, Buildable, int]] = {}
         self.trial_seconds, self.trials = 0.0, 0         # the turn's trial allocations and prospects: processor time
         self.trial_depth = 0                             # ... counted at the outermost call only
         self.cpu_at_plan = 0.0                           # the process's processor time at the last turn's plan
@@ -981,6 +1447,8 @@ class StrategistBot(BotBase[Topic]):
         self.berserk_ship_said: tuple[People, float, float] | None = None
         self.part_yards: dict[People, dict[Position, int]] = {}   # a rival's cities seen building its ship's parts
         self.espionage_done: dict[Position, int] = {}    # city → the turn an agent's mission there was last tried
+        self.stolen_from: set[Position] = set()           # H180: the cities our agents stole an advance from
+        self.steal_read: tuple[int, dict[Position, tuple[str, float]]] = (-1, {})   # H180: (turn, war_steal_targets)
         self.colony_reckoned: tuple[int, dict[Position, ColonyReckoning]] = (-1, {})   # the turn's colony sites as
                                                          # valued (colony_targets), for the reassignment's line
         self.beachhead_reckoned: tuple[int, dict[Position, operations.Foothold]] = (-1, {})   # ... the cities to buy
@@ -1006,6 +1474,9 @@ class StrategistBot(BotBase[Topic]):
         self.berserk_seas: frozenset[int] = frozenset()  # ... on the staging port's seas
         self.embassy_made: dict[int, int] = {}           # civ → turn an agent of ours made the embassy (two envoys,
                                                          # one turn: the second walked in for nothing, replay2b237)
+        self.embassies_shown: frozenset[int] = frozenset()  # the powers the Foreign Minister's list says we have an
+                                                         # embassy with (has_embassy)
+        self.embassy_refused: dict[int, int] = {}        # civ → the turn the game offered no embassy at its city
         self.delivered: dict[int, int] = {}              # caravan → turn the city's question took its delivery
         self.berserk_seen: tuple[object, ...] = ()         # what the last resort last weighed against our ship, said
         self.berserk_held_for: People | None = None      # the sooner ship the last resort was not turned to, said
@@ -1032,6 +1503,7 @@ class StrategistBot(BotBase[Topic]):
         self.built_retired = 0
         self.purposes: dict[Position, Purpose] = {}      # city → what its current build is for
         self.guard_for: dict[Position, Position] = {}    # city → the city the guard it builds is for
+        self.site_for: dict[Position, Position] = {}     # city → the site the settler it builds is for
         self.rival_wonders: set[ImprovementType] = set()             # wonders another people is about to complete
         self.wonders_gone: set[ImprovementType] = set()              # wonders completed, by anyone, as the notices told
         self.bargained: Advance | None = None            # the advance an exchange we just accepted was for
@@ -1048,8 +1520,9 @@ class StrategistBot(BotBase[Topic]):
                                                              # in, and its best assault's value (_force_closing)
         self.striking = False                            # within execute_strike: a break comes with the strike itself
         self.countering = False                          # within a counterstrike's attack: it breaks no treaty
+        self.gate_said: dict[Position, int] = {}          # H188: the turn each city's "H188 gate" line was said
         self.demographics_read: tuple[Demographic, ...] = ()  # H108: the last Demographics read (report_standing)
-        self.top_city_peoples: frozenset[str] = frozenset()   # H108: the peoples (plural) with a city in the top five
+        self.top_city_peoples: frozenset[People] = frozenset()   # H108: the peoples with a city in the top five
         self.unseen_said: dict[int, tuple[int, float]] = {}   # H108: power → (turn, cities estimated) last said
         self.strike_turn: tuple[int, Position] | None = None   # (turn, target) the turn began with the strike due
         self.exposure_said = 0.0                         # the last break_exposure attack_worth weighed (the log)
@@ -1073,6 +1546,7 @@ class StrategistBot(BotBase[Topic]):
         if a is not Attention.PARLEY:
             self.parley_wait = None                          # the window is gone: the next one starts afresh
             self.parley_window = None
+            self.parley_chosen = None
         super().step(a)
 
     def after_recall(self) -> None:
@@ -1093,6 +1567,11 @@ class StrategistBot(BotBase[Topic]):
             # another unit's menu (a click beside the active unit moved it, and its menu came back as the worker's)
             self.bad_jobs = Recent(BAD_JOB_TURNS)
         self._migrate_campaigns()
+        # peoples and unit kinds remembered by their names before they were kept as the rules' objects (a tribe's name
+        # may be blank or given twice): read anew
+        if any(not isinstance(p, People) for p in self.top_city_peoples):
+            self.top_city_peoples = frozenset()
+        self.last_guarded = {p: g for p, g in getattr(self, "last_guarded", {}).items() if isinstance(g[2], UnitType)}
         # every experiment's arm logged anew after a restart: a remembered "said" kept the new H37 line out of the
         # logs of every match running when it was deployed (its attribute was H27's)
         for k, v in list(vars(self).items()):
@@ -1100,6 +1579,9 @@ class StrategistBot(BotBase[Topic]):
                 setattr(self, k, None)
         # ... and the drag tally begins again with the new process: the remembered one gave "drags=-4"
         self.drags_said = DragTally()
+        # H183 rev 10: a watch remembered by number alone (an int per unit) is read as nothing
+        if any(not isinstance(w, operations.HuntWatched) for w in self.hunt_watch.values()):
+            self.hunt_watch, self.hunt_watch_game = {}, None
         if self.allocation is not None:
             self.allocation = replace(self.allocation, needs=recalled_needs(self.allocation.needs))
         old = self.__dict__.pop("ferry", None)            # a memory from before the transports were allocated
@@ -1464,7 +1946,7 @@ class StrategistBot(BotBase[Topic]):
             out.append((at, strike.Garrison(tuple(strike.Defender(st, 1.0 if u.veteran else 0.0, u.damage)
                                                   for u, st in units),
                                             terrain=tile.terrain if tile else None, river=bool(tile and tile.river),
-                                            source="ours", stack=not fort), units))
+                                            source="ours", stack=not fort, fortress=fort), units))
         return out
 
     def war_side(self, owner: int) -> dict[int, float]:
@@ -1864,6 +2346,7 @@ class StrategistBot(BotBase[Topic]):
 
     def on_end_of_turn(self) -> None:
         self.recheck_moods()
+        self.watch_hunting()
         self.note_ferry_ships()
         self.plan_record()
         if any(self.moves_now.values()):
@@ -1914,7 +2397,7 @@ class StrategistBot(BotBase[Topic]):
                 "conquest_share": round(self.conquest_share(), 3),
                 "conquest_prospect": round(self.conquest_prospect()),
                 # our people: what results.py tells a seat cut off by its own landing by (b853 s3: the Germans)
-                "people": self.our_people[0] if self.our_people is not None else ""}
+                "people": self.our_people.plural if self.our_people is not None else ""}
 
     def say_guards_lost(self, at: tuple[Position, ...]) -> None:
         """What held each city lost, as we last saw it, against the best guard we could build and the strongest attacker
@@ -2074,6 +2557,114 @@ class StrategistBot(BotBase[Topic]):
                       rest=None if math.isinf(priced.rest) else round(priced.rest))
         return priced.keep
 
+    def watch_hunting(self) -> None:
+        """H183 (both arms): our non-combat units standing outside our cities within operations.HUNT_RADIUS tiles of a
+        known city of a people at war with us, as our turn ends - each by the owner of the nearest such city. What is
+        gone of them at our next turn's start was destroyed (or bought) in the turns between (record_hunting): what a
+        player sees of his own units."""
+        b = self.belief
+        self.hunt_watch = {}
+        if b is None:
+            return
+        cities = [k for k in b.world.known_cities if k.owner not in (b.my_civ, BARBARIANS_CIV) and b.at_war_with(k.owner)]
+        if not cities:
+            return
+        ours = {c.position for c in b.world.cities}
+        for u in self.p.world.survey(with_map=False, foreign=False).units:
+            if u.position in ours or b.role(u) not in HUNTED_ROLES:
+                continue
+            far, owner = min((b.distance(u.position, k.position), k.owner) for k in cities)
+            if far <= operations.HUNT_RADIUS:
+                self.hunt_watch[u.id] = operations.HuntWatched(owner, u.kind, u.position)
+        self.hunt_watch_game = (self.game_pid, b.turn) if self.hunt_watch else None
+
+    def record_hunting(self, world: World) -> None:
+        """H183: last turn's watch (watch_hunting) against the units we have now - per owner, those newly sent into
+        its reach and those gone, kept for operations.HUNT_TURNS turns. Rev 3 (the second machine's L25: a human
+        hunter killed 47 of 68 agents in its first two turns, while the rate counted per unit-turn read 0.59 - the
+        survivors watched again each turn dragged it down): each unit is counted once, the turn it is first seen in
+        the owner's reach; and two or more gone at once (L25: every attack took a whole stack, 10 attacks 42 agents)
+        is noted as a stack killed (hunt_stack_killed).
+
+        Rev 10 (b046 s3: "8 gone of 7 watched"): a unit is known by its number, kind and tile (operations.hunt_gone),
+        not its number alone; a watch from another game process or not from the turn before (a revive, a load: the
+        units numbered anew) is dropped unread; and a unit's loss is booked on the turn it was first counted, so no
+        turn's record - nor the window's sum - has more gone than watched (a unit counted 20 turns before it was lost
+        had its loss counted after its watch had left the window)."""
+        turn = world.clock.turn
+        watch, made = self.hunt_watch, self.hunt_watch_game
+        self.hunt_watch, self.hunt_watch_game = {}, None
+        self.hunt_record = {o: kept for o, rs in self.hunt_record.items()
+                            if (kept := [r for r in rs if turn - r[0] < operations.HUNT_TURNS])}
+        self.hunt_counted = {o: fresh for o, us in self.hunt_counted.items()
+                             if (fresh := {u: t for u, t in us.items() if turn - t < operations.HUNT_TURNS})}
+        if not watch or made != (self.game_pid, turn - 1):
+            return
+        gone = operations.hunt_gone(watch, world.units)
+        new: Counter[int] = Counter()
+        lost_on: dict[int, Counter[int]] = {}          # owner → the turn a gone unit was first counted → how many
+        for uid, w in watch.items():
+            counted = self.hunt_counted.setdefault(w.owner, {})
+            if uid not in counted:
+                counted[uid] = turn
+                new[w.owner] += 1
+            if uid in gone:
+                lost_on.setdefault(w.owner, Counter())[counted[uid]] += 1
+                counted.pop(uid)                       # its number may come back on a unit built next
+        for owner in {w.owner for w in watch.values()}:
+            booked = lost_on.get(owner, Counter())
+            rs = self.hunt_record.setdefault(owner, []) + [(turn, new[owner], 0)]
+            self.hunt_record[owner] = [(t, n, min(n, lost + booked.get(t, 0))) for t, n, lost in rs]
+            now = sum(booked.values())
+            self.hunt_kills[owner] = self.hunt_kills.get(owner, 0) + now
+            if now >= 2:
+                self.hunt_stack_killed[owner] = turn
+
+    def hunt_terms(self, civ: int) -> tuple[int, int, float]:
+        """H183: (our units watched near the power's cities in the last HUNT_TURNS turns, those gone, the prior) - the
+        prior HUNT_PRIOR for a power that has taken a city or a unit of ours, or a player (cautious), else 0."""
+        assert self.belief is not None
+        rs = self.hunt_record.get(civ, [])
+        took = civ in self.took_from_us or self.hunt_kills.get(civ, 0) > 0 or self.belief.ruler(civ) is Opponent.PLAYER
+        n = sum(r[1] for r in rs)
+        # never more gone than watched (rev 10: records kept by an earlier version booked a loss on its own turn)
+        return n, min(n, sum(r[2] for r in rs)), operations.HUNT_PRIOR if took else 0.0
+
+    def hunting(self) -> dict[int, float]:
+        """H183: every power at war with us → its hunting rate (operations.hunting_rate), for belief.hunting. Rev 3
+        (L25): a power that killed a stack of ours within HUNT_TURNS counts as hunting at least
+        operations.HUNT_STACK_FLOOR (rev 4, L40: the per-turn hazard L25's hunter showed on its second turn) - the next
+        turn's risk is the whole stack's, whatever the rate has caught up with."""
+        b = self.belief
+        if b is None:
+            return {}
+        turn = b.turn
+        out: dict[int, float] = {}
+        for p in b.world.powers:
+            if not b.at_war_with(p.civ):
+                continue
+            rate = operations.hunting_rate(*self.hunt_terms(p.civ))
+            if turn - self.hunt_stack_killed.get(p.civ, -operations.HUNT_TURNS) < operations.HUNT_TURNS:
+                rate = max(rate, operations.HUNT_STACK_FLOOR)
+            out[p.civ] = rate
+        return out
+
+    def say_hunting(self, hunting: Mapping[int, float]) -> None:
+        """H183: each power at war whose hunting is known or presumed, with what an agent staged a turn beside its
+        cities is priced to get in at - said on both arms."""
+        for civ, h in sorted(hunting.items()):
+            n, lost, prior = self.hunt_terms(civ)
+            if n == 0 and prior == 0.0:
+                continue
+            p1 = operations.arrive_chance(h, 1)
+            self.log.info(Topic.ESPIONAGE, f"H183 hunting: civ {civ}: rate {h:.2f} ({lost} gone of {n} watched in "
+                                           f"{operations.HUNT_TURNS} turns, prior {prior:.1f}), activity "
+                                           f"{operations.hunt_activity(h):.2f} - an agent staged a turn gets in at "
+                                           f"{p1:.2f} (arm "
+                                           f"{'on' if self.experiments.plays(Experiment.H183) else 'off'})",
+                          civ=civ, rate=round(h, 3), watched=n, gone=lost, prior=prior,
+                          activity=round(operations.hunt_activity(h), 3))
+
     def _losing_a_war(self) -> bool:
         """A people has taken a city of ours within LOSING_TURNS - a city lost any other way (starved, disbanded,
         in revolt) is no war."""
@@ -2084,6 +2675,7 @@ class StrategistBot(BotBase[Topic]):
         cpu0 = time.process_time()
         self.trial_seconds, self.trials = 0.0, 0
         self.this_turn = {}
+        self.say_experiments()
         # a city window or advisor left open (by the game or an interrupted step) blocks the menus and map clicks the
         # plan needs
         self.p.turn.close_city()
@@ -2118,11 +2710,17 @@ class StrategistBot(BotBase[Topic]):
             for u in world.units:
                 if u.id not in self.units_seen:
                     self._bind_built_guard(u, world, world.clock.turn)
+        # ... and the settlers and traders among them, for the turn's figures (what the cities built against the
+        # cities founded and the routes set up)
+        came_out = Counter(self.knowledge.role(u.kind) for u in world.units
+                           if self.units_seen and u.id not in self.units_seen)
         # (those there at the first look came out before it: -1)
         self.unit_born = {u.id: seen if (seen := self.unit_born.get(u.id)) is not None and seen[0] == u.kind
                           else (u.kind, world.clock.turn if self.units_seen else -1) for u in world.units}
         self.units_seen = {u.id for u in world.units}
-        self.belief = update(self.belief, world, self.knowledge, self.reports)
+        self.belief = update(self.belief, world, self.knowledge, self.reports,
+                             drawn_defence=self.experiments.plays(Experiment.H158),
+                             assault_shrinks=self.experiments.plays(Experiment.H165))
         self.say_left_empty(self.belief)                   # last turn's standings and tasks, this read's units
         self.note_held_by(self.belief)
         self.read_captors()
@@ -2149,15 +2747,23 @@ class StrategistBot(BotBase[Topic]):
                               attitudes=self.warmth(world.clock.turn), fought_through=self.fought_through(),
                               treaty_shown=self.treaty_shown(), blows=self.blows(),
                               nuclear_used=dict(self.nuclear_used), nuclear_armed=dict(self.nuclear_armed), sunk=self.sunk_priced(),
-                              nuclear_able=self.nuclear_able(), convoyed=self.convoyed()).with_treaties(self.treaties_seen())
+                              nuclear_able=self.nuclear_able(), convoyed=self.convoyed(),
+                              players=self.player_civs(world),
+                              level=self.game_level()).with_treaties(self.treaties_seen())
+        self.record_hunting(world)
+        hunting = self.hunting()
+        self.say_hunting(hunting)
+        if self.experiments.plays(Experiment.H183):
+            self.belief = replace(self.belief, hunting=hunting, stack_hunters=frozenset(
+                civ for civ in hunting
+                if world.clock.turn - self.hunt_stack_killed.get(civ, -operations.HUNT_TURNS) < operations.HUNT_TURNS))
         self._read_refusal_wars()
         before = self.strategy
         # the defence picture first: the posture is chosen from the risk of losing a city, and so are the garrisons
         weights = (before or GrandStrategy(Posture.EXPAND, world.clock.turn)).weights
         self.landings = {at: t for at, t in self.landings.items() if world.clock.turn - t < defence.LANDING_TURNS}
         self.threat = self.realm_threat()
-        self.standings = defence.standings(self.belief, frozenset(c for c, w in self.defence_works.items()
-                                                                  if I.CITY_WALLS in w), weights,
+        self.standings = defence.standings(self.belief, self.walled_cities(), weights,
                                            alarms=self.alarms(world.clock.turn),
                                            weakness=self.weakness, means=self.enemy_means(), era_attack=self.our_attack(),
                                            threat=self.threat, works_duel=True, counter_duel=True,
@@ -2196,7 +2802,17 @@ class StrategistBot(BotBase[Topic]):
             # such a loss too; a starved one is not (lost_turns leaves it out).
             since = self.belief.turn - max([*self.took_from_us.values(), *self.lost_turns])
             situation = replace(situation, danger=max(situation.danger, DANGER_ENTER * 2 * LOSS_FADE ** max(0, since)))
-        self.strategy = reconsider(self.strategy, situation, self.triggered)
+        if situation.danger >= DANGER_ENTER:
+            self.danger_high_turn = self.belief.turn
+        high = getattr(self, "danger_high_turn", None)    # (a bot remembered from before H177)
+        fades = self.experiments.plays(Experiment.H177)
+        if self.strategy is not None and self.strategy.posture is Posture.DEFEND and high is not None \
+                and DANGER_LEAVE <= situation.danger < DANGER_ENTER:
+            self.log.info(Topic.STRATEGY, f"H177 defend fading: danger {situation.danger:.2f} below {DANGER_ENTER} for "
+                                          f"{self.belief.turn - high} turn(s), its hold x{defend_fade(self.belief.turn - high):.2f} "
+                                          f"(arm {'on' if fades else 'off'})", danger=round(situation.danger, 3),
+                          turns=self.belief.turn - high, arm="on" if fades else "off")
+        self.strategy = reconsider(self.strategy, situation, self.triggered, high if fades else None)
         # the calendar into the weights: a city, a building, a road is worth the turns the game has left at most
         try:
             self.strategy = replace(self.strategy, turns_left=float(self.deadline(world).turns))
@@ -2227,9 +2843,14 @@ class StrategistBot(BotBase[Topic]):
         self.treasury = realm.gold
         self.strike_bribes_short(world.clock.turn)
         # the city window's food box: a store that shrinks at the same size means the city starves
+        # ... and one smaller than last turn whose window last read a famine: a city starving a citizen a turn never
+        # shows a shrinking box at the same size (b017 s2 Issus t341-345, b019 s3 San Diego t324-327: counted 0
+        # starving while each lost a citizen a turn to the entertainers of its calm, and starved away)
         starving = frozenset(c.position for c in world.cities if previous_world is not None
                              and (was := previous_world.city_at(c.position)) is not None
-                             and c.size == was.size and c.food_stored < was.food_stored)
+                             and ((c.size == was.size and c.food_stored < was.food_stored)
+                                  or (c.size < was.size and (y := self.yields.get(c.position)) is not None
+                                      and y[1].food_surplus is not None and y[1].food_surplus < 0)))
         gold_short = realm.gold < GOLD_RESERVE or self.net_income < 0     # upkeep is at risk
         self.guard_posts = defence.posts(self.belief, self.strategy.weights,
                                          limit=len(world.cities) // POSTS_PER_CITIES)
@@ -2293,6 +2914,15 @@ class StrategistBot(BotBase[Topic]):
         self.drags_said = drags
         figures.update(self.idle_attackers())
         figures["built_retired"], self.built_retired = self.built_retired, 0
+        figures["settlers_out"], figures["traders_out"] = came_out[Role.SETTLER], came_out[Role.TRADER]
+        # the exploring: the share of the map drawn on the map window, the peoples the Foreign Minister lists, the
+        # agents and Explorers that came out, the land units exploring and whether one more is wanted
+        figures["explored"] = round(len(world.map.tiles) / max(1, world.map.width * world.map.height // 2), 3)
+        figures["met"] = len({p.civ for p in world.powers} - {BARBARIANS_CIV, self.belief.my_civ})
+        figures["agents_out"], figures["explorers_out"] = came_out[Role.DIPLOMAT], came_out[Role.EXPLORER]
+        figures["land_exploring"] = sum(1 for u in world.units if (a := self.assignments.get(u.id)) is not None
+                                        and a.task.kind is TaskKind.EXPLORE and self.knowledge.role(u.kind) is not Role.SHIP)
+        figures["explorers_wanted"] = self.allocation.needs.explorers if self.allocation else 0
         self.log.info(Topic.METRICS, "metrics: " + " ".join(f"{k}={v}" for k, v in figures.items()), **figures)
         if world.clock.turn <= EARLY_TRACE_TURNS or world.clock.turn % CITY_TRACE_EVERY == 0:
             # the young cities' pace, a line a turn while the realm is young (how fast it compounds: tools/bench.py early-*),
@@ -2334,7 +2964,7 @@ class StrategistBot(BotBase[Topic]):
         if world.clock.turn % STANDING_EVERY == 0 or self.turns_begun == 1:
             self.report_standing(world)
         if world.clock.turn % ADVISORS_EVERY == 0:
-            self.exercise_advisors()
+            self.exercise_advisors(world)
         cpu = time.process_time()
         # the bot's own processor time, load or no load: the planning, the whole turn since the last plan, and the
         # trial allocations' part of the planning (they are valued in the plan's campaign reviews)
@@ -2352,6 +2982,45 @@ class StrategistBot(BotBase[Topic]):
     def _player(self, people: People | None) -> People | None:
         """The people, where it is another player's (a person or a bot); None for the game's AI."""
         return people if people is not None and people in self.players else None
+
+    def opponent(self, people: People) -> Opponent:
+        """The kind of ruler a people has, as the chat window lists the other human peoples met (know_players; a
+        seat retired to the AI dropped at once, `_player_retired`): a player (a person or a bot) or the game's AI."""
+        return Opponent.PLAYER if people in self.players else Opponent.AI
+
+    def player_civs(self, world: World) -> frozenset[int]:
+        """The powers a player rules (`opponent`), by their numbers in the world: what Belief.players carries to the
+        pure parts, so that each prices a people by its ruler's kind (opponents.FIGURES)."""
+        return frozenset(p.civ for p in world.powers if p.people in self.players)
+
+    def figures_at(self, position: Position) -> Figures:
+        """What a tactic expects of the ruler of the foreign city at `position` (Belief.figures_at)."""
+        return self.belief.figures_at(position) if self.belief is not None else self.kind_figures(Opponent.AI)
+
+    def kind_figures(self, kind: Opponent) -> Figures:
+        """What a tactic expects of a ruler of `kind` in this game (opponents.figures_for at the game's level)."""
+        return figures_for(kind, self.game_level())
+
+    def game_level(self) -> int:
+        """The game's difficulty as an index of lobby.Difficulty (the Game Profile shows it; it never changes in a
+        game), read once a run; -1 where it cannot be read."""
+        level = getattr(self, "level_read", None)       # a bot made without __init__ (tests)
+        if level is None:
+            try:
+                level = int(self.p.view.game().difficulty)
+            except (Civ2Error, AttributeError, TypeError, ValueError):
+                return -1
+            self.level_read = level
+        return level
+
+    def _player_retired(self, e: PlayerRetired) -> None:
+        """A seat retired (RETIREAI: "An AI now rules the X empire"; RETIREDIE: the empire gone): the people is no
+        longer a player's - the chat's list drops it at once too (the second machine's L13)."""
+        if e.people in self.players:
+            self.players = self.players - {e.people}
+            self.log.info(Topic.DIPLOMACY, f"image: the {e.people.plural} retired - "
+                                           f"{'the AI rules them now' if e.to_ai else 'their empire is gone'}",
+                          people=str(e.people), to_ai=e.to_ai)
 
     def _rival(self, people: People | None) -> People | None:
         """The people, where it is another power's - a player's or the game's AI: whose deeds are kept."""
@@ -2452,6 +3121,41 @@ class StrategistBot(BotBase[Topic]):
                    and (s := self.knowledge.unit(n)) is not None and s.role is Role.SHIP), default=0)
         return max(have, can)
 
+    def lift(self) -> campaign.Lift | None:
+        """H155, read on both arms: what our transports carry across the sea for a campaign (campaign.Lift) - each
+        transport of ours (a ship with a hold of MIN_LANDING up), and one more of the best a port builds, its hold less
+        a defender a trip. None without a transport to have or build. Not the ships at hand this turn: one on the sea
+        search or another ferry is still ours to turn to the war (as `fleet` counts the hold we have or can build)."""
+        b = self.belief
+        if b is None or self.knowledge is None:
+            return None
+        ships = [s for u in b.world.units if (s := b.stats(u)) is not None and s.role is Role.SHIP
+                 and s.hold >= campaign.MIN_LANDING]
+        yard = self.best_transport() if any(b.is_coastal(c.position) for c in b.world.cities) else None
+        ships_all = [*ships, yard] if yard is not None and yard.hold >= campaign.MIN_LANDING else ships
+        if not ships_all:
+            return None
+        return campaign.Lift(sum(s.hold - 1 for s in ships_all), max(1, min(s.moves for s in ships_all)), len(ships),
+                             to_build=len(ships_all) - len(ships))
+
+    def say_lift(self) -> None:
+        """H155, once a turn on both arms where a lift exceeds one transport's hold: what the transports carry a trip
+        and over LIFT_TRIPS trips, against one hold (the arm off)."""
+        if self.h155_said == (self.belief.turn if self.belief is not None else -1):
+            return
+        lift, fleet = self.lift(), self.fleet()
+        if self.belief is None or lift is None or lift.per_trip <= fleet - 1:
+            return
+        self.h155_said = self.belief.turn
+        on = self.experiments.plays(Experiment.H155)
+        self.log.info(Topic.OPERATION, f"H155 lift: {lift.transports} transport(s) of ours"
+                                       + (" and one to build" if lift.to_build else "") + " carry "
+                                       f"{lift.per_trip} a trip at {lift.ship_moves} moves, {lift.per_trip * lift.trips} "
+                                       f"over {lift.trips} trips - one hold carries {fleet - 1} "
+                                       f"(arm {'on' if on else 'off'})",
+                      transports=lift.transports, per_trip=lift.per_trip, ship_moves=lift.ship_moves,
+                      trips=lift.trips, one_hold=fleet - 1, arm="on" if on else "off")
+
     def our_attack(self) -> float:
         """The attack of the best attacker our cities can build."""
         if self.knowledge is None:
@@ -2471,7 +3175,9 @@ class StrategistBot(BotBase[Topic]):
         """`arms` with every war's entry charged to its target: what the conquest's entry is read from."""
         return campaign.Arms(self.our_attack(), self.defence_seen(), self.senate_price(),
                              attacker=self.best_of(Role.ATTACKER, lambda s: s.attack_value), garrisons=self.garrisons(),
-                             fielded=self.fielded())
+                             fielded=self.fielded(), bare=self.wall_agents(),
+                             knee=self.experiments.plays(Experiment.H151),
+                             lift=self.lift() if self.experiments.plays(Experiment.H155) else None)
 
     def fielded(self) -> dict[Position, tuple[strike.Attacker, ...]]:
         """Each campaign's attackers as they are (assigned to attack it, by land), by its target: what its force in
@@ -2547,9 +3253,13 @@ class StrategistBot(BotBase[Topic]):
             return self.garrison_cache[1]
         ours = self.best_of(Role.DEFENDER, lambda s: s.defense_value)
         capitals = self.capitals()
+        presumed = self.era_presumed(ours)
+        on = self.experiments.plays(Experiment.H158)
+        threat = self.threat_turns()
         out: dict[Position, Garrison] = {}
         for k in self.belief.world.known_cities:
-            g = garrisons.estimate(self.belief, k, ours, capital=k.position in capitals, fought=self.fought_at(k.position))
+            g = garrisons.estimate(self.belief, k, ours, capital=k.position in capitals, fought=self.fought_at(k.position),
+                                   presumed=presumed.get(k.owner) if on else None, threatened=threat.get(k.position, 0))
             if g is not None:
                 out[k.position] = g
         self.garrison_cache = (key, out)
@@ -2557,7 +3267,82 @@ class StrategistBot(BotBase[Topic]):
         if self.arsenal_said != self.belief.turn:
             self.arsenal_said = self.belief.turn
             self.say_arsenal()
+        if self.h158_said != self.belief.turn:
+            self.h158_said = self.belief.turn
+            self.say_eras(ours, presumed)
         return out
+
+    def threat_turns(self) -> dict[Position, int]:
+        """H172: for each foreign city at war with attackers of ours within garrisons.THREAT_REACH, the turns they
+        have stood there this stretch (`threatened_since`, kept up once a turn) - what its owner has had to bring
+        guards in. Said once a turn on both arms for a city threatened 5 turns or more; handed to the estimate on the
+        arm."""
+        b = self.belief
+        assert b is not None
+        near = {k.position for k in b.world.known_cities if b.at_war_with(k.owner) and any(
+            b.distance(u.position, k.position) <= garrisons.THREAT_REACH and b.role(u) is Role.ATTACKER
+            for u in b.world.units)}
+        for at in list(self.threatened_since):
+            if at not in near:
+                del self.threatened_since[at]
+        for at in near:
+            self.threatened_since.setdefault(at, b.turn)
+        on = self.experiments.plays(Experiment.H172)
+        turns = {at: b.turn - t for at, t in self.threatened_since.items()}
+        if self.h172_said != b.turn:
+            self.h172_said = b.turn
+            for at, n in sorted(turns.items(), key=lambda x: (-x[1], x[0]))[:4]:
+                if n >= 5:
+                    self.log.info(Topic.STRIKE, f"H172 threat {self._label(at)}: our attackers beside it {n} turns - "
+                                                f"{garrisons.REINFORCE * n:.1f} more guards expected "
+                                                f"({'counted' if on else 'not counted'}, arm {'on' if on else 'off'})",
+                                  city=self._label(at), turns=n, more=round(garrisons.REINFORCE * n, 2),
+                                  arm="on" if on else "off")
+        return turns if on else {}
+
+    def own_era(self) -> tuple[CityEra, int]:
+        """H158: the era our own cities are drawn in, by the advances we know (the rule of civ2.exe 0x56D410: modern with
+        Automobile and Electronics, else industrial with Industrialization), and the turn it was first ours."""
+        known = {a.key for a in self.known or ()}
+        era = CityEra.MODERN if {A.AUTOMOBILE, A.ELECTRONICS} <= known else \
+            CityEra.INDUSTRIAL if A.INDUSTRIALIZATION in known else CityEra.ANCIENT
+        turn = self.belief.turn if self.belief is not None else 0
+        if self.h158_era is None or self.h158_era[0] is not era:
+            self.h158_era = (era, turn)
+        return self.h158_era
+
+    def era_presumed(self, ours: UnitStats | None) -> dict[int, UnitStats]:
+        """H158, read on both arms: each foreign people whose cities' era is far behind ours (garrison.era_presumed) ->
+        the defender presumed in its cities where none of its own is known."""
+        if self.belief is None or self.known is None:
+            return {}
+        era, since = self.own_era()
+        out: dict[int, UnitStats] = {}
+        for k in self.belief.world.known_cities:
+            if k.owner != self.belief.my_civ and k.owner not in out \
+                    and (kind := garrisons.era_presumed(self.belief, k, ours, era, since)) is not None:
+                out[k.owner] = kind
+        return out
+
+    def say_eras(self, ours: UnitStats | None, presumed: Mapping[int, UnitStats]) -> None:
+        """H158, once a turn on both arms: each people presumed weak by its era, and how many of its known cities the
+        presumption reaches (those where no defender of its own is in sight or remembered)."""
+        b = self.belief
+        if b is None or not presumed or self.h158_era is None:
+            return
+        on = self.experiments.plays(Experiment.H158)
+        era, since = self.h158_era
+        for owner, kind in sorted(presumed.items()):
+            cities = [k for k in b.world.known_cities if k.owner == owner]
+            reached = sum(1 for k in cities if garrisons.owners_best(b, owner, roles=(Role.DEFENDER,)) is None
+                          and not any(s.position == k.position for s in b.sightings))
+            drawn = cities[0].drawn_era.value if cities else "?"
+            self.log.info(Topic.STRIKE, f"H158 era: civ {owner}'s cities drawn {drawn}, ours {era.value} since t{since}: "
+                                        f"{kind.name} presumed against our {ours.name if ours else 'nobody'} in "
+                                        f"{reached} of {len(cities)} known (arm {'on' if on else 'off'})",
+                          civ=owner, drawn=drawn, own_era=era.value, since=since, presumed=kind.name,
+                          ours=ours.name if ours else None, reached=reached, cities=len(cities),
+                          arm="on" if on else "off")
 
     def say_arsenal(self) -> None:
         """Once a turn, for each people whose cities we know: where the best defender remembered from its arsenal is
@@ -2567,9 +3352,9 @@ class StrategistBot(BotBase[Topic]):
         for owner in sorted({k.owner for k in b.world.known_cities} - {b.my_civ}):
             kept = garrisons.owners_best(b, owner)
             now = garrisons.owners_best(b, owner, remembered=False)
-            if kept is None or (now is not None and now.name == kept.name):
+            if kept is None or (now is not None and now.kind == kept.kind):
                 continue
-            seen = max((t for k, t in b.arsenal.get(owner, {}).items() if k.name == kept.name), default=b.turn)
+            seen = max((t for k, t in b.arsenal.get(owner, {}).items() if k == kept.kind), default=b.turn)
             self.log.info(Topic.STRIKE, f"garrison kind remembered: civ {owner}'s best defender {kept.name} (seen t{seen})"
                                         f" over {now.name if now is not None else 'nobody'} in sight",
                           civ=owner, remembered=kept.name, seen_turn=seen,
@@ -2681,7 +3466,7 @@ class StrategistBot(BotBase[Topic]):
         self.alliances_read = turn
         read = 0
         for power in self.belief.world.powers:
-            if power.intelligence is None:
+            if not self.has_embassy(power):
                 continue
             report = self.read_past_questions(f"the {power.people} intelligence",
                                               lambda: self.p.diplomacy.intelligence(power.people))
@@ -2707,11 +3492,11 @@ class StrategistBot(BotBase[Topic]):
         if ca >= 0 and cb >= 0:
             self._note_alliance(ca, cb, allied)
             return
-        if self.our_people is not None and (a.plural in self.our_people or b.plural in self.our_people):
+        if BotBase._ours(self, a) or BotBase._ours(self, b):   # our people, as seen at the turn's start
             return                                        # a pact of ours is no third party's
         pending: set[tuple[People, People]] = getattr(self, "alliances_pending", set())   # (a memory from before)
         self.alliances_pending = pending
-        pair = (a, b) if (a.id, a.plural) <= (b.id, b.plural) else (b, a)
+        pair = (a, b) if a.id <= b.id else (b, a)
         if allied and pair not in pending:
             pending.add(pair)
             self.log.info(Topic.DIPLOMACY, f"alliance noted, not yet met: the {pair[0]} and the {pair[1]} "
@@ -2757,7 +3542,7 @@ class StrategistBot(BotBase[Topic]):
             return {}
         if self.war_cache is not None and self.war_cache[0] == self.belief.turn:
             return self.war_cache[1]
-        walls = frozenset(c for c, w in self.defence_works.items() if I.CITY_WALLS in w)
+        walls = self.walled_cities()
         means, era = self.enemy_means(), self.our_attack()
         ship = self.ship_at_stake()
         now = defence.standings(self.belief, walls, self.strategy.weights, weakness=self.weakness, means=means,
@@ -2766,21 +3551,38 @@ class StrategistBot(BotBase[Topic]):
         self.realm_at_stake = value
         before = defence.expected_loss(now) + self._strike_loss(self.belief)
         out: dict[int, float] = {}
-        for power in self.belief.world.powers:
-            if self.belief.at_war_with(power.civ):
-                continue
-            struck = self.belief.struck(power.civ)
+        # ... the peoples met, and those whose cities we know but have not met (H157: a campaign on an unmet people
+        # was charged no war at all - contact comes before the attack, and the war it then declares is ours)
+        civs = [p.civ for p in self.belief.world.powers if not self.belief.at_war_with(p.civ)] + self.unmet_owners()
+        for civ in civs:
+            struck = self.belief.struck(civ)
             then = defence.standings(struck, walls, self.strategy.weights,
                                      weakness=self.weakness, means=means, era_attack=era, ship=ship)
-            out[power.civ] = max(0.0, defence.expected_loss(then) + self._strike_loss(struck) - before) \
+            out[civ] = max(0.0, defence.expected_loss(then) + self._strike_loss(struck) - before) \
                 + war.FOG_SHARE * value
         self.war_cache = (self.belief.turn, out)
         return out
 
+    def unmet_owners(self) -> list[int]:
+        """The owners of the foreign cities we know whom we have not met (no contact: not among the powers), the
+        barbarians left out: peoples a campaign may aim at, whose war it would declare (war_losses)."""
+        if self.belief is None:
+            return []
+        b = self.belief
+        met = {p.civ for p in b.world.powers} | {b.world.my_civ, BARBARIANS_CIV}
+        return sorted({k.owner for k in b.world.known_cities} - met)
+
+    def bystanders(self, target: int, civs: "Iterable[int]") -> list[int]:
+        """Of `civs`, the target and the peoples met: an unmet people knows nothing of a war we begin on another and
+        cannot join it (the game's AI declares war only on peoples it has contact with)."""
+        assert self.belief is not None
+        met = {p.civ for p in self.belief.world.powers}
+        return [c for c in civs if c == target or c in met]
+
     def _realm_loss(self, belief: Belief) -> tuple[float, float]:
         """The realm's expected loss in the belief, and its value at stake (defence.standings, as war_losses reckons)."""
         assert self.strategy is not None
-        walls = frozenset(c for c, w in self.defence_works.items() if I.CITY_WALLS in w)
+        walls = self.walled_cities()
         now = defence.standings(belief, walls, self.strategy.weights, weakness=self.weakness, means=self.enemy_means(),
                                 era_attack=self.our_attack(), ship=self.ship_at_stake())
         return defence.expected_loss(now) + self._strike_loss(belief), sum(s.at_stake for s in now.values())
@@ -3087,7 +3889,7 @@ class StrategistBot(BotBase[Topic]):
                 and st.role not in (Role.SETTLER, Role.TRADER, Role.DIPLOMAT)]
         if not near:
             return 0.0
-        walls = frozenset(c for c, w in self.defence_works.items() if I.CITY_WALLS in w)
+        walls = self.walled_cities()
         now = defence.standings(b, walls, self.strategy.weights, weakness=self.weakness, means=self.enemy_means(),
                                 era_attack=self.our_attack(), ship=self.ship_at_stake())
         reach = [[at for at in now if b.distance(p, at) <= max(1, st.moves) * negotiation.TRUCE_REACH]
@@ -3109,7 +3911,7 @@ class StrategistBot(BotBase[Topic]):
         if civ in self.no_peace:
             return True
         power = next((p for p in self.belief.world.powers if p.civ == civ), None) if self.belief is not None else None
-        return power is not None and any(e.deed is Deed.TREATY_BROKEN and e.victim == power.people
+        return power is not None and any(e.deed in (Deed.TREATY_BROKEN, Deed.CITY_BOUGHT) and e.victim == power.people
                                          for e in self.reputations.of(image.ME).entries)
 
     def war_rounds(self, civ: int, betraying: bool = False) -> float:
@@ -3146,7 +3948,7 @@ class StrategistBot(BotBase[Topic]):
         if floor > losses.get(civ, 0.0):
             losses = {**losses, civ: floor}
         at_war = {p.civ for p in self.belief.world.powers if self.belief.at_war_with(p.civ)}
-        hostility = {c: self.belief.hostility(c) for c in losses}
+        hostility = {c: self.belief.hostility(c) for c in self.bystanders(civ, losses)}
         joins = war.joining(civ, self.alliances, hostility if bystanders else {}, at_war, self.unseen_allies(civ))
         mights = {c: self.war_might(c) for c in joins}
         lasting = {c: min(self.war_rounds(c, betraying and c == civ), blows if blows is not None else war.MAX_ROUNDS)
@@ -3178,10 +3980,10 @@ class StrategistBot(BotBase[Topic]):
         demos = self.demographics_read
         if power is None or not demos:
             return float(seen)
-        people = power.people.plural
+        people = power.people
         ranks = [d.rank for d in demos if d.measure in (Measure.POPULATION, Measure.LAND_AREA) and d.rank is not None]
         pop = next((d for d in demos if d.measure is Measure.POPULATION), None)
-        embassy = pop is not None and pop.best_other is not None and pop.best_other.plural == people \
+        embassy = pop is not None and pop.best_other is not None and pop.best_other == people \
             and pop.best_other_value is not None and pop.value is not None
         met = len({p.civ for p in b.world.powers} - {BARBARIANS_CIV, b.world.my_civ})
         m = b.world.map
@@ -3593,6 +4395,29 @@ class StrategistBot(BotBase[Topic]):
         for r in relations:
             if r.civ is not None and r.attitude is not None:
                 self._note_attitude(r.civ, r.people, r.attitude, turn)
+        self.embassies_shown = frozenset(r.civ for r in relations if r.civ is not None and r.embassy)
+
+    def has_embassy(self, power: ForeignPower) -> bool:
+        """Whether we hold an embassy with the power, as the game shows it: its intelligence in the survey (the
+        embassy's own flag), or the Foreign Minister's list naming one (`embassies_shown`). The list also counts the
+        embassies a wonder gives with every people - the United Nations, Marco Polo's Embassy before it expires -
+        which the survey does not (b003 s4: the Germans' row said "Embassy", the survey none, and the game offered
+        the Spies no embassy there)."""
+        return power.intelligence is not None or power.civ in self.embassies_shown
+
+    def embassy_refused_lately(self, civ: int) -> bool:
+        """Whether the game offered no embassy at the power's city within EMBASSY_REFUSED_TURNS: the agents are
+        not sent for it again meanwhile, whatever the reason the game had."""
+        turn = self.belief.turn if self.belief is not None else 0
+        refused = self.embassy_refused.get(civ)
+        return refused is not None and turn - refused < EMBASSY_REFUSED_TURNS
+
+    def note_embassy_refused(self, civ: int) -> None:
+        """The game offered no embassy at the power's city (`NotOfferedHere`): kept EMBASSY_REFUSED_TURNS, the
+        older refusals forgotten."""
+        turn = self.belief.turn if self.belief is not None else 0
+        self.embassy_refused = {c: t for c, t in self.embassy_refused.items() if turn - t < EMBASSY_REFUSED_TURNS}
+        self.embassy_refused[civ] = turn
 
     def read_wonders(self, turn: int) -> None:
         """Every WONDERS_EVERY turns, the Wonders of the World: which foreign city holds which wonder (what a player
@@ -3615,6 +4440,20 @@ class StrategistBot(BotBase[Topic]):
                 ours.add(r.wonder)
         self.wonders_seen = {at: tuple(ws) for at, ws in seen.items()}
         self.wonders_ours = frozenset(ours)
+
+    def holds_wonder(self, civ: int, wonder: ImprovementKey) -> bool:
+        """Whether the Wonders of the World (read_wonders) last showed `wonder` in a city of the power `civ`."""
+        if self.belief is None:
+            return False
+        for at, ws in getattr(self, "wonders_seen", {}).items():
+            if any(w.key is wonder for w in ws):
+                city = self.belief.foreign_city_at(at)
+                return city is not None and city.owner == civ
+        return False
+
+    def walled_cities(self) -> frozenset[Position]:
+        """Our cities with City Walls, as the defence weighs them: those the city screens showed with walls."""
+        return frozenset(c for c, w in self.defence_works.items() if I.CITY_WALLS in w)
 
     def upgrading(self) -> bool:
         """Whether our Leonardo's Workshop is in force: ours, and the advance that ends it not yet ours. Then a force
@@ -3666,14 +4505,19 @@ class StrategistBot(BotBase[Topic]):
         if self.belief is None:
             return {}
         out: dict[int, float] = {}
+        turn = self.belief.turn
         for power in self.belief.world.powers:
             # another player, or the game's AI with a record (a treaty broken, a war begun): its treaty protects
-            # less, its units count for more - and its cities weigh on ours (defence.war_pressure)
-            if power.people in self.players or self.reputations.of(power.people).on_record():
+            # less, its units count for more - and its cities weigh on ours (defence.war_pressure). H140: a power we
+            # bought a city from under a treaty too - its reprisal expected (image.reprisal), not its war
+            bought = self.bought_from.get(power.civ)
+            reprisal = image.reprisal(bought, turn) if bought is not None and turn - bought < image.BREACH_HALF_LIFE \
+                else 0.0
+            if power.people in self.players or self.reputations.of(power.people).on_record() or reprisal > 0.0:
                 base = replace(self.belief, wariness={}).hostility(power.civ)
                 # ... a cease-fire protects only for the turns it has left (after its expiry the base is war's)
                 covered = self.belief.truce_left(power.civ) if self._in_truce(power.treaties) else image.PAUSE_RECALL
-                out[power.civ] = self.reputations.threat_weight(power.people, self.belief.turn, base, covered)
+                out[power.civ] = self.reputations.threat_weight(power.people, turn, base, covered, reprisal)
         return out
 
     def blows(self) -> dict[int, tuple[int, Position]]:
@@ -3719,11 +4563,20 @@ class StrategistBot(BotBase[Topic]):
         else:
             self.speak(f"The {player} {what}. It will be answered.")
 
+    def _expelled_home(self, belief: Belief) -> Position | None:
+        """H132 rev 8: where a treaty partner sends an expelled non-combat unit of ours - the capital (163 of 163
+        expulsions in the round's matches landed there) - for an exploring agent's night stop (tactics.night_stop);
+        None with no city."""
+        cities = belief.world.cities
+        capital = self.capital()
+        return capital if capital is not None else (cities[0].position if cities else None)
+
     def city_severity(self, city: City) -> float:
         """What losing this city of ours means to us (image.city_severity), as the turn began."""
         assert self.belief is not None
         cities = self.belief.world.cities
-        capital = self.capital_at if self.capital_at is not None else (cities[0].position if cities else None)
+        capital = self.capital()
+        capital = capital if capital is not None else (cities[0].position if cities else None)
         far = max((self.belief.distance(capital, c.position) for c in cities), default=1) if capital else 1
         return image.city_severity(city.position == capital, city.position not in self.taken_by_us,
                                    self.city_held.get(city.position, 0),
@@ -3885,14 +4738,19 @@ class StrategistBot(BotBase[Topic]):
         behind, dropped the unseen prior (1778) for their 1861 while the Mongols, with no embassy, launched at t359
         for 1787 ("a turn sooner worth" 3115 -> 924)."""
         prior: "tuple[People | None, float, float] | None" = self.rival_prior(world, ours, seen=paced)
-        unshown = any(p.intelligence is None and p.civ != world.my_civ for p in world.powers)
+        unshown = [p for p in world.powers if p.intelligence is None and p.civ != world.my_civ]
         if paced or (prior is not None and not unshown):
             return prior
         if self.world_revealed and self.race_opened is None:
             self.race_opened = min([t for t, _ in self.ship_pace] + [world.clock.turn])
+        # the rivals unshown raced as their ruler's kind races (opponents.FIGURES): a player's where any is one - the
+        # sooner of the two; with none unshown (no embassy at all is shown) every rival met counts
+        rivals = unshown or [p for p in world.powers if p.civ != world.my_civ]
+        ruler = self.kind_figures(Opponent.PLAYER if any(self.opponent(p.people) is Opponent.PLAYER for p in rivals)
+                                  else Opponent.AI)
         year, spread = space.unseen_landing(self.race_opened if self.world_revealed and self.race_opened is not None
                                             else world.clock.turn, world.clock.turn, world.clock.year,
-                                            self.years_per_turn)
+                                            self.years_per_turn, ruler)
         return prior if prior is not None and prior[1] <= year else (None, year, spread)
 
     def rival_prior(self, world: World, ours: float, exclude: People | None = None,
@@ -4159,7 +5017,7 @@ class StrategistBot(BotBase[Topic]):
             return power.civ, power.treaties
         heard = self.heard_cities.get(people, set())
         owners = {t.owner for t in heard if t.owner is not None} \
-            | {k.owner for k in world.known_cities if k.name in {t.name for t in heard if t.owner is None}}
+            | {o for t in heard if t.owner is None and (o := world.town_named(t.name).owner) is not None}
         return (owners.pop(), frozenset()) if len(owners) == 1 else None
 
     def consider_berserk(self, world: World) -> None:
@@ -4633,7 +5491,7 @@ class StrategistBot(BotBase[Topic]):
         racing = {p for p, (_, parts) in self.rival_parts.items() if sum(parts.values()) >= 1} | set(self.launches)
         out = {}
         for power in self.belief.world.powers:
-            if power.intelligence is not None or power.civ == self.belief.world.my_civ:
+            if self.has_embassy(power) or power.civ == self.belief.world.my_civ or self.embassy_refused_lately(power.civ):
                 continue
             out[power.civ] = EMBASSY_BERSERK_WORTH if power.people == self.berserk_people \
                 else EMBASSY_WORTH if power.people in racing else EMBASSY_ANY_WORTH
@@ -5275,6 +6133,14 @@ class StrategistBot(BotBase[Topic]):
         # (b814: Space Flight t379, then Labor Union, Guerrilla Warfare, Mobile Warfare, Theology; Superconductor t428,
         # outraced). The defence term is uncapped beside it in the same currency - H59's flat 3.0 lost cities after
         # Space Flight (10.6 against 2.45 per 100 st); a real threat's guards still win over the race
+        # H148 rev 2: Espionage by what a Spy would add to the slot campaign's strike on walls (wall_spy_gain), read
+        # within ESPIONAGE_HOLD turns, in advances' research and capped as the defence's threat term is
+        spied = getattr(self, "espionage_read", None)
+        if spied is not None and spied[0] >= self.belief.turn - ESPIONAGE_HOLD and spied[1] > 0.0 \
+                and (spying := self.knowledge.advance(A.ESPIONAGE)) is not None and spying not in (self.known or ()):
+            steps = wonders.advances_to(spying, self.knowledge, self.known or frozenset())
+            boosts[spying] = max(boosts.get(spying, 0.0), MILITARY_BOOST * min(
+                THREAT_RESEARCH_CAP, spied[1] / negotiation.ADVANCE_WORTH) * BOOST_NEAR ** max(0, steps - 1))
         race_turn = self.race_research_turn()
         for a, (averted, seen, steps) in self.gap_worths().items():
             near = BOOST_NEAR ** max(0, steps - 1)
@@ -5317,10 +6183,18 @@ class StrategistBot(BotBase[Topic]):
                     self.allocation.needs.ships, self.allocation.needs.coastal_edges, self.finding(),
                     self.belief.hidden_land(self.belief.my_continents))) is not None:
             boosts[hull[0]] = max(boosts.get(hull[0], 0.0), hull[1])
+        governing: dict[Advance, float] = {}
         for advance, gain in self.government_gains().items():
             steps = wonders.advances_to(advance, self.knowledge, self.known or frozenset())
-            boosts[advance] = max(boosts.get(advance, 0.0),
-                                  GOVERNMENT_BOOST * min(1.0, gain / GOVERNMENT_GAIN_FULL) * BOOST_NEAR ** max(0, steps - 1))
+            governing[advance] = GOVERNMENT_BOOST * min(1.0, gain / GOVERNMENT_GAIN_FULL) * BOOST_NEAR ** max(0, steps - 1)
+        # H132: the advance that opens the scout Diplomat, by the first scout's own worth while none can be built -
+        # not before the first government is held (Monarchy strictly first, scout_waits)
+        if self.allocation is not None and self.strategy is not None and not scout_waits(self.government_now) \
+                and (scout := scout_research(self.knowledge, self.known or frozenset(), self.allocation.needs,
+                                             self.strategy.weights)) is not None:
+            boosts[scout[0]] = max(boosts.get(scout[0], 0.0), scout[1])
+        for advance, weight in governing.items():
+            boosts[advance] = max(boosts.get(advance, 0.0), weight)
         return boosts
 
     def guard_gap(self) -> tuple[float, float, float]:
@@ -5465,6 +6339,7 @@ class StrategistBot(BotBase[Topic]):
         # the arms read only now and then said from the seat's start (notes/tools/arms.py counts a seat whose arm was said
         # by t50): H114's, H115's and H116's lines came first with a campaign's clocks, a pause or a crossing - t186-t298
         # in b1189-b1202 - so no seat of theirs could count (loop pass 644)
+        self.say_lift()
         c = self.campaign
         goal = self.campaign_goal
         if goal is not None and (c is None or c.target != goal.target):
@@ -5487,6 +6362,72 @@ class StrategistBot(BotBase[Topic]):
         self.conduct_s2(c)
 
     # --- S2: several campaigns, their records driving the allocation (notes/campaigns-design.md, sections 2-3) ----
+    def say_experiments(self) -> None:
+        """Each open experiment's arm, once a run: what a reader splits the seats by."""
+        if self.experiments_said:
+            return
+        self.experiments_said = True
+        for e, arm in self.experiments.lines():
+            self.log.info(Topic.STRATEGY, f"experiment: {e.name} arm {arm}", experiment=e.name, arm=arm)
+
+    @property
+    def attack_all(self) -> bool:
+        """H144, a scenario switch (CIV2BOT_ATTACK_ALL): the all-out attack - every city of a people already at war
+        with us that the attackers can take at ATTACK_ALL_ODDS or better is a campaign's, several begun a turn beside
+        the others without the realm's means, waste or displacement gates, and no pause signed with a people whose
+        cities we know. A new war is the slot's to begin, priced as ever - its war, the treaty broken (as a human
+        would see it, H140), the senate, the allies that join: the cheapest and safest first, none for free (the
+        user, 2026-12-06: "we shall not break treaties freely - first the wars we are already in, then the cheapest,
+        least risky wars")."""
+        return self.experiments.plays(Experiment.H144)
+
+    def say_h144_home(self, beatable: bool,
+                      home: "Sequence[tuple[KnownCity, Mapping[str, float]]]" = ()) -> None:
+        """H144: whether a city on our continents is beatable this turn (the search surge's switch, `explore_surge`),
+        its line where that changes - with the terms of the foreign cities on our continents (`home`, the
+        candidates' accounts), the best five, so a surge can be read against what held each back - and the foreign
+        cities and lands found since the last turn."""
+        b = self.belief
+        if b is None:
+            return
+        was = self.h144_home
+        self.h144_home = (b.turn, beatable)
+        if was is None or was[1] != beatable:
+            self.log.important(Topic.OPERATION, "H144 search surge " + ("off: a beatable city on our continents"
+                                                                         if beatable else "on: no beatable city left "
+                                                                         "on our continents - the search for the next "
+                                                                         f"targets worth {self.finding():.0f} a ship")
+                               + "; at home " + ("; ".join(
+                                   f"{k.name} odds {t['odds']:.2f} worth {t['worth']:.0f} (wanted {t['wanted']:.0f}, "
+                                   f"distance {t['distance']:.0f})" for k, t in sorted(
+                                       home, key=lambda kt: -kt[1]["worth"])[:5]) or "no foreign city"),
+                               surge=not beatable, explored=round(len(b.world.map.tiles)
+                                                                   / max(1, b.width * b.height // 2), 3))
+        foreign = {k.position: k for k in b.world.known_cities if k.owner not in (BARBARIANS_CIV, b.my_civ)}
+        lands = frozenset(c for k in foreign.values() if (c := b.continent(k.position)) is not None)
+        if self.h144_known is not None:
+            cities, seen_lands = self.h144_known
+            for p in sorted(set(foreign) - cities, key=lambda q: (q.x, q.y)):
+                k, land = foreign[p], b.continent(p)
+                self.log.important(Topic.OPERATION, f"H144 found: {k.name} {p} (owner {k.owner}, size "
+                                                    f"{k.size_when_seen}) on continent {land}"
+                                                    + (" - a land of theirs new to us" if land not in seen_lands
+                                                       else ""),
+                                   city=k.name, target=p, owner=k.owner, continent=land,
+                                   new_land=land not in seen_lands)
+        self.h144_known = (frozenset(foreign), lands)
+
+    def explore_surge(self) -> bool:
+        """H144: the all-out attack with no beatable city left on our continents (as admit_side last read it) - the
+        search for the next targets is what the attack waits on, priced as a stalled conquest's at the least."""
+        return self.attack_all and self.h144_home is not None and not self.h144_home[1]
+
+    def fights_on(self, civ: int) -> bool:
+        """H144: the all-out attack signs no pause with a people whose cities we know - while there is something of
+        theirs to take, the war goes on."""
+        return self.attack_all and self.belief is not None \
+            and any(k.owner == civ for k in self.belief.world.known_cities)
+
     def beaker_worth(self) -> float:
         """A beaker at the weight of science (as the broker values a Library's), more as the space race presses -
         until the ship's every part can be built: from then on the race is won with gold (review_rates)."""
@@ -5516,42 +6457,84 @@ class StrategistBot(BotBase[Topic]):
         """Our capital's tile and what our spaceship is worth there (defence.standings' `ship`): the game destroys the
         ship with the capital. Its parts built at PART_VALUE a shield (what each was built for), times the chance the
         landing comes first as the open race reads it (`ship_stake`); launched, the whole of them. None with no part
-        built, no capital known (`capital_at`, the city whose build list lacks the Palace) or under bloodlust."""
-        if self.belief is None or self.capital_at is None or self._bloodlust() \
-                or not any(c.position == self.capital_at for c in self.belief.world.cities):
+        built, no capital known (`capital`) or under bloodlust."""
+        capital = self.capital() if self.belief is not None else None
+        if self.belief is None or capital is None or self._bloodlust():
             return None
         built = space.shields_built(self.ship)
         worth = ship_stake(built, self.launched, self.race)
-        return (self.capital_at, worth) if worth > 0.0 else None
+        return (capital, worth) if worth > 0.0 else None
 
     def palace_trade(self, at: Position) -> float:
         """The trade a turn a Palace at `at` would save (broker.palace_trade) where the realm has lost its capital: the
         city seen without a Palace on its list (`capital_at`) is no longer ours, or no city's window lists a Palace
-        (`palace_missing`: a capital lost before its list was seen, or before a restart). Nothing where it stands."""
+        (`palace_missing`: a capital lost before its list was seen, or before a restart). Nothing where it stands, and
+        nothing while another city of ours builds one (`palace_builder`): one Palace builder at a time - bk1210w1's
+        capital lost at t227 set off 11 Palace choices in 7 cities over t231-233."""
         if self.belief is None:
             return 0.0
         lost = self.capital_at is not None and not any(c.position == self.capital_at for c in self.belief.world.cities)
         if not lost and not self.palace_missing():
+            return 0.0
+        builder = self.palace_builder()
+        if builder is not None and builder != at:
             return 0.0
         corruption = {c.position: float(t.corruption) if (y := self.yields.get(c.position)) is not None
                       and (t := y[1]).corruption is not None else 0.8 * (1.0 + 1.2 * c.size)
                       for c in self.belief.world.cities}
         return palace_trade(at, corruption, self.belief.distance)
 
+    def palace_builder(self) -> Position | None:
+        """The city of ours building a Palace (a build changed this turn counted); where two do, the one with the
+        more shields in its box (ties by position) - None where none does."""
+        if self.belief is None:
+            return None
+        building = [c for c in self.belief.world.cities
+                    if work_key(self.changed_builds.get(c.position, c.building)) is I.PALACE]
+        return min(building, key=lambda c: (-c.shields_stored, c.position.y, c.position.x)).position \
+            if building else None
+
     def palace_missing(self) -> bool:
         """Whether no city of ours has a Palace - its window's buildings list none (read once a turn). The game puts no
         Palace up by itself when the capital falls: b767 s1 went from t78 to its end without one."""
         turn = self.belief.turn if self.belief is not None else -1
         if getattr(self, "_palace_read", (-2, False))[0] != turn:      # (a memory from before the field)
-            missing = False
-            try:
-                palace = self.p.rulebook.improvement_of(I.PALACE)
-                mine = self.p.view.my_cities()
-                missing = bool(mine) and not any(c.improvements[palace.id // 8] >> (palace.id % 8) & 1 for c in mine)
-            except (Civ2Error, IndexError):
-                pass
-            self._palace_read = (turn, missing)
+            self._read_palace(turn)
         return self._palace_read[1]
+
+    def palace_at(self) -> Position | None:
+        """The city of ours whose window's buildings list a Palace (read once a turn, with palace_missing) - None
+        where none does or the read failed."""
+        turn = self.belief.turn if self.belief is not None else -1
+        if getattr(self, "_palace_where", (-2, None))[0] != turn:
+            self._read_palace(turn)
+        return self._palace_where[1]
+
+    def _read_palace(self, turn: int) -> None:
+        missing, where = False, None
+        game = getattr(self, "p", None)
+        if getattr(game, "rulebook", None) is None or getattr(game, "view", None) is None:   # (no game to read)
+            self._palace_read, self._palace_where = (turn, missing), (turn, where)
+            return
+        try:
+            palace = self.p.rulebook.improvement_of(I.PALACE)
+            mine = self.p.view.my_cities()
+            holding = [c for c in mine if c.improvements[palace.id // 8] >> (palace.id % 8) & 1]
+            missing = bool(mine) and not holding
+            where = Position(holding[0].x, holding[0].y) if holding else None
+        except (Civ2Error, IndexError):
+            pass
+        self._palace_read = (turn, missing)
+        self._palace_where = (turn, where)
+
+    def capital(self) -> Position | None:
+        """Where our Palace stands: the city whose build list lacks it (`capital_at`) while it is ours, else the city
+        whose window lists a Palace (palace_at) - a bot started from a save reads the capital's build list only when
+        the capital next chooses a build, which may be 50 turns and more off (the second machine's H202)."""
+        b = self.belief
+        if self.capital_at is not None and b is not None and any(c.position == self.capital_at for c in b.world.cities):
+            return self.capital_at
+        return self.palace_at()
 
     def corruption_share(self) -> float:
         """The share of the realm's trade corruption takes, as the city windows last read show it."""
@@ -5666,10 +6649,12 @@ class StrategistBot(BotBase[Topic]):
             # the target's and those of the peoples it brings in at their chance (campaign.conquest_sharers)
             belief = self.belief
             at_war = {p.civ for p in belief.world.powers if belief.at_war_with(p.civ)}
-            hostility = {c: belief.hostility(c) for c in self.war_losses()}
+            losses = self.war_losses()
             cities.pop(BARBARIANS_CIV, None)
-            return {civ: campaign.conquest_sharers(war.joining(civ, self.alliances, hostility, at_war,
-                                                               self.unseen_allies(civ)), cities)
+            return {civ: campaign.conquest_sharers(war.joining(civ, self.alliances,
+                                                               {c: belief.hostility(c)
+                                                                for c in self.bystanders(civ, losses)},
+                                                               at_war, self.unseen_allies(civ)), cities)
                     for civ in cities}
         return {civ: campaign.victory_sharers(urgency, n) for civ, n in cities.items()}
 
@@ -5707,7 +6692,31 @@ class StrategistBot(BotBase[Topic]):
         price = float(arms.attacker.cost) if arms.attacker is not None else campaign.ATTACKER_PRICE
         attackers = sum(1 for u in belief.world.units if belief.role(u) is Role.ATTACKER)
         self.drops[op.target] = campaign.drop_noted(self.drops.get(op.target), belief.turn, op.force * price, attackers,
-                                                    belief.under_treaty(op.owner), tagged, op.force, failed)
+                                                    belief.under_treaty(op.owner), tagged, op.force, failed,
+                                                    campaign.stall_since(op))
+
+    def turn_back_costs(self) -> dict[Position, float] | None:
+        """H163: what a turn back onto each city a force turned away from lately is charged (campaign.turn_back_costs
+        over turn_claims, the faded forgotten); None off the arm."""
+        if self.belief is None:
+            return None
+        costs = campaign.turn_back_costs(self.turn_claims, self.belief.turn)
+        for at in [a for a in self.turn_claims if a not in costs]:
+            del self.turn_claims[at]
+        return costs if self.experiments.plays(Experiment.H163) else None
+
+    def note_turn_claim(self, was: Campaign, now: Campaign, claim: Sequence[float]) -> None:
+        """H163: a force turned from `was` onto `now` - the swing the turn claimed (reconsider's `claim`) remembered
+        against the city left, and said on both arms (with what a turn back onto `now`'s city was charged, where it
+        was one turned away from)."""
+        assert self.belief is not None
+        swing = max(0.0, claim[-1]) if claim else 0.0
+        back = campaign.turn_back_costs(self.turn_claims, self.belief.turn).get(now.target, 0.0)
+        self.turn_claims[was.target] = (self.belief.turn, swing)
+        arm = "on" if self.experiments.plays(Experiment.H163) else "off"
+        self.log.info(Topic.OPERATION, f"H163 turn: {was.city} -> {now.city} claimed a swing of {swing:.0f}"
+                                       + (f", a turn back past {back:.0f}" if back > 0.0 else "") + f" (arm {arm})",
+                      was=was.city, city=now.city, swing=round(swing, 1), back=round(back, 1), arm=arm)
 
     def begin_waste(self, op: Campaign) -> float:
         """What beginning `op` throws away should it be dropped before it fights (campaign.drop_waste: DROP_TOLL of its
@@ -5790,6 +6799,7 @@ class StrategistBot(BotBase[Topic]):
         turn = self.belief.turn
         sides = {op.target for op in self.side_operations()}
         dropped: Position | None = None
+        live = sides | ({c.target} if c is not None else set())
         if c is not None:
             force = self.force_of(c.target)
             fought = [b for b in self.battles if isinstance(b, Battle)]
@@ -5799,20 +6809,25 @@ class StrategistBot(BotBase[Topic]):
             prior = c
             account: list[str] = []
             kept = self._kept_on(c, force, True)
+            claim: list[float] = []
+            timing = self.timing_for(c)
             nxt = campaign.reconsider(c, self.belief, force, {}, {}, self.favour(), self.breach(), self.prizes(),
-                                      self.fleet(), arms=self.arms(), timing=self.timing_for(c), war=self.war_bills(c.target),
-                                      account=account, margin=0.0, switch=walks, hold=walks + self._builds_turned(),
+                                      self.fleet(), arms=self.arms(), timing=timing, war=self.war_bills(c.target),
+                                      account=account, margin=0.0, switch=walks,
+                                      hold=walks + self._builds_turned(),
                                       taken=frozenset(sides), prospect=self._prospect_of(kept, c.target, beyond=True),
-                                      again=self.begin_again_tolls(c.target),
+                                      again=(again := self.begin_again_tolls(c.target)),
                                       sized=self.sized_at_arrival(kept, beyond=True),
                                       surplus=self.strike_surplus(c.target),
-                                      night=self.night_charged(c.target))
+                                      night=self.night_charged(c.target),
+                                      turned_back=self.turn_back_costs(), claim=claim)
             nxt = self.h99_progress(nxt)                  # H99 proto: a force coming together comes on
             nxt = self.staged_as_reckoned(nxt, kept) if nxt is not None else None   # gathered where its prospect reckons the force from
             if nxt is not None and nxt.target != c.target:
                 self.log.info(Topic.OPERATION, f"CAMPAIGN turned from {c.city} to {nxt.city}: worth more there than the "
                                                f"walks it throws away ({walks:.0f})")
                 self.say_clock_carried(rec_s.id if rec_s is not None else None, c, nxt, ClockCarried.TURN)
+                self.note_turn_claim(c, nxt, claim)
                 nxt = campaign.turned_onto(c, nxt, turn)
                 # H58 item 2: a return to it pays as a begin again would (a turn: no proof against the city)
                 self.note_drop(c, len(force), failed=False)
@@ -5868,6 +6883,7 @@ class StrategistBot(BotBase[Topic]):
         # "not fielded" 29-42 turns a run, 182 of 186 "valued" refusals kept above 0 - each turned on a city campaign.plan
         # ranks lower, which was never tried, and no campaign ran in the slot)
         turned: "Campaign | None" = None
+        vet_tried: set[Position] = set()              # H171: the cities this turn's vet has tried
         for _ in range(VET_TRIES if c is None and self.buildable else 0):
             # begun only where the measure it is kept by keeps it (reconsider, as the next turn values it): l2g
             # began five campaigns of six and gave them up the turn after
@@ -5883,10 +6899,30 @@ class StrategistBot(BotBase[Topic]):
                 planned = plan
             planned = self.staged_as_reckoned(planned, None)
             first: list[str] = []
+            # H169 (b017 s4 t230-237: "Crete valued (turned on Milan ...)", then "Milan: not given (strike 0 (no force
+            # on its way ...)" every turn, nothing begun with 10-14 attackers idle): the turn priced by the measure the
+            # trial gives the force by (`_given`'s prospect over every attacker, reckoned as the slot's), not by the
+            # odds model alone - a city no strike reaches is not turned onto
+            vet_prospect = (lambda k: self.prospect(k, None, beyond=True)) \
+                if self.experiments.plays(Experiment.H169) else None
             vetted = campaign.reconsider(planned, self.belief, frozenset(), {}, {}, self.favour(), self.breach(),
                                          self.prizes(), self.fleet(), arms=self.arms(), war=self.war_bills(leaving=dropped),
                                          margin=0.0, taken=frozenset(excluded), again=again, account=first,
-                                         go_ahead=self.begin_go_ahead)
+                                         go_ahead=self.begin_go_ahead, prospect=vet_prospect)
+            if vetted is not None and vetted.target != planned.target and vetted.target in vet_tried:
+                # H171 (b017 s3 t281-290: Aurelianorum -> Syracuse -> Seleucia / Aurelianorum, each turned on the next
+                # at 243-305, odds 0.85-0.89, nothing fielded with 17-21 attackers idle): a turn back onto a city
+                # this vet has already tried closes a cycle - each of its cities is kept above nothing by its own
+                # measure, so the one in hand is tried for its force rather than the chain run out of tries
+                arm = self.experiments.plays(Experiment.H171)
+                self.log.info(Topic.OPERATION, f"H171 cycle: {planned.city} turned back on {vetted.city}, tried "
+                                               f"already this turn - {planned.city} "
+                                               f"{'tried for its force' if arm else 'refused as valued'} "
+                                               f"(arm {'on' if arm else 'off'})",
+                              city=planned.city, back=vetted.city, arm="on" if arm else "off")
+                if arm and vet_kept(first) > 0.0:
+                    vetted = planned
+            vet_tried.add(planned.target)
             if vetted is not None and vetted.target != planned.target and vetted.target not in excluded:
                 turned = vetted
             if vetted is not None and vetted.target == planned.target:
@@ -5934,7 +6970,16 @@ class StrategistBot(BotBase[Topic]):
         self.campaign = c
         self.say_conquest_war(begun, tuple(refused))
         self.conduct_sides()
-        self.admit_side()
+        # (H144: several a turn, each candidate the vet turns down left for the next)
+        tried: set[Position] = set()
+        begun_beside = 0
+        idle = self.idle_spare()                         # H146: the idle attackers put to work, several a turn
+        most = ATTACK_ALL_BEGINS if self.attack_all else IDLE_BEGINS if idle else 1
+        for _ in range(3 * most if most > 1 else 1):
+            got = self.admit_side(tried, idle)
+            begun_beside += bool(got)
+            if got is None or begun_beside >= most:
+                break
 
     def drop_paused_campaigns(self) -> None:
         """The campaigns on a people we signed a pause with this turn, ended at once - before the turn's builds and
@@ -6006,6 +7051,16 @@ class StrategistBot(BotBase[Topic]):
                                breaks_within=round(within, 3), expected=round(expected, 1), stage=op.stage.value)
         return True
 
+    def pause_lasting(self, civ: int) -> bool:
+        """H168: a pause with the power that will not run out into war by itself - a peace or an alliance (a
+        cease-fire expires into war, Belief.truce_left)."""
+        b = self.belief
+        if b is None or civ == BARBARIANS_CIV or b.at_war_with(civ):
+            return False
+        power = next((p for p in b.world.powers if p.civ == civ), None)
+        return power is not None and bool(power.treaties & {Treaty.PEACE, Treaty.ALLIANCE}) \
+            and not self._in_truce(power.treaties)
+
     def pause_keep_bound(self, civ: int, since: int) -> int:
         """The turns a pause our campaigns were kept through (since `since`) is waited out: what its people's record
         expected of it then (image.Ledger.expected_length, at most some 15 turns for a pause read short), and no less
@@ -6035,6 +7090,19 @@ class StrategistBot(BotBase[Topic]):
         if before is not None and before.target == op.target and before.stage is Stage.GATHER:
             came = campaign.came_on(held, self.belief, force)
             on = came > before.progress or getattr(self, "h99_came", {}).get(op.target) == turn
+            if on and self.pause_lasting(op.owner):
+                # H168: under a peace (not a cease-fire running out into war) the force coming together is no
+                # progress toward a strike the pause holds back: the clock runs on, and the stall's fade prices the
+                # waiting force (b017 s3 Aurelianorum t200-230: 30 turns at odds 0.96-0.99, the clock restarted by
+                # each arrival, 329 idle unit-turns)
+                arm = self.experiments.plays(Experiment.H168)
+                self.log.info(Topic.OPERATION, f"H168 held: {op.city} - the force came on while the pause with "
+                                               f"civ {op.owner} holds the strike; the stall clock "
+                                               f"{'runs on from t' + str(before.progress_turn) if arm else 'restarts'}"
+                                               f" (arm {'on' if arm else 'off'})",
+                              campaign=cid, city=op.city, civ=op.owner, since=before.progress_turn,
+                              arm="on" if arm else "off")
+                on = not arm
             return replace(held, stage_turn=before.stage_turn, progress=max(before.progress, came),
                            progress_turn=turn if on else before.progress_turn)
         held = campaign.clock_carried(held, self.belief, force, op)
@@ -6171,7 +7239,9 @@ class StrategistBot(BotBase[Topic]):
         got = shelter.place(belief, waiters, ways, lambda uid: frozenset(barred.get(uid, ())), stages,
                             [p.position for p in getattr(self, "guard_posts", ())],
                             nuclear=(lambda p: air.stack_strike_rate(belief, p))
-                            if belief.nuclear_used or belief.nuclear_armed else None)
+                            if belief.nuclear_used or belief.nuclear_armed else None,
+                            hold_ground=self.experiments.plays(Experiment.H175))
+        self.say_h175(got, waiters)
         got = self.h99_night(got, ops, timed, waiters, ways, lambda uid: frozenset(barred.get(uid, ())))
         self.waiting_stands = (turn, got)
         said: dict[Position, int] = getattr(self, "waiting_said", {})      # (a memory from before the field)
@@ -6289,6 +7359,28 @@ class StrategistBot(BotBase[Topic]):
                                        f"in one (no place in time); strike in {bound}",
                       city=op.city, target=op.target, stage=op.stage.value, sent=len(sent), kept=len(kept),
                       places=places, stack=stack, rate=round(rate, 4), cap=shelter.NUCLEAR_PER_CITY, bound=bound)
+
+    def say_h175(self, got: "Mapping[int, shelter.Waiting]", waiters: "Sequence[shelter.Waiter]") -> None:
+        """H175's line, on both arms: for each campaign city, the waiting units the placing sends farther from it
+        than they stand (a walk back), and those it leaves nearer or as near."""
+        if self.belief is None:
+            return
+        belief = self.belief
+        on = self.experiments.plays(Experiment.H175)
+        back: Counter[Position] = Counter()
+        held: Counter[Position] = Counter()
+        for wr in waiters:
+            w = got.get(wr.unit.id)
+            if w is None:
+                continue
+            if belief.distance(w.tile, wr.aim) > belief.distance(wr.unit.position, wr.aim):
+                back[wr.aim] += 1
+            else:
+                held[wr.aim] += 1
+        for aim in sorted(set(back) | set(held)):
+            self.log.info(Topic.OPERATION, f"H175 ground {self._name_at(aim)}: {back[aim]} waiting unit(s) sent back "
+                                           f"from the city, {held[aim]} held or nearer (arm {'on' if on else 'off'})",
+                          city=self._name_at(aim), back=back[aim], held=held[aim], arm="on" if on else "off")
 
     def h99_night(self, got: "dict[int, shelter.Waiting]", ops: "Mapping[Position, Campaign]",
                   timed: "Mapping[Position, operation.Timing]", waiters: "Iterable[shelter.Waiter]" = (),
@@ -7010,15 +8102,19 @@ class StrategistBot(BotBase[Topic]):
             walks = self._walks_wasted(rec, self._tagged(force, rec))
             account: list[str] = []
             kept = self._kept_on(op, force, False)
+            claim: list[float] = []
+            timing = self.timing_for(op)
             nxt = campaign.reconsider(op, self.belief, force, {}, {}, self.favour(), {}, self.prizes(),
                                       self.fleet() if op.overseas else 0,
-                                      arms=self.arms(), timing=self.timing_for(op), war=self.war_bills(op.target),
-                                      account=account, margin=0.0, switch=walks, hold=walks, taken=others,
+                                      arms=self.arms(), timing=timing, war=self.war_bills(op.target),
+                                      account=account, margin=0.0, switch=walks, hold=walks,
+                                      taken=others,
                                       prospect=self._prospect_of(kept, op.target, beyond=op.overseas),
-                                      again=self.begin_again_tolls(op.target),
+                                      again=(again := self.begin_again_tolls(op.target)),
                                       sized=self.sized_at_arrival(kept, beyond=op.overseas),
                                       surplus=self.strike_surplus(op.target),
-                                      night=self.night_charged(op.target))
+                                      night=self.night_charged(op.target),
+                                      turned_back=self.turn_back_costs(), claim=claim)
             read = self.kept_read(op.target)              # the keep's prospect account, for a drop's line
             nxt = self.h99_progress(nxt)                  # H99 proto: a force coming together comes on
             paused = False
@@ -7049,6 +8145,7 @@ class StrategistBot(BotBase[Topic]):
                 # H58 item 2: a return to it pays as a begin again would (a turn: no proof against the city)
                 self.note_drop(op, len(force), failed=False)
                 self.say_clock_carried(cid, op, nxt, ClockCarried.TURN)
+                self.note_turn_claim(op, nxt, claim)
                 # (its prospect kept at the city turned onto, over the force it was kept by: a begin beside it on the
                 # city left is charged what it takes from it - side_displacement. b1219 s1 t150-172: the attackers,
                 # still aimed at the city left, went to a begin there for nothing, and the turned campaign was
@@ -7151,40 +8248,83 @@ class StrategistBot(BotBase[Topic]):
         self.side_quiet_said = turn
         self.log.info(Topic.OPERATION, f"CAMPAIGN none begun beside the others: {why}", why=why, **fields)
 
-    def admit_side(self) -> None:
+    def admit_side(self, tried: "set[Position] | None" = None, idle: int = 0) -> bool | None:
         """A further campaign begun beside the running ones (S2) - a conquest against a people at war with us, over
         land or across the sea where our transports land a force (its transports counted with the running campaigns',
         lift_short), the best city no campaign goes for (campaign.candidates: its worth at the odds, less its cost) - where the
         realm can field it: the attackers every running campaign and it still want, at our attacker's shields, within
-        what BUILD_SHARE of the cities' shields builds over the operation's HORIZON. At most one a turn."""
+        what BUILD_SHARE of the cities' shields builds over the operation's HORIZON. At most one a turn. True where one
+        was begun, False where the city tried was not, None where there was none to try (or the gates before it said
+        no). `tried`: the cities tried this turn, left out and added to. `idle` (H146): the attackers standing idle -
+        the realm's means are not asked for the attackers they already are (the gate counts the shortfall beyond them).
+
+        H144 (attack_all): on a people at war with us, the best city taken at ATTACK_ALL_ODDS or better with the force
+        it wants (a new war is the slot's, priced); the means, waste, holding and displacement gates left out (its caller begins up to
+        ATTACK_ALL_BEGINS a turn)."""
         assert self.belief is not None and self.strategy is not None
         belief = self.belief
         running = [o for o in [self.campaign, *self.side_operations()] if o is not None]
         aimed = {o.target for o in running}
         if self.campaign_goal is not None:                # the slot's goal behind its waypoint (b1220 s1 t264: Warwick
             aimed.add(self.campaign_goal.target)          # begun beside the slot that walled off it, on its force)
+        aimed |= tried if tried is not None else set()
         arms = self.arms()
         again = self.begin_again_tolls()
         bills = self.war_bills()
         if not self.buildable:                            # the vet's prospect unreckoned: as conduct_s2
-            return
+            return None
         # (across the sea too, where our transports land a force - campaign.candidates' fleet: program b1113 F15, pass
         # 593 - once the home continent's targets were spent the realm stood with 33-49 attackers and one campaign)
         fleet = self.fleet()
-        best = next(((k, staging, worth) for k, staging, worth in campaign.candidates(
-            belief, again, {}, self.favour(), {}, self.prizes(), fleet, arms, bills)
+        all_out = self.attack_all
+        accounts: "list[tuple[KnownCity, dict[str, float]]]" = []
+        # (H144: no toll of the campaigns tried before - the odds bar is the measure)
+        found = campaign.candidates(belief, {} if all_out else again, {}, self.favour(), {}, self.prizes(), fleet,
+                                    arms, bills, accounts=accounts if all_out else None)
+        chance = {k.position: terms["odds"] for k, terms in accounts}
+        best = next(((k, staging, worth) for k, staging, worth in found
                      if k.position not in aimed and belief.at_war_with(k.owner)), None)
+        forced = ""
+        land: "list[tuple[KnownCity, Position, float]]" = []
+        if all_out:
+            # H144: the attackers' own land first - a city across the sea only where no city on a continent of ours
+            # that no campaign goes for is beatable (the forced shipping beside the campaigns' planned crossings)
+            beatable = [(k, staging, worth) for k, staging, worth in found
+                        if k.position not in aimed and belief.at_war_with(k.owner)
+                        and chance.get(k.position, 0.0) >= ATTACK_ALL_ODDS]
+            land = [x for x in beatable if belief.continent(x[0].position) in belief.my_continents]
+            # the search surges only with nothing to fight for at home: no beatable city of a people at war with us
+            # there, and no campaign running on one there (atk1a t326-337: the slot's campaign on Tlatelolco ran at
+            # home while the surge bought 26 Caravels at 320 gold from empty yards)
+            self.say_h144_home(any(belief.continent(k.position) in belief.my_continents and belief.at_war_with(k.owner)
+                                   and chance.get(k.position, 0.0) >= ATTACK_ALL_ODDS for k, _, _ in found)
+                               or any(belief.continent(p) in belief.my_continents for p in aimed - (tried or set())),
+                               [(k, terms) for k, terms in accounts if belief.continent(k.position) in belief.my_continents])
+            best = land[0] if land else beatable[0] if beatable else None
+            forced = "land" if land else (
+                "ship: no beatable city left on our continents (" + ", ".join(str(c) for c in sorted(belief.my_continents)) + ")")
         if best is None:
             self.say_side_quiet("no city of a people at war with us that no campaign goes for"
                                 + ("" if fleet >= campaign.MIN_LANDING else " on our land (no transport lands a force)"),
                                 running=len(running))
-            return
+            return None
         k, staging, worth = best
+        if tried is not None:
+            tried.add(k.position)
         overseas = belief.continent(k.position) not in belief.my_continents
         cost = float(arms.attacker.cost) if arms.attacker is not None else campaign.ATTACKER_PRICE
         wanted = campaign.force_wanted(belief, k, arms, ahead=campaign.turns_to(arms, belief.distance(staging, k.position)))
+        if all_out and not overseas:
+            # H144: the free attackers of the city's land shared out among its beatable cities no campaign goes for -
+            # the force to overwhelm it, ATTACK_ALL_SHARE times the fewest at the most
+            here = belief.continent(k.position)
+            free = sum(1 for u in belief.world.units if belief.role(u) is Role.ATTACKER
+                       and belief.continent(u.position) == here
+                       and ((a := self.assignments.get(u.id)) is None or a.task.doing is TaskKind.HOLD))
+            targets = max(1, sum(1 for x in land if belief.continent(x[0].position) == here))
+            wanted = max(wanted, min(ATTACK_ALL_SHARE * wanted, -(-free // targets)))
         if overseas:
-            wanted = max(1, min(campaign.with_crossing_spare(wanted), fleet - 1))     # as campaign.plan
+            wanted = max(1, min(campaign.with_crossing_spare(wanted), campaign.lift_cap(fleet, arms)))   # as plan
         op = Campaign(k.name, k.position, k.owner, staging, campaign.siege_tile(belief, k.position, staging), wanted,
                       Stage.GATHER, belief.turn, belief.turn, worth, overseas=overseas)
         # (the places threatened cities offer attackers at home count as short: no new campaign is begun on the
@@ -7198,13 +8338,16 @@ class StrategistBot(BotBase[Topic]):
         # were begun on twice the yards their prospect counted, and dropped short of their force)
         share, horizon = self.stake_capacity(k, self.worth_of(k), None)       # by its stakes
         means = sum(max(0, c.shields_per_turn) for c in belief.world.cities) * share * horizon
+        if idle:
+            # H146: the idle attackers are fielded already - only the shortfall beyond them is asked of the yards
+            short = max(0, short - idle)
         need = short * cost + (ships * ship.cost if ship is not None else 0)
-        if need > means:
+        if need > means and not all_out:
             self.say_side_quiet(f"the realm cannot field it - {k.name}: {short} attackers short with it"
                                 + (f" and {ships} transports" if ships else "")
                                 + f", {need:.0f} shields against {means:.0f} over {horizon} turns",
                                 city=k.name, short=short, ships=ships, need=round(need), means=round(means))
-            return
+            return False
         # begun only where the measure it is kept by keeps it (reconsider, as conduct_sides will value it next turn):
         # l2h t400 began Genoa at 13 by the candidates' measure and dropped it the turn after at -26
         vetted = campaign.reconsider(op, belief, frozenset(), {}, {}, self.favour(), {}, self.prizes(),
@@ -7214,13 +8357,13 @@ class StrategistBot(BotBase[Topic]):
         if vetted is None or vetted.target != op.target:
             self.say_side_quiet(f"{k.name} not kept by its own measure"
                                 + ("" if vetted is None else f" (turned on {vetted.city})"), city=k.name)
-            return
+            return False
         self._seed_full(op)                               # H58 item 1: the floor its trial is offered, as next turn
         # ... and on the resources it would really get
         given = self._would_be_given(op, False)
         if given is None:
             self.say_side_quiet(f"{k.name}: its trial not reckoned", city=k.name)
-            return
+            return False
         vet: list[str] = []
         vetted = campaign.reconsider(op, belief, frozenset(), {}, {}, self.favour(), {}, self.prizes(),
                                      fleet if overseas else 0, arms=arms,
@@ -7231,23 +8374,25 @@ class StrategistBot(BotBase[Topic]):
         if vetted is None or vetted.target != op.target:
             self.say_side_quiet(f"{k.name} not kept on what would go to it ({len(given)} attackers); "
                                 f"{'; '.join(vet) or 'no account'}", city=k.name, given=len(given))
-            return
+            return False
         # ... and worth more than a drop throws away (begin_waste): b827 s2 began New York beside the others at 17 and
         # dropped it the turn after "0 with 0"; begun beside at age <= 2 dropped 8 of 72 against the slot's 3 of 39
         waste = self.begin_waste(vetted)
-        if vetted.value <= waste:
+        if all_out:
+            pass                                          # H144: begun on its vet alone
+        elif vetted.value <= waste:
             self.log.info(Topic.OPERATION, f"CAMPAIGN not begun beside the others: {vetted.city} worth "
                                            f"{vetted.value:.0f}, no more than a drop throws away ({waste:.0f}); "
                                            f"{'; '.join(vet) or 'no account'}",
                           target=vetted.target, worth=round(vetted.value), waste=round(waste))
-            return
+            return False
         # ... and worth more than it takes from the campaigns running (side_displacement): the attackers its trial
         # draws from them and the yards it claims ahead of them
-        taken_from = self.side_displacement(vetted, given, running)
+        taken_from = self.side_displacement(vetted, given, running) if not all_out else {}
         displaced = sum(taken_from.values())
         # ... and its strike holds with one attacker fewer to come (side_holds): a begin on a strike that one attacker
         # less makes worth nothing is dropped at "0 with 0" within turns
-        held = self.side_holds(k, given, beyond=overseas)
+        held = self.side_holds(k, given, beyond=overseas) if not all_out else None
         if held is not None and held <= waste + displaced:
             self.log.info(Topic.OPERATION, f"CAMPAIGN not begun beside the others: {vetted.city} worth "
                                            f"{vetted.value:.0f}, its strike with one attacker fewer to come "
@@ -7256,7 +8401,7 @@ class StrategistBot(BotBase[Topic]):
                                            f"attackers would go to it",
                           target=vetted.target, worth=round(vetted.value), held=round(held), waste=round(waste),
                           displaced=round(displaced), given=len(given))
-            return
+            return False
         if displaced > 0 and vetted.value <= waste + displaced:
             self.log.info(Topic.OPERATION, f"CAMPAIGN not begun beside the others: {vetted.city} worth "
                                            f"{vetted.value:.0f}, no more than a drop throws away ({waste:.0f}) and "
@@ -7264,7 +8409,7 @@ class StrategistBot(BotBase[Topic]):
                                            + ", ".join(f"{c} {v:.0f}" for c, v in taken_from.items()) + ")",
                           target=vetted.target, worth=round(vetted.value), waste=round(waste),
                           displaced=round(displaced), running=len(taken_from))
-            return
+            return False
         op = vetted
         cid = campaigns.next_id(self.campaigns, self.next_campaign_id)
         self.next_campaign_id = cid + 1
@@ -7276,9 +8421,15 @@ class StrategistBot(BotBase[Topic]):
                                             f"{short} attackers short for {means / cost:.0f}"
                                             + (f", across the sea from {op.staging} ({ships} transports to build)"
                                                if op.overseas else "")
-                                            + f"; {len(given)} attackers would go to it; {'; '.join(vet) or 'no account'})",
+                                            + f"; {len(given)} attackers would go to it"
+                                            + (f", odds {chance.get(k.position, 0.0):.2f} (H144 {forced})"
+                                               if all_out else "")
+                                            + (f" (H146: {idle} idle attackers)" if idle else "")
+                                            + f"; {'; '.join(vet) or 'no account'})",
                            campaign=cid, target=k.position, worth=round(worth), short=short, overseas=op.overseas,
-                           ships=ships)
+                           ships=ships, forced=forced.split(":")[0] if all_out else None, idle=idle,
+                           odds=round(chance.get(k.position, 0.0), 3) if all_out else None)
+        return True
 
     @contextmanager
     def _trial_clock(self) -> Iterator[None]:
@@ -7472,7 +8623,7 @@ class StrategistBot(BotBase[Topic]):
         if pick.staging is None or (pick.overseas == c.overseas
                                     and b.continent(pick.staging) == b.continent(c.staging)):
             return c
-        nxt = campaign.staged(c, b, pick.staging, pick.overseas, fleet)
+        nxt = campaign.staged(c, b, pick.staging, pick.overseas, fleet, self.arms())
         self.log.info(Topic.OPERATION, f"CAMPAIGN staged: {c.city} gathers "
                                        + (f"at the home port {pick.staging}, the home yards' force shipped over"
                                           if pick is ferried else f"at the port {pick.staging} nearest it"
@@ -7618,8 +8769,33 @@ class StrategistBot(BotBase[Topic]):
         else:
             trial = self._allocate(self.assignments, frozenset(self.unreachable), legs,
                                    self.attack_shares(self.campaign), [*others, (op, shares)])
-        return frozenset(uid for uid, a in trial.assignments.items()
-                         if a.task.kind is TaskKind.ATTACK and a.task.aim == op.target)
+        given = frozenset(uid for uid, a in trial.assignments.items()
+                          if a.task.kind is TaskKind.ATTACK and a.task.aim == op.target)
+        return self.zones_counted(op, given, last_resort)
+
+    def zones_counted(self, op: Campaign, given: frozenset[int], last_resort: bool = False) -> frozenset[int]:
+        """H173: of the attackers a trial gives a campaign not yet begun, those whose way to its siege tile the zones
+        of control leave open (Belief.zone_reachable - the test the allocator's march offer makes, `boxed_out`). The
+        trial gives the force its GATHER stage: the walk to our staging city; the next turn the march offers the
+        siege, and the zones withhold it (b017 s1 Marathon, begun five times t322-346 on "4 attackers would go to it",
+        each dropped at force 0: "offered over 3, 0 took it ... withheld 3 zones"). Not across the sea (a ferry's
+        matter), not for the last resort or a campaign whose hold chose break (the allocator fights through for
+        them). Said on both arms where some are barred, applied on the arm."""
+        b = self.belief
+        if b is None or not given or op.overseas or last_resort or op.target in self.breaking_aims():
+            return given
+        units = {u.id: u for u in b.world.units if u.id in given}
+        open_way = frozenset(uid for uid, u in units.items() if b.zone_reachable(u, op.siege))
+        if len(open_way) == len(given):
+            return given
+        on = self.experiments.plays(Experiment.H173)
+        if self.h173_said.get(op.target) != b.turn:
+            self.h173_said[op.target] = b.turn
+            self.log.info(Topic.OPERATION, f"H173 zones {op.city}: {len(open_way)} of the {len(given)} attacker(s) the "
+                                           f"trial gives reach its siege {op.siege} under the zones - "
+                                           f"{'counted' if on else 'all counted'} (arm {'on' if on else 'off'})",
+                          city=op.city, given=len(given), reach=len(open_way), arm="on" if on else "off")
+        return open_way if on else given
 
     def conduct_berserk(self) -> None:
         """The last resort's campaign each turn: all or nothing - never abandoned, never turned on another people's
@@ -7817,12 +8993,91 @@ class StrategistBot(BotBase[Topic]):
                     out[st.kind] = operation.build_offer(out[st.kind], fl[2], fl[1],
                                                          max(0.0, more * worth - war) / max(1, c.force))
                 full = max(full, more * worth - war)
+            spy = self.wall_spy_gain(c, g, force, kinds, k, worth, war) if side is None else None
+            if spy is not None:                           # (the slot's campaign: its spies walk with it, operations)
+                out[spy[0]] = spy[1]
+            diplomat = self.wall_diplomat_gain(c, g, force, kinds, k, worth, war) if side is None else None
+            if diplomat is not None:                      # H179 rev 4: Diplomats for its walls, at random
+                out[diplomat[0]] = diplomat[1]
             self.full_strikes[c.target] = (self.belief.turn, full)
         if side is not None:
             self.side_gains[c.target] = (self.belief.turn, out)
         else:
             self.strike_gain_cache = ((self.belief.turn, c.target), out)
         return out
+
+    def wall_spy_gain(self, c: Campaign, g: strike.Garrison, force: list[strike.Attacker], kinds: list[UnitStats],
+                      k: int, worth: float, war: float) -> tuple[UnitType, float] | None:
+        """H148: what one more Spy adds to the campaign's assault, by the same reckoning as an attacker's
+        (operation.built_gain): the force with its shortfall built of the kind that adds most, its walls gone with the
+        chance the spies with it (and one under way) get them (campaign.sabotage_chance) against that with one more -
+        a green one, SABOTAGE_SUCCESS - where the walls are likely enough for a spy to go in (SABOTAGE_WALLS_MIN).
+        The broker weighs it per shield against the attackers (Purpose.SABOTEUR). None off the arm, without walls or
+        a Spy to build. The lab (pass 80): veterans got the walls 71 times in 100, others 37 in 79."""
+        b = self.belief
+        if b is None or self.knowledge is None or not self.experiments.plays(Experiment.H148) \
+                or g.walls < SABOTAGE_WALLS_MIN:
+            return None
+        spy = next((s for n in self.buildable if isinstance(n, UnitType) and (s := self.knowledge.unit(n)) is not None
+                    and s.key is UnitKey.SPY), None)
+        espionage = self.knowledge.advance(A.ESPIONAGE)
+        unknown = spy is None and espionage is not None and espionage not in (self.known or ())
+        if spy is None and not unknown:
+            return None
+        if kinds:
+            built = max(kinds, key=lambda st: strike.chance(g, force + [strike.Attacker(0, st)] * k,
+                                                            runs=campaign.PLAN_RUNS))
+            full = force + [strike.Attacker(0, built)] * k
+        else:
+            full = list(force)
+        if not full:
+            return None
+        walled = strike.chance(g, full, runs=campaign.PLAN_RUNS)
+        bare = strike.chance(replace(g, walls=0.0), full, runs=campaign.PLAN_RUNS)
+        # a Spy counts only where the stack it walks in is still beside the city on the strike's day (stack_lost)
+        kept = wall_stack_kept(self.walls_standing(c.target), self.figures_at(c.target))
+        chances = self.wall_spies(c.target)
+        now = campaign.sabotage_chance(chances) * kept
+        then = campaign.sabotage_chance([*chances, SABOTAGE_SUCCESS[False]]) * kept
+        base = (1.0 - now) * walled + now * bare
+        more = (1.0 - then) * walled + then * bare
+        gain = operation.built_gain(base, more, worth, war, 1)
+        if spy is None:
+            # rev 2 (pass 82): no seat of round 3 learned Espionage (b010 / b013 / b014 offered it and took others;
+            # h148s1a had walls at 100 % on Xochicalco, Texcoco, Shimonoseki and no Spy to build) - what the Spy
+            # would add is the research's to weigh (research_boosts)
+            self.espionage_read = (b.turn, gain)
+            return None
+        return spy.kind, gain
+
+    def wall_spies(self, target: Position) -> list[float]:
+        """H148: the chances of the spies going in for `target`'s walls on the day: each Spy of ours on its way with the
+        force (its task the escort to the campaign's siege, aimed at the city) by its veterancy, and each a city of
+        ours builds for the walls (Purpose.SABOTEUR) as a green one (SABOTAGE_SUCCESS)."""
+        b = self.belief
+        if b is None:
+            return []
+        out = [SABOTAGE_SUCCESS[u.veteran] for u in b.world.units
+               if u.kind.key is UnitKey.SPY and (a := self.assignments.get(u.id)) is not None
+               and a.task.kind is TaskKind.ESCORT and a.task.city == target]
+        building = sum(1 for city in b.world.cities if self.purposes.get(city.position) is Purpose.SABOTEUR)
+        return out + [SABOTAGE_SUCCESS[False]] * building
+
+    def wall_agents(self) -> dict[Position, float]:
+        """H148: by each campaign's target with walls likely enough for a spy to go in (SABOTAGE_WALLS_MIN), the
+        chance the spies walking with its force get them before the assault (Arms.bare) - only those on their way,
+        not those still being built. Empty off the arm."""
+        b = self.belief
+        if b is None or not self.experiments.plays(Experiment.H148):
+            return {}
+        garrisons = self.garrisons()
+        by: dict[Position, list[float]] = {}
+        for u in b.world.units:
+            if u.kind.key is UnitKey.SPY and (a := self.assignments.get(u.id)) is not None \
+                    and a.task.kind is TaskKind.ESCORT and a.task.city is not None:
+                by.setdefault(a.task.city, []).append(SABOTAGE_SUCCESS[u.veteran])
+        return {target: campaign.sabotage_chance(chances) for target, chances in by.items()
+                if (g := garrisons.get(target)) is not None and g.walls >= SABOTAGE_WALLS_MIN}
 
     def timing_for(self, c: Campaign) -> "operation.Timing | None":
         """When the campaign's force should strike (operation.decide): each of its attackers by when it can stand
@@ -7942,13 +9197,16 @@ class StrategistBot(BotBase[Topic]):
             go_ahead = None if overruled else self.attack_worth(power.people, said=False)
         finally:
             self.h99_timing_over = {}
+        go_ahead, by_prospect = self.h152_go_ahead(c, power.people, t, go_ahead, overruled)
         self.break_for, self.exposure_said = kept
         truce = self._in_truce(power.treaties)
         ledger = self.reputations.of(power.people) if power.people in self.reputations.ledgers else None
-        expected = shelter.expected_hold(b.truce_left(owner) if truce else None,
+        # a cease-fire past its clock has no known end (Belief.truce_overdue): its partner's record says, as a peace's
+        clock = truce and not b.truce_overdue(owner)
+        expected = shelter.expected_hold(b.truce_left(owner) if clock else None,
                                          ledger.expected_length(turn) if ledger is not None else None)
         hazard = ledger.hazard(turn) if ledger is not None else image.PRIOR_BREACHES / image.PRIOR_TRUST
-        ends = shelter.end_weight(hazard, shelter.TREATY_HORIZON, b.truce_left(owner) if truce else None)
+        ends = shelter.end_weight(hazard, shelter.TREATY_HORIZON, b.truce_left(owner) if clock else None)
         idle = sum(shelter.idle_price(cost) for cost, _, _ in mine)
         watch = min(mine) if mine else min(offered)
         mix_kept, want, mix_idle = self._h99_hold_mix(c, mine)
@@ -7985,7 +9243,10 @@ class StrategistBot(BotBase[Topic]):
                                            f"strike in {th.when}, {th.beyond} idle beyond it; {len(mine)} attacker(s) "
                                            + (f"of {len(offered)} offered stay, " if left else "") +
                                            f"idle {idle:.1f} a turn, watch #{watch[2]} {th.watch:.1f}, a turn's delay "
-                                           f"{th.delay:.0f}",
+                                           f"{th.delay:.0f}"
+                                           + (" (H152: the go-ahead over the force its builds make)" if by_prospect
+                                              else ""),
+                          by_prospect=by_prospect,
                           city=c.city, target=c.target, choice=choice.value, hold=round(th.hold_value, 1),
                           release=round(th.release_value, 1),
                           break_value=round(th.break_value, 1) if th.break_value is not None else None,
@@ -8021,6 +9282,35 @@ class StrategistBot(BotBase[Topic]):
             del released[c.target]
             self.h99_released = released
         return out
+
+    def h152_go_ahead(self, c: Campaign, people: People, t: "operation.Timing", go_ahead: float | None,
+                      overruled: bool) -> tuple[float | None, bool]:
+        """H152 (pass 82, h145s1a: sneaks on Washington t137-158 and New York t159-181, Prince bloodlust, the war's
+        entry waived): a treaty's hold read its go-ahead over the force on hand and on its way - none, so "the campaign
+        0" and "break not allowed"; the hold released the force, the release stopped its builds (h99_build_timing), so
+        no force ever came and the go-ahead never passed: the slot stood 22-23 turns each time with the keep's prospect
+        reading "278 with 7" (the user: never stand still; idle only while massing for a war already chosen). On: where
+        the go-ahead over the force at hand is nothing, it is read again over the force the campaign builds toward - the
+        keep's prospect (kept_prospects, this turn's or the last's, as the begin vet read it) - and where that passes,
+        the break is the hold's choice: the force masses and its builds go on, the break itself still timed to the
+        force standing beside the city (h99_break_gate). Returns (the go-ahead, whether the prospect gave it)."""
+        b = self.belief
+        if b is None or go_ahead is None or go_ahead > 0.0 or overruled \
+                or not self.experiments.plays(Experiment.H152):
+            return go_ahead, False
+        read = self.kept_prospects.get(c.target)
+        if read is None or read[0] < b.turn - 1 or read[1] is None or read[1].ready_best <= t.ready_best:
+            return go_ahead, False
+        self.h99_timing_over = {c.target: read[1]}
+        terms = self.go_ahead_terms
+        try:
+            got = self.attack_worth(people, said=False)
+        finally:
+            self.h99_timing_over = {}
+        if got is None or got <= 0.0:
+            self.go_ahead_terms = terms
+            return go_ahead, False
+        return got, True
 
     def _withheld(self, target: Position) -> Mapping[str, int]:
         """The attackers whose attack on `target` the turn's allocation withheld, by why (Allocation.withheld)."""
@@ -8541,7 +9831,8 @@ class StrategistBot(BotBase[Topic]):
                           result=result, city=c.city, target=c.target, garrison=round(g.expected, 2), spectators=True)
             self.note("strikes", city=c.city, unit=u.id, kind=u.kind, odds=round(p_win, 3), result=result)
             if fought and g.defenders:
-                count = counted[1] if counted is not None and counted[0] == belief.turn else strike.Count.of(g)
+                count = counted[1] if counted is not None and counted[0] == belief.turn \
+                    else strike.Count.of(g, doubt=garrisons.FOUGHT_DOUBT)
                 count = count.after(first, result == 'won')
                 self.strike_count[c.target] = (belief.turn, count)
                 # the defenders the fights showed beyond those killed and the one that still stands (garrison.Fought)
@@ -8579,7 +9870,9 @@ class StrategistBot(BotBase[Topic]):
         city, tactics.THREAT_WORTH) outweighs the losses expected. Before, each unit judged its own fight as the game
         brought it up (tactics._attack), one at a time. A unit standing in one of our cities goes out only for a gain
         net of what its city risks by it (`Standing.sortie_cost`: lost, the city without it; won, the city with it
-        worn) - its own strike's and, as the first of the line, the line's."""
+        worn) - priced on the line as a whole (`defence.sortie_line`): each unit's sortie at the chance it strikes,
+        a city's unit left home where the line does better without it. Judged one at a time, several units of a city
+        each kept home at poor odds never tried the line that kills the stack (b045 s1 t457-459)."""
         assert self.belief is not None
         belief = self.belief
         stacks: dict[Position, list[Sighting]] = {}
@@ -8593,6 +9886,9 @@ class StrategistBot(BotBase[Topic]):
             if any(belief.distance(x.position, c.position) <= tactics.THREAT_REACH for c in belief.world.cities):
                 stacks.setdefault(x.position, []).append(x)
         done = 0
+        # a unit the game no longer had up after its strike (`spent`: its moves ran out) is not picked for the next
+        # stack - the turn's snapshot still shows its moves (b013 s7 t229 / t244: Musketeers #471 won at (83,91) and
+        # was picked for (85,93) next, "has no moves left this turn"; 18 such in b013's 246 turns)
         for at, seen in sorted(stacks.items(), key=lambda kv: (-sum(self._cost_of(x) for x in kv[1]), kv[0])):
             if done >= COUNTER_TARGETS:
                 return
@@ -8606,6 +9902,7 @@ class StrategistBot(BotBase[Topic]):
             # the map's doubled shield: more stand under the top unit, the likeliest the owner's best defender
             covered = sum(c.cost for x in seen if (c := tactics.covering_defender(belief, x)) is not None)
             worth = (sum(st.cost for st, _ in kinds) + covered) * (1.0 + tactics.THREAT_WORTH)
+            worth += self.incite_stake(kinds)            # H166: an agent that could buy a city of ours
             used: set[int] = set()
             beaten_off = False                   # an attack of ours on the stack lost this turn
             showed = 1.0                         # the stack's defence as the fights lost showed it (strike.shown_defence)
@@ -8632,7 +9929,7 @@ class StrategistBot(BotBase[Topic]):
                     # on the rules' figure the loss has just contradicted
                     was_g, was_a, was_d = lost_to
                     lost_to = None
-                    wear = max((d.damage - was_d.damage for d in on_map if d.stats.name == was_d.stats.name), default=-1)
+                    wear = max((d.damage - was_d.damage for d in on_map if d.stats.kind == was_d.stats.kind), default=-1)
                     if wear >= 0:
                         seen_x = strike.shown_defence(was_g, was_a, wear)
                         showed *= seen_x
@@ -8646,53 +9943,53 @@ class StrategistBot(BotBase[Topic]):
                     inside = [replace(d, shown=d.shown * showed) for d in inside]
                 g = strike.Garrison(tuple(inside),
                                     terrain=t.terrain if t else None, river=bool(t and t.river), source="seen",
-                                    stack=True)
+                                    stack=True, barbarian=all(x.owner == BARBARIANS_CIV for x in here))
                 if not g.defenders:
                     break
-                ready = []
-                sorties: dict[int, float] = {}
-                kept: list[str] = []
+                ready: dict[int, tuple[Unit, UnitStats]] = {}
+                homed: dict[int, defence.Sortie] = {}
                 for u in belief.world.units:
                     st = belief.stats(u)
-                    a = self.assignments.get(u.id)
                     if u.id in used or st is None or st.attack <= 0 or st.domain is not Domain.GROUND \
                             or self.strike_unpicked.get(u.id) == belief.turn \
-                            or belief.distance(u.position, at) not in (1, 2) or ferry.aboard(belief, u) \
+                            or self.spent.get(u.id) == belief.turn \
+                            or belief.distance(u.position, at) != 1 or ferry.aboard(belief, u) \
                             or u.damage > st.hit_points * 10 // 2 or self.actions.get(u.id, 0) > 0:
                         continue
                     if (home_st := self.standings.get(u.position)) is not None:
-                        # what its city risks by its going out, against what its own strike brings
+                        # what its city risks by its going out - priced on the line as a whole (defence.sortie_line),
+                        # not on its own odds alone
                         alone = strike.Attacker(u.id, st, u.veteran, u.damage)
-                        p = strike.simulate(g, [alone]).taken
-                        cost = home_st.sortie_cost(defence.unit_strength(u, st, home_st.ground, home_st.walls, home_st.horse), p,
-                                                   strike.win_wear(g, alone),
-                                                   I.BARRACKS in self.defence_works.get(u.position, ()))
-                        if p * worth - (1.0 - p) * st.cost * tactics.LOSS_WORTH - cost <= 0:
-                            kept.append(f"#{u.id} {u.kind} (odds {p:.2f}, {home_st.city} risks {cost:.0f})")
-                            continue
-                        sorties[u.id] = cost
-                    if belief.distance(u.position, at) == 2:
-                        continue
-                    ready.append((u, st))
-                if not ready:
-                    if kept and not used:
-                        self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at} not made: {g}; kept in {', '.join(kept)}")
-                    break
-                line = strike.order(g, [strike.Attacker(u.id, st, u.veteran, u.damage) for u, st in ready])
-                out = strike.simulate(g, line)
-                gain = out.taken * worth - out.lost * tactics.LOSS_WORTH
-                gain -= sorties.get(line[0].uid, 0.0)           # ... and leaves its city the weaker for it
+                        # H143: the stack that beats the city's last guard off walks into it within its moves
+                        walks_in = any(
+                            xs.attack > 0 and xs.domain is Domain.GROUND
+                            and belief.reach_distance(x, xs, u.position) <= max(1, xs.moves) for xs, x in kinds)
+                        homed[u.id] = defence.Sortie(
+                            home_st, defence.unit_strength(u, st, home_st.ground, home_st.walls, home_st.horse),
+                            strike.win_wear(g, alone), I.BARRACKS in self.defence_works.get(u.position, ()), walks_in)
+                    ready[u.id] = (u, st)
+                line, out, gain, home = defence.sortie_line(
+                    g, [strike.Attacker(u.id, st, u.veteran, u.damage) for u, st in ready.values()], homed, worth,
+                    tactics.LOSS_WORTH)
+                kept: list[str] = []
+                for uid in home:
+                    hs = homed[uid]
+                    alone = strike.Attacker(uid, ready[uid][1], ready[uid][0].veteran, ready[uid][0].damage)
+                    p = strike.simulate(g, [alone]).taken
+                    cost = hs.home.sortie_cost(hs.strength, p, hs.wear, hs.barracks, hs.walks_in) if hs.home else 0.0
+                    kept.append(f"#{uid} {ready[uid][0].kind} (odds {p:.2f}, {hs.home.city if hs.home else '-'} "
+                                f"risks {cost:.0f})")
                 held = f"; kept in {', '.join(kept)}" if kept else ""
-                if gain <= 0:
-                    if not used:
+                if not line or gain <= 0:
+                    if not used and ready:
                         self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at} not made: {g} against {len(ready)} - {out}, worth {worth:.0f}"
                                       f"{held}")
                     break
                 if not used:
                     self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at}: {g}; {', '.join(a.stats.name for a in line)} - {out}, gain {gain:.0f}"
-                                  f"{f' (sortie {sorties[line[0].uid]:.0f})' if line[0].uid in sorties else ''}{held}")
+                                  f"{f' ({len(homed.keys() & {a.uid for a in line})} out of cities)' if homed else ''}{held}")
                 first = line[0]
-                u = next(u for u, _ in ready if u.id == first.uid)
+                u = ready[first.uid][0]
                 used.add(u.id)
                 p_win = strike.simulate(g, [first]).taken
                 try:
@@ -8714,6 +10011,9 @@ class StrategistBot(BotBase[Topic]):
                 fought = [b for b in self.battles[before:] if isinstance(b, Battle)]
                 result = 'won' if any(b.attacker_survived for b in fought) else 'lost' if fought else 'no fight'
                 beaten_off = beaten_off or result == 'lost'
+                if result == 'lost' and (went := homed.get(u.id)) is not None and went.home is not None:
+                    # the city it went out of stands without it for the rest of the line (`defence.line_sortie_cost`)
+                    self.standings[went.home.position] = went.home.without(went.strength)
                 # what the estimate took and what the battle showed, to calibrate it: the defender expected (the
                 # stack's best by defence, its health bar, dug in or not), the stack's top unit the map showed as
                 # the fight began (not necessarily the game's defender: the stack's best fights), the wear we took
@@ -8746,13 +10046,61 @@ class StrategistBot(BotBase[Topic]):
             if used:
                 done += 1
 
+    def incite_stake(self, kinds: "Sequence[tuple[UnitStats, Sighting]]") -> float:
+        """H166: what the enemy agents among `kinds` put at stake - for each, the best of our cities it can walk into
+        this coming turn (within its moves; the capital is never offered a revolt) whose revolt its people can pay
+        (defence.incite_price: our treasury, our capital's distance to the agent, the city's Courthouse and disorder,
+        all as our own screens show them; their gold as an embassy shows it, else INCITE_UNKNOWN), at that city's
+        stake (Standing.at_stake). Said on both arms; nothing added off the arm (the agent worth its shields alone, as
+        before). Pass 91: 3 of 8 cities lost were bought for 62-122 gold, none on the risk list."""
+        b = self.belief
+        agents = [(st, x) for st, x in kinds if st.role is Role.DIPLOMAT]
+        capital = self.capital() if b is not None and agents else None
+        if b is None or not agents or capital is None:
+            return 0.0
+        total = 0.0
+        for st, x in agents:
+            power = next((p for p in b.world.powers if p.civ == x.owner), None)
+            gold = power.intelligence.gold if power is not None and power.intelligence is not None else None
+            spy = st.key is UnitKey.SPY
+            best: tuple[float, str, int] | None = None
+            for c in b.world.cities:
+                if c.position == capital or b.distance(x.position, c.position) > max(1, st.moves):
+                    continue
+                stand = self.standings.get(c.position)
+                if stand is None:
+                    continue
+                price = defence.incite_price(self.treasury, defence.incite_distance(capital, x.position, b.wrap),
+                                             c.size, self.has_courthouse(c.position), c.position in self.unhappy, spy)
+                chance = defence.INCITE_UNKNOWN if gold is None else (1.0 if price <= gold else 0.0)
+                if chance > 0.0 and (best is None or chance * stand.at_stake > best[0]):
+                    best = (chance * stand.at_stake, c.name, price)
+            if best is None:
+                continue
+            arm = "on" if self.experiments.plays(Experiment.H166) else "off"
+            self.log.info(Topic.STRIKE, f"H166 agent: {x.kind} at {x.position} could buy {best[1]} for {best[2]} "
+                                        f"(their gold {gold if gold is not None else 'unknown'}) - at stake "
+                                        f"{best[0]:.0f} (arm {arm})", kind=x.kind, at=x.position, city=best[1],
+                          price=best[2], gold=gold, stake=round(best[0], 1), arm=arm)
+            if arm == "on":
+                total += best[0]
+        return total
+
+    def has_courthouse(self, at: Position) -> bool:
+        """Whether our city at `at` holds a Courthouse: one we can build that its build list no longer offers (the
+        player reads the same list)."""
+        listed = self.build_lists.get(at)
+        if listed is None or I.COURTHOUSE not in works(self.buildable):
+            return False
+        return I.COURTHOUSE not in works(o.item for o in listed[1])
+
     def _cost_of(self, x: Sighting) -> int:
         st = self.belief.knowledge.unit(x.kind) if self.belief is not None else None
         return st.cost if st is not None else 0
 
     def sabotage_walls(self, c: Campaign, worth: float) -> None:
         """Before the strike, a spy of ours beside the city goes in to blow up its walls - where what the walls take off
-        the strike's chance is worth more than the spy (`SABOTAGE_SUCCESS`, the odds it gets the walls at all): the
+        the strike's chance is worth more than the spy (`SABOTAGE_SUCCESS`, the odds a veteran spy or another gets the walls at all): the
         walls treble every defender against our ground units, and nothing else takes them down before an assault."""
         assert self.belief is not None and self.knowledge is not None
         g = self.garrisons().get(c.target)
@@ -8764,23 +10112,820 @@ class StrategistBot(BotBase[Topic]):
         attackers = [strike.Attacker(u.id, st, u.veteran, u.damage) for u, st in ready]
         walled = strike.chance(g, attackers, runs=campaign.PLAN_RUNS)
         bare = strike.chance(replace(g, walls=0.0), attackers, runs=campaign.PLAN_RUNS)
-        for u in self.belief.world.units:
+        # H148: one spy after another while the walls stand (a caught one leaves them to the next); else one
+        several = self.experiments.plays(Experiment.H148)
+        spies = sorted((u for u in self.belief.world.units if u.kind.key is UnitKey.SPY
+                        and self.belief.distance(u.position, c.target) == 1), key=lambda u: (not u.veteran, u.id))
+        if not spies:
+            self.diplomats_at_walls(c, (bare - walled) * g.walls * worth)
+            return
+        for u in spies:
             st = self.belief.stats(u)
-            if st is None or u.kind.key is not UnitKey.SPY or self.belief.distance(u.position, c.target) != 1:
+            if st is None:
                 continue
-            gain = (bare - walled) * g.walls * SABOTAGE_SUCCESS * worth
+            gain = (bare - walled) * g.walls * SABOTAGE_SUCCESS[u.veteran] * worth
             if gain <= st.cost:
                 self.log.info(Topic.STRIKE, f"STRIKE: #{u.id} Spy stays out of {c.city} - the walls cost the strike {bare - walled:.0%}, "
                                             f"worth {gain:.0f} against the spy's {st.cost}", unit=u.id)
                 return
             walls = self.p.rulebook.improvement_of(I.CITY_WALLS)
+            destroyed = False
             try:
                 result = self.p.espionage.send(u, c.target, Mission.SABOTAGE, want=walls)
-                self.log.info(Topic.STRIKE, f"STRIKE: #{u.id} Spy into {c.city} for its walls ({gain:.0f}) - {result.outcome}")
+                destroyed = result.destroyed
+                self.log.info(Topic.STRIKE, f"STRIKE: #{u.id} Spy into {c.city} for its walls ({gain:.0f}) - {result.outcome}",
+                              unit=u.id, destroyed=destroyed, several=several)
             except (Civ2Error, PlanRejected) as e:
                 self.log.warning(Topic.STRIKE, f"STRIKE: #{u.id} Spy could not go into {c.city} ({e})")
             self._refresh()
+            if destroyed or not several:
+                return
+
+    def walls_standing(self, at: Position) -> int:
+        """H179: the buildings a random sabotage may take in a walled city - those an investigation showed (the
+        Palace never hit, those wrecked gone); with nothing seen inside, or walls the report does not show,
+        WALLS_SEEN_STANDING (rev 5: the real walled AI cities' 9-13)."""
+        report = self.reports.get(at)
+        inside = {x.key for x in report.buildings} - {I.PALACE} - self.siege_wrecked.get(at, set()) \
+            if report is not None else set()
+        return len(inside) if I.CITY_WALLS in inside else WALLS_SEEN_STANDING
+
+    def wall_diplomat_gain(self, c: Campaign, g: strike.Garrison, force: list[strike.Attacker],
+                           kinds: list[UnitStats], k: int, worth: float, war: float) -> tuple[UnitType, float] | None:
+        """H179 rev 4 (the user's siege by sabotage; the second machine: a Diplomat stood beside an assault's target
+        in 1 of 18 assaults, by chance - no task brought one): Diplomats walk with the slot campaign's force for its
+        walls, and the yards build them, priced as one more of the force (operation.built_gain, as wall_spy_gain):
+        the force with its shortfall built of the kind that adds most, its walls gone with the chance the Diplomats
+        with it take them at random (walls_gone over walls_standing) against that with one more. Only at war (a
+        sabotage under a treaty is a betrayal), not across the sea, walls likely enough (SABOTAGE_WALLS_MIN), no Spy
+        with the force (it goes in by name, sabotage_walls). Keeps, by the target, each further Diplomat's gain net
+        of its shields for the escort's places (wall_diplomats_read, the allocator's offer); returns the build's
+        gain for the next one where a Diplomat can be built. A line a turn on both arms; nothing off the arm."""
+        b = self.belief
+        self.wall_diplomats_read = (b.turn if b is not None else -1, {})
+        if b is None or self.knowledge is None or c.overseas or g.walls < SABOTAGE_WALLS_MIN:
+            return None
+        city = b.foreign_city_at(c.target)
+        if city is None or not b.at_war_with(city.owner):
+            return None
+        with_force = [u for u in b.world.units if b.role(u) is Role.DIPLOMAT
+                      and (a := self.assignments.get(u.id)) is not None and a.task.kind is TaskKind.ESCORT
+                      and a.task.city == c.target]
+        if any(u.kind.key is UnitKey.SPY for u in with_force):
+            return None
+        if kinds:
+            built = max(kinds, key=lambda st: strike.chance(g, force + [strike.Attacker(0, st)] * k,
+                                                            runs=campaign.PLAN_RUNS))
+            full = force + [strike.Attacker(0, built)] * k
+        else:
+            full = list(force)
+        if not full:
+            return None
+        walled = strike.chance(g, full, runs=campaign.PLAN_RUNS)
+        bare = strike.chance(replace(g, walls=0.0), full, runs=campaign.PLAN_RUNS)
+        standing = self.walls_standing(c.target)
+        kept = wall_stack_kept(standing, self.figures_at(c.target))
+
+        def gain(n: int) -> float:
+            # rev 5: a Diplomat counts only where the stack it stands in is still there on the strike's day
+            before, after = walls_gone(standing, n) * kept, walls_gone(standing, n + 1) * kept
+            return operation.built_gain((1.0 - before) * walled + before * bare,
+                                        (1.0 - after) * walled + after * bare, worth, war, 1)
+
+        diplomat = next((s for n in self.buildable if isinstance(n, UnitType) and (s := self.knowledge.unit(n)) is not None
+                         and s.role is Role.DIPLOMAT and s.key is not UnitKey.SPY), None)
+        shields = diplomat.cost if diplomat is not None else DIPLOMAT_SHIELDS
+        gains = [gain(n) for n in range(SIEGE_MOST)]
+        # rev 6: the walls' curve is steep only late in a stream (walls_gone), so one more Diplomat is priced as its
+        # share of the best stream from here - the stream's gain over its Diplomats, each place at that average
+        places = wall_stream_places(gains, shields)
+        on = self.experiments.plays(Experiment.H179)
+        building = sum(1 for p in self.purposes.values() if p is Purpose.SABOTEUR)
+        n = len(with_force) + building
+        rest = wall_stream_places(gains[n:], shields) if n < SIEGE_MOST else ()
+        nxt = rest[0] + shields if rest else (gains[n] if n < SIEGE_MOST else 0.0)
+        go = on and diplomat is not None and nxt > shields    # rev 5: worth its shields, as the escort's places
+        if on:
+            self.wall_diplomats_read = (b.turn, {c.target: places})
+        self.log.info(Topic.STRIKE, f"H179 walls build: {c.city} - {standing} building(s) standing, {len(with_force)} "
+                                    f"Diplomat(s) with the force and {building} building, walls gone "
+                                    f"{walls_gone(standing, n) * kept:.3f} -> {walls_gone(standing, n + 1) * kept:.3f} "
+                                    f"with one more (the stack kept {kept:.2f}), "
+                                    f"adds {nxt:.0f} (strike {walled:.2f} walled, {bare:.2f} bare); {len(places)} "
+                                    f"place(s) worth their shields - {'built' if go else 'not built'} "
+                                    f"(arm {'on' if on else 'off'})",
+                      city=c.city, standing=standing, with_force=len(with_force), building=building,
+                      gain=round(nxt, 1), places=len(places), walled=round(walled, 3), bare=round(bare, 3),
+                      offered=go, arm="on" if on else "off")
+        return (diplomat.kind, nxt) if go and diplomat is not None else None
+
+    def wall_diplomats(self) -> "dict[Position, tuple[float, ...]]":
+        """H179 rev 4: the escort's places for Diplomats by the slot campaign's target, each worth its gain net of
+        the Diplomat (wall_diplomat_gain) - as read this turn or the last (the allocation runs before the build
+        reckoning); empty off the arm."""
+        b = self.belief
+        turn, places = self.wall_diplomats_read
+        return dict(places) if b is not None and turn >= b.turn - 1 else {}
+
+    def diplomats_at_walls(self, c: Campaign, gain: float) -> None:
+        """H179 rev 3 (the user's siege by sabotage, the walls as its lever): no Spy stands beside the city to blow
+        up its walls by name before the strike, but Diplomats do - each sabotages at random, the walls taken at
+        walls_a_try (rev 5). As many go in as net most: what the walls take off the strike (`gain`, as
+        sabotage_walls reckons it) at the chance they are gone (walls_gone) less the Diplomats spent (each consumed),
+        one after another until the walls are no longer believed to stand. Only at war (a sabotage under a treaty is
+        a betrayal). Said on both arms; carried out on the arm."""
+        assert self.belief is not None
+        city = self.belief.foreign_city_at(c.target)
+        if city is None or not self.belief.at_war_with(city.owner):
             return
+        diplomats = sorted((u for u in self.belief.world.units if self.belief.role(u) is Role.DIPLOMAT
+                            and u.kind.key is not UnitKey.SPY and self.belief.distance(u.position, c.target) == 1),
+                           key=lambda u: u.id)
+        if not diplomats:
+            return
+        standing = self.walls_standing(c.target)
+        shields = min(st.cost if (st := self.belief.stats(u)) is not None else DIPLOMAT_SHIELDS for u in diplomats)
+        planned, net = max(((n, gain * walls_gone(standing, n) - n * shields)
+                            for n in range(min(len(diplomats), SIEGE_MOST) + 1)), key=lambda x: (x[1], -x[0]))
+        on = self.experiments.plays(Experiment.H179)
+        go = on and planned > 0
+        self.log.info(Topic.STRIKE, f"H179 walls: {c.city} - {standing} building(s) standing, the walls "
+                                    f"{walls_a_try(standing):.3f} a Diplomat at random (worth {gain:.0f} to the "
+                                    f"strike), {len(diplomats)} beside it - "
+                                    f"{f'{planned} sent, net {net:.0f}' if go else 'not sent'} "
+                                    f"(arm {'on' if on else 'off'})",
+                      city=c.city, standing=standing, planned=planned, gain=round(gain), agents=len(diplomats),
+                      offered=go, arm="on" if on else "off")
+        if not go:
+            return
+        for u in diplomats[:planned]:
+            try:
+                result = self.p.espionage.send(u, c.target, Mission.SABOTAGE)
+                self.log.info(Topic.STRIKE, f"H179 walls: #{u.id} Diplomat into {c.city} at random - {result.outcome}",
+                              unit=u.id, destroyed=result.destroyed)
+            except (Civ2Error, PlanRejected) as e:
+                self.log.warning(Topic.STRIKE, f"H179 walls: #{u.id} Diplomat could not go into {c.city} ({e})")
+            self._refresh()
+            g = self.garrisons().get(c.target)
+            if g is None or g.walls < SABOTAGE_WALLS_MIN:
+                return
+
+    def named_prices(self) -> "dict[Position, float] | None":
+        """H170 rev 3: the calm prices named for cities found too dear, for the buy list - on the arm only. H179 rev 2:
+        and the campaigns' targets whose price no agent has asked (siege_asks)."""
+        if not self.keeps_dear():
+            return None
+        asks = self.siege_asks()
+        return asks | self.dear if asks else self.dear      # the price named outranks the guess asked about
+
+    def siege_asks(self) -> dict[Position, float]:
+        """H179 rev 2: a campaign's target at war of RIOT_SIZE or more whose price no agent has asked (not in `dear`)
+        and the buy list's guess keeps off (beyond the bribe budget) goes on the list at half its guess - what a
+        siege's riot would bring it to - so that an agent walks in and the game names the price (h179s2: Nippur's
+        never was, its siege never priced). Declining a price keeps the agent (b017 s3 t359-361: #754, #539 walked
+        on). The price named replaces the guess (`dear`): bought where it fits, else the siege is priced on it.
+        Said on both arms once a turn per city; put on the list on the arm only."""
+        b = self.belief
+        if b is None or self.treasury < operations.SUBVERT_GOLD:
+            return {}
+        if self.asks_read[0] == b.turn:
+            # a price named or refused since this turn's list was made takes the city off it (b027 t378: Xinjian
+            # named 4716 gold, its ask kept at the guess's half all turn - seven Diplomats' asks in one turn)
+            return {at: v for at, v in self.asks_read[1].items() if at not in self.dear and at not in self.no_revolt}
+        on = self.experiments.plays(Experiment.H179)
+        budget = operations.bribe_budget(self.treasury)
+        out: dict[Position, float] = {}
+        for at in sorted({c.target.position for c in self.campaigns.values() if c.target is not None}):
+            city = b.foreign_city_at(at)
+            if city is None or at in self.dear or at in self.no_revolt or not b.at_war_with(city.owner) \
+                    or city.size_when_seen < RIOT_SIZE or operations.sells_no_revolt(b, city.owner):
+                continue
+            guess = self.revolt_per_size * city.size_when_seen
+            if guess <= budget or guess * 0.5 > budget:
+                continue                                 # on the list already, or beyond a riot's reach
+            if on:
+                out[at] = guess * 0.5
+            self.log.info(Topic.ESPIONAGE, f"H179 ask: {city.name}, a campaign's target, guessed {guess:.0f} gold "
+                                           f"against a budget of {budget:.0f} - {'its price asked' if on else 'not asked'}"
+                                           f" (arm {'on' if on else 'off'})",
+                          city=city.name, guess=round(guess), budget=round(budget), asked=on, arm="on" if on else "off")
+        self.asks_read = (b.turn, out)
+        return out
+
+    def keeps_dear(self) -> bool:
+        """Whether a city found too dear stays on the buy list at the price named (H170 rev 3, or H179's siege)."""
+        return self.experiments.plays(Experiment.H170) or self.experiments.plays(Experiment.H179)
+
+    def riot_odds(self, city: KnownCity, mood: ImprovementKey, ruler: Figures) -> float:
+        """H170 rev 10: the chance `city` riots once our Spy wrecks `mood` (mood_riot_chance) - its margin as the last
+        investigation's citizens row showed it, a Cathedral or a Colosseum it showed, whether the map drew the city in
+        disorder within RIOTED_LATELY turns, and whether the Wonders of the World last showed its owner holding
+        Michelangelo's or Bach's."""
+        if self.belief is not None and self.riots_noted != self.belief.turn:
+            self.riots_noted = self.belief.turn
+            for k in self.belief.world.known_cities:
+                if k.in_disorder:
+                    self.riots_seen[k.position] = self.belief.turn
+        turn = self.belief.turn if self.belief is not None else 0
+        report = self.reports.get(city.position)
+        inside = {b.key for b in report.buildings} if report is not None else set()
+        return mood_riot_chance(ruler, mood, report.margin if report is not None else None,
+                                city.in_disorder or turn - self.riots_seen.get(city.position, -RIOTED_LATELY - 1)
+                                <= RIOTED_LATELY,
+                                deep=bool(inside & {I.CATHEDRAL, I.COLOSSEUM}),
+                                mood_wonder=self.holds_wonder(city.owner, I.MICHELANGELOS_CHAPEL)
+                                or self.holds_wonder(city.owner, I.JS_BACHS_CATHEDRAL))
+
+    def riot_gain(self, target: KnownCity, cost: float, veteran: bool, spy_shields: float,
+                  agent_shields: float = DIPLOMAT_SHIELDS) -> "tuple[float, ImprovementKey, float] | None":
+        """H170: what a Spy's sabotage of `target`'s order saves on a revolt priced `cost`, net of the Spy and the
+        turn the purchase then waits - the best of a Courthouse (COURT_CUT off the price) and a mood building in a
+        city of RIOT_SIZE or more (half the price at the ruler's riot_chance), each at the Spy's odds (SABOTAGE_BUILDING), the
+        Spy charged at the share of tries that cost it (SPY_LOST), the buyer (`agent_shields`) left beside the city
+        for the turn at beside_lost (rev 6: by the city's size, and its riot) with the purchase it could make now, all in the weights' gold and shields. Only
+        what an investigation showed inside (`reports`); None where nothing known would set it rioting or cut its
+        price. Returns (net, the building, the share taken off the price)."""
+        if self.belief is None:
+            return None
+        report = self.reports.get(target.position)
+        if report is None:
+            return None
+        inside = {b.key for b in report.buildings}
+        mood = next((k for k in RIOT_MOOD if k in inside), None)
+        w = self.strategy.weights if self.strategy is not None else Weights()
+        odds = SABOTAGE_BUILDING[veteran]
+        spent = spy_shields * SPY_LOST[veteran] * w.shields
+        worth = operations.buy_worth(self.belief, target, 1.0) * w.expansion
+        wait = worth * (1.0 - w.discount)
+        # the buyer waits beside the city through the AI's turn (beside_lost): lost, the saving goes and so does the
+        # purchase it could make now (where within the budget), and the agent itself
+        budget = operations.bribe_budget(self.treasury)
+        now = max(0.0, worth - cost * w.gold) if cost <= budget else 0.0
+        # (rev 6, H179 rev 7's L8b: by the buildings standing - a tenth beside a city of 4-6, half beside one of 9-13 -
+        # and 0.6 beside a city that riots after the act: the AI hits the tile)
+        standing = len(inside - {I.PALACE})
+        ruler = self.belief.figures(target.owner)
+        options: list[tuple[float, ImprovementKey, float]] = []
+        # only a lever that brings the price within the budget saves anything: past it the purchase is not made at
+        # all (h170s5b t538: Telloh's Courthouse "would take 31 % off 8236 gold, net 2480" - 5683 against ~2000)
+        if I.COURTHOUSE in inside and cost * (1.0 - COURT_CUT) <= budget:
+            lost = beside_lost(standing, ruler=ruler)
+            options.append(((1.0 - lost) * cost * COURT_CUT * odds * ruler.wreck_kept * w.gold - spent - wait
+                            - lost * (now + agent_shields * w.shields), I.COURTHOUSE, COURT_CUT * odds))
+        if mood is not None and target.size_when_seen >= RIOT_SIZE and cost * 0.5 <= budget:
+            lost = beside_lost(standing, rioting=True, ruler=ruler)
+            riot = self.riot_odds(target, mood, ruler)
+            options.append(((1.0 - lost) * cost * 0.5 * odds * riot * w.gold - spent - wait
+                            - lost * (now + agent_shields * w.shields), mood, 0.5 * odds * riot))
+        return max(options, key=lambda o: o[0]) if options else None
+
+    def riot_errands(self) -> dict[Position, tuple[str, float]]:
+        """H170 rev 2: a Spy sent along with the buyer. For each city an agent of ours walks to buy (a SUBVERT task
+        out), at war, not rioting already, where an investigation showed a building whose loss would cut its price
+        (riot_gain, at the buy list's guess of the price and a Spy not veteran), the errand of standing beside it
+        (operations.RIOT_LEG) worth that net saving - the allocator offers it to Spies alone; there the buyer's
+        `_subvert` finds the Spy and `riot_before_buy` sends it in.
+        Rev 3: a city the game named too dear (`dear`, its calm price) whose riot or wrecked Courthouse would bring it
+        within the bribe budget - the Spy goes in at once (operations.RIOT_NOW_LEG, the building in `riot_now`): the
+        purchase it opens, at the chance the riot comes, against the Spy; the city rioting is guessed at half on the
+        buy list and an agent sent. Said on both arms once a turn per such city; offered on the arm only."""
+        if self.belief is None or self.treasury < operations.SUBVERT_GOLD:
+            return {}
+        if self.riot_errands_read[0] == self.belief.turn:
+            return self.riot_errands_read[1]
+        b = self.belief
+        spies = [st.cost if (st := b.stats(u)) is not None else SPY_SHIELDS
+                 for u in b.world.units if u.kind.key is UnitKey.SPY]
+        buyers = {a.task.target: uid for uid, a in self.assignments.items()
+                  if a.task.kind is TaskKind.SUBVERT and a.task.target is not None}
+        self.riot_now = {}
+        if not spies or not (buyers or self.dear):
+            self.riot_errands_read = (b.turn, {})
+            return {}
+        on = self.experiments.plays(Experiment.H170)
+        named = self.dear if on else None
+        guessed = {k.position: price for k, price in buyable_cities(b, self.treasury, frozenset(self.no_revolt),
+                                                                     self.revolt_per_size, named=named)}
+        shields = min(spies)
+        out: dict[Position, tuple[str, float]] = {}
+        for at, buyer in sorted(buyers.items()):
+            city = b.foreign_city_at(at)
+            if city is None or city.in_disorder or not b.at_war_with(city.owner) or at not in guessed:
+                continue
+            reckoned = self.riot_gain(city, guessed[at], False, shields)
+            if reckoned is None:
+                continue
+            gain, building, _ = reckoned
+            if gain > 0 and on:
+                out[at] = (operations.RIOT_LEG, gain)
+            self.log.info(Topic.ESPIONAGE, f"H170 errand: a Spy beside {city.name} with the buyer #{buyer} - its "
+                                           f"{building.name.title()} would net {gain:.0f} on {guessed[at]:.0f} gold - "
+                                           f"{'offered' if gain > 0 and on else 'not offered'} (arm "
+                                           f"{'on' if on else 'off'})",
+                          city=city.name, buyer=buyer, building=building.name, price=round(guessed[at]),
+                          gain=round(gain, 1), offered=gain > 0 and on, arm="on" if on else "off")
+        budget = operations.bribe_budget(self.treasury)
+        w = self.strategy.weights if self.strategy is not None else Weights()
+        self.dear_looks = {}
+        for at, calm in sorted(self.dear.items()):
+            city = b.foreign_city_at(at)
+            report = self.reports.get(at)
+            if city is None or at in out:
+                continue
+            held = "in disorder" if city.in_disorder else "not at war" if not b.at_war_with(city.owner) \
+                else "nothing seen inside" if report is None else "within the budget" if calm <= budget \
+                else "a Spy went in lately" if b.turn - self.espionage_done.get(at, -ESPIONAGE_AGAIN) < ESPIONAGE_AGAIN \
+                else None
+            inside = {x.key for x in report.buildings} if report is not None else set()
+            mood = next((k for k in RIOT_MOOD if k in inside), None)
+            if held is None and not ((mood is not None and city.size_when_seen >= RIOT_SIZE and calm * 0.5 <= budget)
+                                     or (I.COURTHOUSE in inside and calm * (1.0 - COURT_CUT) <= budget)):
+                held = (f"size {city.size_when_seen}, {mood.name.title() if mood else 'no mood building'} seen, "
+                        f"{'a Courthouse' if I.COURTHOUSE in inside else 'no Courthouse'}; half {calm * 0.5:.0f}")
+            if held == "nothing seen inside" and city.size_when_seen >= RIOT_SIZE and calm * 0.5 <= budget:
+                # rev 4: the gate that held b003's Nina (h170d1, h170s3a) - a Spy goes in to look first (a look
+                # does not spend it), worth the riot it may find: look_finds' lever (rev 11: by its ruler and the
+                # turn, L49) x the Spy's odds x the ruler's riot_chance x what the purchase at half the price opens
+                look = self.look_finds(city)[0] * SABOTAGE_BUILDING[False] \
+                    * self.riot_odds(city, I.TEMPLE, b.figures(city.owner)) \
+                    * (operations.buy_worth(b, city, 1.0) * w.expansion - calm * 0.5 * w.gold)
+                if look > 0 and on:
+                    self.dear_looks[at] = look
+                held += f" - a Spy's look worth {look:.0f}{' offered' if look > 0 and on else ''}"
+            if held is not None:
+                # (one Spy at a time: the riot shows by the next turn) - said, so that an inert pair shows its gate
+                self.log.info(Topic.ESPIONAGE, f"H170 dear held: {city.name} named {calm:.0f} gold against a budget of "
+                                               f"{budget:.0f} - {held} (arm {'on' if on else 'off'})",
+                              city=city.name, price=round(calm), budget=round(budget), held=held,
+                              arm="on" if on else "off")
+                continue
+            odds = SABOTAGE_BUILDING[False]
+            options: list[tuple[float, ImprovementKey]] = []
+            worth = operations.buy_worth(b, city, 1.0) * w.expansion
+            spent = shields * SPY_LOST[False] * w.shields
+            if mood is not None and city.size_when_seen >= RIOT_SIZE and calm * 0.5 <= budget:
+                options.append((odds * self.riot_odds(city, mood, b.figures(city.owner)) * (worth - calm * 0.5 * w.gold)
+                                - spent, mood))
+            if I.COURTHOUSE in inside and calm * (1.0 - COURT_CUT) <= budget:
+                options.append((odds * (worth - calm * (1.0 - COURT_CUT) * w.gold) - spent, I.COURTHOUSE))
+            if not options:
+                continue
+            gain, building = max(options, key=lambda o: o[0])
+            if gain > 0 and on:
+                out[at] = (operations.RIOT_NOW_LEG, gain)
+                self.riot_now[at] = building
+            self.log.info(Topic.ESPIONAGE, f"H170 dear: {city.name} named {calm:.0f} gold against a budget of "
+                                           f"{budget:.0f} - a Spy into its {building.name.title()} would open it, net "
+                                           f"{gain:.0f} - {'offered' if gain > 0 and on else 'not offered'} (arm "
+                                           f"{'on' if on else 'off'})",
+                          city=city.name, price=round(calm), budget=round(budget), building=building.name,
+                          gain=round(gain, 1), offered=gain > 0 and on, arm="on" if on else "off")
+        self.riot_errands_read = (b.turn, out)
+        return out
+
+    def democracy_errands(self) -> dict[Position, tuple[str, float]]:
+        """H170 rev 5: a Democracy at war with us (its government shown by an embassy) sells no city's revolt, and
+        falls when one of its cities riots two turns running - where a person or a bot rules it (rev 7, L12: the AI's
+        Democracy never falls for riots; `opponent`, democracy_falls), into Anarchy, whose cities can be bought. In
+        its city of RIOT_SIZE or more most likely to riot (the largest, a mood building seen inside) a Spy wrecks the
+        mood building (operations.RIOT_NOW_LEG, the building in `riot_now`); where it riots the turn after our Spy, a
+        second Spy goes into its next mood building seen to keep it rioting. Worth what the fall opens - the best
+        DEMOCRACY_BUYS of its cities within the budget, each at buy_worth less its guessed price - at the Spies' odds,
+        the riot's chance, the riot kept and the fall's chance by the ruler's kind (opponents.FIGURES), less the two Spies. At war only: under a
+        treaty a Spy caught is war at once. Once the power is a Democracy no longer, its cities struck off the buy
+        list come back on it. Played where H170 is on and DEMOCRACY_BRANCH; said on the arm only."""
+        if self.belief is None or not (DEMOCRACY_BRANCH and self.experiments.plays(Experiment.H170)) \
+                or self.treasury < operations.SUBVERT_GOLD:
+            return {}
+        b = self.belief
+        for p in b.world.powers:
+            if p.intelligence is None:
+                continue
+            if p.intelligence.government is Government.DEMOCRACY:
+                self.democracies[p.civ] = b.turn
+            elif p.civ in self.democracies:
+                # fallen: what its democracy refused is for sale again
+                del self.democracies[p.civ]
+                back = {k.position for k in b.world.known_cities if k.owner == p.civ} & self.no_revolt
+                self.no_revolt -= back
+                self.log.important(Topic.ESPIONAGE, f"H170 democracy: the {p.people.plural} are a "
+                                                    f"{p.intelligence.government.value} now - {len(back)} of their "
+                                                    f"cities back on the buy list", civ=p.civ, back=len(back))
+        spies = [st.cost if (st := b.stats(u)) is not None else SPY_SHIELDS
+                 for u in b.world.units if u.kind.key is UnitKey.SPY]
+        if not spies:
+            return {}
+        w = self.strategy.weights if self.strategy is not None else Weights()
+        budget = operations.bribe_budget(self.treasury)
+        spent = min(spies) * SPY_LOST[False] * w.shields
+        odds = SABOTAGE_BUILDING[False]
+        out: dict[Position, tuple[str, float]] = {}
+        for civ in sorted(c for c, t in self.democracies.items() if t == b.turn and b.at_war_with(c)):
+            power = next((p for p in b.world.powers if p.civ == civ), None)
+            kind = self.opponent(power.people) if power is not None else Opponent.AI
+            ruler = self.kind_figures(kind)
+            falls, keep = ruler.democracy_falls, ruler.democracy_keep
+            if falls <= 0.0:
+                continue                          # L12: the AI's Democracy does not fall for its riots
+            cities = [k for k in b.world.known_cities if k.owner == civ]
+            opened = sorted((operations.buy_worth(b, k, 1.0) * w.expansion
+                             - self.revolt_per_size * max(1, k.size_when_seen) * w.gold
+                             for k in cities if self.revolt_per_size * max(1, k.size_when_seen) <= budget),
+                            reverse=True)
+            worth = sum(max(0.0, v) for v in opened[:DEMOCRACY_BUYS])
+            statue = self.holds_wonder(civ, ImprovementKey.STATUE_OF_LIBERTY)
+            if statue:
+                worth *= STATUE_OPEN                 # L14: the fall's Anarchy is gone at once - its cities hardly open
+            levers = []
+            for k in cities:
+                report = self.reports.get(k.position)
+                inside = {x.key for x in report.buildings} if report is not None else set()
+                mood = next((m for m in RIOT_MOOD if m in inside), None)
+                second = k.in_disorder and self.democracy_riot.get(k.position) == b.turn - 1
+                if k.size_when_seen < RIOT_SIZE or (
+                        not second and b.turn - self.espionage_done.get(k.position, -ESPIONAGE_AGAIN) < ESPIONAGE_AGAIN):
+                    continue
+                # rev 8 (L23): the buildings seen standing - those our Spies wrecked are not (a rebought one appears
+                # only after our move)
+                standing = [m for m in DEMOCRACY_MOOD if m in inside and m not in self.democracy_wrecked.get(k.position, ())]
+                rounds = democracy_rounds(second, len(standing), len(spies), odds, ruler, worth, spent)
+                if rounds is not None:
+                    gain, sent = rounds
+                    want = standing[:1] if second else standing[:DEMOCRACY_FIRST]
+                    levers.append((second, k.size_when_seen, gain, k, want, sent))
+                    continue
+                if mood is None:
+                    continue
+                # one building alone (rev 5): the second turn's Spy is already past the first riot - only the keep
+                # is left to win
+                gain = odds * keep * falls * worth - spent if second \
+                    else odds * self.riot_odds(k, mood, ruler) * odds * keep * falls * worth - 2 * spent
+                levers.append((second, k.size_when_seen, gain, k, [mood], 1))
+            if not levers:
+                continue
+            second, _, gain, k, want, sent = max(levers, key=lambda x: (x[0], x[1], x[2]))
+            if gain > 0:
+                out[k.position] = (operations.RIOT_NOW_LEG, gain)
+                self.riot_now[k.position] = want[0]
+                if self.democracy_want.get(k.position, (-1,))[0] != b.turn:
+                    self.democracy_want[k.position] = (b.turn, list(want), sent)
+            self.log.info(Topic.ESPIONAGE, f"H170 democracy: {k.name} of the power {civ}, a {kind.value} "
+                                           f"{'holding the Statue of Liberty ' if statue else ''}"
+                                           f"(size {k.size_when_seen}, "
+                                           f"{'rioting since our Spy' if second else 'calm'}) - round "
+                                           f"{2 if second else 1}: {sent} Spy(ies) into its "
+                                           f"{' and '.join(m.name.title() for m in want)}, the fall opening "
+                                           f"{worth:.0f}: net {gain:.0f} - {'offered' if gain > 0 else 'not offered'}",
+                          city=k.name, civ=civ, kind=kind.value, second=second, worth=round(worth),
+                          buildings=[m.name for m in want], spies=sent,
+                          gain=round(gain, 1), offered=gain > 0, statue=statue)
+        return out
+
+    def court_cut_at(self, target: KnownCity) -> float:
+        """H179 rev 8: what a Courthouse wrecked takes off `target`'s revolt price - court_cut at its revolt_distance
+        from its owner's capital where the capital is known by more than its size (berserk.CapitalBy.sure: the
+        embassy, a Palace seen, their first city - what a player reads off the map and the reports), else COURT_CUT."""
+        if self.belief is None:
+            return COURT_CUT
+        guess = berserk.capital_of(self.belief, target.owner, self.named_capitals.get(target.owner), self.not_capitals)
+        if guess is None or not guess[1].sure or guess[0].position == target.position:
+            return COURT_CUT
+        return court_cut(revolt_distance(guess[0].position, target.position, self.belief.wrap))
+
+    def siege_saving(self) -> int:
+        """H179 rev 8 (L33): the treasury the turn's purchases keep back for a city named too dear (`dear`, at war,
+        calm) that the income reaches within SIEGE_SAVE_TURNS - siege_need: rev 10 the treasury's drift by the era - where its purchase nets more than the price (siege_worth) and an agent of
+        ours stands to buy it. The best such city's; 0 where none, or on the off arm (said there as what it would
+        keep). Once a turn. Rev 9 (L34): the price named is taken at the city's size seen now (named_now)."""
+        b = self.belief
+        if b is None or not self.dear:
+            return 0
+        if self.siege_save_read[0] == b.turn:
+            return self.siege_save_read[1]
+        on = self.experiments.plays(Experiment.H179)
+        income = max(0, self.net_income)
+        budget = operations.bribe_budget(self.treasury)
+        agents = any(b.role(u) is Role.DIPLOMAT for u in b.world.units)
+        w = self.strategy.weights if self.strategy is not None else Weights()
+        best: "tuple[float, int, KnownCity, float] | None" = None
+        for at, named in sorted(self.dear.items()):
+            city = b.foreign_city_at(at)
+            if city is None:
+                continue
+            calm = named_now(named, self.dear_size.get(at), city.size_when_seen)
+            if city.in_disorder or not b.at_war_with(city.owner) or calm <= budget or not agents:
+                continue
+            need = siege_need(calm, b.turn)
+            if not 0 < need - self.treasury <= SIEGE_SAVE_TURNS * income:
+                continue
+            net = self.siege_worth(city) - calm * w.gold
+            if net > 0 and (best is None or net > best[0]):
+                best = (net, need, city, calm)
+        kept = best[1] if best is not None and on else 0
+        if best is not None:
+            net, need, city, calm = best
+            self.log.info(Topic.ESPIONAGE, f"H179 save: {city.name} named {calm:.0f} gold - the treasury "
+                                           f"{self.treasury} kept toward {need} ({income} a turn), the purchase "
+                                           f"netting {net:.0f} - {'kept' if on else 'not kept'} "
+                                           f"(arm {'on' if on else 'off'})",
+                          city=city.name, price=round(calm), need=need, treasury=self.treasury, income=income,
+                          gain=round(net, 1), kept=on, arm="on" if on else "off")
+        self.siege_save_read = (b.turn, kept)
+        return kept
+
+    def siege_worth(self, target: KnownCity) -> float:
+        """H179 rev 8: what `target` bought is worth to a siege - the buy list's worth or, a campaign's target, the
+        campaign's worth won without its assault (rev 2: h179s4a's Buto), whichever is more - on the scale a campaign
+        weighs a city taken against its force (campaign.target_value, unweighted: the user's ruling that sabotage is
+        priced in the same cost function as a force). Rev 7 and before took it at the posture's expansion weight (0.6
+        while conquering) and the agents at its shields weight (1.4): b027 s2's Arretium, worth 543 to its campaign,
+        was 326 to the siege against 401 gold after its Courthouse, net -250 on 6 of 7 turns within the budget."""
+        if self.belief is None:
+            return 0.0
+        held = max((rec.operation.value for rec in self.campaigns.values()
+                    if rec.operation is not None and rec.operation.target == target.position), default=0.0)
+        return max(operations.buy_worth(self.belief, target, 1.0), held)
+
+    def sabotage_siege_gain(self, target: KnownCity, calm: float, budget: float, shields: float, spy: bool = False,
+                            prior: "frozenset[ImprovementKey] | None" = None
+                            ) -> "tuple[float, float, float, str, tuple[ImprovementKey, ...]] | None":
+        """H179 (the user's idea, 2026-12-08): what a siege by sabotage nets on a city named too dear (`calm`, the
+        price the game named) - agents sent in until its Courthouse has gone (court_cut_at off the price, for good), a
+        mood building (a city of RIOT_SIZE or more riots at its ruler's riot_chance, half the price the turn after), or both,
+        whichever brings the price within the bribe budget at the best net: the purchase it opens (siege_worth less
+        the price, at the weights' gold) discounted by the tries, less the agents (`shields` each, unweighted). Among
+        the buildings an investigation showed inside (the Palace never hit, those our Spies wrecked gone):
+        Diplomats at random - the hits to the lever (siege_hits) at SIEGE_BUILDING a try, every Diplomat spent; a
+        Spy (`spy`) at the building of its choice - a try per building at SABOTAGE_BUILDING, the Spy lost at
+        SPY_LOST. No plan past SIEGE_MOST tries. None where nothing seen inside would open it. Returns (net, tries,
+        the price after, the lever, its buildings - the Courthouse first).
+        `prior` (rev 2): nothing seen inside - the city is taken to hold these buildings (one of look_finds' cases),
+        for what a look inside is worth (siege_look_worth)."""
+        if self.belief is None:
+            return None
+        report = self.reports.get(target.position)
+        inside: "set[ImprovementKey | None]"
+        if prior is not None:
+            inside = set(prior)
+        elif report is None:
+            return None
+        else:
+            inside = {x.key for x in report.buildings} - {I.PALACE} - self.siege_wrecked.get(target.position, set())
+        moods = tuple(k for k in RIOT_MOOD if k in inside)
+        court: tuple[ImprovementKey, ...] = (I.COURTHOUSE,) if I.COURTHOUSE in inside else ()
+        riots = target.size_when_seen >= RIOT_SIZE and bool(moods)
+        w = self.strategy.weights if self.strategy is not None else Weights()
+        # rev 8: on a campaign's scale (siege_worth) - the city's worth and the agents' shields unweighted, as a
+        # campaign weighs a city taken against its force
+        worth = self.siege_worth(target)
+        ruler = self.belief.figures(target.owner)
+        cut = self.court_cut_at(target)                  # rev 8: by the city's distance from its owner's capital
+        levers: list[tuple[str, list[tuple[ImprovementKey, ...]], float, float]] = \
+            [("Courthouse", [court], calm * (1.0 - cut), 1.0)] if court else []
+        if riots:
+            levers.append(("a mood building", [moods], calm * 0.5, ruler.riot_chance))
+            if court:
+                levers.append(("Courthouse and a mood building", [court, moods], calm * (1.0 - cut) * 0.5,
+                               ruler.riot_chance))
+        best: "tuple[float, float, float, str, tuple[ImprovementKey, ...]] | None" = None
+        for lever, groups, after, chance in levers:
+            if spy:
+                tries = len(groups) / SABOTAGE_BUILDING[False]
+            else:
+                tries = siege_hits(len(inside), [len(g) for g in groups]) / SIEGE_BUILDING
+            kept = self.siege_kept_at(target, len(inside), math.ceil(min(tries, SIEGE_MOST)), spy)
+            if kept <= 0.0:
+                continue                                 # H183 rev 4: no agent sent through a hunter's reach
+            spent = tries * shields * (SPY_LOST[False] if spy else 1.0) / kept
+            if after > budget or tries > SIEGE_MOST:
+                continue
+            # what is wrecked stays down till the purchase at the ruler's wreck_kept (the AI rebuys nothing while a
+            # siege goes on; a player is taken to buy it back)
+            net = chance * ruler.wreck_kept * (worth - after * w.gold) * w.discount ** tries - spent
+            if best is None or net > best[0]:
+                best = (net, tries, after, lever, tuple(g[0] for g in groups))
+        return best
+
+    def siege_kept_at(self, target: KnownCity, standing: int, n: int = 1, spy: bool = False) -> float:
+        """H179: the share of a siege's agents that go in - rev 7's lost beside the city before they act
+        (siege_kept), and those lost on the walk (pass 156: `operations.stream_kept`, the price the allocator puts on
+        each agent's walk to the errand - the `n` best placed Diplomats at hand, or Spies with `spy`, any more from our
+        city nearest; before, the walk counted only with H183's hunting, so a siege was offered whose agents the
+        allocator then priced below nothing); with H183, 0 through a hunter's reach (rev 4)."""
+        assert self.belief is not None
+        b = self.belief
+        kept = siege_kept(standing, b.figures(target.owner))
+        agents = [u for u in b.world.units if b.role(u) is Role.DIPLOMAT and (u.kind.key is UnitKey.SPY) == spy]
+        moves = next((st.moves for u in agents if (st := b.stats(u)) is not None), operations.AGENT_MOVES)
+        return kept * operations.stream_kept(b, target.position, [u.position for u in agents], max(1, n), moves)
+
+    def look_finds(self, target: KnownCity) -> tuple[float, float, bool]:
+        """H170 / H179 rev 11 (the second machine's L49): what a look inside `target` (nothing seen there yet) is
+        expected to find, by its ruler's kind and the turn (Figures.look_lever ...) - the chance of a lone mood
+        building (none where the Wonders of the World last showed its owner holding Michelangelo's or Bach's: a
+        Temple lost sets nothing rioting there), of a Courthouse, and whether City Walls are taken to stand."""
+        assert self.belief is not None
+        ruler, turn = self.belief.figures(target.owner), self.belief.turn
+        wonder = self.holds_wonder(target.owner, I.MICHELANGELOS_CHAPEL) \
+            or self.holds_wonder(target.owner, I.JS_BACHS_CATHEDRAL)
+        return (0.0 if wonder else by_turn(ruler.look_lever, turn), by_turn(ruler.look_court, turn),
+                by_turn(ruler.look_walls, turn) >= 0.5)
+
+    def siege_look_worth(self, target: KnownCity, calm: float, budget: float) -> float:
+        """H179 rev 11: what a Diplomat's look inside a city found too dear with nothing seen inside is worth - the
+        siege it may find (sabotage_siege_gain on a prior), over look_finds' cases: the lone mood building at its
+        chance, a Courthouse at its chance (with or without the mood lever), SIEGE_PRIOR's other buildings standing,
+        the Walls among them where likely; a case that would open nothing counts 0 (no siege is sent then)."""
+        lever, court, walls = self.look_finds(target)
+        base = frozenset(SIEGE_PRIOR) - (frozenset() if walls else frozenset({I.CITY_WALLS}))
+
+        def net(inside: "frozenset[ImprovementKey]") -> float:
+            r = self.sabotage_siege_gain(target, calm, budget, DIPLOMAT_SHIELDS, prior=inside)
+            return max(0.0, r[0]) if r is not None else 0.0
+        worth = (1.0 - court) * lever * net(base) if lever > 0 else 0.0
+        if court > 0:
+            worth += court * (lever * net(base | {I.COURTHOUSE})
+                              + (1.0 - lever) * net(base - {I.TEMPLE} | {I.COURTHOUSE}))
+        return worth
+
+    def siege_look_shut(self, target: KnownCity, calm: float, budget: float) -> str:
+        """H179 rev 2: why a look inside a city found too dear is worth nothing (siege_look_worth 0), the first
+        gate that shuts it - said in the "nothing seen inside" line, so that a look always
+        worth 0 shows its cause (pass 133: 0 in most such lines)."""
+        lever, court, _ = self.look_finds(target)
+        if court > 0 and calm * (1.0 - self.court_cut_at(target)) <= budget:
+            return "net"                                 # rev 11: a Courthouse it may hold would open it - not enough
+        if target.size_when_seen < RIOT_SIZE:
+            return "small"                               # no riot to find
+        if lever <= 0:
+            return "wonder"                              # rev 11: its owner holds Michelangelo's or Bach's
+        if calm * 0.5 > budget:
+            return "dear"                                # half the price still beyond the budget
+        if self.siege_kept_at(target, len(SIEGE_PRIOR)) <= 0.0:
+            return "hunter"                              # H183 rev 4: no agent through a hunter's reach
+        return "tries" if (siege_hits(len(SIEGE_PRIOR), [1]) / SIEGE_BUILDING > SIEGE_MOST) else "net"
+
+    def siege_errands(self) -> dict[Position, tuple[str, float]]:
+        """H179: the cities found too dear (`dear`, at war - never under a treaty: sabotage there is a betrayal) that
+        a siege by sabotage would open (sabotage_siege_gain) - the errand of a Diplomat's random Industrial Sabotage
+        (operations.SIEGE_LEG) or, where it nets more, a Spy's at the lever's next building (SIEGE_SPY_LEG, the
+        building in `siege_want`), worth the siege's gross a try, until the planned tries have gone in
+        (`siege_sent`, at most SIEGE_MOST a city). Said on both arms once a turn per city; offered on the arm only."""
+        b = self.belief
+        if b is None or not self.dear or self.treasury < operations.SUBVERT_GOLD:
+            self.siege_looks = {}
+            return {}
+        if self.siege_read[0] == b.turn:
+            return self.siege_read[1]
+        on = self.experiments.plays(Experiment.H179)
+        budget = operations.bribe_budget(self.treasury)
+        diplomats = [st.cost if (st := b.stats(u)) is not None else DIPLOMAT_SHIELDS for u in b.world.units
+                     if b.role(u) is Role.DIPLOMAT and u.kind.key is not UnitKey.SPY]
+        spies = [st.cost if (st := b.stats(u)) is not None else SPY_SHIELDS for u in b.world.units
+                 if u.kind.key is UnitKey.SPY]
+        w = self.strategy.weights if self.strategy is not None else Weights()
+        out: dict[Position, tuple[str, float]] = {}
+        self.siege_want = {}
+        self.siege_looks = {}
+        for at, calm in sorted(self.dear.items()):
+            city = b.foreign_city_at(at)
+            if city is not None and city.in_disorder and (gone := self.siege_wrecked.get(at)):
+                # a city that riots gets its mood building back within 1-2 turns (the rebuilding lab: 10 / 11); a
+                # quiet one rebuilds nothing wrecked (0 / 30), so only the riot takes a wreck off the books
+                self.siege_wrecked[at] = gone - set(RIOT_MOOD)
+            if city is None or city.in_disorder or not b.at_war_with(city.owner) or calm <= budget:
+                continue
+            options = [(r, False, min(diplomats) if diplomats else DIPLOMAT_SHIELDS, len(diplomats))
+                       for r in [self.sabotage_siege_gain(city, calm, budget, min(diplomats) if diplomats
+                                                          else DIPLOMAT_SHIELDS)] if r is not None]
+            if spies:
+                options += [(r, True, min(spies), len(spies))
+                            for r in [self.sabotage_siege_gain(city, calm, budget, min(spies), spy=True)]
+                            if r is not None]
+            if not options:
+                report = self.reports.get(at)
+                if report is None:
+                    # rev 2: no agent has been inside - a Diplomat's look (spent by it) is worth the siege it may
+                    # find (rev 11: over what its ruler's cities hold by turn, siege_look_worth; the allocator
+                    # charges the Diplomat)
+                    look = self.siege_look_worth(city, calm, budget)
+                    if look > 0 and on:
+                        self.siege_looks[at] = look
+                    shut = "" if look > 0 else self.siege_look_shut(city, calm, budget)
+                    self.log.info(Topic.ESPIONAGE, f"H179 siege held: {city.name} named {calm:.0f} gold against a "
+                                                   f"budget of {budget:.0f} - nothing seen inside; a look worth "
+                                                   f"{look:.0f}{' offered' if look > 0 and on else ''}"
+                                                   f"{f' (shut: {shut})' if shut else ''} "
+                                                   f"(arm {'on' if on else 'off'})",
+                                  city=city.name, price=round(calm), budget=round(budget), look=round(look, 1),
+                                  size=city.size_when_seen, shut=shut, arm="on" if on else "off")
+                else:
+                    # said, so that an inert pair shows its gate: the most the levers seen inside take off
+                    inside = {x.key for x in report.buildings} - self.siege_wrecked.get(at, set())
+                    best = calm * ((1.0 - self.court_cut_at(city)) if I.COURTHOUSE in inside else 1.0) \
+                        * (0.5 if city.size_when_seen >= RIOT_SIZE and any(k in inside for k in RIOT_MOOD) else 1.0)
+                    self.log.info(Topic.ESPIONAGE, f"H179 siege held: {city.name} named {calm:.0f} gold against a "
+                                                   f"budget of {budget:.0f} - {best:.0f} at best after its levers "
+                                                   f"(arm {'on' if on else 'off'})",
+                                  city=city.name, price=round(calm), budget=round(budget), after=round(best),
+                                  arm="on" if on else "off")
+                continue
+            reckoned, spy, shields, at_hand = max(options, key=lambda o: (o[3] > 0, o[0][0]))
+            gain, tries, after, lever, wanted = reckoned
+            sent = self.siege_sent.get(at, 0)
+            planned = min(SIEGE_MOST, sent + math.ceil(tries)) if spy else min(SIEGE_MOST, math.ceil(tries))
+            go = on and gain > 0 and sent < planned
+            self.siege_planned[at] = planned
+            if go:
+                lost = SPY_LOST[False] if spy else 1.0
+                report = self.reports.get(at)
+                standing = len({x.key for x in report.buildings} - {I.PALACE} - self.siege_wrecked.get(at, set())) \
+                    if report is not None else len(SIEGE_PRIOR)
+                kept = siege_kept(standing, b.figures(city.owner))   # rev 7: an agent's gross a try at the share that goes in
+                out[at] = (operations.SIEGE_SPY_LEG if spy else operations.SIEGE_LEG,
+                           kept * (gain + tries * shields * lost / kept) / max(1.0, tries))
+                if spy:
+                    self.siege_want[at] = wanted[0]
+            agent = "Spy(s) at its" if spy else "Diplomat(s) at random for its"
+            self.log.info(Topic.ESPIONAGE, f"H179 siege: {city.name} named {calm:.0f} gold against a budget of "
+                                           f"{budget:.0f} - {tries:.1f} {agent} {lever} (price after {after:.0f}), net "
+                                           f"{gain:.0f}, {sent} sent, {at_hand} at hand - "
+                                           f"{'offered' if go else 'not offered'} (arm {'on' if on else 'off'})",
+                          city=city.name, price=round(calm), budget=round(budget), tries=round(tries, 2),
+                          lever=lever, after=round(after), gain=round(gain, 1), sent=sent, agents=at_hand,
+                          spy=spy, offered=go, arm="on" if on else "off")
+        self.siege_read = (b.turn, out)
+        return out
+
+    def siege_done(self, at: Position, wanted: "ImprovementKey | None", destroyed: bool) -> None:
+        """H179: an agent of the siege went in. A Spy's building destroyed is known (its report names the one it was
+        sent for): a Courthouse takes court_cut_at off the price remembered. Once a Diplomats' siege has sent its
+        planned tries, its Courthouse is guessed gone the same way - an agent asks again and the game's answer
+        replaces the guess (a riot shows itself: the map draws it, guessed at half)."""
+        self.siege_sent[at] = self.siege_sent.get(at, 0) + 1
+        calm = self.dear.get(at)
+        if wanted is not None:
+            if destroyed:
+                self.siege_wrecked.setdefault(at, set()).add(wanted)
+                city = self.belief.foreign_city_at(at) if self.belief is not None else None
+                if wanted is I.COURTHOUSE and calm is not None and city is not None:
+                    self.dear[at] = calm * (1.0 - self.court_cut_at(city))
+            return
+        city = self.belief.foreign_city_at(at) if self.belief is not None else None
+        if city is None or calm is None:
+            return
+        reckoned = self.sabotage_siege_gain(city, calm, operations.bribe_budget(self.treasury), DIPLOMAT_SHIELDS)
+        if reckoned is not None and self.siege_sent[at] >= min(SIEGE_MOST, math.ceil(reckoned[1])) \
+                and I.COURTHOUSE in reckoned[4]:
+            self.dear[at] = calm * (1.0 - self.court_cut_at(city))
+
+    def riot_before_buy(self, agent: Unit, target: KnownCity, cost: int) -> bool:
+        """H170 (the user's idea, 2026-12-07): the agent beside `target` has been named the price of its revolt
+        (`cost`, at war: never under a treaty, where the sabotage would be a betrayal). Where a Spy of ours also
+        stands beside the city and an investigation showed a Courthouse or a mood building inside (`reports`), the
+        Spy wrecks it first: a Courthouse takes COURT_CUT off the price, a mood building lost sets a city of RIOT_SIZE
+        or more rioting at its owner's reckoning (the ruler's riot_chance), which halves the price - each at the Spy's odds
+        (SABOTAGE_BUILDING), against the Spy at the share of tries that cost it (SPY_LOST) and the turn the purchase
+        then waits (the agent asks again next turn) - all in the weights' gold and shields, the same terms the buy
+        list prices a purchase in. Said on both arms where a Spy stands by and a building is known; carried out on
+        the arm. True: the Spy went in and the purchase waits for the next turn."""
+        if self.belief is None or target.in_disorder or not self.belief.at_war_with(target.owner):
+            return False
+        spies = sorted((u for u in self.belief.world.units if u.kind.key is UnitKey.SPY and u.id != agent.id
+                        and self.belief.distance(u.position, target.position) == 1), key=lambda u: (not u.veteran, u.id))
+        if not spies:
+            return False
+        spy = spies[0]
+        st = self.belief.stats(spy)
+        buyer = self.belief.stats(agent)
+        reckoned = self.riot_gain(target, cost, spy.veteran, st.cost if st is not None else SPY_SHIELDS,
+                                  buyer.cost if buyer is not None else DIPLOMAT_SHIELDS)
+        if reckoned is None:
+            return False
+        gain, building, cut = reckoned
+        on = self.experiments.plays(Experiment.H170)
+        go = on and gain > 0
+        self.log.info(Topic.ESPIONAGE, f"H170 riot: #{spy.id} Spy beside {target.name} - its {building.name.title()} "
+                                       f"would take {cut:.0%} off {cost} gold, net {gain:.0f} against the Spy and the "
+                                       f"turn - {'goes in' if go else 'stays out'} (arm {'on' if on else 'off'})",
+                      unit=spy.id, city=target.name, building=building.name, price=cost, gain=round(gain, 1),
+                      went=go, arm="on" if on else "off")
+        if not go:
+            return False
+        try:
+            self.p.espionage.decline()
+        except (Civ2Error, PlanRejected):
+            pass
+        try:
+            result = self.p.espionage.send(spy, target.position, Mission.SABOTAGE,
+                                           want=self.p.rulebook.improvement_of(building))
+            self.log.info(Topic.ESPIONAGE, f"H170 riot: #{spy.id} Spy into {target.name} for its "
+                                           f"{building.name.title()} - {result.outcome}",
+                          unit=spy.id, city=target.name, destroyed=result.destroyed)
+        except (Civ2Error, PlanRejected) as e:
+            self.log.warning(Topic.ESPIONAGE, f"H170 riot: #{spy.id} Spy could not go into {target.name} ({e})")
+        self._refresh()
+        return True
 
     def fly_sortie(self, active: ActiveUnit, target: Position) -> None:
         """An aircraft of the strike out to the city and in, as the air arm flies a sortie (tactics._fly): given the
@@ -9137,6 +11282,15 @@ class StrategistBot(BotBase[Topic]):
             # way, or walked into a city the treasury buys as a base
             aboard = ENVOYS_FOR_A_SHIP if self.berserk_people is not None or self.rival_parts or self.launches else 1
             out.append(("embassy", agents[:aboard], envoys))
+        # H132: a unit that explores for good with no frontier left on its land, lifted to the best frontier of a land
+        # no such unit of ours stands on (operations.overseas_frontiers, the allocator's offer there): x002a's agents
+        # had nothing left at home from t190 with 59 % of the map and four peoples unknown. One lift at a time.
+        needs = self.allocation.needs if self.allocation is not None else None
+        if needs is not None and needs.overseas_scouting and not any(f.purpose == ferry.EXPLORE
+                                                                     for f in self.ferries.values()):
+            scouts = [u for u in free if u.id in needs.stranded_scouts and u.id not in sent]
+            if scouts:
+                out.append((ferry.EXPLORE, scouts[:1], list(needs.overseas_scouting)))
         # A defender for a city across the sea short of defence, from a city that has one to spare
         # - never the last of a city's defenders: two taken from a city of two left it short, and its own
         # reinforcement came back for it (i002a seat3 t202-t205)
@@ -9300,6 +11454,8 @@ class StrategistBot(BotBase[Topic]):
             carried = [u for f in self.ferries.values() if f.purpose == "work"
                        for u in b.world.units if u.id in f.passengers]
             return self.work_targets(carried)
+        if purpose == ferry.EXPLORE:
+            return list(self.allocation.needs.overseas_scouting) if self.allocation is not None else []
         sites = b.candidate_sites(self.strategy.weights, self.colony_lands(riders), GOOD_SITE)
         # (the ferry's own settlers, on the clock of their own land: the first colony ferry's count valued every one)
         hold = len(riders) or next((len(f.passengers) for f in self.ferries.values() if f.purpose == "colony"), 1)
@@ -9574,10 +11730,10 @@ class StrategistBot(BotBase[Topic]):
             kept_kinds: dict[Position, UnitType] = getattr(self, "escort_kinds", {})
             prev = next((k for k in kinds if k.kind == kept_kinds.get(o.target)), None)
             if got is not None and prev is not None:
-                was = got.kind.name
+                was, was_kind = got.kind.name, got.kind.kind
                 got = convoy.steady_kind(convoy.offer(prev, ship, places * broker.ATTACKER_REF_COST, loss, raid, lifts,
                                                       self.strategy.weights.shields, struck), got)
-                if got.kind.name != was:
+                if got.kind.kind != was_kind:
                     self.log.debug(Topic.FERRY, f"ESCORT kind kept for the crossing to {o.city}: {got.kind.name} "
                                                 f"over {was} (within {convoy.KIND_MARGIN:.0%})",
                                    target=o.target, kind=got.kind.kind, over=was)
@@ -9712,7 +11868,8 @@ class StrategistBot(BotBase[Topic]):
         if b is None or self.treasury < SUBVERT_GOLD:
             return []
         overseas = frozenset(c for c in set(b.continents.values()) if c not in b.my_continents)
-        buyable = buyable_cities(b, self.treasury, frozenset(self.no_revolt), self.revolt_per_size, overseas)
+        buyable = buyable_cities(b, self.treasury, frozenset(self.no_revolt), self.revolt_per_size, overseas,
+                                 riot_halves=self.keeps_dear(), named=self.named_prices())
         if not buyable:
             return []
         odds = self.foothold_odds()
@@ -9831,7 +11988,8 @@ class StrategistBot(BotBase[Topic]):
             second = self.second_shares(self.campaign, shares) if self.campaign is not None and shares is not None else shares
             again = [(op, self.second_shares(op, sh) if sh is not None else None) for op, sh in others]
             if second != shares or [sh for _, sh in again] != [sh for _, sh in others]:
-                self.allocation = self._allocate(previous, barred, legs, second, again)
+                self.allocation = self._allocate(previous, barred, legs, second, again,
+                                                 withheld_before=dict(self.allocation.withheld_ids))
                 self.assignments = dict(self.allocation.assignments)
                 if self.campaign is not None:
                     self.shares_cache = ((self.belief.turn, self.campaign.target), second)
@@ -9868,6 +12026,10 @@ class StrategistBot(BotBase[Topic]):
         self.say_founding_risk()
         self.say_idle_buyers(previous)
         self.say_idle_in_open()
+        self.say_knee()
+        self.say_idle_netted()
+        self.say_weak_slots()
+        self.say_next_war_keep()
         self.say_stranded()
         self.say_arms_by_option()
         self._after_allocation(previous, legs)
@@ -9899,16 +12061,16 @@ class StrategistBot(BotBase[Topic]):
                                         f"{r.site} - threat {r.danger:.1f}, {r.unguarded:.0f} turn(s) empty, "
                                         f"{r.loss:.0%} lost"
                                         + (f"; escort #{r.escort}" if r.escort else "; no escort at hand")
-                                        + (" - holds for it" if r.waits and r.arm else ""),
-                          arm=r.arm, unit=r.unit, site=r.site, danger=round(r.danger, 2),
+                                        + (" - holds for it" if r.waits else ""),
+                          unit=r.unit, site=r.site, danger=round(r.danger, 2),
                           unguarded=round(r.unguarded, 1), loss=round(r.loss, 3), escort=r.escort,
-                          waits=r.waits and r.arm, alone=round(r.alone, 3), claim=round(r.claim, 1),
+                          waits=r.waits, alone=round(r.alone, 3), claim=round(r.claim, 1),
                           offer=round(r.offer, 1) if r.offer is not None else None, offered=r.offered,
                           took=r.took, took_value=round(r.took_value, 1))
 
     def founding_waits(self, unit: int) -> bool:
         """H111: whether the settler holds short of its site this turn for the escort walking there."""
-        return any(r.unit == unit and r.waits and r.arm for r in getattr(self.allocation, "founding", ()))
+        return any(r.unit == unit and r.waits for r in getattr(self.allocation, "founding", ()))
 
     def say_switches_held(self) -> None:
         """The attack-to-attack switches the switch charge held back in the turn's allocation (operations.SWITCH_TURNS,
@@ -9946,6 +12108,130 @@ class StrategistBot(BotBase[Topic]):
             self.log.info(Topic.ESPIONAGE, f"#{u.id} {u.kind}: built to buy a city, given {took} - buyers asked "
                                            f"{needs.buyers} in {len(needs.buy)} cities, treasury {self.treasury}",
                           unit=u.id, task=took, buyers=needs.buyers, buy_cities=len(needs.buy), treasury=self.treasury)
+
+    def say_knee(self) -> None:
+        """Once a turn, H151: each campaign whose target not even FORCE_CAP more of our best take at FORCE_ODDS
+        (campaign.past_knee) - the want held at the force in the field on the arm, the whole pool off - so that a
+        pair's logs show where the knee binds. h151s1 (pass 83) could not tell from its logs whether it ever acted."""
+        b = self.belief
+        if b is None or not self.campaigns:
+            return
+        arms = self.arms()
+        on = self.experiments.plays(Experiment.H151)
+        for o in [self.campaign, *self.side_operations()]:
+            if o is None:
+                continue
+            k = next((c for c in b.world.known_cities if c.position == o.target), None)
+            fielded = campaign.past_knee(k, arms, o.target) if k is not None else None
+            if fielded is None:
+                continue
+            self.log.info(Topic.OPERATION, f"H151 knee {o.city}: not even {campaign.FORCE_CAP} more reach the odds - "
+                                           f"want {max(1, fielded) if on else fielded + campaign.FORCE_CAP} "
+                                           f"({fielded} in the field, arm {'on' if on else 'off'})",
+                          city=o.city, target=str(o.target), fielded=fielded, arm="on" if on else "off")
+
+    def say_weak_slots(self) -> None:
+        """Once a turn, H167 on both arms: each city whose guards fill fewer of its garrison slots by strength than by
+        head, and the guards that count asks of the yards (operations.slot_shortfall, Allocation.weak_slots) - asked
+        on the arm, not off."""
+        b, a = self.belief, self.allocation
+        if b is None or a is None or not a.weak_slots or self.h167_said == b.turn:
+            return
+        self.h167_said = b.turn
+        on = self.experiments.plays(Experiment.H167)
+        for at, filled, slots, asked in a.weak_slots:
+            city = self._label(at)
+            self.log.info(Topic.OPERATION, f"H167 slots {city}: its guards fill {filled:.1f} of {slots} slot(s) by "
+                                           f"strength - {asked} more asked by that count (arm {'on' if on else 'off'})",
+                          city=city, filled=round(filled, 2), slots=slots, asked=asked, arm="on" if on else "off")
+
+    def say_idle_netted(self) -> None:
+        """Once a turn, H149 on both arms: each campaign whose ask of the yards the attackers standing idle on its
+        staging land lower (operations.idle_netted, Allocation.netted) - lowered on the arm, asked whole off - so a
+        pair's logs show where the netting acts. h149s2 (pass 83) could not tell from its logs."""
+        b, a = self.belief, self.allocation
+        if b is None or a is None or not a.netted or self.h149_said == b.turn:
+            return
+        self.h149_said = b.turn
+        on = self.experiments.plays(Experiment.H149)
+        for target, short, left in a.netted:
+            k = b.world.known_city_at(target)
+            city = k.name if k is not None else str(target)
+            self.log.info(Topic.OPERATION, f"H149 net {city}: short {short}, the idle on its land it reaches cover "
+                                           f"{short - left} - asked of the yards {left if on else short} "
+                                           f"(arm {'on' if on else 'off'})",
+                          city=city, target=str(target), short=short, netted=short - left,
+                          asked=left if on else short, arm="on" if on else "off")
+
+    def arms_for_wars(self, previous: Mapping[int, Assignment]) -> "frozenset[int] | None":
+        """H153 (pass 84; Open 3 "the arms broken up in the gap between campaigns", b014's review item 4): the
+        attackers the keep holds between and beside the campaigns are those the wars under way and the next war want
+        (campaign.next_war: the wars we are in first, then the cheapest new war the war step would enter) - each
+        campaign's force and the next war's, with the refill a march asks beyond it (operation.REFILL_SHARE); the
+        rest, kept before by their option at the best odds of any target (operations.arms_pick: all or none), are
+        surplus and go. With no war under way and none that could reasonably be begun the keep holds none, as before.
+        Read on both arms and said once a turn (say_next_war_keep); returns the attackers kept on the arm, None off
+        or where the prospect keeps nothing anyway."""
+        b = self.belief
+        if b is None or self.strategy is None or self.last_resort is not None or not self.arms_prospect() \
+                or self.outpaced is not None or self.berserk_people is not None \
+                or any(not self._ours(p) for p in self.launches):
+            self.h153_read = None
+            return None
+        running = [o for o in [self.campaign, *self.side_operations()] if o is not None]
+        at_war = frozenset(p.civ for p in b.world.powers if b.at_war_with(p.civ))
+        nxt = campaign.next_war(self.target_accounts(), at_war, frozenset(o.target for o in running),
+                                self.war_winnable_peoples(), self.war_under_way() is not None)
+        wanted = sum(math.ceil(o.force * (1.0 + operation.REFILL_SHARE)) for o in running) \
+            + (math.ceil(nxt.wanted * (1.0 + operation.REFILL_SHARE)) if nxt is not None else 0)
+        targets = [o.target for o in running] + ([nxt.target.position] if nxt is not None else [])
+        upkeep = self.unit_upkeep()
+        lift, lands = self.lift_odds(), self.stranded_odds()
+        fighters: list[tuple[int, bool, bool, float]] = []
+        optioned: set[int] = set()
+        paid: set[int] = set()
+        for u in b.world.units:
+            if b.role(u) is not Role.ATTACKER or (stats := b.stats(u)) is None:
+                continue
+            keep = operations.unit_keep(b, u, upkeep, self.support)
+            if operations.kept_for_option(operations.arms_pick(b, u, stats.cost, keep, self.strategy.weights,
+                                                               lands, lift)):
+                optioned.add(u.id)
+            if keep > 0.0:
+                paid.add(u.id)
+            a = previous.get(u.id)
+            fighters.append((u.id, a is not None and a.task.kind is TaskKind.ATTACK, keep <= 0.0,
+                             float(min((b.distance(u.position, t) for t in targets), default=0))))
+        kept = operations.kept_for_wars(fighters, wanted)
+        surplus = len((optioned & paid) - kept)
+        self.h153_read = (b.turn, len(running), nxt, wanted, len(fighters), len(optioned), surplus)
+        return kept if self.experiments.plays(Experiment.H153) else None
+
+    def say_next_war_keep(self) -> None:
+        """Once a turn, H153 on both arms: the wars the attackers are kept for (the campaigns under way, the next war:
+        campaign.next_war), the attackers they want, and the surplus beyond them that the option alone would keep -
+        given up on the arm, kept off - so that a pair's logs show where the arm acts."""
+        b = self.belief
+        read = self.h153_read
+        if b is None or read is None or read[0] != b.turn or self.h153_said == b.turn:
+            return
+        self.h153_said = b.turn
+        _, running, nxt, wanted, attackers, optioned, surplus = read
+        on = self.experiments.plays(Experiment.H153)
+        given = sum(1 for u in b.world.units if b.role(u) is Role.ATTACKER and self.allocation is not None
+                    and (a := self.allocation.assignments.get(u.id)) is not None and a.task.kind is TaskKind.RETIRE)
+        nxt_said = (f"next war {nxt.target.name} (power {nxt.target.owner}, "
+                    f"{'at war' if nxt.at_war else 'a new war'}, wanted {nxt.wanted})" if nxt is not None
+                    else "no next war")
+        self.log.info(Topic.UNITS, f"H153 keep: {running} campaign(s) under way, {nxt_said}: {wanted} attackers "
+                                   f"wanted of {attackers}; the option keeps {optioned}, {surplus} beyond the wars' "
+                                   f"want - {'given up' if on else 'kept'} (arm {'on' if on else 'off'}); "
+                                   f"{given} attackers retiring this turn",
+                      running=running, next_city=nxt.target.name if nxt is not None else None,
+                      next_owner=nxt.target.owner if nxt is not None else None,
+                      next_at_war=nxt.at_war if nxt is not None else None,
+                      next_wanted=nxt.wanted if nxt is not None else None, wanted=wanted, attackers=attackers,
+                      optioned=optioned, surplus=surplus, retiring=given, arm="on" if on else "off")
 
     def say_idle_in_open(self) -> None:
         """Once a turn: the idle fighters (HOLD) standing in the open - outside our cities and fortresses, on land -
@@ -10406,6 +12692,38 @@ class StrategistBot(BotBase[Topic]):
                       ours=len(self.belief.world.cities),
                       winnable=[{"owner": civ, "by": by.value, "theirs": theirs, "race": round(race, 2)}
                                 for civ, (by, theirs, race) in sorted(self.war_winnable_basis().items())])
+        if decision is campaign.ConquestWar.NONE_WINNABLE:
+            self.say_sweep()
+
+    def say_sweep(self) -> None:
+        """H154, on both arms where the war step finds none winnable: the land frontier of our continents, the
+        attackers exploring it, and what the sweep's walk is worth on this arm (0 off)."""
+        b = self.belief
+        if b is None:
+            return
+        frontier = sum(len(b.frontier(c)) for c in b.my_continents)
+        roles = {u.id: b.role(u) for u in b.world.units}
+        exploring = Counter(roles.get(uid) for uid, a in self.assignments.items() if a.task.kind is TaskKind.EXPLORE)
+        attackers = sum(1 for r in roles.values() if r is Role.ATTACKER)
+        on = self.experiments.plays(Experiment.H154)
+        worth = SCOUT_SEA_WORTH * self.unknown_share() if self.sweep_wanted() else 0.0
+        # (H156, rev 2: the frontier tiles facing a city "overseas" that may stand on our land, and the walks to them)
+        links = b.land_links() if self.sweep_wanted() else {}
+        cities = sorted({k.name for k, _ in links.values()})
+        to_links = sum(1 for a in self.assignments.values() if a.task.kind is TaskKind.EXPLORE and a.task.target in links)
+        self.log.info(Topic.OPERATION, f"H154 sweep ({'on' if on else 'off'}): none winnable, {frontier} frontier "
+                                       f"tile(s) on our lands, {attackers} attackers, exploring {exploring[Role.ATTACKER]}"
+                                       f" attacker(s) / {exploring[Role.DEFENDER]} guard(s) / "
+                                       f"{exploring[Role.EXPLORER] + exploring[Role.DIPLOMAT]} scout(s); worth "
+                                       f"{worth if on else 0.0:.0f} a walk"
+                                       + (f"; H156 links: {len(links)} tile(s) facing {', '.join(cities)} (best chance "
+                                          f"{max(c for _, c in links.values()):.2f}), {to_links} walking there"
+                                          if links else ""),
+                      links=len(links), link_cities=cities, to_links=to_links,
+                      on=on, frontier=frontier, attackers=attackers, wanted=self.sweep_wanted(),
+                      exploring_attackers=exploring[Role.ATTACKER], exploring_guards=exploring[Role.DEFENDER],
+                      exploring_scouts=exploring[Role.EXPLORER] + exploring[Role.DIPLOMAT],
+                      worth=round(worth if on else 0.0), known=round(1 - self.unknown_share(), 3))
 
     def senate_war(self, war: float, breaking: bool) -> tuple[float, bool]:
         """The polity's `war` and `breaking` (what a senate costs a turn, and whether it overrules a war of ours): as
@@ -10414,9 +12732,8 @@ class StrategistBot(BotBase[Topic]):
         partner overruled."""
         if self.belief is None or not self.conquest_priced():
             return war, breaking
-        b = self.belief
-        running = [o.target for o in [self.campaign, *self.side_operations()] if o is not None]
-        war = max(war, campaign.senate_forgoes(self.victory_shares(), running, CAMPAIGN_TURNS))
+        operations = [o for o in [self.campaign, *self.side_operations()] if o is not None]
+        war = max(war, campaign.senate_forgoes(self.victory_shares(), [o.target for o in operations], CAMPAIGN_TURNS))
         # (e): the governments' worth (the realm's scale) against a conquest on the victory's - the war brought to
         # the realm's scale (victory_weight): h247a left the Republic at t271 for the senate term, 66 advances to 82;
         # but a campaign already running loses its captures to a senate whatever the scale (campaigns.senate_breaks,
@@ -10425,8 +12742,19 @@ class StrategistBot(BotBase[Topic]):
             [rec.reckoning for rec in self.campaigns.values()
              if rec.operation is not None and rec.reckoning is not None and rec.phase is not campaigns.Phase.DONE],
             CAMPAIGN_TURNS)
-        return max(broken, war / self.victory_weight()), \
-            breaking or any(b.senate_holds(p.civ) for p in b.world.powers if p.civ != BARBARIANS_CIV)
+        return max(broken, war / self.victory_weight()), breaking or self.senate_overrules(operations)
+
+    def senate_overrules(self, running: list[Campaign]) -> bool:
+        """Under conquest pricing, whether a senate overrules a war of ours (the polity's `breaking`): only where a
+        campaign running goes for a power the senate holds us to (a treaty partner, or one it has overruled an attack
+        on), as `polity` asks of the slot's campaign elsewhere - not a treaty with any power (H141). h139s4a (t251)
+        left its democracy for "war 663-875 against a treaty" while every war it fought was on the Indians, who had
+        sneak-attacked it - the treaty was a third power's."""
+        assert self.belief is not None
+        b = self.belief
+        owners = {o.owner for o in running} | {rec.operation.owner for rec in self.campaigns.values()
+                                               if rec.operation is not None and rec.phase is not campaigns.Phase.DONE}
+        return any(b.senate_holds(civ) for civ in owners if civ != BARBARIANS_CIV)
 
     def victory_shares(self) -> dict[Position, float]:
         """Each rival city's share of the victory under bloodlust (campaign.victory_shares at victory_urgency)."""
@@ -10452,6 +12780,124 @@ class StrategistBot(BotBase[Topic]):
         """What the search for the rivals' cities is worth - a ship exploring the sea is offered it, and the ports
         build FIND_SHIPS for it: under bloodlust the victory's first step (campaign.finding_worth), outside it a boxed
         realm's search for the peoples in the game (sea_search)."""
+        if self.belief is None:
+            return 0.0
+        base = self._finding()
+        if self.experiments.plays(Experiment.H145):
+            # H145: while any of the map is unknown its search is worth a ship by the unknown share - the rivals'
+            # next cities, the lands not found, are there (the user, 2026-12-06: b014 knew 45 % of the map at t300)
+            base = max(base, SCOUT_SEA_WORTH * self.unknown_share())
+        if self.explore_surge():
+            # H144: every ship searches at the worth of a stalled conquest's wait, the ports build them at it
+            return max(base, campaign.stalled_finding(berserk.VALUE, self.turns_left()))
+        return base
+
+    def search_floor(self) -> float:
+        """H182: the share of the sea search's worth each ship must carry to be wanted (campaign.search_ships) - on the
+        arm the price of the cheapest hull we can build and its keep (campaign.search_hull_price), off it the flat
+        SEARCH_SHIP_WORTH. Said once a turn on both arms where the search is worth more than one ship and the two
+        counts differ."""
+        flat = campaign.SEARCH_SHIP_WORTH
+        if self.belief is None or self.knowledge is None:
+            return flat
+        hulls = [st for n, st in self.knowledge.units.items() if n in self.buildable and st.role is Role.SHIP]
+        if not hulls:
+            return flat
+        hull = min(hulls, key=lambda st: st.cost)
+        w = self.strategy.weights if self.strategy is not None else Weights()
+        priced = campaign.search_hull_price(float(hull.cost), operations.UPKEEP, w.shields)
+        on = self.experiments.plays(Experiment.H182)
+        finding = self.finding()
+        turn = self.belief.turn
+        by_price, by_flat = campaign.search_ships(finding, priced), campaign.search_ships(finding)
+        if by_price != by_flat and getattr(self, "h182_said", -1) != turn:
+            self.h182_said = turn
+            self.log.info(Topic.OPERATION, f"H182 search: worth {finding:.0f} a ship - {hull.name} at {priced:.0f} "
+                                           f"with its keep wants {by_price} ship(s), the flat {flat:.0f} {by_flat} "
+                                           f"(arm {'on' if on else 'off'})",
+                          worth=round(finding), hull=hull.name, price=round(priced), by_price=by_price,
+                          by_flat=by_flat, arm="on" if on else "off")
+        return priced if on else flat
+
+    def sweep_wanted(self) -> bool:
+        """H154's precondition, read on both arms: under bloodlust no war is under way, no campaign kept, and no rival
+        city known is winnable (the war step's "none winnable"), while land of our continents is unexplored."""
+        b = self.belief
+        if b is None or self.world_revealed or not self.bloodlust_war_on() or self.last_resort is not None:
+            return False
+        if self.war_under_way() is not None or self.campaign is not None or self.conquest_entry() is not None:
+            return False
+        return any(b.frontier(c) for c in b.my_continents)
+
+    def land_sweep(self) -> float:
+        """H154: what an attacker's walk to our own lands' frontier is worth while no war is winnable (sweep_wanted) -
+        the sea search's price by the map's unknown share (SCOUT_SEA_WORTH, H145): the user, 2026-12-06 - in all five
+        gaps of h148s1 / h146s1 / h149s2 / h151s1 the next war began on a home-continent city 4-11 tiles from ours
+        that nobody had looked at (b014's original line: 389 of the Romans' continent's 906 land tiles unexplored at
+        t350, its eastern half the Japanese homeland), while a single guard explored and 30-120 attackers a turn were
+        broken up. 0 with the switch off, or where the war step has something to begin."""
+        if not self.experiments.plays(Experiment.H154) or not self.sweep_wanted():
+            return 0.0
+        return SCOUT_SEA_WORTH * self.unknown_share()
+
+    def land_link_worths(self) -> dict[Position, float]:
+        """H156 (H154 rev 2): while the sweep runs (land_sweep), each frontier tile of ours facing a foreign city that
+        reads overseas but may stand on our land across unexplored tiles (Belief.land_links), and what a look there is
+        worth - the city's worth (campaign.target_value) by the chance of the land link: b014's gaps held Fukushima /
+        Yokohama on the Romans' own continent at "odds 0.00 on one hold", the land between never seen. A human sends a
+        scout first; once the link is seen the continents merge and the land rule takes the city. Empty without the
+        sweep."""
+        b = self.belief
+        if b is None or self.land_sweep() <= 0.0:
+            return {}
+        return {f: campaign.target_value(b, k) * chance for f, (k, chance) in b.land_links().items()}
+
+    def unknown_share(self) -> float:
+        """The share of the map's tiles we have never seen (as the RIVAL SEARCH line counts the map known)."""
+        b = self.belief
+        if b is None:
+            return 0.0
+        return max(0.0, 1.0 - len(b.world.map.tiles) / max(1, b.width * b.height // 2))
+
+    def circuits(self) -> dict[Position, tuple[Position, float]]:
+        """H145: for each foreign city on land (not the barbarians'), the free land tile beside it an agent walks to
+        and what the walk is worth - CIRCUIT_WORTH by the turns since a unit of ours last stood within CIRCUIT_SIGHT
+        of it (`city_watched`, kept here) over CIRCUIT_TURNS, at most whole; in a treaty partner's land less the
+        night's chance of the agent being expelled (EXPEL_NIGHT). Empty with the switch off."""
+        b = self.belief
+        if b is None or not self.experiments.plays(Experiment.H145):
+            return {}
+        watched: dict[Position, int] = getattr(self, "city_watched", {})
+        turn = b.turn
+        ours = [u.position for u in b.world.units]
+        out: dict[Position, tuple[Position, float]] = {}
+        for k in b.world.known_cities:
+            if k.owner in (BARBARIANS_CIV, b.my_civ):
+                continue
+            if any(b.distance(p, k.position) <= CIRCUIT_SIGHT for p in ours):
+                watched[k.position] = turn
+            age = turn - watched.get(k.position, turn - CIRCUIT_TURNS)
+            if age <= 0:
+                continue
+            spot = next((q for q in sorted(b.world.map.adjacent(k.position), key=lambda q: (q.x, q.y))
+                         if (t := b.world.map.tiles.get(q)) is not None and t.terrain.is_land
+                         and q not in b.foreign_occupied and b.foreign_city_at(q) is None), None)
+            if spot is None:
+                continue
+            worth = CIRCUIT_WORTH * min(1.0, age / CIRCUIT_TURNS) * (1.0 - EXPEL_NIGHT if b.under_treaty(k.owner)
+                                                                     else 1.0)
+            out[k.position] = (spot, worth)
+        self.city_watched = {p: t for p, t in watched.items() if b.foreign_city_at(p) is not None}
+        if turn % 5 == 0:
+            self.log.info(Topic.OPERATION, f"H145 scouts: {len(out)} foreign cities offered a circuit, "
+                                           f"{sum(1 for p in out if turn - watched.get(p, turn) >= CIRCUIT_TURNS)} "
+                                           f"unwatched {CIRCUIT_TURNS}+ turns; {1 - self.unknown_share():.0%} of the map "
+                                           f"known, the search {self.finding():.0f} a ship",
+                          circuits=len(out), known=round(1 - self.unknown_share(), 3), finding=round(self.finding()))
+        return out
+
+    def _finding(self) -> float:
+        """finding before H144's surge."""
         if self.belief is None:
             return 0.0
         if self.conquest_stalled():
@@ -10533,6 +12979,14 @@ class StrategistBot(BotBase[Topic]):
                 pass                                        # the last count read stands
             self.rivals_read = (self.belief.turn, rivals)
         return rivals
+
+    def unmet_peoples(self) -> int:
+        """The peoples in the game we have not met: those the game was set up with (`rivals_in_game`) less the
+        Foreign Minister's list - what the land not yet seen may hold (operations.Hidden)."""
+        if self.belief is None:
+            return 0
+        met = {p.civ for p in self.belief.world.powers} - {BARBARIANS_CIV, self.belief.world.my_civ}
+        return max(0, self.rivals_in_game() - len(met))
 
     def isolated_search(self) -> float:
         """H110: what the sea's search is worth to a realm boxed in on its land outside bloodlust -
@@ -10683,7 +13137,8 @@ class StrategistBot(BotBase[Topic]):
     def _allocate(self, previous: Mapping[int, Assignment], barred: "frozenset[tuple[int, Position]]",
                   legs: "Mapping[int, Task]", shares: "Mapping[int, float] | None",
                   others: "Sequence[tuple[Campaign, Mapping[int, float] | None]]" = (),
-                  campaign_in_slot: Campaign | None = None, last_resort: bool = False) -> Allocation:
+                  campaign_in_slot: Campaign | None = None, last_resort: bool = False,
+                  withheld_before: "Mapping[Position, frozenset[int]] | None" = None) -> Allocation:
         assert self.belief is not None and self.strategy is not None
         return allocate(self.belief, self.strategy, previous, barred, frozenset(self.bad_sites),
                                    campaign_in_slot or self.campaign, frozenset(legs), self.settlement, self.work, self.guard_posts,
@@ -10695,22 +13150,40 @@ class StrategistBot(BotBase[Topic]):
                                        sum(1 for a in (A.RAILROAD, A.FLIGHT) if self.knows(a)),
                                        self.can_build(UnitKey.FREIGHT), self.supplies, self.demands),
                                    martial=self.martial_law(), weariness=self.weariness(),
+                                   weariness_out=self.weariness(out_now=True),
                                    embassies=self.embassies_wanted(),
-                                   espionage=self.espionage_targets(), spied=self.spied(),
+                                   espionage=self.siege_errands() | self.espionage_targets() | self.riot_errands()
+                                   | self.democracy_errands(), spied=self.spied(),
+                                   dear_looks=getattr(self, "dear_looks", None),
+                                   siege_looks=getattr(self, "siege_looks", None),
+                                   wall_diplomats=self.wall_diplomats(),
                                    attack_shares=shares, others=others,
                                    last_resort=last_resort or self.last_resort is not None,
+                                   breaking=self.breaking_aims(), idle_net=self.experiments.plays(Experiment.H149),
+                                   slots_by_strength=self.experiments.plays(Experiment.H167),
+                                   riot_halves=self.keeps_dear(),
+                                   zones_counted=self.experiments.plays(Experiment.H173),
+                                   named_prices=self.named_prices(),
+                                   withheld_before=withheld_before,
+                                   wall_agents=self.experiments.plays(Experiment.H148),
+                                   circuits=self.circuits(),
+                                   honest_looks=self.experiments.plays(Experiment.H145),
                                    keep_arms=self.outpaced is not None or self.berserk_people is not None
                                    or any(not self._ours(p) for p in self.launches),
                                    arms_prospect=self.arms_prospect(), lift_odds=self.lift_odds(),
+                                   capture_swing=FOUND_CAPTURE_SWING if self.experiments.plays(Experiment.H189) else 0.0,
                                    support=self.support,
                                    best_guard=self.best_guard(),
                                    modern=self.modern(),
                                    reserve=reserve_places(self.standings, self.threat),
                                    guard_room=self.room, bound=self.bound_guards(), finding=self.finding(),
+                                   search_floor=self.search_floor(),
                                    search=self.rival_search(), ferried=legs,
-                                   founding_risk=True,
+                                   peoples_unmet=self.unmet_peoples(),
                                    nuclear_waits=getattr(self, "nuclear_waits", None),
                                    holds=self.hold_chances(), land_odds=self.stranded_odds(),
+                                   betrayal=self.betrayal_prices(), arms_for=self.arms_for_wars(previous),
+                                   sweep=self.land_sweep(), links=self.land_link_worths(),
                                    new_worker=improvements.Worker(2.0, 2) if self.can_build(UnitKey.ENGINEERS)
                                    else improvements.Worker())
 
@@ -11106,6 +13579,16 @@ class StrategistBot(BotBase[Topic]):
         reach for a while, and it loses the task now. The next time it comes up this turn it is given another one,
         instead of trying the same move until its actions run out."""
         turn = self.belief.turn if self.belief else 0
+        sailing = self.ferries.get(unit)
+        if sailing is not None and sailing.stage is ferry.Stage.SAIL:
+            # the ferry's own ship found no way to its landing: two turns running, the ferry is over (the men aboard
+            # are brought home by a ferry of their own) - b019 s5's Trireme #28 failed "nothing in reach along the
+            # coast" twice a turn t410-428, its settler aboard, until the ferry's clock gave it up after 19 turns
+            if self.sail_failed.get(unit) == turn - 1:
+                self.ferries.pop(unit, None)
+                self.say_ferry_over(sailing, " - its ship found no way to the landing two turns running")
+            self.sail_failed = {k: t for k, t in self.sail_failed.items() if t >= turn - 1}
+            self.sail_failed[unit] = turn
         if self.gave_up.recent(unit, turn):
             # A second target refused in the same turn: what holds the unit is where it stands - a spit of land whose
             # every way out passes a foreign unit's zone of control - not the targets. Striking them off one by one
@@ -11145,7 +13628,9 @@ class StrategistBot(BotBase[Topic]):
                               fought_through=self.fought_through(), treaty_shown=self.treaty_shown(),
                               blows=self.blows(),
                               nuclear_used=dict(self.nuclear_used), nuclear_armed=dict(self.nuclear_armed), senate_bound=frozenset(self.senate_overruled),
-                              sunk=self.sunk_priced(), convoyed=self.convoyed()).with_treaties(self.treaties_seen())
+                              sunk=self.sunk_priced(), convoyed=self.convoyed(),
+                              players=self.player_civs(self.belief.world),
+                              level=self.game_level()).with_treaties(self.treaties_seen())
         self.note_held_by(self.belief)
         return self.belief
 
@@ -11156,7 +13641,7 @@ class StrategistBot(BotBase[Topic]):
         inside went. b941-b948: 34 of 70 cities that fell empty had a post in front of them, and the logs kept no unit
         positions at the turn's end to tell why (a post or counterstrike drawing the last guard, a garrison step
         refused - b948 Ur #166)."""
-        guarded: dict[Position, tuple[int, int, str]] = getattr(self, "last_guarded", {})
+        guarded: dict[Position, tuple[int, int, UnitType]] = getattr(self, "last_guarded", {})
         live = {c.position for c in belief.world.cities}
         units = {u.id: u for u in belief.world.units}
 
@@ -11171,7 +13656,7 @@ class StrategistBot(BotBase[Topic]):
                 continue
             last = guarded.get(p)
             # (the game reuses a dead unit's number: another kind under it is another unit)
-            alive = last is not None and last[1] in units and units[last[1]].kind.name == last[2]
+            alive = last is not None and last[1] in units and units[last[1]].kind == last[2]
             if fell and last is not None and last[0] == belief.turn - 1 and not alive:
                 continue                                   # its guard was inside to the end and died there
             near = [u.id for u in belief.world.units if u.position != p and belief.distance(u.position, p) <= EMPTY_NEAR
@@ -11198,7 +13683,7 @@ class StrategistBot(BotBase[Topic]):
             {p: belief.defenders_at(p) for p in live}
         # ... and the last guard seen inside each (say_left_empty): (turn, unit, kind)
         self.last_guarded = getattr(self, "last_guarded", {}) | \
-            {p: (belief.turn, g[0].id, g[0].kind.name) for p in live if (g := self.held_by[p])}
+            {p: (belief.turn, g[0].id, g[0].kind) for p in live if (g := self.held_by[p])}
         self.last_city = {p: c for p, c in self.last_city.items() if p not in live} | \
             {c.position: c for c in belief.world.cities}
 
@@ -11233,6 +13718,32 @@ class StrategistBot(BotBase[Topic]):
                                             f"the turn's snapshot read {', '.join(read) or 'no treaty'}",
                            civ=power.civ, people=str(people), act=act, where=where, flags=read)
 
+    def _revolt_key(self, town: Town) -> "Position | Town":
+        """A city of ours the notices of one turn name, by its tile - the world's lookup of the name where the notice
+        gave none (no tile where the name is blank or given twice) - else the notice's Town as it stands, the name
+        being all the game said of it."""
+        if town.position is not None:
+            return town.position
+        at = self.belief.world.town_named(town.name).position if self.belief is not None else None
+        return at if at is not None else town
+
+    def bought_under_treaty(self, e: CityCaptured) -> str | None:
+        """H140: the treaty under which a city of ours was bought - the notice of its civil war this turn named the
+        captor behind it, and the turn's snapshot shows a cease-fire, peace or alliance with the captor and no war -
+        or None (a city taken). The game keeps the treaty and sets a vendetta beside it (pass 60:
+        b007's subverts): what the player sees is the treaty standing and the city gone."""
+        if self.belief is None:
+            return None
+        if not self.civil_wars:
+            return None
+        named = self.civil_wars.get(self._revolt_key(e.city))
+        power = self.belief.world.power_of(e.captor)
+        if named is None or named[1] != self.belief.turn or named[0] != e.captor or power is None \
+                or Treaty.WAR in power.treaties:
+            return None
+        treaties = sorted(t.value for t in power.treaties & {Treaty.CEASE_FIRE, Treaty.PEACE, Treaty.ALLIANCE})
+        return ", ".join(treaties) or None
+
     def _treaty_after_war_seen(self, e: TreatyChanged) -> None:
         """A treaty signed with a power we took to be at war on what the screen showed (war_seen): that treaty from
         now, for the rest of the turn - h623d t334 signed the Carthaginians' cease-fire in the audience after Trapezus."""
@@ -11266,6 +13777,28 @@ class StrategistBot(BotBase[Topic]):
         Belief.zone_reach): the last resort's target once its treaty is to be broken, and the target of a campaign
         whose treaty hold chose to break it this turn or the last (breaking_through)."""
         return frozenset(p for c in self.campaigns.values() for p in c.fought_through) | self.breaking_through()
+
+    def breaking_aims(self) -> frozenset[Position]:
+        """H146: the cities of the campaigns whose treaty hold (h99_treaty_hold) chose "break" this turn or the last -
+        the allocator offers their attacks through the zones (operations.allocate's `breaking`). b014: the sneak on
+        Tlatelolco was begun 8 times in t107-189 and t279-337 with its attack withheld for the zones ("withheld 11
+        zones", "0 took it") while its hold said break; atk1a (H144, the zones fought through) took it at t340.
+        Empty with the switch off."""
+        b = self.belief
+        if b is None or not self.experiments.plays(Experiment.H146):
+            return frozenset()
+        choices: dict[Position, tuple[int, str]] = getattr(self, "h99_hold_choice", {})
+        return frozenset(p for p, (t, choice) in choices.items() if t >= b.turn - 1 and choice == "break")
+
+    def idle_spare(self) -> int:
+        """H146: the attackers standing idle (no task, or holding) beyond IDLE_SPARE - 0 below it or with the switch
+        off."""
+        b = self.belief
+        if b is None or not self.experiments.plays(Experiment.H146):
+            return 0
+        idle = sum(1 for u in b.world.units if b.role(u) is Role.ATTACKER
+                   and ((a := self.assignments.get(u.id)) is None or a.task.doing is TaskKind.HOLD))
+        return idle if idle >= IDLE_SPARE else 0
 
     def breaking_through(self) -> frozenset[int]:
         """The owners of the campaigns at peace whose treaty hold (h99_treaty_hold) chose "break" this turn or the
@@ -11319,7 +13852,7 @@ class StrategistBot(BotBase[Topic]):
         try:
             top = council.top_cities()
             ours = sum(t.people == me for t in top)
-            self.top_city_peoples = frozenset(t.people.plural for t in top if t.people != me)
+            self.top_city_peoples = frozenset(t.people for t in top if t.people is not None and t.people != me)
             fields |= {"top_cities": dict(Counter(t.people.plural for t in top)), "top_cities_ours": ours}
             said.append(f"top cities ours {ours} of {len(top)}")
         except Civ2Error as e:
@@ -11347,9 +13880,11 @@ class StrategistBot(BotBase[Topic]):
                       historian=event.historian, ranking=event.ranking, order=[h.people.plural for h in event.order],
                       place=place, of=len(event.order))
 
-    def exercise_advisors(self) -> None:
+    def exercise_advisors(self, world: World) -> None:
         """The advisors' other reports as the API types them - read so that every one of them is exercised in long
-        runs (Topic.ADVISORS)."""
+        runs (Topic.ADVISORS). A realm with no city has no city to report on nor goods to trade: those two are not
+        asked (b010's cityless seats: "the advisor CITY STATUS did not appear" every 25 turns). A refusal - Supply and
+        Demand with no commodity to ask about yet, early in a game - is what the game says, not a fault: INFO."""
         self.answer_pending()
         council = self.p.advisors
         reads: tuple[tuple[str, Callable[[], str]], ...] = (
@@ -11358,9 +13893,13 @@ class StrategistBot(BotBase[Topic]):
             ("defence", lambda: ", ".join(f"{u.kind} {u.attack}/{u.defense}" for u in council.defense()[:8])),
             ("trade goods", lambda: ", ".join(str(g) for g in council.trade_goods()[:8])),
         )
+        if not world.cities:
+            reads = tuple(r for r in reads if r[0] == "defence")
         for name, read in reads:
             try:
                 self.log.info(Topic.ADVISORS, f"{name}: {read()}")
+            except PlanRejected as e:
+                self.log.info(Topic.ADVISORS, f"{name}: {e}")
             except Civ2Error as e:
                 self.log.warning(Topic.ADVISORS, f"{name}: {e}")
             self.p.turn.close_window()
@@ -11394,6 +13933,7 @@ class StrategistBot(BotBase[Topic]):
         calmed_now: set[Position] = set()
         self.at_peace_now = set()
         self.riot_reach = {}
+        self.units_alone = set()
 
         def calm_at(at: Position) -> None:
             calmed_now.add(at)
@@ -11477,10 +14017,11 @@ class StrategistBot(BotBase[Topic]):
         build since: whether it was reviewed."""
         needs = self.allocation.needs if self.allocation else None
         at = city.position
-        left = remaining_needs(needs, self._purposes_elsewhere(at), self._guards_elsewhere(at)) \
+        left = remaining_needs(needs, self._purposes_elsewhere(at), self._guards_elsewhere(at),
+                               self._sites_elsewhere(at)) \
             if needs is not None else None
         guards = needs.defenders.get(at, 0) if needs is not None else 0
-        if self.belief is not None and not guarded(self.belief, self.assignments, at):
+        if self.belief is not None and not guarded(self.belief, self.assignments, at, self.guard_reach(at)):
             guards = max(guards, 1)                    # a city nobody guards, or not yet: one founded this turn
         # A unit finished leaves no notice, and the game starts the same unit again: a city whose box emptied
         # under a unit is looked at the same turn (a capital built a second Warriors after its scout, unasked).
@@ -11493,7 +14034,7 @@ class StrategistBot(BotBase[Topic]):
         # A review that kept the build has already weighed the needs; while the build and the city's want of
         # guards are what they were, asking again gives the same answer and costs a city window.
         settled = self.belief is not None and self.kept.get(at) == (
-            city.building, guards, guarded(self.belief, self.assignments, at), quiet_start(self.belief))
+            city.building, guards, guarded(self.belief, self.assignments, at, self.guard_reach(at)), quiet_start(self.belief))
         due = routine or (not settled and (
             (left is not None and self.knowledge is not None
              and not still_needed(city.building, self.knowledge, left, at))
@@ -11569,7 +14110,8 @@ class StrategistBot(BotBase[Topic]):
             # for the ship, which buys a turn of its flight with every part (g2 spent 28000 on Engineers before the
             # A.D. years, and had 73 left when its structurals were wanted)
             reserve = max(reserve, min(gold, SPACE_RESERVE))
-        return reserve
+        # H179 rev 8: a city named too dear that a turn or two of income buys - the treasury kept toward its price
+        return max(reserve, self.siege_saving())
 
     def spare_gold(self) -> SpareGold | None:
         """The treasury a build review may reckon on buying with (broker.bought_now): the turn's gold less what the
@@ -11601,7 +14143,7 @@ class StrategistBot(BotBase[Topic]):
         # lost its only guard to an attack, was left empty with a risk of 75 % and was not bought for; and a
         # city still held but short of what it needs: a unit bought once its guards are dead appears the turn
         # after, when Hamburg had already fallen
-        empty = not guarded(self.belief, self.assignments, city.position)
+        empty = not guarded(self.belief, self.assignments, city.position, self.guard_reach(city.position))
         st = self.standings.get(city.position)
         threatened = (self.belief.threatened(city.position) and
                       self.belief.threat(city.position) > self.belief.defense_at(city.position)) \
@@ -11687,11 +14229,12 @@ class StrategistBot(BotBase[Topic]):
         # brings forward (space.Race.program_worth) - not the gate's flat worth had sooner
         gain = self.race.program_worth(turns) if work_key(item) is ImprovementKey.APOLLO_PROGRAM \
             and self.race is not None and self.race.counted_shields > 0.0 else None
-        # an empty city's emergency guard: worth the city's risk lost while it waits for its own build, where that is
-        # more than its value had sooner (pass 133: a guard a few turns from done read as little gain, the city lost
-        # at once all the same)
-        if gain is None and urgency is Urgency.EMERGENCY and purpose is Purpose.DEFEND and empty and st is not None \
-                and isinstance(item, UnitType):
+        # an emergency guard of a city empty or short of what it needs: worth the city's risk lost while it waits for
+        # its own build, where that is more than its value had sooner (pass 133: a guard a few turns from done read as
+        # little gain, the city lost at once all the same; b019 s4 Heidelburg t115, three Warriors at 61 %, read its
+        # Phalanx at "gain 5" against Hannover's 86 and fell the turn after - a city held short falls at once too)
+        if gain is None and urgency is Urgency.EMERGENCY and purpose is Purpose.DEFEND and st is not None \
+                and (empty or st.shortfall > 0.0) and isinstance(item, UnitType):
             waited = st.wait_loss(turns, defence.strength_of(self.knowledge.unit(item), st.ground, st.walls,
                                                                   horse=st.horse))
             if waited > value * (1.0 - self.strategy.weights.discount ** turns if self.strategy is not None else 1.0):
@@ -11961,7 +14504,7 @@ class StrategistBot(BotBase[Topic]):
         used: set[Position] = set(taken)
         for at in sorted(self.room, key=lambda p: (-self.room[p], p)):
             st = self.standings.get(at)
-            if st is None or guarded(belief, self.assignments, at) or self._released_from(at) is not None \
+            if st is None or guarded(belief, self.assignments, at, self.guard_reach(at)) or self._released_from(at) is not None \
                     or turn - self.relayed.get(at, -RELAY_TURNS - 1) <= RELAY_TURNS:
                 continue
             land = belief.continent(at)
@@ -11969,7 +14512,7 @@ class StrategistBot(BotBase[Topic]):
             for n in world.cities:
                 if n.position == at or n.position in used or belief.continent(n.position) != land \
                         or n.position in self.unhappy or not self.can_support(n) \
-                        or not guarded(belief, self.assignments, n.position) \
+                        or not guarded(belief, self.assignments, n.position, self.guard_reach(n.position)) \
                         or (n.shields_stored > 0 and not isinstance(n.building, UnitType)):
                     continue
                 listed = self.build_lists.get(n.position)
@@ -12177,17 +14720,26 @@ class StrategistBot(BotBase[Topic]):
                 out[at] = tuple(slots)
         return out
 
-    def weariness(self) -> dict[Position, float]:
+    def weariness(self, out_now: bool = False) -> dict[Position, float]:
         """What a unit of each city costs a turn in the field under a republic or a democracy: the citizens such
         units make unhappy at home (the Happy panel's unit row) are an entertainer each where the city is short of
         its margin - or the riot it cannot prevent - and a share of one where it is not. The allocator weighs it
         against what the unit would do out there (b205's democracy, two cities short at a 40 % luxury rate with
-        their attackers in the field, was given up for a monarchy)."""
+        their attackers in the field, was given up for a monarchy).
+
+        H136: a republic's first unit out of each city makes no one unhappy (the Happy panel; game-internals "Unit
+        support and discontent"), so a city is in the map only where one more unit out - or, `out_now`, one of
+        those out now - is charged: one more where a unit of it is out already, one out now where another is too."""
         per_unit = government.WEARINESS.get(self.government_now) if self.government_now is not None else None
         if not per_unit or self.peace is None:
             return {}
+        free = civilopedia.GOVERNMENT_RULES[self.government_now].weariness_free \
+            if self.government_now is not None and self.experiments.plays(Experiment.H136) else 0
+        afield = self.units_afield() if free and self.belief is not None else Counter()
         out: dict[Position, float] = {}
         for at, (_, m) in self.moods.items():
+            if free and afield[at] < free + (1 if out_now else 0):
+                continue
             short = self.peace.entertainers.get(at, 0) + self.peace.unmet.get(at, 0)
             price = m.output * RIOT_COST / max(1, short) if self.peace.unmet.get(at, 0) else m.tile_worth
             out[at] = per_unit * price * (1.0 if short or m.from_units else WEARY_CALM)
@@ -12463,6 +15015,13 @@ class StrategistBot(BotBase[Topic]):
         return [self.guard_for[c.position] for c in self.belief.world.cities
                 if c.position != at and c.position in self.guard_for and self.purposes.get(c.position) is Purpose.DEFEND]
 
+    def _sites_elsewhere(self, at: Position) -> list[Position]:
+        """The sites the other cities build a settler for, as far as their builds are still settlers for a city."""
+        if self.belief is None:
+            return []
+        return [self.site_for[c.position] for c in self.belief.world.cities
+                if c.position != at and c.position in self.site_for and self.purposes.get(c.position) is Purpose.SETTLE]
+
     def _purposes_elsewhere(self, at: Position) -> list[Purpose]:
         """What the other cities build for, as far as their builds are still the ones the broker chose."""
         if self.belief is None:
@@ -12617,7 +15176,7 @@ class StrategistBot(BotBase[Topic]):
             # the race is lost: the shields go into another wonder, where they keep their full worth
             available = frozenset(n for n in available if n in self.knowledge.wonders)
         elif current in self.knowledge.wonders and current in available and plan.production.shields_stored > 0 \
-                and guarded(self.belief, self.assignments, at) and space_part is None \
+                and guarded(self.belief, self.assignments, at, self.guard_reach(at)) and space_part is None \
                 and not (at in self.unhappy and any(as_built(w, available) for w in CALMING_WORKS)):
             # ... but not by a city that riots with a calming work to be had: Tell Wilaya kept its Hoover Dam
             # through a riot every three turns, and b101's democracy was given up for it
@@ -12628,10 +15187,11 @@ class StrategistBot(BotBase[Topic]):
             self.arrange(at, current)
             return
         city = replace(city, building=plan.production.building, shields_stored=plan.production.shields_stored)
-        needs = remaining_needs(self.allocation.needs, self._purposes_elsewhere(at), self._guards_elsewhere(at))
+        needs = remaining_needs(self.allocation.needs, self._purposes_elsewhere(at), self._guards_elsewhere(at),
+                                self._sites_elsewhere(at))
         # A city nobody guards (or is about to) builds its guard before anything else - a city founded this turn
         # too, which the plan of the turn did not know yet and would have given a settler to build.
-        watched = guarded(self.belief, self.assignments, at)
+        watched = guarded(self.belief, self.assignments, at, self.guard_reach(at))
         book = None if space_part is not None or attacked else self.opening_build(city, available)
         if book is not None:
             watched = True                                 # the opening's own order: no second guard in a quiet start
@@ -12673,15 +15233,22 @@ class StrategistBot(BotBase[Topic]):
                                   self.standings, self.realm_summary(), self.known or frozenset(),
                                   self._yields(at), self._mood(at), self.luxury,
                                   self.peace is not None and at in self.peace.unmet, self.growing_great(at),
-                                  self.deficit(), True, True, 0.0,
+                                  self.deficit(),
                                   self.spare_gold(), *self.race_shield(), palace=self.palace_trade(at),
                                   race_yard=self.race_yard(at, city.shields_per_turn), relief=self.work_relief(at),
                                   shielded=self.sdi_shields(),
                                   programme=self.programme_share(at),
                                   gold_price=getattr(self, "gold_worth", GOLD_IN_SHIELDS),
                                   research_share=self.research_left(), held=held,
-                                  staged=self.staged_stacks()) \
+                                  staged=self.staged_stacks(),
+                                  land_discount=self.food_discount(at),
+                                  turned_from=self.build_turn_back(at),
+                                  gate_growth=self.gate_growth() if self.experiments.plays(Experiment.H185)
+                                  else None) \
                 if watched else None
+            if choice is not None and isinstance(choice.item, ImprovementType) and choice.item.key is I.AQUEDUCT \
+                    and choice.item != plan.production.building:
+                self.say_gate(city, at)
             if held is not None and choice is not None and choice.item == held.item and choice.detail == held.detail:
                 self.log.info(Topic.BUILD, f"{name}: holds its {held.item} for the campaign"
                                            f"{f' on {held.aim}' if held.aim is not None else ''} "
@@ -12736,6 +15303,10 @@ class StrategistBot(BotBase[Topic]):
             self.guard_for[at] = choice.city if choice is not None and choice.city else at
         else:
             self.guard_for.pop(at, None)
+        if self.purposes[at] is Purpose.SETTLE and choice is not None and choice.site is not None:
+            self.site_for[at] = choice.site
+        else:
+            self.site_for.pop(at, None)
         self.review_now.discard(at)
         self.unhappy.discard(at)
         seen = broker.INDUSTRY_SEEN.pop(at, None)
@@ -12753,7 +15324,7 @@ class StrategistBot(BotBase[Topic]):
             # the want of guards as the due check counts it: one at least where nobody guards the city
             self.kept[at] = (plan.production.building,
                              max(self.allocation.needs.defenders.get(at, 0), 0 if watched else 1),
-                             guarded(self.belief, self.assignments, at), quiet_start(self.belief))
+                             guarded(self.belief, self.assignments, at, self.guard_reach(at)), quiet_start(self.belief))
             self.log.debug(Topic.BUILD, f"{name}: keeps {plan.production.building} ({why})")
             self.arrange(at, plan.production.building)
             return
@@ -12795,6 +15366,7 @@ class StrategistBot(BotBase[Topic]):
             if progress.complete:
                 self.unbuildable.pop(at, None)
                 self.changed_builds[at] = wanted
+                self.note_build_turn(at, name, plan.production.building, item, lost)
                 if choice is not None and choice.purpose in CAMPAIGN_PURPOSES:
                     self.ledger_spent(at, choice.aim, ordered=1)
             elif isinstance(progress.why, NotInBuildList):
@@ -12809,6 +15381,51 @@ class StrategistBot(BotBase[Topic]):
         except (Civ2Error, PlanRejected) as e:
             self.log.warning(Topic.BUILD, f"{name}: could not change the build ({e})")
         self.arrange(at, item)
+
+    def guard_reach(self, at: Position) -> int:
+        """How far off a guard given the city's garrison may stand and still count as its guard (operations.guarded,
+        the builds' and the purchases' measure): GUARD_EN_ROUTE; on H188's arm GUARD_AT_GATE - one step, a guard that
+        can be inside this turn - for a city whose danger on the evidence reaches GUARD_AT_GATE_RISK. bk1211w1
+        Eburacum t270-274: its Riflemen "bound" two tiles off for four turns, held back by the Germans' units beside
+        the city, while the city counted itself guarded, built an Ironclad and fell empty; in the bulk losses of
+        b041-b050, 46 of 67 cities fell held by one guard or none. Said once a turn a city where the two reaches part
+        (both arms: "H188 gate")."""
+        st = self.standings.get(at)
+        if st is None or self.belief is None or st.danger_seen() < GUARD_AT_GATE_RISK:
+            return GUARD_EN_ROUTE
+        on = self.experiments.plays(Experiment.H188)
+        turn = self.belief.turn
+        if self.gate_said.get(at) != turn:
+            self.gate_said[at] = turn
+            far = guarded(self.belief, self.assignments, at, GUARD_EN_ROUTE)
+            near = guarded(self.belief, self.assignments, at, GUARD_AT_GATE)
+            if far and not near:
+                self.log.info(Topic.DEFENCE, f"H188 gate: {self._label(at)} at danger {st.danger_seen():.2f} has its "
+                                             f"guard on the way, not at the gate - "
+                                             f"{'unguarded' if on else 'guarded'} (arm {'on' if on else 'off'})",
+                              city=self._label(at), danger=round(st.danger_seen(), 3), arm="on" if on else "off")
+        return GUARD_AT_GATE if on else GUARD_EN_ROUTE
+
+    def build_turn_back(self, at: Position) -> "tuple[Buildable, float] | None":
+        """H164: the build `at` turned from lately and the shields that change lost, faded (broker.build_turn_back_cost)
+        - what choose_build charges a change back to its kind; None off the arm."""
+        if self.belief is None or not self.experiments.plays(Experiment.H164):
+            return None
+        return broker.build_turn_back_cost(self.build_turns.get(at), self.belief.turn)
+
+    def note_build_turn(self, at: Position, name: str, was: "Buildable | None", item: Buildable, lost: int) -> None:
+        """H164: a build changed across the game's kinds with shields lost - remembered against a change back, and said
+        on both arms (with what a change back was charged, where this is one)."""
+        if self.belief is None or was is None or lost <= 0 or build_category(was) == build_category(item):
+            return
+        before = broker.build_turn_back_cost(self.build_turns.get(at), self.belief.turn)
+        back = before[1] if before is not None and build_category(before[0]) == build_category(item) else 0.0
+        self.build_turns[at] = (self.belief.turn, was, lost)
+        arm = "on" if self.experiments.plays(Experiment.H164) else "off"
+        self.log.info(Topic.BUILD, f"H164 build turn: {name} {was} -> {item}, {lost} lost"
+                                   + (f"; a turn back, past the {back:.0f} the change before lost" if back > 0.0 else "")
+                                   + f" (arm {arm})", city=name, was=was, item=item, lost=lost,
+                      back=round(back, 1), arm=arm)
 
     def land_has_jobs(self, at: Position) -> bool:
         """Whether the land plan has a job open on the land the city stands on (a worker built there can walk to it)."""
@@ -12870,10 +15487,10 @@ class StrategistBot(BotBase[Topic]):
             # + 11 + ... shields lost, and founded no city after t58
             return None
         quiet = quiet_start(self.belief)
-        if not quiet and not guarded(self.belief, self.assignments, city.position):
+        if not quiet and not guarded(self.belief, self.assignments, city.position, self.guard_reach(city.position)):
             return None                                    # past the quiet start an empty city builds its guard first
         soldiers = [u for u in self.belief.world.units if self.belief.role(u) in (Role.DEFENDER, Role.ATTACKER)]
-        if quiet and not soldiers:
+        if quiet and not soldiers and not self._settlers_before_scout(city, settlers, sites):   # H184
             guards = sorted((s for n, s in self.knowledge.units.items() if n in available
                              and s.role in (Role.DEFENDER, Role.ATTACKER) and s.defense > 0 and s.domain is Domain.GROUND),
                             key=lambda s: (s.cost, -s.defense, s.kind.id))
@@ -12887,6 +15504,25 @@ class StrategistBot(BotBase[Topic]):
                 return BuildChoice(guard.kind, 40.0, guard.cost, Purpose.DEFEND, "opening: its guard before the settler")
             return BuildChoice(settlers, 60.0, self.knowledge.cost_of(settlers), Purpose.SETTLE, "opening: settlers")
         return None
+
+    def _settlers_before_scout(self, city: City, settlers: UnitType | None, sites: object) -> bool:
+        """H184: whether the opening's scout waits for the first Settlers - a lone capital that makes H184_SCOUT_SHIELDS
+        shields a turn or fewer (round 3's 50 one-Settlers seats: at 1-2 shields the 10-shield scout held the first
+        Settlers ~6-10 turns, the second city at t26-32 against t24 at 3; r(shields, the second city) -0.62). The
+        empty city's guard, where it wants one, still comes first (`_bare_costs_more`), and once it stands no scout is
+        built by the opening: the search is the ordinary review's (H145). Generic economy, not fitted to any
+        opponent. Said on both arms (what the off arm would have done), played on H184's."""
+        assert self.belief is not None
+        w = self.belief.world
+        if settlers is None or not sites or len(w.cities) != 1 or city.shields_per_turn > H184_SCOUT_SHIELDS \
+                or any(u.kind.key is UnitKey.SETTLERS for u in w.units):
+            return False
+        on = self.experiments.plays(Experiment.H184)
+        self.log.info(Topic.BUILD, f"H184 opening: {city.name} makes {city.shields_per_turn} shield(s) a turn - "
+                                   + ("the Settlers first, the scout after" if on else "the scout first all the same")
+                                   + f" (arm {'on' if on else 'off'})",
+                      city=city.name, shields=city.shields_per_turn, arm=on)
+        return on
 
     def _cheapest_guard(self, available: frozenset[Buildable]) -> UnitStats | None:
         assert self.knowledge is not None
@@ -12911,7 +15547,7 @@ class StrategistBot(BotBase[Topic]):
         per_turn = max(1, city.shields_per_turn)
         left = max(0, (self.knowledge.cost_of(settlers) or 30) - city.shields_stored) / per_turn
         strength = defence.strength_of(guard, st.ground, st.walls, horse=st.horse)
-        held = guarded(self.belief, self.assignments, city.position)
+        held = guarded(self.belief, self.assignments, city.position, self.guard_reach(city.position))
         exposure = short_exposure(st, strength, left) if held else bare_exposure(self.belief, st, strength, left)
         # the guard is built either way (the city wants one): first, it puts this settler off by its turns; after the
         # settler, the next one by as many turns, `left` turns later - the delay is what putting it after saves
@@ -13047,6 +15683,8 @@ class StrategistBot(BotBase[Topic]):
             if required is None and not recheck:
                 works = detail.happiness.after(HappyStep.IMPROVEMENTS)
                 self.riot_reach[at] = works.unhappy + 2 * works.angry + len(detail.specialists)
+                if works.unhappy + 2 * works.angry == 0:
+                    self.units_alone.add(at)
             plan = detail.plan()
             # a city whose surplus would not feed two entertainers (two food each off their tiles) is hungry too:
             # three entertainers off grassland took six food from Treveri and starved it (b082)
@@ -13082,8 +15720,11 @@ class StrategistBot(BotBase[Topic]):
                 for tile in order[:fallback]:
                     plan.release(tile)
                 n = fallback
-            # ... unless the plan counted on the famine (H77: its entertainers priced so)
-            if required is not None and not famine and (self.p.cities.evaluate(plan).after.totals.food_surplus or 0) < 0:
+            # ... unless the plan counted on the famine (H77: its entertainers priced so) - and never a famine that
+            # starves the city away: the plan prices a famine as a citizen, not the city (b017 s2 Issus t340: the
+            # chooser left it in disorder, the plan's margin then made 3 entertainers at -9 food, size 5; gone at t345)
+            surplus = self.p.cities.evaluate(plan).after.totals.food_surplus or 0
+            if required is not None and surplus < 0 and (not famine or calm_empties(detail.size, surplus)):
                 # the plan's margin for a city at peace is not worth a famine: the city shrinks at the turn's end
                 # and the game puts the entertainers back on the land anyway (b095 Seleucia, three times in five
                 # turns); the rate carries it instead, the next plan counting it so
@@ -13191,8 +15832,20 @@ class StrategistBot(BotBase[Topic]):
         empty box was taken back by the famine and the democracy fell. Returns whether the units were sent to be
         broken up (the city is looked at again before the turn ends: recheck_moods calms it there if they were not)."""
         if self.belief is None or self.strategy is None or self.government_now not in government.SENATE \
-                or self.riot_reach.get(at) != 0 or self.last_resort is not None or self.berserk_people is not None:
+                or self.last_resort is not None or self.berserk_people is not None:
             return False
+        if self.riot_reach.get(at) != 0:
+            # H174: the specialists counted are most often the entertainers this remedy's own calm made the turn
+            # before - the city then never reads as rioting for its units alone, and is calmed again into the famine
+            # (b017 s2 Issus t337-345, away 3, two entertainers: starved away; b019 s3 Detroit, San Diego)
+            if at not in self.units_alone:
+                return False
+            on = self.experiments.plays(Experiment.H174)
+            self.log.info(Topic.CITIES, f"H174 units alone: {name} rioting for its units away alone, "
+                                        f"{len(detail.specialists)} specialist(s) (arm {'on' if on else 'off'})",
+                          city=name, specialists=len(detail.specialists), food=food, arm="on" if on else "off")
+            if not on:
+                return False
         world = self.belief.world
         ours = {c.position for c in world.cities}
         away = [u for u in world.units if u.home_city == at and u.kind.attack > 0 and u.position not in ours]
@@ -13313,7 +15966,7 @@ class StrategistBot(BotBase[Topic]):
 
     def fall_cost(self) -> float:
         """What the government's fall costs (a revolution's cost): a city's second turn of disorder under a democracy."""
-        return government.revolution_cost(self.polity(), self.government_weights())
+        return government.revolution_cost(self.polity(), self.government_weights(), government.COLLAPSE_TURNS)
 
     def undo_calm_steps(self, at: Position, name: str) -> bool:
         """The luxury steps raised this turn for a city's starving calm taken back where the calm is answered another
@@ -13535,7 +16188,7 @@ class StrategistBot(BotBase[Topic]):
         if city is not None and self.size_caps is not None:
             # food is worth the growth it buys: a share of a citizen, by the size of the box (citizens.growth_worth)
             capped = city.size in self.size_caps
-            w = replace(w, food=max(w.food, growth_worth(city.size, CITIZEN_YIELD, capped)))
+            w = replace(w, food=max(w.food, growth_worth(city.size, CITIZEN_YIELD, capped, self.grown_citizen(city))))
         # a city of one building its settler works the tile that has the settler out soonest - the box to grow
         # and the shields to make, the slower of the two (citizens.settler_tiles)
         settler_left: tuple[int, int] | None = None
@@ -13855,7 +16508,10 @@ class StrategistBot(BotBase[Topic]):
                     else 1.0 + c.size * 1.2 for c in self.belief.world.cities)
         moods = {at: m for at, (_, m) in mood.current(self.moods, self.belief.turn, self.government_turn,
                                                       MOOD_FRESH).items()}
-        worth = rapture.burst_worth(growing, *self.size_caps, trade, self.strategy.weights, moods)
+        # the rate the peace takes anyway is paid whether or not a burst runs (the rates review sets the higher)
+        paid = self.peace_rate
+        worth = rapture.burst_worth(growing, *self.size_caps, trade, self.strategy.weights, moods,
+                                    paid=paid)
         gold = self.p.realm.inspect().gold if self.rapture.on or worth > 0 else 0
         was_on = self.rapture.on
         self.rapture, word = rapture.next_rapture(self.rapture, self.belief.turn, self.government_now,
@@ -13863,7 +16519,7 @@ class StrategistBot(BotBase[Topic]):
                                                   len(self.celebrated & self.burst_growers), at_war,
                                                   gold, GOLD_RESERVE + 3 * len(self.belief.world.cities), worth)
         if word is not None:
-            self.log.info(Topic.CITIES, word)
+            self.log.info(Topic.CITIES, word, worth=round(worth, 1), paid=paid)
             self.arranged.clear()                      # the growing cities are arranged anew, for food or for shields
             if self.rapture.on and not was_on:
                 self.burst_growers = frozenset(c.position for c in growing)
@@ -13939,7 +16595,8 @@ class StrategistBot(BotBase[Topic]):
         polity = self.polity()
         rules = self.p.rulebook
         governments = {g for a in self.known or () if (g := rules.enabled_by(a).government) is not None}
-        chosen, worth = government.choose(governments, polity, self.government_weights())
+        gw = self.government_weights()
+        chosen, worth = government.choose(governments, polity, gw)
         self.government_worth = (polity, dict(worth))
         self.read_views(polity.now, worth)
         # (logged when another is wanted, and every GOVERNMENT_LOG_EVERY turns besides: b212 kept a monarchy from
@@ -13963,21 +16620,31 @@ class StrategistBot(BotBase[Topic]):
                                             f"{' against a treaty' if polity.breaking else ''}, {polity.attackers_out} units out, "
                                             f"luxury {polity.luxury:.0%}, fragility {polity.fragility:.2f}, danger {polity.danger:.2f}, "
                                             f"anarchy danger {danger:.0f} at fall rate {polity.fall_rate:.3f}, "
-                                            f"{polity.wanted_units} units wanted{', glut' if polity.glut else ''}"
+                                            f"{polity.wanted_units} units wanted"
+                                            f"{f' ({polity.replacing} replacing)' if polity.replacing else ''}"
+                                            f"{', glut' if polity.glut else ''}"
                                             f"{f', {government.counted_turns(polity, self.government_weights().turns_left):.0f} turns counted' if polity.loss_rate > 0 else ''}){seen}",
                           fragility=round(polity.fragility, 3), fall_rate=polity.fall_rate,
                           anarchy_danger=round(danger, 1), fall_charge=round(polity.fragility * polity.fall_rate * danger, 1),
-                          calibrated=polity.calibrated, trade_bonus=round(polity.trade_bonus, 3),
+                          trade_bonus=round(polity.trade_bonus, 3),
                           science_made=round(polity.science_made, 2),
                           tax_made=round(polity.tax_made, 2), race_open=polity.race_open,
-                          wanted_units=polity.wanted_units, loss_rate=round(polity.loss_rate, 4),
+                          wanted_units=polity.wanted_units, replacing=polity.replacing,
+                          loss_rate=round(polity.loss_rate, 4),
                           tithes=None if polity.tithes is None else round(polity.tithes), waived=round(polity.waived),
                           net=polity.net_income,
                           held_view={g.value: [round(r, 3), a] for g, (r, a) in polity.held_view.items()},
                           luxury_est={g.value: round(government.luxury_share(g, polity), 3) for g in worth},
                           luxury_guess={g.value: round(v, 3) for g, v in polity.luxury_guess.items()},
                           net_forecast={g.value: round(n) for g in worth
-                                        if (n := government.net_forecast(g, polity)) is not None})
+                                        if (n := government.net_forecast(g, polity)) is not None},
+                          # each government's worth taken apart, and the units its upkeep reckoning keeps (of
+                          # `units`): what keeps a senate out is read here
+                          terms={g.value: {k: round(v, 1) for k, v in asdict(government.terms(g, polity, gw)).items()}
+                                 for g in worth if g is not Government.ANARCHY},
+                          kept={g.value: government.kept_units(g, polity, gw) for g in worth
+                                if g is not Government.ANARCHY},
+                          units=len(polity.worth))
         return chosen
 
     def read_views(self, now: Government, worth: Mapping[Government, float]) -> None:
@@ -14038,28 +16705,41 @@ class StrategistBot(BotBase[Topic]):
         remembered, since = self.democracy_fragility
         return max(measured, remembered * FRAGILITY_FADE ** max(0, turn - since))
 
+    def upkept_units(self) -> list[Unit]:
+        """The units the government's choice reckons upkeep for: those with a home city - but for Diplomats, Spies,
+        Caravans and Freight, which cost their city no shield and take none of its free support (the city window's
+        Units Supported, game-internals "Agents and caravans cost no upkeep")."""
+        if self.belief is None:
+            return []
+        b = self.belief
+        return [u for u in b.world.units if u.home_city is not None and b.role(u) not in operations.FREE_ROLES]
+
     def unit_worths(self) -> tuple[tuple[float, bool], ...]:
-        """Each unit with a home city: what its task is worth a turn (the allocator's present value, at the discount's
-        share a turn), and whether it is a settler - what government.Polity weighs each unit's upkeep against."""
+        """Each unit with upkeep (`upkept_units`): what its task is worth a turn (the allocator's present value, at
+        the discount's share a turn), and whether it is a settler - what government.Polity weighs each unit's upkeep
+        against."""
         if self.belief is None or self.strategy is None:
             return ()
         share = 1.0 - self.strategy.weights.discount
         out = []
-        for u in self.belief.world.units:
-            if u.home_city is None:
-                continue
+        for u in self.upkept_units():
             a = self.assignments.get(u.id)
             out.append(((a.value if a is not None else 0.0) * share, self.belief.role(u) is Role.SETTLER))
         return tuple(out)
 
-    def unit_homes(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    def unit_homes(self) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
         """H112: the units each city of ours supports (one count a city, as its window's "Units Supported" shows), and
-        for each unit with a home - in `unit_worths`' order - the count its home city supports."""
+        for each unit with a home - in `unit_worths`' order - the count its home city supports; then the size of each
+        city, and of each unit's home city (despotism's free support is the city's size; a home not ours: 0)."""
         if self.belief is None:
-            return (), ()
-        homes = Counter(u.home_city for u in self.belief.world.units if u.home_city is not None)
-        per_city = tuple(homes.get(c.position, 0) for c in self.belief.world.cities)
-        return per_city, tuple(homes[u.home_city] for u in self.belief.world.units if u.home_city is not None)
+            return (), (), (), ()
+        home_of = [u.home_city for u in self.upkept_units() if u.home_city is not None]
+        homes = Counter(home_of)
+        size = {c.position: c.size for c in self.belief.world.cities}
+        return (tuple(homes.get(c.position, 0) for c in self.belief.world.cities),
+                tuple(homes[h] for h in home_of),
+                tuple(c.size for c in self.belief.world.cities),
+                tuple(size.get(h, 0) for h in home_of))
 
     def luxury_guesses(self, governments: Iterable[Government]) -> dict[Government, float]:
         """The share of the trade the peace plan would set under each other government, on the moods read under the
@@ -14072,6 +16752,7 @@ class StrategistBot(BotBase[Topic]):
         self.guess_out_cost: dict[Government, float] = {}   # kept by `note_guess_units` for this guess alone
         self.guess_home_cost: dict[Government, float] = {}  # the tasks given up for the units brought home
         self.guess_out_covered = 0
+        self.guess_fresh: frozenset[Position] = frozenset()   # the cities whose moods the guess reads (H136)
         if self.belief is None or self.strategy is None or now is None \
                 or now in (Government.ANARCHY, Government.FUNDAMENTALISM):
             return {}
@@ -14105,23 +16786,27 @@ class StrategistBot(BotBase[Topic]):
                 a = self.assignments.get(u.id)
                 afield_worth.setdefault(u.home_city, []).append((a.value if a is not None else 0.0) * share)
         fresh_at = {m.at for m in fresh}
+        self.guess_fresh = frozenset(fresh_at)
+        first_free = self.experiments.plays(Experiment.H136)
         out: dict[Government, float] = {}
         units_plan: dict[Government, tuple[int, int, int]] = {}   # entertainers for the units out, rates with/without
         # (the government in force too: its guess against the plan's own rate is the model's check, on the log)
         for g in set(governments) | {now}:
             if g in (Government.ANARCHY, Government.FUNDAMENTALISM):
                 continue
-            ratio = government.trade_as_under(1.0, now, g, cities, True, bonus)
+            ratio = government.trade_as_under(1.0, now, g, cities, bonus)
             per_unit = MARTIAL_LAW.get(g, 0)
             senate = g in government.SENATE
             weary = government.WEARINESS.get(g, 0)
+            # (H136: a republic's first unit out of each city makes no one unhappy - the Happy panel)
+            free = civilopedia.GOVERNMENT_RULES[g].weariness_free if first_free else 0
             # under a senate the allocator brings home a unit whose task is worth less than the discontent it makes
             # (bot.weariness) - the guess does so too, the task's worth given up instead
-            kept_out, home_worth = units_kept_out(afield_worth, fresh_at, weary * government.ENTERTAINER) \
+            kept_out, home_worth = units_kept_out(afield_worth, fresh_at, weary * government.ENTERTAINER, free) \
                 if weary else (Counter(), 0.0)
             in_field = kept_out if weary else afield
             moods = [mood.as_under(m, per_unit * min(MARTIAL_UNITS, present[m.at]), senate and m.at in attackers_home,
-                                   ratio, min(m.workers, weary * in_field[m.at])) for m in fresh]
+                                   ratio, min(m.workers, weary * max(0, in_field[m.at] - free))) for m in fresh]
             trade = realm_trade * ratio
             penalty = trade * self.strategy.weights.trade * UNMET_UNDER_DEMOCRACY if g is Government.DEMOCRACY else 0.0
             rate = mood.shares_under(moods, trade, self.strategy.weights, penalty)[0]
@@ -14177,6 +16862,19 @@ class StrategistBot(BotBase[Topic]):
         return sum(1 for u in b.world.units if b.role(u) in (Role.ATTACKER, Role.DEFENDER, Role.AIR, Role.SHIP)
                    and u.home_city is not None and u.position not in ours and u.position not in sheltered)
 
+    def units_afield(self) -> Counter[Position]:
+        """The military units in the field by home city - those that can attack, outside our cities and the fortresses
+        in their radius - as the luxury guess counts them: under a republic each city's first makes no one unhappy
+        (H136), the rest one citizen each; under a democracy every one two."""
+        assert self.belief is not None
+        b = self.belief
+        ours = {c.position for c in b.world.cities}
+        sheltered = self.field_shelters()
+        return Counter(u.home_city for u in b.world.units
+                       if u.home_city is not None and u.kind.attack > 0 and u.position not in ours
+                       and u.position not in sheltered
+                       and b.role(u) in (Role.ATTACKER, Role.DEFENDER, Role.AIR, Role.SHIP))
+
     def polity(self) -> government.Polity:
         """The realm as the choice of a government sees it (government.Polity)."""
         assert self.belief is not None
@@ -14190,7 +16888,7 @@ class StrategistBot(BotBase[Topic]):
         # read under the last government keeps its figure: government.trade_as_under)
         bonus = self.trade_bonus()
         trade = sum(government.trade_as_under(t, self.yields_under.get(c.position), self.government_now, cities,
-                                              True, bonus)
+                                              bonus)
                     if c.position in self.yields and (t := self.yields[c.position][1].trade) is not None
                     else 1.0 + c.size * 1.2 for c in b.world.cities)
         shields = sum(s if c.position in self.yields and (s := self.yields[c.position][1].production) is not None
@@ -14209,10 +16907,11 @@ class StrategistBot(BotBase[Topic]):
             and self.knowledge is not None \
             and wonders.advances_to(fundamentalism, self.knowledge, self.known or frozenset()) <= FUNDAMENTALISM_NEAR
         made = self.trade_multipliers()
-        homes, homed = self.unit_homes()
+        homes, homed, home_sizes, homed_sizes = self.unit_homes()
+        afield = self.units_afield()
         p = government.Polity(
             self.government_now or Government.DESPOTISM, cities, trade, shields,
-            sum(1 for u in b.world.units if u.home_city is not None),
+            len(self.upkept_units()),
             luxury=self.luxury_needed(),
             luxury_seen=dict(self.luxury_by_government), seen_citizens=dict(self.citizens_by_government),
             luxury_guess=self.luxury_guesses(governments),
@@ -14228,15 +16927,19 @@ class StrategistBot(BotBase[Topic]):
             # took a republic at turn 71 with 14 units, founded thirteen cities, and left it for a monarchy at 103)
             wanted_units=(sum(self.allocation.needs.defenders.values()) if self.allocation is not None else 0)
             + (len(self.settlement.sites) if self.settlement is not None else 0),
+            replacing=len(self.allocation.needs.replacing) if self.allocation is not None else 0,
             idle_guards=self.idle_guards(),
             settlers=sum(1 for u in b.world.units if b.role(u) is Role.SETTLER and u.home_city is not None),
             worth=self.unit_worths(),
-            homes=homes, homed=homed,
+            homes=homes, homed=homed, home_sizes=home_sizes, homed_sizes=homed_sizes,
+            out_by_city=tuple(afield[c.position] for c in b.world.cities),
+            out_unguessed=tuple(afield[c.position] for c in b.world.cities if c.position not in self.guess_fresh),
+            first_out_free=self.experiments.plays(Experiment.H136),
             race=self.space_urgency(),
             since_revolution=b.turn - self.government_turn,
             danger=self.strategy.danger if self.strategy is not None else 0.0,
             fall_rate=government.MEASURED_FALL_RATE,
-            calibrated=True, trade_bonus=bonus,
+            trade_bonus=bonus,
             no_anarchy=any(w.key is ImprovementKey.STATUE_OF_LIBERTY for w in self.wonders_ours),
             science_made=made[0], tax_made=made[1],
             tithes=float(sum(tithes.values())) if (tithes := self.tithes_by_city()) else None,
@@ -14356,6 +17059,7 @@ class StrategistBot(BotBase[Topic]):
             return
         if not anarchy_ends_next_turn(self.belief.turn):
             return                                         # the turn before an Oedo year: a turn of anarchy, not four
+        self.rates_ahead_of_revolution(wanted)
         try:
             self.p.realm.start_revolution()
         except Civ2Error as e:
@@ -14367,6 +17071,41 @@ class StrategistBot(BotBase[Topic]):
         self.revolution_turns.append(self.belief.turn)
         self.revolution_for = wanted
         self.log.important(Topic.GOVERNMENT, f"REVOLUTION: {realm.government.value} → {wanted.value}")
+
+    def rates_ahead_of_revolution(self, wanted: Government) -> None:
+        """The luxury rate the new government's valuation reckons with, set as its one-turn revolution begins
+        (government.rates_ahead): the cities are reckoned under the new government at the turn's change, at the
+        rates the old one left in force. Set under the government still in force (its ceiling), before the
+        anarchy; the rates review takes the new government's own at its first turn. To a senate the valuation's
+        share and FIRST_TURN_LUXURY: one turn's science is cheaper than the first turn's riots (b017's four
+        revolutions rioted 7, 33, 13 and 4 cities; b020's five at the valuation's share)."""
+        if self.government_worth is None:
+            return
+        polity, worth = self.government_worth
+        if wanted not in worth:
+            return
+        share = government.luxury_share(wanted, polity)
+        if wanted in government.SENATE:
+            share += FIRST_TURN_LUXURY                     # one turn's science against the first turn's riots
+        if share <= self.luxury / 100:
+            return                                         # carried by the rate in force (no tax window opened)
+        try:
+            plan = self.after_pending(self.p.realm.plan)
+            r = plan.budget.rates
+            rates = government.rates_ahead(r.taxes, r.science, r.luxuries, share, plan.budget.maximum_rate)
+            if rates is None:
+                return
+            self.after_pending(lambda: self.p.realm.commit(self.p.realm.plan().set(*rates)))
+        except Civ2Error as e:
+            self.log.warning(Topic.ECONOMY, f"rates ahead of the revolution: {e}")
+            return
+        self.luxury = rates[2]
+        self.log.info(Topic.ECONOMY, f"rates ahead of the revolution to {wanted.value}: taxes {rates[0]} %, science "
+                                     f"{rates[1]} %, luxury {r.luxuries} → {rates[2]} % (its valuation and the first "
+                                     f"turn's margin read {share:.0%})",
+                      wanted=wanted.value, taxes=rates[0], science=rates[1], luxury=rates[2], before=r.luxuries,
+                      share=round(share, 3))
+        self.note("rates", taxes=rates[0], science=rates[1], luxury=rates[2])
 
     def revolution_outweighs_last_resort(self, wanted: Government, now: Government | None) -> bool:
         """Whether a revolution to `wanted` is worth more than what its anarchy costs the last resort marching or
@@ -14400,21 +17139,48 @@ class StrategistBot(BotBase[Topic]):
         """A unit of the same kind on `u`'s tile that the game lets us pick, and whose task keeps it there, to take
         `u`'s task over - `u` stands below the units the game shows (World.pickable), as a player sends the one the
         stack dialog offers: Riflemen ten and eleven of a stack of twelve were to retire, and failed every turn while
-        nine like them stood on above (replay7b237). The two trade tasks; None where there is no such unit."""
-        if self.belief is None or a.task.doing not in STAND_IN_TASKS or a.task.assault or self.belief.world.pickable(u):
+        nine like them stood on above (replay7b237). The two trade tasks; None where there is no such unit.
+        A ferry's rider on its way to the ship (WALK, BOARD) trades too, and its seat in the ferry with it: with a
+        unit that keeps its place, or with a rider of another ferry waiting in the port for its ship (b017 s1 t390-408,
+        a port of 34-36 units: Cannons tagged for the ship at the pickup stood below the city window's 18, those
+        waiting for a later ship above - 104 activations refused in eleven turns, no swap among riders)."""
+        if self.belief is None or self.belief.world.pickable(u):
+            return None
+        voy = a.task.voyage
+        rider = voy is not None and voy.ship != u.id and voy.leg in (Leg.WALK, Leg.BOARD)
+        if not rider and (a.task.doing not in STAND_IN_TASKS or a.task.assault):
             return None
         for v in sorted(world.units, key=lambda v: v.stack_place):
             b = self.assignments.get(v.id)
             if v.id == u.id or v.position != u.position or v.kind != u.kind or b is None \
-                    or b.task.doing not in STAND_IN_FROM or b.task.where not in (None, u.position) \
                     or v.id in self.activation_failed or not self.belief.world.pickable(v):
+                continue
+            theirs = b.task.voyage
+            keeps = theirs is None and b.task.doing in STAND_IN_FROM and b.task.where in (None, u.position)
+            waits = rider and voy is not None and theirs is not None and theirs.ship not in (voy.ship, v.id) \
+                and theirs.leg is Leg.WALK and theirs.to == v.position
+            if not (keeps or waits):
                 continue
             self.assignments[v.id] = replace(a, unit_id=v.id)
             self.assignments[u.id] = replace(b, unit_id=u.id)
+            if voy is not None and voy.ship != u.id:
+                self.trade_seat(voy.ship, u.id, v.id)
+            if theirs is not None and theirs.ship != v.id:
+                self.trade_seat(theirs.ship, v.id, u.id)
             self.log.info(Topic.UNITS, f"#{v.id} {v.kind} takes over {a.task} from #{u.id}, no. {u.stack_place + 1} "
                                        f"of the stack at {u.position}", unit=v.id, instead=u.id, task=a.task.doing)
             return v
         return None
+
+    def trade_seat(self, ship: int, out: int, into: int) -> None:
+        """A ferry's seat handed from one passenger to another (stand_in): the ferry's passengers and the ship's
+        cargo, so that the ferry waits for the one that comes."""
+        f = self.ferries.get(ship)
+        if f is not None and out in f.passengers:
+            self.ferries[ship] = replace(f, passengers=(f.passengers - {out}) | {into})
+        s = self.assignments.get(ship)
+        if s is not None and (cv := s.task.voyage) is not None and out in cv.cargo:
+            self.assignments[ship] = replace(s, task=replace(s.task, voyage=replace(cv, cargo=(cv.cargo - {out}) | {into})))
 
     def _note_spent(self, unit: int, after: "ActiveUnit | None") -> None:
         """After a move or an attack of `unit`: when the game no longer has it up, its moves ran out (or it went on
@@ -14842,9 +17608,9 @@ class StrategistBot(BotBase[Topic]):
             # H111: a turn short of its site, the escort still on its way - the city is founded when it stands there
             self.p.units.commit(self.p.units.plan(active).order(UnitAction.SKIP_TURN))
             return
-        if a.task.doing is TaskKind.ESPIONAGE and a.task.where is not None \
+        if a.task.doing is TaskKind.ESPIONAGE and a.task.where is not None and a.task.leg != operations.RIOT_LEG \
                 and self.belief.distance(u.position, a.task.where) == 1:
-            self._espionage(u, a.task)
+            self._espionage(u, a.task)                     # (H170's riot errand stands by for the buyer: tactics' hold)
             return
         if a.task.doing is TaskKind.LOOK and a.task.where is not None \
                 and self.belief.distance(u.position, a.task.where) == 1:
@@ -14856,6 +17622,8 @@ class StrategistBot(BotBase[Topic]):
             return
         if a.task.doing is TaskKind.SUBVERT and a.task.where is not None \
                 and self.belief.distance(u.position, a.task.where) == 1:
+            if self._approach(active, a.task.where):
+                return                                     # asked again from the tile farther from their capital
             self._subvert(u, a.task)
             return
         if a.task.doing is TaskKind.EXPLORE:
@@ -14908,7 +17676,7 @@ class StrategistBot(BotBase[Topic]):
             return
         refused: list[str] = []
         for action in act(a.task, u, offered, belief, active.whole_moves_left, fuel,
-                          labels=frozenset(o.label for o in active.orders)):
+                          labels=frozenset(o.label for o in active.orders), home=self._expelled_home(belief)):
             if isinstance(action, Failed) and action.boxed:
                 if self._boxed_holds(u, a, action.reason, belief.turn):
                     continue                              # the hold orders that follow
@@ -15080,7 +17848,9 @@ class StrategistBot(BotBase[Topic]):
             self.assignments.pop(unit.id, None)
             return
         self.reports[task.city] = report
-        self.log.info(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: {task.city} holds {list(report.buildings)}")
+        self.log.info(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: {task.city} holds {list(report.buildings)}, citizens "
+                                       f"happy {report.happy} / unhappy {report.unhappy}",
+                      happy=report.happy, unhappy=report.unhappy)
         self.assignments.pop(unit.id, None)
 
     def _embassy_first(self, unit: Unit, task: Task) -> bool:
@@ -15091,7 +17861,7 @@ class StrategistBot(BotBase[Topic]):
         known = self.belief.world.known_city_at(task.target) if self.belief is not None else None
         power = next((w for w in self.belief.world.powers if known is not None and w.civ == known.owner), None) \
             if self.belief is not None else None
-        if power is None or power.intelligence is not None:
+        if power is None or self.has_embassy(power) or self.embassy_refused_lately(power.civ):
             return False
         if self.embassy_made.get(power.civ) == (self.belief.turn if self.belief is not None else -1):
             return False                                   # made this turn by another agent (the world is the turn's)
@@ -15099,6 +17869,8 @@ class StrategistBot(BotBase[Topic]):
             result = self.p.espionage.send(unit, task.target, Mission.EMBASSY)
             if not result.done:
                 self.log.warning(Topic.DIPLOMACY, f"#{unit.id} {unit.kind}: no embassy with the {power.people} ({result.why})")
+                if isinstance(result.why, NotOfferedHere):
+                    self.note_embassy_refused(power.civ)
                 self.assignments.pop(unit.id, None)         # the agent went in: the errand is spent
                 return False
             self.log.info(Topic.DIPLOMACY, f"#{unit.id} {unit.kind}: an embassy with the {power.people} - {result.outcome}")
@@ -15149,10 +17921,61 @@ class StrategistBot(BotBase[Topic]):
         Technology. Done or not, the city is not tried again for ESPIONAGE_AGAIN turns."""
         assert task.target is not None and self.belief is not None
         self.answer_pending()
-        mission = Mission.SABOTAGE if task.leg == "sabotage" else Mission.STEAL
+        siege = task.leg in (operations.SIEGE_LEG, operations.SIEGE_SPY_LEG)
+        if siege and self.siege_sent.get(task.target, 0) >= self.siege_planned.get(task.target, 0):
+            self.assignments.pop(unit.id, None)          # H179: the siege's Diplomats have all gone in (several this turn)
+            return
+        mission = Mission.SABOTAGE if task.leg in ("sabotage", operations.RIOT_NOW_LEG) or siege else Mission.STEAL
         name = self._label(task.target)
+        round_ = self.democracy_want.get(task.target) if task.leg == operations.RIOT_NOW_LEG else None
+        if round_ is not None and round_[0] == self.belief.turn and (not round_[1] or round_[2] <= 0):
+            self.assignments.pop(unit.id, None)          # H170 rev 8: the round's buildings are down, or its Spies gone in
+            return
+        building = round_[1][0] if round_ is not None and round_[0] == self.belief.turn \
+            else self.riot_now.get(task.target) if task.leg == operations.RIOT_NOW_LEG \
+            else self.siege_want.get(task.target) if task.leg == operations.SIEGE_SPY_LEG else None
+        city = self.belief.foreign_city_at(task.target)
+        partner = self.betrayal_partner(city.owner) if city is not None else None
         try:
-            result = self.p.espionage.send(unit, task.target, mission)
+            result = self.p.espionage.send(unit, task.target, mission,
+                                           want=self.p.rulebook.improvement_of(building) if building else None)
+            if partner is not None and city is not None and result.done:
+                self._mission_breach(city.owner, partner.people, name, result.caused_war)
+            if building is not None and city is not None and city.owner in self.democracies and result.destroyed:
+                self.democracy_riot[task.target] = self.belief.turn    # H170 rev 5: its riot watched for a second turn
+                self.democracy_wrecked.setdefault(task.target, set()).add(building)
+            if round_ is not None and round_[0] == self.belief.turn:
+                left = [m for m in round_[1] if not (result.destroyed and m is building)]
+                self.democracy_want[task.target] = (round_[0], left, round_[2] - 1)
+            if building is not None and not siege:
+                self.log.info(Topic.ESPIONAGE, f"H170 riot: #{unit.id} Spy into {name} for its "
+                                               f"{building.name.title()}, too dear before - {result.outcome}",
+                              unit=unit.id, city=name, destroyed=result.destroyed)
+            if siege:
+                aim = f"for its {building.name.title()}" if building is not None else "at random"
+                self.log.info(Topic.ESPIONAGE, f"H179 siege: #{unit.id} {unit.kind} into {name} {aim} - "
+                                               f"{result.outcome}", unit=unit.id, city=name, destroyed=result.destroyed,
+                              building=building.name if building is not None else "")
+                self.siege_done(task.target, building, result.destroyed)
+            if mission is Mission.STEAL and result.foiled:
+                # H180 rev 2: an agent inside foiled the theft - the thief stands beside the city, its move spent, and
+                # walks in again the next turn (L11: a foiled Diplomat is not consumed)
+                self.log.info(Topic.ESPIONAGE, f"H180 steal: #{unit.id} {unit.kind} foiled in {name} - tries again "
+                                               f"next turn", unit=unit.id, city=name)
+                return
+            if mission is Mission.STEAL and isinstance(result.why, NotOfferedHere):
+                # H180: a city is robbed once, by whoever (L11b / follow-up 4: 12 of 12 cities robbed by another
+                # people offered our Diplomat no theft) - only the menu shows it, and nothing is spent: the city is a
+                # Spy's errand from now, at once (not held ESPIONAGE_AGAIN), and the Diplomat free for another
+                self.stolen_from = getattr(self, "stolen_from", set()) | {task.target}
+                self.steal_read = (-1, {})
+                self.log.info(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: no theft offered in {name} - robbed "
+                                               f"before; a Spy's errand now", unit=unit.id, city=name)
+                self.assignments.pop(unit.id, None)
+                return
+            if mission is Mission.STEAL and result.done:
+                # H180: a Diplomat steals from a city once - the menu offers no theft where one has been made
+                self.stolen_from = getattr(self, "stolen_from", set()) | {task.target}
             self.log.info(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: {mission.value} in {name} - {result.outcome}"
                                            + ("" if result.agent_survived else " (the agent is lost)"), unit=unit.id)
         except (Civ2Error, PlanRejected) as e:
@@ -15160,19 +17983,43 @@ class StrategistBot(BotBase[Topic]):
         self.espionage_done[task.target] = self.belief.turn
         self.assignments.pop(unit.id, None)
 
+    def _mission_breach(self, civ: int, people: People, city: str, war_now: bool) -> None:
+        """An agent's hostile mission done in a city of a treaty partner: a broken word in our own ledger, which every
+        people reads (the user's rule: a treacherous act at peace is a betrayal). Where the agent was caught and the
+        incident brought their war at once (a debug lab of the dev game: 4 of 4 sabotages caught after the mission),
+        that war is our break of the treaty, booked as a deliberate break is (_renounced) - so the war's notice
+        ("X declare war on us", INCIDENTWAR) is not read as their deed; where the agent escaped (no war within 6
+        turns, 3 of 3), a betrayal without war, as a city subverted is (Deed.CITY_BOUGHT)."""
+        if self.belief is None:
+            return
+        if war_now:
+            self.we_broke[civ] = self.belief.turn
+            self.pauses_standing.discard(civ)
+            self.wars_with[civ] = self.wars_with.get(civ, 0) + 1
+            self.reputations.of(image.ME).add(Deed.TREATY_BROKEN, self.belief.turn, people, f"a mission in {city}")
+        else:
+            self.reputations.of(image.ME).add(Deed.CITY_BOUGHT, self.belief.turn, people, f"a mission in {city}",
+                                              image.BREACH_SEVERITY)
+        self.log.important(Topic.DIPLOMACY, f"our agent's mission in {city} under the {people}' treaty: our breach"
+                                            + (", their war at once" if war_now else ", their war not declared"),
+                           civ=civ, people=str(people), city=city, war=war_now)
+
     def espionage_targets(self) -> dict[Position, tuple[str, float]]:
         """The rival cities worth an agent's mission while a rival's ship outruns ours or a last resort is on: each
         yard seen building its ship's parts sabotaged (SABOTAGE_SHARE of the game's worth: a part's shields lost is
         a delay to a landing that decides the game) and, for the last resort, its cities robbed of an advance
         (STEAL_WORTH: the weapons the force lacks). Not a city tried within ESPIONAGE_AGAIN turns. A yard of a people
-        we are not at war with is worth its sabotage less the war the incident brings (war.mission_worth)."""
+        we are not at war with is worth its sabotage less the war the incident brings (war.mission_worth) and, under a
+        treaty, less the broken word (broken_word); the mission is booked as our breach when done (_espionage)."""
         assert self.belief is not None
         rival = self.berserk_people or self.outpaced
+        steals = self.war_steal_targets()
         if rival is None:
-            return {}
-        out: dict[Position, tuple[str, float]] = {}
+            return steals
+        out: dict[Position, tuple[str, float]] = dict(steals)
         turn = self.belief.turn
         provoked: dict[int, float] = {}         # the war an incident with each owner brings (war.mission_worth)
+        words: dict[int, float] = {}            # the broken word of a treaty with it (broken_word)
         for at, built in self.part_yards.get(rival, {}).items():
             city = self.belief.foreign_city_at(at)
             if turn - built <= YARD_MEMORY and turn - self.espionage_done.get(at, -ESPIONAGE_AGAIN) >= ESPIONAGE_AGAIN \
@@ -15182,7 +18029,11 @@ class StrategistBot(BotBase[Topic]):
                 at_war = self.belief.at_war_with(city.owner) or rival == self.berserk_people
                 if not at_war and city.owner not in provoked:
                     provoked[city.owner] = self.provoked_cost(city.owner, betraying=True)
-                worth = war.mission_worth(berserk.VALUE * SABOTAGE_SHARE, at_war, provoked.get(city.owner, 0.0))
+                    words[city.owner] = self.broken_word(city.owner)
+                # ... and under a treaty the mission is a broken word whether or not the agent is caught (the user's
+                # rule: a treacherous act at peace is a betrayal, priced by our word and theirs)
+                worth = war.mission_worth(berserk.VALUE * SABOTAGE_SHARE, at_war, provoked.get(city.owner, 0.0)) \
+                    - (0.0 if at_war else words.get(city.owner, 0.0))
                 if worth > 0:
                     out[at] = ("sabotage", worth)
         if self.berserk_people is not None:
@@ -15192,6 +18043,132 @@ class StrategistBot(BotBase[Topic]):
                         and turn - self.espionage_done.get(k.position, -ESPIONAGE_AGAIN) >= ESPIONAGE_AGAIN:
                     out[k.position] = ("steal", STEAL_WORTH)
         return out
+
+    def steal_worth(self) -> float:
+        """H180: what an advance stolen is worth, in the allocator's terms: the beakers a discovery takes at today's
+        pace (the Science Advisor's turns per discovery x the beakers the cities make) at a beaker's worth."""
+        return self.research_turns * self.beakers_now() * self.beaker_worth()
+
+    def war_steal_targets(self) -> dict[Position, tuple[str, float]]:
+        """H180 (pass 110, b017's late game: no theft in five seats t300-540 while s4 stood at war with the Germans,
+        six advances ahead of it, its Diplomats walking their land): each known city of a people at war with us whose
+        embassy shows more advances than we know (STEAL_LACK_CHANCE where it shows a few fewer) and that we have not
+        robbed (a Diplomat steals from a city once), not tried within ESPIONAGE_AGAIN turns - worth the advance
+        (steal_worth) at STEAL_CHANCE less the Diplomat spent. At war only: under a treaty a theft is a betrayal, and
+        the space race's missions price that (espionage_targets). A line a turn on both arms; nothing off the arm.
+        Rev 2 (the second machine's L11): a city robbed once offers no Diplomat the theft (0 / 47; the menu shows it),
+        but a Spy still steals there at STEAL_SPY_CHANCE and is lost at STEAL_SPY_LOST - a Spy's errand
+        (operations.STEAL_SPY_LEG). The advance stolen is random: worth a discovery at today's cost, which is what any
+        advance we lack saves (the game prices the next discovery by the count known, not by which)."""
+        b = self.belief
+        if b is None or not self.known:
+            return {}
+        if self.steal_read[0] == b.turn:
+            return self.steal_read[1]
+        ours = len(self.known)
+        w = self.strategy.weights if self.strategy is not None else Weights()
+        advance = self.steal_worth()
+        stolen: set[Position] = getattr(self, "stolen_from", set())
+        out: dict[Position, tuple[str, float]] = {}
+        peoples = 0
+        for p in b.world.powers:
+            if p.intelligence is None or not b.at_war_with(p.civ) or p.civ == BARBARIANS_CIV:
+                continue
+            lead = p.intelligence.advances - ours
+            lack = 1.0 if lead > 0 else STEAL_LACK_CHANCE if lead > -STEAL_LACK_SPAN else 0.0
+            worth = lack * STEAL_CHANCE * advance - DIPLOMAT_SHIELDS * w.shields
+            spy_worth = lack * STEAL_SPY_CHANCE * advance - STEAL_SPY_LOST * SPY_SHIELDS * w.shields
+            if worth <= 0.0 and spy_worth <= 0.0:
+                continue
+            peoples += 1
+            for k in b.world.known_cities:
+                if k.owner != p.civ \
+                        or b.turn - self.espionage_done.get(k.position, -ESPIONAGE_AGAIN) < ESPIONAGE_AGAIN:
+                    continue
+                if k.position not in stolen and worth > 0.0:
+                    out[k.position] = ("steal", worth)
+                elif k.position in stolen and spy_worth > 0.0:
+                    out[k.position] = (operations.STEAL_SPY_LEG, spy_worth)   # rev 2: a Spy's, at its loss
+        if peoples:
+            best = max((v for _, v in out.values()), default=0.0)
+            self.log.info(Topic.ESPIONAGE, f"H180 steal: {len(out)} cities of {peoples} people(s) at war with more "
+                                           f"advances (ours {ours}), an advance worth {advance:.0f}, a theft up to "
+                                           f"{best:.0f} - offered",
+                          cities=len(out), peoples=peoples, ours=ours, advance=round(advance, 1), best=round(best, 1))
+        self.steal_read = (b.turn, out)
+        return out
+
+    def betrayal_partner(self, civ: int) -> ForeignPower | None:
+        """H140: the power, where a treaty (cease-fire, peace, alliance) binds us to it and no war stands - a city of
+        its bought is a betrayal; None at war."""
+        if self.belief is None or self.belief.at_war_with(civ):
+            return None
+        power = next((p for p in self.belief.world.powers if p.civ == civ), None)
+        if power is None or not {Treaty.CEASE_FIRE, Treaty.PEACE, Treaty.ALLIANCE} & power.treaties:
+            return None
+        return power
+
+    def betrayal_prices(self) -> dict[int, float]:
+        """H140: for each treaty partner with a city we could buy (operations.buyable_cities), what the purchase
+        ("Subvert city", twice the gold, no incident) is expected to cost: a betrayal, not a war. A debug lab of the
+        dev game (n = 4 a people, against untouched runs of the same save): no incident, no war at once, the treaty
+        still peace, their attitude moved no more than untouched - but a people already drifting to war attacked
+        within 5-6 turns every time (the untouched one half the time). So: the broken word - what the treaty with
+        them is worth over war (negotiation.pause_gain over _pause_terms) times the chance our word is still read
+        as holding and theirs (fresh_break's marginal terms) - and their war, provoked with no peace after
+        (provoked_cost), only at the hostility they already bear us (Belief.hostility: the treaty, their
+        temperament and their attitude as shown). Once a turn; empty with no such city."""
+        if self.belief is None or self.treasury < operations.PEACE_BUY_GOLD:
+            return {}
+        if self.betrayal_read[0] == self.belief.turn:
+            return self.betrayal_read[1]
+        owners = {k.owner for k, _ in buyable_cities(self.belief, self.treasury, frozenset(self.no_revolt),
+                                                     self.revolt_per_size)}
+        out: dict[int, float] = {}
+        for civ in sorted(owners):
+            if self.betrayal_partner(civ) is None:
+                continue
+            word = self.broken_word(civ)
+            drift = min(1.0, self.belief.hostility(civ)) * self.provoked_cost(civ, betraying=True)
+            out[civ] = word + drift
+            self.log.debug(Topic.ESPIONAGE, f"H140 betrayal price of a city of power {civ}: word {word:.0f} "
+                                            f"+ their drift to war {drift:.0f}", civ=civ, word=round(word),
+                           drift=round(drift))
+        self.betrayal_read = (self.belief.turn, out)
+        return out
+
+    def _approach(self, active: ActiveUnit, where: Position) -> bool:
+        """H179 rev 9 (c): an agent beside a city at war, about to ask its revolt's price, first steps to the tile
+        beside it farthest from the owner's capital where that is a step away and leaves a whole move to go in
+        (approach_tile; the capital known by more than its size, as court_cut_at reads it) - on the arm only. True
+        when it stepped."""
+        if self.belief is None or not self.experiments.plays(Experiment.H179):
+            return False
+        target = self.belief.foreign_city_at(where)
+        if target is None or not self.belief.at_war_with(target.owner):
+            return False
+        guess = berserk.capital_of(self.belief, target.owner, self.named_capitals.get(target.owner), self.not_capitals)
+        if guess is None or not guess[1].sure or guess[0].position == where:
+            return False
+        u, m = active.unit, self.belief.world.map
+        cities = set(self.belief.all_cities)
+        seen = {x.position for x in self.belief.sightings if x.seen_turn == self.belief.turn}
+        open_tiles = [p for p in m.adjacent(where) if p != u.position and m.distance(p, u.position) == 1
+                      and (t := m.get(p)) is not None and t.terrain.is_land and p not in cities and p not in seen
+                      and float(active.moves_left) - self.belief.step_cost(u.position, p) >= 1.0 - 1e-6]
+        capital = guess[0].position
+        to = approach_tile(u.position, capital, self.belief.wrap, open_tiles)
+        step = m.direction_towards(u.position, to) if to is not None else None
+        if to is None or step is None:
+            return False
+        r = self.p.units.commit(self.p.units.plan(active).move(step))
+        if r.events or not r.applied:
+            return False
+        self.log.info(Topic.ESPIONAGE, f"H179 approach: #{u.id} {u.kind} {u.position} -> {to} beside {target.name}: "
+                                       f"d {revolt_distance(capital, u.position, self.belief.wrap)} -> "
+                                       f"{revolt_distance(capital, to, self.belief.wrap)} from their capital",
+                      unit=u.id, city=target.name)
+        return True
 
     def _subvert(self, unit: Unit, task: Task) -> None:
         """The agent walks into the enemy city and the game names the price of its revolt. It is paid where the
@@ -15209,39 +18186,81 @@ class StrategistBot(BotBase[Topic]):
             return
         target = self.belief.foreign_city_at(task.target) if self.belief is not None else None
         if price is not None and target is not None:
-            # what a citizen's revolt costs, learnt from every price named (operations.buyable_cities guesses by it)
-            each = price.gold / max(1, target.size_when_seen)
+            # what a citizen's revolt costs, learnt from every price named (operations.buyable_cities guesses by it);
+            # H170: a rioting city's price is half (the game's rule), learnt at the calm one's
+            calm = 2 if target.in_disorder and self.experiments.plays(Experiment.H170) else 1
+            each = price.gold * calm / max(1, target.size_when_seen)
             self.revolt_per_size += (each - self.revolt_per_size) * REVOLT_LEARN
         # at peace the city is subverted - twice the price, no incident - rather than incited (an incident, and the
         # treaty with it); at war the plain revolt
         at_peace = target is not None and self.belief is not None and not self.belief.at_war_with(target.owner)
+        partner = self.betrayal_partner(target.owner) if target is not None else None
+        if partner is not None and Treaty.ALLIANCE in partner.treaties:
+            # H140: never an ally's city - the allocator's list was made on the turn's snapshot, the alliance may be newer
+            self.log.info(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: {name} is our ally's - not bought", unit=unit.id)
+            self.no_revolt.add(task.target)
+            try:
+                self.p.espionage.decline()
+            except (Civ2Error, PlanRejected):
+                pass
+            self.assignments.pop(unit.id, None)
+            return
         wanted = Payment.SUBVERT if at_peace else Payment.INCITE
         choice = wanted if price is not None and price.offers(wanted) else None
         cost = price.gold * (2 if choice is Payment.SUBVERT else 1) if price else 0
         if price is None:
             self.log.warning(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: no price was named at {name}")
             self.no_revolt.add(task.target)
+        elif target is not None and not at_peace and partner is None and self.riot_before_buy(unit, target, cost):
+            pass                                           # H170: a Spy went in first; the purchase is asked next turn
         elif price.affordable and (choice is not None or not at_peace) and cost <= bribe_budget(self.treasury):
             try:
                 result = self.p.espionage.accept(price, choice)
                 self.treasury -= cost
+                if partner is not None and self.belief is not None and target is not None:
+                    # H140: a city bought from a treaty partner - a betrayal in our own ledger, its reprisal expected
+                    self.bought_from[target.owner] = self.belief.turn
+                    self.reputations.of(image.ME).add(Deed.CITY_BOUGHT, self.belief.turn, partner.people, name,
+                                                      image.BREACH_SEVERITY)
+                    self.log.important(Topic.DIPLOMACY, f"bought {name} from the {partner.people.plural} under a "
+                                                        f"treaty: their hostility expected, not their war",
+                                       civ=target.owner, people=str(partner.people), city=name)
                 self.log.important(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: {name} {'subverted' if choice is Payment.SUBVERT else 'incited to revolt'} "
                                                     f"for {cost} gold - {result.outcome}", unit=unit.id)
             except (Civ2Error, PlanRejected) as e:
                 self.log.warning(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: the revolt in {name} failed ({e})")
         else:
             self.log.info(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: {name}'s revolt costs {cost} gold - too dear")
-            self.no_revolt.add(task.target)
+            if target is not None and not at_peace:
+                # H170 rev 3: the calm price remembered - a riot (or the treasury) may bring it within the budget; on
+                # the arm the city stays on the buy list at that price (buyable_cities' `named`)
+                self.dear[task.target] = price.gold * (2 if target.in_disorder else 1)
+                self.dear_size[task.target] = max(1, target.size_when_seen)
+            if not (self.keeps_dear() and task.target in self.dear):
+                self.no_revolt.add(task.target)
             try:
                 self.p.espionage.decline()
             except (Civ2Error, PlanRejected):
                 pass
         self.assignments.pop(unit.id, None)
 
+    def _say_long_ask(self, active: ActiveUnit, action: "Order | GoTo | Step", a: Assignment) -> None:
+        """The order given a unit asked more than ASKS_SAID times this turn on tiles it was asked on before, at INFO:
+        what it was told, for what, with the moves it had - the DEBUG lines that say it are not kept in a match."""
+        u = active.unit
+        asks = self.actions.get(u.id, 0)
+        if asks <= ASKS_SAID:
+            return
+        self.log.info(Topic.UNITS, f"#{u.id} {u.kind} {u.position}: ask {asks} - {_brief(action)} for "
+                                   f"{self._task_text(a.task)} (moves {active.moves_left})",
+                      unit=u.id, kind=u.kind, asks=asks, order=_brief(action), task=a.task.doing,
+                      moves=str(active.moves_left))
+
     def _carry_out(self, active: ActiveUnit, action: Order | GoTo | Step, a: Assignment) -> bool:
         """One of the tactics' actions for the unit up, carried out; True when the unit's business this round is
         done (whatever came of it), False when another action should be tried for it now."""
         u = active.unit
+        self._say_long_ask(active, action, a)
         try:
             match action:
                 case Order():
@@ -15659,6 +18678,7 @@ class StrategistBot(BotBase[Topic]):
         # a dialog is up, so no negotiation window is: the next window is another (the loop's step does not always
         # come between - b213's Romans played every one of some 280 windows of a turn as the first)
         self.parley_window = None
+        self.parley_chosen = None
         self._note(d)
         if isinstance(d.question, Pretext):
             self.note_spied(d.question)                    # "This act of espionage by the X ...": an incident told
@@ -15857,12 +18877,32 @@ class StrategistBot(BotBase[Topic]):
             accept = self._accept(proposal, d.speaker)
             if accept:
                 self._taught(proposal, d.speaker)
+            elif proposal.kind is ProposalKind.WITHDRAW_TROOPS and self.belief is not None \
+                    and (civ := self._civ(d.speaker)) >= 0:
+                # their war within PROVOKED_TURNS of this refusal is the one we provoked (_treaty_deed)
+                self.withdraw_refused = {**getattr(self, "withdraw_refused", {}), civ: self.belief.turn}
+                self._renounced(civ, d.speaker)
             self.log.info(Topic.DIPLOMACY, f"proposal {proposal.kind.value} ({proposal}) → {'accept' if accept else 'refuse'}")
             if accept and proposal.kind is ProposalKind.ADVANCE_EXCHANGE:
                 self.bargained = proposal.they_teach       # the game asks next which of theirs we take
             self.p.decisions.decide(d, option=proposal.accept if accept else proposal.refuse)
             return
         super().on_decision(d)
+
+    def _renounced(self, civ: int, people: People | None) -> None:
+        """A withdrawal demand refused: the game's answer is "No! We renounce this worthless treaty!" - our own break
+        of the treaty, and its war at once (a debug lab of the dev game: 19 refusals of 19 under peace, at King and
+        Deity, the war declared in the same AI turn; 0 of 2 after complying). Booked as a deliberate break is
+        (on_decision's attack question): our breach in our own ledger, which every people reads, and a betrayal of
+        the partner - a war with no peace after it (betrayed)."""
+        if self.belief is None or people is None or people == BARBARIANS:
+            return
+        self.we_broke[civ] = self.belief.turn
+        self.pauses_standing.discard(civ)
+        self.wars_with[civ] = self.wars_with.get(civ, 0) + 1
+        self.reputations.of(image.ME).add(Deed.TREATY_BROKEN, self.belief.turn, people, "a withdrawal refused")
+        self.log.important(Topic.DIPLOMACY, f"the {people}' treaty renounced by our refusal to withdraw: our breach, "
+                                            f"their war expected at once", civ=civ, people=str(people))
 
     def on_parley(self, talk: "Parley") -> None:
         """One move in the negotiation window (negotiation.py)."""
@@ -15882,18 +18922,40 @@ class StrategistBot(BotBase[Topic]):
         patient = time.time() - self.parley_wait < PARLEY_PATIENCE
         player = self._player(people)
         trusted = player is not None and self.reputations.trusted(player, turn)
-        shunned = player is not None and self.reputations.of(player).betrayed_us(turn, image.SHUNNED) \
-            and not self._losing(civ)
+        shunned = player is not None and self.reputations.shunned(player, turn) and not self._losing(civ)
+        power = next((p for p in self.belief.world.powers if p.civ == civ), None) if self.belief is not None else None
         move = negotiation.next_move(talk, self._not_talking(people), self.parleyed.get(civ) == turn, patient,
-                                     again=self.parley_window[1], trusted=trusted, shunned=shunned)
+                                     again=self.parley_window[1], trusted=trusted, shunned=shunned,
+                                     standing=power.treaties if power is not None else frozenset())
         if move is None:
             time.sleep(0.5)                                # their move
             return
         self.parley_wait = None
         try:
             if not isinstance(move.what, ParleyButton):      # a round button on the page
-                self.p.diplomacy.parley_choose(talk, move.what)
+                if self.parley_chosen == (key, move.what):
+                    # the mark did not take and the page asks the same again: the window is ended (b017 s2 t534:
+                    # "Peace Treaty" marked 487 times in 90 s with an alliance standing, the page's mark staying on
+                    # "Cancel Current Treaty")
+                    self.log.warning(Topic.DIPLOMACY, f"negotiation with the {people}: {move.what} would not stay "
+                                                      f"marked - ended")
+                    self.parley_chosen = None
+                    self._parley_press(talk, negotiation.Move("press", ParleyButton.END), civ, turn, people)
+                    return
+                self.parley_chosen = (key, move.what)
+                now = self.p.diplomacy.parley_choose(talk, move.what)
+                if not negotiation.marked(now, move.what):
+                    time.sleep(0.3)                          # read once more: the redraw may lag the click
+                    now = self.p.diplomacy.parley() or now
+                if not negotiation.marked(now, move.what):
+                    # the page refused the mark and kept the earlier one on; a Transmit would send that one (at
+                    # peace an alliance, under an alliance a Cancel): ended before anything is sent
+                    self.log.warning(Topic.DIPLOMACY, f"negotiation with the {people}: {move.what} would not stay "
+                                                      f"marked ({now.selected or 'nothing'} stays) - ended")
+                    self.parley_chosen = None
+                    self._parley_press(now, negotiation.Move("press", ParleyButton.END), civ, turn, people)
                 return
+            self.parley_chosen = None
             self._parley_press(talk, move, civ, turn, people)
         except (StaleSnapshot, PlanRejected) as e:
             self.log.warning(Topic.DIPLOMACY, f"negotiation with the {people}: {e}")   # the window moved on (they broke off): read again
@@ -15974,6 +19036,16 @@ class StrategistBot(BotBase[Topic]):
         had = self.belief.under_treaty(civ) or e.change is TreatyChange.PEACE_CANCELLED or e.broke is not None \
             or signed
         deed = image.treaty_breach(True, had)
+        refused = getattr(self, "withdraw_refused", {}).get(civ)
+        if deed is Deed.TREATY_BROKEN and not forced and refused is not None \
+                and self.belief.turn - refused <= PROVOKED_TURNS:
+            # a war we provoked: their demand to withdraw our troops refused (the game's "treachery") while we massed
+            # on their land - not their betrayal. h151s1b t281 booked the Aztecs' war after our refusal, as the force
+            # gathered for our own planned break, as their breach - their word read low for every pause after
+            self.log.info(Topic.DIPLOMACY, f"the {e.people}' war follows our refusal of their withdraw demand on turn "
+                                           f"{refused}: provoked by us, booked as a war declared, not their breach",
+                          civ=civ, refused=refused, provoked=True)
+            deed = Deed.WAR_DECLARED
         if forced and deed is not Deed.TREATY_BROKEN:
             return                                         # an ally's call where no treaty stood: no deed of its own
         player = self._rival(e.people)
@@ -16073,6 +19145,12 @@ class StrategistBot(BotBase[Topic]):
         if civ < 0:
             return []
         return [op for op in [self.campaign, *self.side_operations()] if op is not None and op.owner == civ]
+
+    def withdraw_audience(self, people: People) -> bool:
+        """The game's own request for an audience (a unit of ours next to a player's): withdrawn where we would not talk
+        with them (`_not_talking`) - the window would only be ended, and the counterpart's answer waited for first
+        (h204d s1 t453: 16 requests in 5 s in a war between two seats, the first standing 10 s)."""
+        return self._not_talking(people)
 
     def _not_talking(self, people: People | None) -> bool:
         """Whether there is nothing to talk about with the people: we march on them and are not losing to them - a
@@ -16219,22 +19297,74 @@ class StrategistBot(BotBase[Topic]):
         least the worth it was signed at, owed in full the turn it was signed and fading over a cease-fire's length
         (WORD_TURNS) - our word, which every other people reads (image.ME). b595 s2 signed the Indians' cease-fire at
         t292 at "spares 594, exposes 5847, fighting on wins 3974 → sign" and broke it at t294 for Kish at "war 261":
-        two reckonings of one pause. Nothing where no pause of ours stands with them. Read once a turn."""
+        two reckonings of one pause. Where no pause of ours is owed (none signed, or signed long ago) but a treaty
+        stands, its break costs the broken word's marginal price (broken_word); at least that within a pause's span
+        too. Nothing at war. Read once a turn."""
         if self.belief is None or civ < 0:
             return 0.0
         signed = self.pauses_signed.get(civ)
         span = self.word_turns(civ)
-        if signed is None or self.belief.turn - signed[0] > span \
-                or not (self.belief.under_treaty(civ) or civ in self.pauses_standing):
-            return 0.0
+        if signed is None or not (self.belief.under_treaty(civ) or civ in self.pauses_standing) \
+                or (self.belief.turn - signed[0] > span and self.belief.turn - signed[0] > FRESH_PAUSE_TURNS):
+            # no pause of ours to owe (none signed, or long past): an old treaty still stands, and its break is a
+            # broken word all the same (the user's rule) - its marginal price by our word and theirs (broken_word)
+            return self.broken_word(civ)
         read = self.word_read.get(civ)
         if read is not None and read[0] == self.belief.turn:
             return read[1]
-        now = negotiation.pause_gain(*self._pause_terms(civ))
+        standing = self.broken_word(civ)
+        fresh_only = self.belief.turn - signed[0] > span          # (a fresh break is not gated by the span: fresh_break)
+        now = 0.0 if fresh_only else negotiation.pause_gain(*self._pause_terms(civ))
         owed = signed[1] * max(0.0, 1.0 - (self.belief.turn - signed[0]) / span)
-        word = max(0.0, now, owed)
+        word = max(0.0, now, owed, standing)
+        fresh = self.fresh_break(civ, signed)
+        if fresh > word:
+            self.log.info(Topic.DIPLOMACY, f"word on power {civ}: a pause signed {self.belief.turn - signed[0]} turn(s) "
+                                           f"ago, broken now costs {fresh:.0f} (its stake + twice the "
+                                           f"{getattr(self, 'pauses_paid', {}).get(civ, 0.0):.0f} paid, by our word and "
+                                           f"theirs) against {word:.0f}",
+                          civ=civ, fresh=round(fresh), word=round(word), age=self.belief.turn - signed[0])
+            word = fresh
         self.word_read[civ] = (self.belief.turn, word)
         return word
+
+    def fresh_break(self, civ: int, signed: tuple[int, float]) -> float:
+        """What breaking a pause within FRESH_PAUSE_TURNS of signing it costs our word: the stake it was signed at (what
+        it spared and exposed, `pauses_spared`, or its worth over fighting on where that is more) and
+        twice what they paid for it (a payment taken and the pause broken at once is what every people remembers),
+        times the chance our own word is still read as holding and theirs as holding - where our standing is already
+        poor, or the partner unreliable, little of it is left (the pause's marginal worth, word_given's other terms,
+        then rules). h151s1b t326 broke the Aztecs' cease-fire two turns after signing it for 50 gold at a word of 56.
+        0 past FRESH_PAUSE_TURNS."""
+        if self.belief is None or self.belief.turn - signed[0] > FRESH_PAUSE_TURNS:
+            return 0.0
+        paid = float(getattr(self, "pauses_paid", {}).get(civ, 0.0))
+        spared = self.pauses_spared.get(civ)
+        stake = max(signed[1], spared[1] if spared is not None and spared[0] == signed[0] else 0.0)
+        ours = self.reputations.of(image.ME).word(self.belief.turn)
+        power = next((p for p in self.belief.world.powers if p.civ == civ), None)
+        theirs = self.reputations.of(power.people).word(self.belief.turn) \
+            if power is not None and power.people in self.reputations.ledgers else 1.0
+        return max(0.0, stake + 2.0 * paid) * ours * theirs
+
+    def broken_word(self, civ: int) -> float:
+        """What breaking the treaty that stands with the power costs our word, whenever and by whomever it was
+        signed (the user: no free treaty breaks; a broken word is a marginal cost by our reputation and the partner's
+        reliability): what the treaty is worth over war (negotiation.pause_gain over _pause_terms) times the chance
+        our own word is still read as holding and theirs - little where our standing is already poor or theirs is.
+        The one price of a break for an old treaty (word_given), a city subverted (betrayal_prices) and an agent's
+        mission at peace (espionage_targets). 0 at war or with no treaty."""
+        power = self.betrayal_partner(civ) if civ >= 0 else None
+        if self.belief is None or power is None:
+            return 0.0
+        read = self.broken_word_read.get(civ)
+        if read is None or read[0] != self.belief.turn:
+            read = (self.belief.turn, max(0.0, negotiation.pause_gain(*self._pause_terms(civ))))
+            self.broken_word_read[civ] = read
+        ours = self.reputations.of(image.ME).word(self.belief.turn)
+        theirs = self.reputations.of(power.people).word(self.belief.turn) \
+            if power.people in self.reputations.ledgers else 1.0
+        return read[1] * ours * theirs
 
     def word_turns(self, civ: int) -> float:
         """The turns our word on a pause with the power is owed over (word_given): a cease-fire's length
@@ -16615,6 +19745,12 @@ class StrategistBot(BotBase[Topic]):
         # a people with no ship seen builds one only so often (RIVAL_SHIP_CHANCE): its prior - and the other leading
         # rival's that stands before it - weighed by that chance, not taken as a ship that will surely fly
         chance = self._rival_ship_chance()
+
+        def builds_chance(rival: People) -> float:
+            """A people's chance of building a ship: its ruler's kind's (opponents.FIGURES), the AI's by difficulty."""
+            own = self.kind_figures(self.opponent(rival)).ship_chance
+            return own if own is not None else chance
+
         if landing is not None:
             arrival, sigma = float(landing), seen_sigma(landing)
             builds = 1.0
@@ -16622,7 +19758,7 @@ class StrategistBot(BotBase[Topic]):
             power = world.power_of(people)
             theirs = power.intelligence.advances if power is not None and power.intelligence is not None else known
             arrival, sigma = space.prior_landing(ours, theirs - known, self.research_turns, per_turn)
-            builds = 1.0 if people in self.race_landings else chance
+            builds = 1.0 if people in self.race_landings else builds_chance(people)
         before: list[tuple[float, float]] = [(ours, ours_sigma), (clock, 0.0)]
         others = {p: y for p, y in paced.items() if p != people}
         before += [(float(y), seen_sigma(y)) for y in others.values()]
@@ -16631,13 +19767,14 @@ class StrategistBot(BotBase[Topic]):
         if not others:
             prior = self.rival_prior(world, ours, exclude=people, years_per_turn=per_turn)
             if prior is not None:
-                other = 1.0 if prior[0] in self.race_landings else chance
+                other = 1.0 if prior[0] in self.race_landings else builds_chance(prior[0])
                 worth = other * space.gift_race_worth(arrival, sigma, sooner, before + [(prior[1], prior[2])], stake) \
                     + (1.0 - other) * worth
         return builds * worth
 
     def _rival_ship_chance(self) -> float:
-        """The chance an AI people with no ship seen builds one (RIVAL_SHIP_CHANCE by the game's difficulty): before
+        """The chance an AI people with no ship seen builds one (RIVAL_SHIP_CHANCE by the game's difficulty; a player's
+        is its kind's ship_chance, opponents.FIGURES, read by the caller): before
         its ship is seen a gift's race price weighs its prior landing by it: taken as sure, a prerequisite asked for in
         the middle game (Chemistry, The Corporation; 150 turns before the race) cost 300-1400, more than most refusals'
         war (H49's jump) - while 309 P/K+ seats past t400 saw a ship from 31 % of the AI peoples, 25 % at King."""
@@ -16752,6 +19889,51 @@ class StrategistBot(BotBase[Topic]):
         for at in self.landings:
             out[at] = landing
         return out
+
+    def gate_growth(self) -> GateGrowth:
+        """H185: the Sewer's gate (the rulebook's) and the turns until the realm's next burst of celebration may
+        begin - None where the government does not celebrate or the posture runs no burst (rapture.next_rapture's
+        own conditions)."""
+        sewer = self.size_caps[1] if self.size_caps is not None else broker.SEWER_SIZE
+        bursts = self.government_now in rapture.CELEBRATING_GOVERNMENTS and self.strategy is not None \
+            and self.strategy.posture in (Posture.BUILD_UP, Posture.EXPAND)
+        turn = self.belief.turn if self.belief is not None else 0
+        return GateGrowth(sewer, float(max(0, self.rapture.pause_until - turn)) if bursts else None)
+
+    def say_gate(self, city: City, at: Position) -> None:
+        """H185's line where a city at its aqueduct's gate turns to an Aqueduct: what the citizens it lets in would
+        price it at against the flat worth (on both arms: the arm only decides whether the price is used)."""
+        if self.size_caps is None or city.size != self.size_caps[0] or self.strategy is None:
+            return
+        w = self.strategy.weights
+        yields = self._yields(at)
+        surplus = yields.food_surplus if yields is not None else None
+        gate = self.gate_growth()
+        grown, lump = gate_aqueduct(city.size, surplus, w, self.food_discount(at), gate, self._mood(at))
+        flat = 2 * CITIZEN_YIELD * w.shields
+        arm = "on" if self.experiments.plays(Experiment.H185) else "off"
+        self.log.info(Topic.BUILD, f"H185 gate: {city.name} at {city.size} turns to an Aqueduct, surplus "
+                                   f"{surplus if surplus is not None else '?'}: flat {flat:.1f} a turn, grown "
+                                   f"{grown:.1f} a turn, burst {lump:.0f} (arm {arm})",
+                      city=city.name, size=city.size, surplus=surplus, flat=round(flat, 1), grown=round(grown, 1),
+                      burst=round(lump, 1), burst_in=gate.burst_in, arm=arm)
+
+    def food_discount(self, at: Position) -> float:
+        """The discount a food of the city's growth is reckoned at where it is priced by the citizen it grows: the
+        city's land discount (land_discounts' own measure); 0 before a strategy."""
+        if self.strategy is None:
+            return 0.0
+        st = self.standings.get(at)
+        return improvements.city_land_discount(self.strategy.weights.discount, st.risk_seen() if st is not None else 0.0)
+
+    def grown_citizen(self, city: City) -> float:
+        """What the citizen the city's box fills to is worth, at the price of the one a worker takes from it
+        (value.citizen_worth to the next gate, on `food_discount`)."""
+        discount = self.food_discount(city.position)
+        if discount <= 0 or self.strategy is None or self.size_caps is None:
+            return 0.0
+        gate = min((c for c in self.size_caps if c > city.size), default=city.size)
+        return citizen_worth(city.size, gate, discount, left=self.strategy.weights.turns_left)
 
     def land_discounts(self) -> dict[Position, float]:
         """The discount the jobs on each city's tiles are reckoned at (F1, improvements.city_land_discount): the
@@ -16949,10 +20131,12 @@ class StrategistBot(BotBase[Topic]):
             return 0.0
         return negotiation.refusal_record(self.belief.turn - self.refusal_wars[civ])
 
-    def _refusal_jumps(self, people: People | None) -> "negotiation.RefusalJump | None":
+    def _refusal_jumps(self, people: People | None, tribute: bool = False) -> "negotiation.RefusalJump | None":
         """The war a refused demand at peace adds over giving in, as measured by the asker's class and might (H49,
         decision 28: refused less given, within 30 turns and in the refusal's own turn); None where it is not priced
-        so - at war, in a cease-fire (refusal_adds), or an asker not placed."""
+        so - at war, in a cease-fire (refusal_adds), or an asker not placed. A `tribute` demanded is floored by its
+        ruler's kind and temperament (Figures.refusal_war); an advance demanded is not (pass 142: the AI's refused
+        advances brought war the same turn 141 / 1417, its refused tribute 16 / 30)."""
         if self.belief is None:
             return None
         power = self.belief.world.power_of(people)
@@ -16961,18 +20145,22 @@ class StrategistBot(BotBase[Topic]):
         grudge = self._menace(people) == float("inf")
         cities = max(1, len(self.belief.world.cities))
         cost = self._war_cost(people)
+        # ... never below what its ruler's kind is measured to answer a refusal with by its temperament (the AI's
+        # leader-table flag: opponents.Figures.refusal_war, pass 142 / L61)
+        floor = refusal_floor(self.kind_figures(self.opponent(power.people)).refusal_war, power.people.aggressive) \
+            if tribute else (0.0, 0.0)
         return negotiation.refusal_jumps(self.warmth(self.belief.turn).get(power.civ),
                                          cost / cities if cost != float("inf") else float("inf"), grudge,
-                                         self._refusal_record(power.civ), self._warned_record(power.civ))
+                                         self._refusal_record(power.civ), self._warned_record(power.civ), floor)
 
-    def _war_chance(self, people: People | None) -> float:
+    def _war_chance(self, people: People | None, tribute: bool = False) -> float:
         """How likely a refusal is to bring war: P_WAR_IF_REFUSED, and in a cease-fire the war its expiry brings, the
         nearer the more (Belief.truce_hostility) - peace bought is that war averted."""
         power = self.belief.world.power_of(people) if self.belief is not None else None
         if power is not None and self.belief is not None and self.belief.at_war_with(power.civ):
             return 1.0                                   # the war goes on: the price is that of the pause
         grudge = power is not None and self._menace(people) == float("inf")
-        jump = self._refusal_jumps(people)
+        jump = self._refusal_jumps(people, tribute)
         if jump is not None:
             return jump.averts                           # H49, decision 28: what a gift averts, as measured
         if grudge:
@@ -17170,7 +20358,11 @@ class StrategistBot(BotBase[Topic]):
                     op = self.break_for
                     gross = self._operation_worth(op) if op is not None else 0.0
                     held = gross * self.front_hold(civ) if gross > 0.0 else gross
-                    chance = self._war_chance(speaker)
+                    # ... at its chance of 1: the refusal is the game's "treachery" and its war, never a tribute's
+                    # measured jump (_war_chance: b021 s1 t287 refused the Indians at 0.00 x the war - a broken
+                    # word priced free - and lost 47 of 48 cities to that war); a debug lab: 19 refusals of 19
+                    # brought the war in the same AI turn, at King and Deity (_renounced books it as our break)
+                    chance = 1.0
                     risk = chance * self.war_cost_whole(civ) * self.front_factor(civ)
                     refuse = held - risk - self.word_given(civ) > 0.0
                     self._log_front(civ, "troops kept", gross, held, risk / max(1e-9, chance), refuse, chance)
@@ -17195,11 +20387,13 @@ class StrategistBot(BotBase[Topic]):
             civ = self._civ(speaker)
             offered = negotiation.terms_worth(proposal.they_pay, proposal.they_teach is not None)
             reliability, unsigned, spared, exposure, gain = self._pause_reckoning(speaker)
-            sign = negotiation.worth_signing(reliability, unsigned, spared, exposure, gain, offered)
+            sign = negotiation.worth_signing(reliability, unsigned, spared, exposure, gain, offered) \
+                and not self.fights_on(civ)
             if civ >= 0:
                 self._log_breaker_record(civ, speaker, image.BreakerMoment.PAUSE_OFFERED, sign)
             if sign and civ >= 0:
                 # the word given: breaking it is weighed by the same reckoning (word_given)
+                self.pauses_paid = {**getattr(self, "pauses_paid", {}), civ: offered}   # fresh_break
                 self.pauses_signed[civ] = (self.belief.turn, max(0.0, negotiation.pause_gain(
                     reliability, unsigned, spared, exposure, gain)))
                 # ... and what it spared: a war on them at a third's demand within FRESH_PAUSE_TURNS risks all of it
@@ -17286,6 +20480,12 @@ class StrategistBot(BotBase[Topic]):
                                   at_war=self.belief.at_war_with(third.civ), **self._third_features(third.civ))
             return paid
         if kind is ProposalKind.ADVANCE_EXCHANGE:
+            if speaker is not None and self.belief is not None \
+                    and (worst := self.reputations.of(speaker).betrayal(self.belief.turn)) > 0.0:
+                # H140: no exchange with a people that bought a city of ours under a treaty - its research is not helped
+                self.log.info(Topic.DIPLOMACY, f"exchange: the {speaker} bought a city of ours under a treaty "
+                                               f"(severity {worst:.0f}) - refused", betrayal=round(worst))
+                return False
             race_cost = self._race_gift_term(proposal.we_teach, speaker) or 0.0
             gained = self._advance_gained_worth(proposal.they_teach) if race_cost > 0.0 else 0.0
             if race_cost > 0.0:
@@ -17297,10 +20497,11 @@ class StrategistBot(BotBase[Topic]):
                                         race_cost, gained)
         if kind in (ProposalKind.ADVANCE_DEMAND, ProposalKind.TRIBUTE_DEMAND):
             self._menaced()                                  # given or refused, a sign of the threat (H27)
-            cost, chance = self._war_cost(speaker), self._war_chance(speaker)
+            tribute = kind is ProposalKind.TRIBUTE_DEMAND
+            cost, chance = self._war_cost(speaker), self._war_chance(speaker, tribute)
             # decision 28: the war a gift only defers (a refusal brings it at once, a gift as likely later) is
             # priced at the blow their attackers beside our cities strike the turn it comes (truce_exposure)
-            jump = self._refusal_jumps(speaker)
+            jump = self._refusal_jumps(speaker, tribute)
             asker_civ = self._civ(speaker) if self.belief is not None else -1
             blow = self.truce_exposure(asker_civ) if jump is not None and jump.deferred > 0.0 and asker_civ >= 0 else 0.0
             deferred = jump.deferred * blow if jump is not None else 0.0
@@ -17346,8 +20547,8 @@ class StrategistBot(BotBase[Topic]):
             if warned is not None:
                 what += f" (warned {warned} turns ago)"
             if jump is not None:
-                what += f" (class {jump.refusal_class.value}: averts {jump.averts:.2f}, at once {jump.now:.2f}, " \
-                        f"deferred {jump.deferred:.2f} x the blow {blow:.0f})"
+                what += f" (class {jump.refusal_class.value}{', the ruler floor' if jump.floored else ''}: averts " \
+                        f"{jump.averts:.2f}, at once {jump.now:.2f}, deferred {jump.deferred:.2f} x the blow {blow:.0f})"
             self.log.info(Topic.DIPLOMACY, f"the {speaker}' {kind.value} ({what}): a refusal risks {chance:.2f} x a war "
                                            f"of {cost:.0f} (reach {reach:.2f}) → {'give' if given else 'refuse'}",
                           war_cost=round(cost) if cost != float("inf") else -1, chance=round(chance, 2), given=given,
@@ -17370,6 +20571,7 @@ class StrategistBot(BotBase[Topic]):
                           fight_on=round(read_on[5]) if read_on is not None else -1,
                           pause_holds=round(read_on[6], 3) if read_on is not None else -1.0,
                           pause_refused=read_on[7] if read_on is not None else False,
+                          floored=jump.floored if jump is not None else False,
                           **{"class": jump.refusal_class if jump is not None else None})
             if given and self.belief is not None and (civ := self._civ(speaker)) >= 0:
                 self.demands_given.setdefault(civ, []).append(self.belief.turn)
@@ -17569,7 +20771,8 @@ class StrategistBot(BotBase[Topic]):
             return None
         self.peace_asked[power.civ] = self.belief.turn
         reliability, unsigned, spared, exposure, gain = self._pause_reckoning(people)
-        suggest = negotiation.worth_signing(reliability, unsigned, spared, exposure, gain, 0.0)
+        suggest = negotiation.worth_signing(reliability, unsigned, spared, exposure, gain, 0.0) \
+            and not self.fights_on(power.civ)
         self._log_breaker_record(power.civ, people, image.BreakerMoment.PEACE_SUGGESTED, suggest)
         if not suggest:
             self.log.info(Topic.DIPLOMACY, f"no permanent peace suggested to the {people}: spares {spared:.0f}, "
@@ -17593,6 +20796,29 @@ class StrategistBot(BotBase[Topic]):
         """Our city on that tile by name and tile, for the log."""
         city = self.belief.my_city_at(at) if self.belief is not None else None
         return f"{city.name} {at}" if city is not None else str(at)
+
+    def enemy_landed(self, e: EnemyLanded) -> None:
+        """H187: "Japanese land near Lugdunum!" - a people's troops ashore near a city of ours, the force often out of
+        sight. On: the city and every city of ours within the landing people's reach (Figures.landing_reach, by its ruler's kind) carry the landing's alarm
+        (defence.LANDING for LANDING_TURNS, bot.alarms) and the landing counts in the threat's; off: only the
+        barbarians' landings do (bk1210w1 t225: the Chinese landed near Veii, Rome two tiles off let its last guard go
+        the next turn and fell)."""
+        near = self._ours_at(e.city)
+        if near is None or self.belief is None:
+            return
+        on = self.experiments.plays(Experiment.H187)
+        turn = self.belief.turn
+        reach = self.kind_figures(self.opponent(e.people)).landing_reach
+        alarmed = [c.position for c in self.belief.world.cities
+                   if self.belief.distance(c.position, near) <= reach] if on else []
+        for at in alarmed:
+            self.landings[at] = turn
+        if on:
+            self.landing_turns = [t for t in self.landing_turns if turn - t < defence.THREAT_WINDOW] + [turn]
+        self.log.info(Topic.EVENTS, f"H187 landing: the {e.people.plural} land near {e.city.name} - "
+                                    f"{len(alarmed)} cit{'y' if len(alarmed) == 1 else 'ies'} of ours alarmed "
+                                    f"within {reach} tiles (arm {'on' if on else 'off'})",
+                      people=str(e.people), city=str(near), alarmed=len(alarmed), arm="on" if on else "off")
 
     def _ours_at(self, town: Town) -> Position | None:
         """The tile of a city of ours the game named; None for another's, or one it named that nobody has seen."""
@@ -17715,9 +20941,8 @@ class StrategistBot(BotBase[Topic]):
                 parts = parts.copy()
                 parts[k] += 1
                 self.rival_parts[e.people] = (since, parts)
-                yard = e.city.position if e.city.position is not None else next(
-                    (c.position for c in self.belief.world.known_cities if c.name == e.city.name), None) \
-                    if self.belief is not None else None
+                yard = e.city.position if e.city.position is not None else \
+                    self.belief.world.town_named(e.city.name).position if self.belief is not None else None
                 if yard is not None and self.belief is not None:
                     self.part_yards.setdefault(e.people, {})[yard] = self.belief.turn
         if isinstance(e, (Celebration, CelebrationEnded)):
@@ -17732,6 +20957,8 @@ class StrategistBot(BotBase[Topic]):
             spot = e.city.position                        # ours or another's: the town knows where
             if spot is not None:
                 self.demands[spot] = frozenset(g for g, open_ in zip(e.goods, e.available) if open_)
+        if isinstance(e, PlayerRetired):
+            self._player_retired(e)
         if isinstance(e, TreatyChanged):
             self._alliance_notice(e)
             self._senate_pause(e)
@@ -17800,6 +21027,14 @@ class StrategistBot(BotBase[Topic]):
                 self.rival_wonders.discard(e.wonder)
                 self.wonders_gone.add(e.wonder)
                 self.build_lists.clear()                   # a wonder built, by anyone, leaves every list
+        elif isinstance(e, CivilWar):
+            # "Civil War in Turin. American influence suspected.": the city's capture by the people named follows
+            # (CITYCAPTURE) - H140 reads that capture, under a treaty, as a city bought
+            if self.belief is not None and self._ours(e.people):
+                self.civil_wars[self._revolt_key(e.city)] = (e.instigator, self.belief.turn)
+            self.log.info(Topic.EVENTS, f"civil war in {e.city.name} ({e.people.adjective}): {e.instigator.adjective} "
+                                        f"influence suspected", city=e.city.name, people=str(e.people),
+                          instigator=str(e.instigator))
         elif isinstance(e, CityCaptured):
             self.triggered = True
             # ours when the turn began, or the notice names no former owner (the game says "our city" by leaving it out)
@@ -17811,6 +21046,15 @@ class StrategistBot(BotBase[Topic]):
             elif self.belief is not None and self.belief.world.power_of(e.captor) is None:
                 if e.city.position is not None:
                     self.taken_by_us.add(e.city.position)      # no other power took it: we did
+            elif ours and (bought := self.bought_under_treaty(e)) is not None:
+                # H140: a treaty partner bought it - a betrayal kept on its record as a breach, not a war (below)
+                self._handed_over(e.captor)
+                self.note_deed(e.captor, Deed.CITY_BOUGHT, image.US, e.city.name,
+                               max(image.BREACH_SEVERITY, self.city_severity(lost) if lost is not None else 0.0))
+                self.log.important(Topic.DIPLOMACY, f"the {e.captor.plural} bought {e.city.name} under a treaty "
+                                                    f"({bought}): a betrayal, not war - their word is not trusted, "
+                                                    f"no treaty, alliance or exchange with them",
+                                   civ=self._civ(e.captor), people=str(e.captor), city=e.city.name, treaty=bought)
             elif ours:
                 self._handed_over(e.captor)                # its capture hands over an advance (TOOKCIV), no theft
                 self.note_deed(e.captor, Deed.CITY_TAKEN, image.US, e.city.name,
@@ -17826,7 +21070,8 @@ class StrategistBot(BotBase[Topic]):
                 self.took_from_us[captor.civ] = self.belief.turn
                 if lost is not None:
                     self.took_at[captor.civ] = lost.position
-                self.war_seen(e.captor, negotiation.HostileAct.CITY_TAKEN, e.city.name)
+                if self.bought_under_treaty(e) is None:
+                    self.war_seen(e.captor, negotiation.HostileAct.CITY_TAKEN, e.city.name)
         elif isinstance(e, AmphibiousAssault):
             self.war_seen(e.people, negotiation.HostileAct.ASSAULT, str(e.unit))
         elif isinstance(e, ShipsCaughtInPort):
@@ -17924,6 +21169,8 @@ class StrategistBot(BotBase[Topic]):
                     + [self.belief.turn]
                 self.raid_turns = [t for t in self.raid_turns if self.belief.turn - t < defence.RAID_MEMORY] \
                     + [self.belief.turn]
+        elif isinstance(e, EnemyLanded):
+            self.enemy_landed(e)
         elif isinstance(e, TreatyChanged) and e.change in (TreatyChange.WAR_DECLARED, TreatyChange.PEACE_CANCELLED,
                                                            TreatyChange.CEASE_FIRE_EXPIRED):
             self.triggered = True

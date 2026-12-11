@@ -47,6 +47,7 @@ class End:
     CONQUERED = "conquered"                # every rival destroyed: the game won by conquest
     UNSCORED = "unscored"                  # over without closing screens (a reprise, a host gone)
     CUT_OFF = "cut off"                    # the match ended without the seat's game ending (a referee gone)
+    STOPPED = "stopped"                    # at the turn its seats were started to stop at (a targeted match)
     RUNNING = "running"                    # no end logged yet
 
 
@@ -57,7 +58,8 @@ class SeatResult:
     level: str | None
     end: str
     turn: int | None                       # the last turn with figures
-    score: int | None
+    score: int | None                      # the closing screen's; where none was shown (UNSCORED), the referee's
+                                           # last fresh reading (score_reading)
     rating: int | None                     # percent, as the closing screen gives it
     ranks: dict[str, int] = field(default_factory=dict)       # RANKED at the last standing: 1 is first
     civs: int | None = None                # the match's civilizations at its start, ours among them (its settings)
@@ -111,6 +113,19 @@ def placement_by_score(readings: Sequence[Mapping[str, object]], seat: int, end:
     civilizations scoring more (a tie shares the place). A seat destroyed stays last."""
     if end == End.DESTROYED:
         return placed
+    read = score_reading(readings, seat, last_turn)
+    if read is None:
+        return placed
+    turn, mine, others = read
+    leader = max([mine, *others])
+    return Placement(placed.civs, 1 + sum(t > mine for t in others), turn, placed.population_share,
+                     PLACED_BY_SCORE, round(mine / leader, 3) if leader > 0 else None)
+
+
+def score_reading(readings: Sequence[Mapping[str, object]], seat: int,
+                  last_turn: int | None) -> tuple[int, int, list[int]] | None:
+    """The last of the referee's score readings that names the seat's civilization alive, where it is fresh (within
+    PLACEMENT_STALE turns of the seat's last turn): (its turn, the seat's total, every other civilization's)."""
     for d in reversed(readings):
         seats, scores, turn = d.get("seats"), d.get("scores"), d.get("turn")
         if not (isinstance(seats, list) and isinstance(scores, list) and isinstance(turn, int)) or seat > len(seats):
@@ -121,12 +136,9 @@ def placement_by_score(readings: Sequence[Mapping[str, object]], seat: int, end:
         if not isinstance(mine, int):
             continue
         if last_turn is not None and last_turn - turn >= PLACEMENT_STALE:
-            return placed
-        others = [t for c, t in totals.items() if c != civ and isinstance(t, int)]
-        leader = max([mine, *others])
-        return Placement(placed.civs, 1 + sum(t > mine for t in others), turn, placed.population_share,
-                         PLACED_BY_SCORE, round(mine / leader, 3) if leader > 0 else None)
-    return placed
+            return None
+        return turn, mine, [t for c, t in totals.items() if c != civ and isinstance(t, int)]
+    return None
 
 
 def placement_of(standings: Sequence[standing.Standing], end: str, civs: object) -> Placement:
@@ -204,13 +216,18 @@ def from_records(match: str, seat: str, records: Iterable[Record], level: str | 
     if end == End.UNSCORED and conquered(over) or end == End.SURVIVED and landed is None \
             and "bloodlust" in str((settings or {}).get("rules") or "") and closed_early(over):
         end = End.CONQUERED
+    seat_number = int(seat[4:]) if seat[4:].isdigit() else 0
+    last_turn = num(last, "turn") if metrics else None
+    if end == End.UNSCORED and (refereed := score_reading(scores, seat_number, last_turn)) is not None:
+        # over without closing screens (b017 s1 / s4 / s5: told the game was over ten seconds before the other seats
+        # were shown theirs): the points the referee read last, no closer to the end than PLACEMENT_STALE turns
+        score = refereed[1]
     return SeatResult(
-        match=match, seat=seat, level=level, end=end, turn=num(last, "turn") if metrics else None,
+        match=match, seat=seat, level=level, end=end, turn=last_turn,
         score=score if isinstance(score, int) else None, rating=rating if isinstance(rating, int) else None,
         ranks={standing.SHORT[m]: ranked.ranks[m] for m in RANKED if ranked and m in ranked.ranks},
-        **asdict(placement_by_score(scores, int(seat[4:]) if seat[4:].isdigit() else 0, end,
-                                    placement_of(standings, end, (settings or {}).get("civs")),
-                                    num(last, "turn") if metrics else None)),
+        **asdict(placement_by_score(scores, seat_number, end,
+                                    placement_of(standings, end, (settings or {}).get("civs")), last_turn)),
         cities_max=max((num(d, "cities") for d in metrics), default=0), cities=num(last, "cities"),
         citizens=num(last, "citizens"), techs_at=techs_at, lost=num(last, "lost"), governments=governments,
         errors=sum(1 for r in records if r.about(KitTopic.LOOP) and r.level >= Level.ERROR),
@@ -282,7 +299,26 @@ def seat_results(match: str, books: Mapping[str, object], deployed: Sequence[str
         if any(r.about(Topic.METRICS) for r in records):           # a Strategist's seat
             out.append(from_records(match, seat, records, level if isinstance(level, str) else None, versions,
                                     settings, isinstance(finished, (int, float)), scores))
-    return [won_by_landing(r, peoples.get(r.seat), landed) for r in out]
+    return [stopped_as_asked(won_by_landing(r, peoples.get(r.seat), landed), settings.get("stopped_at")) for r in out]
+
+
+#: a seat started to stop at turn N (arena.py's --turns) says its last figures a turn or two before it
+STOPPED_WITHIN = 2
+
+
+def stopped_as_asked(row: SeatResult, stopped_at: object) -> SeatResult:
+    """A seat of a match started to stop at a turn (the settings' `stopped_at`: a targeted match) that played to it:
+    stopped, not cut off - nothing went wrong, and its place is the reading at that turn."""
+    if row.end == End.CUT_OFF and isinstance(stopped_at, int) and row.turn is not None \
+            and row.turn >= stopped_at - STOPPED_WITHIN:
+        return replace(row, end=End.STOPPED)
+    return row
+
+
+def targeted_word(r: SeatResult) -> str:
+    """How a targeted match's row is marked: its series, hypothesis and arm (the settings' `targeted`), or ""."""
+    t = r.settings.get("targeted")
+    return f"targeted {t.get('spec')} {t.get('hypothesis')} {t.get('arm')}" if isinstance(t, Mapping) else ""
 
 
 def won_by_landing(row: SeatResult, people: str | None, landed: "Set[str]") -> SeatResult:
@@ -315,6 +351,7 @@ def row(r: SeatResult) -> str:
             f"{opt(r.rating):>3}%  {ranks:13}  place {place:5} cities {r.cities:2}/{r.cities_max:<2} lost {r.lost:2}  "
             f"citizens {r.citizens:3} ({per}/city)  techs t{TECH_TURNS[0]}/t{TECH_TURNS[1]} {techs:7}  "
             f"errors {r.errors:3}  code {first}+{max(0, len(r.versions) - 1)}  {govs}"
+            + (f"  {targeted_word(r)}" if targeted_word(r) else "")
             + ("  SPOILED (left out of the summaries)" if r.spoiled else ""))
 
 
@@ -330,7 +367,7 @@ def summary(rows: Sequence[SeatResult]) -> list[str]:
                    f"{sum(r.end == End.CONQUERED for r in mine)} conquered, "
                    f"{sum(r.end == End.OUTRACED for r in mine)} outraced, {sum(r.end == End.DESTROYED for r in mine)} destroyed, "
                    f"{sum(r.end == End.SURVIVED for r in mine)} survived, {sum(r.end == End.UNSCORED for r in mine)} "
-                   f"unscored, {sum(r.end == End.CUT_OFF for r in mine)} cut off; median score {statistics.median(scores) if scores else '-'}, "
+                   f"unscored, {sum(r.end == End.STOPPED for r in mine)} stopped, {sum(r.end == End.CUT_OFF for r in mine)} cut off; median score {statistics.median(scores) if scores else '-'}, "
                    f"median cities lost {statistics.median(r.lost for r in mine)}")
     return out
 

@@ -92,6 +92,7 @@ class Screen:
     unit_waiting: bool = False          # the Orders menu offers Skip Turn for an active unit of ours
     end_of_turn: bool = False           # the End of Turn prompt: our turn, no unit active, nothing asked
     viewing: bool = False               # the status panel says "Viewing Pieces" while units wait
+    holding: bool = False               # a notice the game takes down by itself stands, and input only keeps it up
 
     @property
     def windows(self) -> tuple[Layer, ...]:
@@ -115,6 +116,10 @@ class Screen:
 
     @property
     def state(self) -> State:
+        if self.holding:
+            # "New Player Receiving Game State" has no button and goes when the game has stood untouched for 20
+            # seconds: nothing is asked, and whatever the turn shows under it is not to be acted on
+            return State.WAITING
         kinds = [layer.kind for layer in self.layers]
         if LayerKind.FILE_DIALOG in kinds:
             return State.FILE_DIALOG
@@ -144,6 +149,8 @@ class Screen:
         bring the map forward over it (or land on it); a menu command is not taken then either; an answer needs the
         game's dialog on top. The city window, the negotiation and the chat wait on nobody: the caller closes them
         when it needs the map."""
+        if self.holding:
+            return False
         if gesture is Gesture.MAP_CLICK:
             return not self.modal
         if gesture is Gesture.MENU:

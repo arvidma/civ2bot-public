@@ -117,6 +117,12 @@ class Civ:
     reputation: int
     treaties: list[int]
     attitude: list[int]
+    advances: bytes = bytes(13)
+
+    def holds(self, advance: int) -> bool:
+        """Whether the record says the civilization holds the advance (a foreign record: only what its cities'
+        drawn era shows)."""
+        return 0 <= advance < 8 * len(self.advances) and bool(self.advances[advance >> 3] >> (advance & 7) & 1)
 
     @property
     def government_name(self) -> str:

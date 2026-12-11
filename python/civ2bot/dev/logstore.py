@@ -479,6 +479,9 @@ def finish(match: str) -> Usage:
             (d / FINISH_LOCK).unlink(missing_ok=True)   # (one waiting on it goes on after, and finds nothing to pack)
 
 
+BOT_LOG = "bot.log"           # an old runner's own log in the seat's data directory (kept by finish)
+
+
 def _finish_rest(match: str, d: Path) -> Usage:
     """finish's second half, under its lock: the data directories' evidence kept, the saves thinned, the coverage
     merged."""
@@ -488,6 +491,13 @@ def _finish_rest(match: str, d: Path) -> Usage:
             (d / "evidence" / folder.name).mkdir(parents=True, exist_ok=True)
             for p in evidence:
                 shutil.move(str(p), d / "evidence" / folder.name / p.name)
+        # the log of a bot whose library predates the log store (its runner writes bot.log in the data directory: an
+        # older Strategist on its era's copy, arena.py start --seat-library) - the only record of its play
+        own = folder / BOT_LOG
+        if own.is_file():
+            (d / "evidence" / folder.name).mkdir(parents=True, exist_ok=True)
+            with own.open("rb") as fin, gzip.open(d / "evidence" / folder.name / f"{BOT_LOG}.gz", "ab") as out:
+                shutil.copyfileobj(fin, out)
         shutil.rmtree(folder, ignore_errors=True)
     thin_saves(match)
     merge_coverage(match)

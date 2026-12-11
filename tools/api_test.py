@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Regression test of the bot API against a single-player instance (senior.sav: the Spanish, turn 112) and the fixtures.
 
-  tools/api_test.py [--build] [--keep] [-k TEXT] [-j N] [--coverage]   ~6 min; --keep leaves the instances running (noVNC :6110)
+  tools/api_test.py [--build] [--keep] [-k TEXT] [-j N] [--coverage] [--screen WxH]
+                                  ~6 min; --keep leaves the instances running (noVNC :6110)
 
 -j N runs the checks in N game instances side by side (slots 1..N, noVNC :6110, :6130, ...): the checks that build
 on each other in the first, the ones with their own fixture shared among all of them, longest first. Each instance
 is a whole game under Wine - mind the Podman machine's CPUs and memory.
 
 Every check goes through the Player API, i.e. the same path a bot uses. --coverage records what the run exercised
-in arena/coverage/api-test/ (tools/coverage.py).
+in arena/coverage/api-test/ (tools/coverage.py). --screen 1024x768 runs the games at another screen size than the
+image's (1280x960); an instance left running with another size is started anew.
 """
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ if "--coverage" in sys.argv:                     # before the library is importe
 
 from civ2bot import Civ2Error, Player          # noqa: E402
 from civ2bot.plans import NotActivated, NotBeside, PlanRejected          # noqa: E402
-from civ2bot.dev.host import ENGINE, build_dll_command   # noqa: E402
+from civ2bot.dev.host import ENGINE, build_dll_command, screen_size   # noqa: E402
 from civ2bot.match import Match          # noqa: E402
 from civ2bot.diplomacy import Attitude          # noqa: E402
 from civ2bot.world import Good, Government, Position, Terrain, Treaty, UnitOrders          # noqa: E402
@@ -140,8 +142,8 @@ def t_view(p):
     while "timerfix=loading" in ping and time.time() < end:              # timerdll comes a moment into the game
         time.sleep(0.5)
         ping = p.client.ping()
-    assert "cpufix=ours" in ping and "attitudefix=ours" in ping and "timerfix=ours" in ping and "shiftdrag=ours" in ping \
-        and "config=file" in ping, ping
+    assert "cpufix=ours" in ping and "attitudefix=ours" in ping and "city0fix=ours" in ping and "timerfix=ours" in ping \
+        and "shiftdrag=ours" in ping and "config=file" in ping, ping
     g, me = p.view.game(), p.view.me()
     assert (g.turn, g.year, g.my_civ) == (112, 220, 4), g
     assert me.gold == 427 and me.government_name == "monarchy", me
@@ -265,16 +267,19 @@ def t_dialog_under_report(p):
     p.do("Foreign Minister")
     p._wait_dialog("REPORTFOREIGN")
     p.clear_for, p.can, p.do = (lambda what: None), (lambda label: True), (lambda label: p.client.command(ids[label]))
+    gave_back = False
     try:
         page("Wonders of the World")
-        raise AssertionError("the page answered the question in its way")
     except QuestionPending:
-        pass
+        gave_back = True
     finally:
         del p.clear_for, p.can, p.do
     p.answer(button="Cancel")                      # a report that opened after the page gave up is closed first
     time.sleep(0.3)
     left = p.screen(turn=False)
+    # (answered before the verdict: a question left standing took the checks after it down with it - a race made on
+    # purpose, which on a loaded machine the report can win: the page then read it)
+    assert gave_back, "the page answered the question in its way"
     assert p.dialog() is None and not left.windows, [l.kind for l in left.layers]
     return f"answered in {took:.1f} s with the report closed first"
 
@@ -354,7 +359,9 @@ def t_census(p):
 
     assert p.client.version() >= ROLES_VERSION, p.client.version()
     c, roles = taken(Awaiting.END_OF_TURN)
-    assert roles == [WindowRole.MAP, WindowRole.STATUS, WindowRole.WORLD], roles
+    # the list is in z-order, and a click on the World window brings it forward (center_on uses it where the map
+    # shows too little, as on a smaller screen): the same three windows, whatever their order
+    assert sorted(roles, key=lambda r: r.value) == [WindowRole.MAP, WindowRole.STATUS, WindowRole.WORLD], roles
     assert all(w.evidence is Evidence.GRAPHICS for w in c.windows if w.role in (WindowRole.MAP, WindowRole.STATUS,
                                                                               WindowRole.WORLD)), c.windows
     seen = [c.describe()]
@@ -391,7 +398,7 @@ def t_census(p):
     p.answer(button="Cancel")
     time.sleep(0.5)
     c, roles = taken(Awaiting.END_OF_TURN)
-    assert roles == [WindowRole.MAP, WindowRole.STATUS, WindowRole.WORLD], roles
+    assert sorted(roles, key=lambda r: r.value) == [WindowRole.MAP, WindowRole.STATUS, WindowRole.WORLD], roles
     return " | ".join(seen)
 
 
@@ -498,7 +505,7 @@ def t_tax_window(p):
     return f"listed as {w.kind!r}, {s.state.value}, closed with OK ({state.value})"
 
 
-@check("science: report, goal list, research goal with advice, rejection")
+@check("science: report, goal list, research goal with advice, a goal none leads to, rejection")
 def t_science(p):
     from civ2bot import PlanRejected
     from civ2bot.rulebook import AdvanceKey
@@ -510,13 +517,19 @@ def t_science(p):
     assert named(AdvanceKey.REPUBLIC) in goals and named(AdvanceKey.ALPHABET) not in goals and len(goals) > 50, goals[:5]
     advice = p.science.set_goal(named(AdvanceKey.SANITATION))
     assert advice.research_next and all(a in goals for a in advice.research_next), advice
+    # senior.sav: the advisor finds no advance on offer that leads to Mathematics (and to all that needs it)
+    near = named(AdvanceKey.MATHEMATICS)
+    direct = p.science.set_goal(near)
+    assert not direct.research_next and direct.message, direct               # RESEARCHNONE, answered
+    assert p.turn.attention().name == "END_OF_TURN"                      # the advisor closed behind the reply
     try:
         p.science.set_goal(named(AdvanceKey.ALPHABET))
         raise AssertionError("a known advance must not be settable as a goal")
     except PlanRejected:
         pass
     assert p.turn.attention().name == "END_OF_TURN"                      # everything closed again
-    return f"{len(report.advances)} advances, {len(goals)} possible goals; towards Sanitation: {', '.join(map(str, advice.research_next))}"
+    return (f"{len(report.advances)} advances, {len(goals)} possible goals; towards Sanitation: "
+            f"{', '.join(map(str, advice.research_next))}; {near}: {direct.message!r}")
 
 
 @check("city: citizens and land – snapshot, plan, evaluate, commit, rejection")
@@ -675,6 +688,37 @@ def t_trade(p):
     time.sleep(0.5)
     assert p.dialog() is None and not any(w.title.startswith("TRADE") for w in p.windows())
     return f"Madrid supplies {[str(c.good) for c in commerce.supplies]}; {len(traders)} cities trade in Cloth"
+
+
+@check("trade: a commodity trader of a tribe named blank is read with its people")
+def t_trade_blank_tribe(m):
+    """Supply and Demand writes a foreign city's tribe before its size ("Carthage(Carthaginian, 8) Demands ...");
+    with the Carthaginians' names made blank (Edit Name) the row reads "Carthage(, 8) ...", and the row's people is
+    the one people in play named blank - the Carthaginians by their id, never one of ours or an unknown."""
+    from civ2bot.dev.cheat import Cheat
+    if not m.host.running():
+        m.start(save="senior.sav")
+    m.host.ui.restart({"CIV2BOT_DEBUG": "1"})
+    try:
+        m.host.ui.load_save("senior.sav")
+        p = m.players()[0]
+        p.client.settled(still_ms=FIXTURE_REST_MS, timeout=10)
+        carthaginians = p.rulebook.people_named("Carthaginians")
+        assert carthaginians is not None, p.rulebook.in_play
+        cheat = Cheat(p)
+        cheat.clear()
+        cheat.on()
+        cheat.edit_names(carthaginians.adjective, tribe="", adjective="")
+        cheat.off()
+        p = m.players()[0]                                                 # the rules read anew: the tribe blank
+        blank = p.rulebook.people_told("")
+        assert blank is not None and blank.id == carthaginians.id and blank.plural == "", blank
+        traders = p.advisors.supply_and_demand("Cloth")
+        carthage = next((t for t in traders if t.city.name == "Carthage"), None)
+        assert carthage is not None and carthage.people == blank and not carthage.supplies, traders
+        return f"Carthage's row read with the blank people (id {blank.id}); {len(traders)} cities trade in Cloth"
+    finally:
+        m.host.ui.restart()
 
 
 @check("diplomacy: the counterpart's proposal as a typed object (price, target, yes/no index)")
@@ -1015,8 +1059,62 @@ def t_no_moves_left(m):
     return "; ".join(said)
 
 
+@check("units: a stack's row chosen only once the game shows it chosen - an unheard click never answers with the top unit")
+def t_stack_row_taken(m):
+    """"Select Unit To Activate" answered with OK while the row clicked was not yet the dialog's choice gave the
+    default row - the stack's top unit - and activate took the unit asked for as having no moves left ("Diplomat
+    came up instead"). The first click on the row is dropped here (as under load): the row is clicked again and the
+    unit asked for comes up; every click dropped, the answer is refused and the top unit does not come up."""
+    from civ2bot.client import StaleDialog
+    from civ2bot.world import Direction
+    from civ2bot.words import Line
+    p = fixture(m, "senior.sav")
+    settle(p)
+    w = p.world.survey(with_map=False)
+    cordoba = w.city("Cordoba").position
+    field = cordoba.step(Direction.N)
+    phalanx = w.unit(32)
+    p.units.activate(phalanx)
+    assert p.units.commit(p.units.plan().move(Direction.N)).applied
+    next_turn(p)
+    stack = sorted(p.world.survey(with_map=False).units_at(field), key=lambda u: u.stack_place)
+    assert len(stack) == 2, stack
+    top, below = stack
+    real, dropped = p.client.click, []
+    budget = [1]
+
+    def click(hwnd, *a, **k):
+        d = p.client.dialog_info()
+        if d.get("title") == Line.SELECT_UNIT_TO_ACTIVATE and all(b["hwnd"] != hwnd for b in d["buttons"]) \
+                and len(dropped) < budget[0]:
+            dropped.append(hwnd)
+            return None
+        return real(hwnd, *a, **k)
+    p.client.click = click
+    try:
+        assert p.units.activate(below).unit.id == below.id      # the first click on the row unheard: clicked again
+        assert len(dropped) == 1, dropped
+        p.units.activate(p.world.survey(with_map=False).unit(top.id))   # the top one up, the other below again
+        dropped.clear()
+        budget[0] = 99                                   # never heard: refused, the top unit not answered with
+        try:
+            p.units.activate(p.world.survey(with_map=False).unit(below.id))
+            raise AssertionError("activate answered the stack dialog with a row it never saw chosen")
+        except StaleDialog:
+            pass
+        d = p.dialog()
+        if d is not None and d.title == Line.SELECT_UNIT_TO_ACTIVATE:
+            p.answer(button=Line.CANCEL)
+        if p.viewing_pieces():
+            p.turn.resume_moving()
+    finally:
+        p.client.click = real
+    return f"{below.kind} #{below.id} below {top.kind} #{top.id}: one dropped click clicked again; all dropped refused"
+
+
 @check("the map view: any tile brought into view (the World window, clicks towards it), the world's edges too; zoom")
 def t_center_on(p):
+    from civ2bot.player import _click_point
     settle(p)
     w, h = p.view.map_size()
     took = []
@@ -1024,7 +1122,9 @@ def t_center_on(p):
         start = time.time()
         p.center_on(x, y)
         took.append(time.time() - start)
-        assert p.client.map_xy(x, y)["visible"], (x, y)
+        # an edge row comes in only as far as the map scrolls, and how much of a bottom row that shows depends on the
+        # view's height (800x600: row h-2 at 64 px stays half below the window): a click lands on what is shown of it
+        assert _click_point(p.client.map_xy(x, y)) is not None, (x, y, p.client.map_xy(x, y))
     # far away in one click on the World window, none on the map (h34g: 94 cities, a third of the time on the view)
     panel = p.world_panel()
     assert panel.tile_px > 0 and panel.point(w // 2, h // 2, w, not p.view.game().flat_world), panel
@@ -1042,7 +1142,6 @@ def t_center_on(p):
     assert p.zoom_to(start - 24, *far) == 3 and p.client.map_xy(*far)["w"] == start - 24
     assert p.zoom_to(start, *far) == -3
     # zoomed out the view scrolls less far towards the edges (b013: the bottom rows out of reach): center_on zooms in
-    from civ2bot.player import _click_point
     normal, zooms = p.client.map_xy(w // 2, h - 2)["w"], 0
     while zooms < 4 and p.can("Zoom Out"):
         p.do("Zoom Out")
@@ -1108,6 +1207,7 @@ def t_terrain_change(m):
     at_work = p.world.survey(with_map=False).unit(worker.id)
     assert at_work.orders is not UnitOrders.NONE, at_work
     from civ2bot.turn import Attention
+    from civ2bot.plans import StaleSnapshot
     last = p.world.clock().turn + turns + 2
     while p.world.clock().turn <= last and p.world.survey().map.get(worker.position).terrain is not into:
         a = p.turn.wait(timeout=30)                                    # the turns go by as a player lets them
@@ -1118,7 +1218,10 @@ def t_terrain_change(m):
         elif a is Attention.WINDOW:
             p.turn.close_window()
         elif a is Attention.UNIT:
-            p.units.commit(p.units.plan().order(UnitAction.SKIP_TURN))
+            try:
+                p.units.commit(p.units.plan().order(UnitAction.SKIP_TURN))
+            except StaleSnapshot:                                      # the unit's turn went on meanwhile: look again
+                pass                                                   # (1600x1200: 3 runs in 6)
         elif a is Attention.END_OF_TURN:
             try:
                 p.turn.end_turn()
@@ -1336,7 +1439,7 @@ def t_overflow(m):
     except NotPickable as e:
         assert "top 18" in str(e), e
     # The improvement list holds nine rows; the rest is read by scrolling
-    m.load("Gl_Auto.SAV")
+    m.load("modern.sav")
     p = m.players()[0]
     built = p.cities.improvements("Ormuz")
     assert len(built) == 24 and built[0].name == "Barracks" and built[-1].name == "Port Facility", built
@@ -1350,12 +1453,12 @@ def t_overflow(m):
     assert {c.city.name for c in trade.cities} == names
     assert sum(c.taxes for c in trade.cities) == trade.total_income                 # the game's own totals as the answer key
     assert sum(m.cost for m in trade.maintenance) == trade.total_cost and trade.discovery_turns
-    forces = {u.kind: u for u in p.advisors.defense()}
+    forces = {u.kind.name: u for u in p.advisors.defense()}
     assert forces["Mech. Inf."].active == 57 and forces["Mech. Inf."].defense == 6 and Ability.IGNORES_ZOC in forces["Spy"].kind.abilities
     # The rulebook (what the Civilopedia shows) – with the defense minister's figures as the answer key
     rules = p.rulebook
     for row in forces.values():
-        kind = rules.unit_type(row.kind)
+        kind = rules.unit_type(row.kind.name)
         assert kind and (kind.attack, kind.defense, kind.moves, kind.hit_points, kind.firepower) == \
             (row.attack, row.defense, row.moves, row.hit_points, row.firepower), (row, kind)
     temple, pyramids = rules.improvement_type("Temple"), rules.improvement_type("Pyramids")
@@ -1379,6 +1482,7 @@ def t_overflow(m):
 def t_nuclear(m):
     """The fixture nuclear.sav is senior.sav + every advance (Cheat: Edit Technologies) and modern units beside a
     Japanese one we are at war with."""
+    from civ2bot.plans import StaleSnapshot
     from civ2bot.world import Direction
     fixture(m, "nuclear.sav")
     p = m.players()[0]
@@ -1433,7 +1537,12 @@ def t_nuclear(m):
         here = p.world.survey(with_map=False).unit(spare.id)
         if here is None or p.dialog() is not None:
             break
-        p.units.commit(p.units.plan(p.units.activate(here)).move(land if n % 2 == 0 else back))
+        try:
+            p.units.commit(p.units.plan(p.units.activate(here)).move(land if n % 2 == 0 else back))
+        except StaleSnapshot:
+            # its last step spent: on a loaded machine the game takes the missile out of the air a moment after the
+            # step is shown, between this reading and the next activation - looked at again
+            continue
     settle(p)
     lost = p.world.survey(with_map=False).unit(spare.id) is None
     assert lost and any(isinstance(e, OutOfFuel) for e, _ in EVENTS[before:]), (lost, EVENTS[before:])
@@ -1469,13 +1578,19 @@ def t_air(m):
     # the fighter shoots it down, and flies on: its strike does not end its turn
     a = p.units.activate(fighter)
     assert a.fuel_left == a.moves_left == 10, a                          # one turn aloft
-    r = p.units.commit(p.units.plan(a).move(Direction.E, Direction.E))
-    assert r.events and r.events[0].target == enemy.position, r
-    settle(p)
-    left = [s for s in p.world.survey(with_map=False).sighted_units if s.position == enemy.position]
-    assert not left and r.events[0].attacker_survived, (r.events, left)
-    a = p.units.activate(p.world.survey(with_map=False).unit(fighter.id))
-    assert a.moves_left == 8, a
+    shots = 0
+    while True:                                   # a combat draw: a bomber left damaged is shot at again
+        steps = (Direction.E, Direction.E) if shots == 0 else (Direction.E,)   # then from the tile beside it
+        r = p.units.commit(p.units.plan(a).move(*steps))
+        shots += 1
+        assert r.events and r.events[0].target == enemy.position and r.events[0].attacker_survived, r
+        settle(p)
+        left = [s for s in p.world.survey(with_map=False).sighted_units if s.position == enemy.position]
+        a = p.units.activate(p.world.survey(with_map=False).unit(fighter.id))
+        if not left or shots == 3:
+            break
+    assert not left, (r.events, left)
+    assert a.moves_left == 9 - shots, a                                 # a step, then a move a shot
     r = p.units.commit(p.units.plan(a).go_to(toledo))                    # home: landing ends its move there
     assert r.complete, r
     settle(p)
@@ -1633,8 +1748,13 @@ def t_agents(m):
     assert report is not None and report.city.name == "Kyoto" and report.city.position == report.position, report
     assert p.rulebook.improvement_type("Palace") in report.buildings, report.buildings    # a capital's own, seen from inside
     assert report.totals.trade is not None and report.commerce is not None, report
+    # the citizens row on the investigated city's screen - and withheld again once the window is shut
+    assert report.happy is not None and report.unhappy is not None and report.margin is not None, report
+    assert report.happy + report.unhappy <= kyoto.size_when_seen + 2, (report.happy, report.unhappy, kyoto)
+    assert p.cities.citizens_shown() is None, "a foreign city's citizens handed out with its window shut"
     return (f"a diplomat is offered {[o.name for o in offered]}; Kyoto holds {list(report.buildings)}, "
-            f"trade {report.totals.trade}, supplies {[str(c.good) for c in report.commerce.supplies]}")
+            f"trade {report.totals.trade}, supplies {[str(c.good) for c in report.commerce.supplies]}, "
+            f"happy {report.happy} / unhappy {report.unhappy}")
 
 
 @check("bribery: a lone unit's price, refused above a limit, then paid - and the unit is ours (missions.sav)")
@@ -1663,6 +1783,33 @@ def t_missions(m):
     assert bought and p.realm.inspect().gold == gold - price.gold, (bought, p.realm.inspect().gold)
     assert result.mission is UnitMission.BRIBE and result.agent_survived, result      # the spy walks onto the tile
     return f"the Mongol Settlers deserted for {price.gold} gold ({gold} → {gold - price.gold}); the spy survived"
+
+
+@check("a diplomat's bribe: no menu at a lone unit, the price at once - refused, above a limit, then paid (bribe.sav)")
+def t_diplomat_bribe(m):
+    """The fixture bribe.sav is stacked.sav with two Spanish Diplomats at (18,24) beside the lone Japanese Phalanx
+    at (19,25), and 1000 gold. A diplomat walking into a lone unit gets no Spy Options menu: the game names the
+    price at once (DESERT2), so bribery is all that is offered, and a refusal answers the price."""
+    from civ2bot.espionage import PriceAboveLimit, UnitMission
+    from civ2bot.world import Position
+    fixture(m, "bribe.sav")
+    p = m.players()[0]
+    target = Position(19, 25)
+    first, second = sorted(u.id for u in p.world.survey(with_map=False).units if u.kind.name == "Diplomat")[:2]
+    offered = p.espionage.offered(p.world.survey(with_map=False).unit(first), target)
+    assert offered == (UnitMission.BRIBE,) and p.dialog() is None, (offered, p.dialog())
+    declined = p.espionage.send(p.world.survey(with_map=False).unit(first), target, UnitMission.BRIBE, at_most=10)
+    assert not declined.done and isinstance(declined.why, PriceAboveLimit), declined
+    gold = p.realm.inspect().gold
+    price = p.espionage.price_of(p.world.survey(with_map=False).unit(second), target, UnitMission.BRIBE)
+    assert price is not None and price.affordable and price.unit == p.rulebook.unit_type("Phalanx") \
+        and price.owner == p.rulebook.people_named("Japanese") and price.agent == second, price
+    result = p.espionage.accept(price)
+    w = p.world.survey(with_map=False)
+    ours = [u for u in w.units if u.position == target and u.kind.name == "Phalanx"]
+    assert result.mission is UnitMission.BRIBE and ours and p.realm.inspect().gold == gold - price.gold, \
+        (result, ours, p.realm.inspect().gold)
+    return f"a diplomat is offered {[o.name for o in offered]}; the Japanese Phalanx deserted for {price.gold} gold"
 
 
 @check("inciting a revolt: refused above a limit, then paid - the city is ours, and its people demand tribute (incite.sav)")
@@ -1882,13 +2029,21 @@ def t_spies(m):
     japans = {"Astronomy", "Banking", "Chemistry", "Chivalry"}
     assert japans & set(p.science.report().advances) or not stolen.agent_survived or stolen.outcome, stolen
     wrecked = send(Mission.SABOTAGE)
+    # the reports' sections come back in the order shown: what the words said, without matching them
+    from civ2bot.espionage import REPORTS, WAR
+    from civ2bot.words import Section
+    assert wrecked.reports and all(r in REPORTS or r in WAR for r in wrecked.reports), wrecked
+    assert wrecked.destroyed == (Section.SABOTAGEONE in wrecked.reports), wrecked
+    # a theft foiled by an agent inside is told (CURSES) - the thief kept, nothing taken; one that went is not foiled
+    assert stolen.foiled == (Section.CURSES in stolen.reports) and not wrecked.foiled, (stolen, wrecked)
+    assert not (stolen.foiled and Section.STEAL in stolen.reports), stolen
 
     fixture(m, "spies.sav")
     settle(p)
     poisoned = send(Mission.POISON)
     assert "poison" in poisoned.outcome.lower() or "caught" in poisoned.outcome.lower(), poisoned
     return (f"a spy is offered {[o.name for o in offered]}; steal: {stolen.outcome!r} ({refusal}); "
-            f"sabotage: {wrecked.outcome!r}; poison: {poisoned.outcome!r}")
+            f"sabotage: {wrecked.outcome!r} {[str(r) for r in wrecked.reports]}; poison: {poisoned.outcome!r}")
 
 
 @check("the frontier: embassy, intelligence, audience, breaking the peace, attack, pillage, transport, revolution (frontier.sav)")
@@ -2102,6 +2257,10 @@ def t_modern(m):
     p = m.players()[0]
     settle(p)
     w = p.world.survey()
+    # the villages the map draws on explored land (senior.sav's explored land holds none): through the trust boundary
+    # as through the raw map - the filtered READ hands out "nobody has stood here" where the map draws one
+    villages = {t.position for t in w.map.tiles.values() if t.hut}
+    assert villages == {Position(9, 69), Position(41, 69), Position(48, 0)}, villages
     ormuz = w.city("Ormuz").position
     para = next(u for u in w.units_at(ormuz) if u.kind.name == "Paratroopers")
     gun = next(u for u in w.units_at(ormuz) if u.kind.name == "Howitzer")
@@ -2175,6 +2334,22 @@ def t_modern(m):
     settle(p)
     return (f"Paratroopers refused ({'; '.join(refused)}), then jumped {ormuz} → {target}; Howitzer "
             f"{'shot down on its airlift' if shot else 'flown Ormuz → Rome despite the fighters'}")
+
+
+@check("wonders: the Wonders of the World read past its first page, typed (modern.sav)")
+def t_wonders_pages(m):
+    """The report's window is titled by its top row, which the scroll moves: every row past the first page (the
+    Renaissance on) is read, each wonder once, with its city and people."""
+    fixture(m, "modern.sav")
+    p = m.players()[0]
+    settle(p)
+    ws = p.advisors.wonders()
+    names = [w.wonder.name for w in ws]
+    assert len(names) == len(set(names)) >= 20, names
+    for late in ("Michelangelo's Chapel", "J. S. Bach's Cathedral", "United Nations"):
+        assert late in names, (late, names)
+    assert all(w.people is not None for w in ws), ws
+    return f"{len(ws)} wonders, the last {names[-1]}"
 
 
 @check("refusals: why the game greys an order, in its own words, for every unit that comes up (modern.sav)")
@@ -2266,6 +2441,53 @@ def t_stacked(m):
     return f"{top.kind.name} at {top.position} stacked, {lone.kind.name} at {lone.position} alone"
 
 
+@check("the era and the walls the map draws on every known city, fogged or not (eras.sav)")
+def t_eras(m):
+    """eras.sav (tools/fixture.py eras): the Mongols hold Industrialization and Automobile, the Japanese those and
+    Electronics, and Karakorum - fogged, nothing of ours near - has City Walls. The map draws a people's cities in
+    the era its advances choose and the walls of each, read live on every redraw (civ2.exe 0x56D289; game-internals
+    "What a city's defence shows of itself"); the bot server hands out the era as the advance bits that choose it and
+    no others (viewfilter.c drawn_era) - Automobile alone shows nothing, Industrialization under a modern style is
+    not told."""
+    from civ2bot.world import CityEra
+    fixture(m, "eras.sav")
+    p = m.players()[0]
+    settle(p)
+    w = p.world.survey(with_map=False)
+    known = {k.name: k for k in w.known_cities}
+    assert known["Karakorum"].drawn_era is CityEra.INDUSTRIAL and known["Bokhara"].drawn_era is CityEra.INDUSTRIAL, known
+    assert known["Kyoto"].drawn_era is CityEra.MODERN, known
+    assert known["Karakorum"].walled and not known["Bokhara"].walled, known
+    near = [u.position for u in w.units if w.map.distance(u.position, known["Karakorum"].position) <= 2]
+    assert not near, near                                 # fogged: the walls are not read from a unit beside it
+    civs = {c.index: c for c in p.view._raw.civs()}
+    mongols, japanese = civs[known["Karakorum"].owner], civs[known["Kyoto"].owner]
+    assert mongols.holds(37) and not mongols.holds(5), mongols.advances.hex()       # Automobile alone: not drawn
+    assert japanese.holds(5) and japanese.holds(24) and not japanese.holds(37), japanese.advances.hex()
+    assert sum(bin(b).count("1") for b in mongols.advances) == 1, mongols.advances.hex()
+    return (f"Karakorum {known['Karakorum'].drawn_era.value} walled, Bokhara {known['Bokhara'].drawn_era.value}, "
+            f"Kyoto {known['Kyoto'].drawn_era.value}")
+
+
+@check("civil disorder the map draws on a foreign city, fogged or not (disorder.sav)")
+def t_disorder_drawn(m):
+    """disorder.sav (tools/fixture.py disorder): Karakorum - fogged, nothing of ours near - made size 12, its people
+    rioting since the Mongols' reckoning. The map draws a raised fist in place of a rioting city's size box, read
+    live from the city on every redraw (civ2.exe 0x56D760; game-internals "What a city's defence shows of itself");
+    the bot server hands out that bit of the city's attributes and no other (viewfilter.c clean_city)."""
+    fixture(m, "disorder.sav")
+    p = m.players()[0]
+    settle(p)
+    w = p.world.survey(with_map=False)
+    known = {k.name: k for k in w.known_cities}
+    assert known["Karakorum"].in_disorder and not known["Bokhara"].in_disorder, known
+    near = [u.position for u in w.units if w.map.distance(u.position, known["Karakorum"].position) <= 2]
+    assert not near, near                                 # fogged: the fist is not read from a unit beside it
+    raw = next(c for c in p.view._raw.cities() if c.name == "Karakorum")
+    assert raw.attributes == 0x01 and raw.size == 0, (hex(raw.attributes), raw.size)   # that bit alone, no live size
+    return f"Karakorum in disorder (size seen {known['Karakorum'].size_when_seen}), Bokhara calm"
+
+
 @check("the senate: an attack on a treaty partner overruled, the unit where it was, the peace kept (senate.sav)")
 def t_senate(m):
     """The fixture senate.sav is airdefence.sav with the Spanish forced into Democracy and at peace with the Japanese
@@ -2301,6 +2523,22 @@ def t_senate(m):
     assert w.unit(fighter.id).position == toledo.step(Direction.SE, w.map.width), w.unit(fighter.id)
     assert Treaty.PEACE in japan.treaties and Treaty.WAR not in japan.treaties, japan.treaties
     return f"{q.treaty.value if q.treaty else 'contact'} with the {q.people.plural} to break: {told.topic}, the fighter held at {w.unit(fighter.id).position}"
+
+
+@check("the Happy panel's unit row under a republic: the second unit in the field makes a citizen unhappy (afield.sav)")
+def t_units_afield(m):
+    """afield.sav (the Spanish a Republic): Toledo (size 4) supports a Phalanx at home and two Legions in the field.
+    The unit row makes one content citizen unhappy - a republic's first unit out makes no one unhappy (PEDIA.TXT:
+    "each military unit after the first") - and the Support box pays a shield for each of the three."""
+    from civ2bot.city import Step
+    fixture(m, "afield.sav")
+    p = m.players()[0]
+    settle(p)
+    toledo = p.cities.inspect("Toledo")
+    happy = toledo.happiness
+    assert happy is not None and happy.settled(Step.MARTIAL_LAW) == -1, happy
+    assert toledo.totals.support == 3, toledo.totals
+    return f"unit row {happy.before(Step.MARTIAL_LAW)} -> {happy.after(Step.MARTIAL_LAW)}, support {toledo.totals.support}"
 
 
 @check("a calming work bought in a city in disorder stands at the turn's change before the mood is reckoned (senate.sav)")
@@ -2474,9 +2712,10 @@ def t_settings(m):
     return f"Game Options: {len(before)} settings, {label!r} toggled and restored; password set and the save reloaded"
 
 
-@check("scenarios: the briefing, the powers it offers, and playing one of them (ALEXANDR)")
+@check("scenarios: the briefing, the powers it offers, and playing one of them (ROME.SCN)")
 def t_scenario(m):
     from civ2bot.lobby import Difficulty, GameSetup, Gender
+    from civ2bot.words import Line
     from civ2bot.plans import PlanRejected
     m.start(save="senior.sav")                                           # reuses a running instance; sets up the UI handle
     m.host.ui.restart()                                                  # a fresh game process stands at the main menu
@@ -2491,22 +2730,34 @@ def t_scenario(m):
         time.sleep(1)
     else:
         raise AssertionError("the restarted game never reached the main menu")
+    # ROME.SCN lies in the game's own directory in every copy; the scenario collections' folders do not
     try:
-        p.lobby.begin_scenario(r"SCENARIO\ALEXANDR\Alexandr.scn", power=People.named("Hittites"))
+        p.lobby.begin_scenario("ROME.SCN", power=People.named("Hittites"))
         raise AssertionError("a power the scenario does not offer was accepted")
     except PlanRejected:
         pass
     p._wait_dialog("MAINMENU", 30)
-    scenario = p.lobby.begin_scenario(r"SCENARIO\ALEXANDR\Alexandr.scn",
+    scenario = p.lobby.begin_scenario("ROME.SCN",
                                       GameSetup(difficulty=Difficulty.KING, gender=Gender.FEMALE, leader_name="Botilda"),
-                                      power=People.named("Persians"))
-    assert scenario.title == "Alexander the Great", scenario.title
-    assert any("OBJECT:" in line for line in scenario.briefing), scenario.briefing
-    assert scenario.powers[0].startswith("Macedonian Greeks"), scenario.powers
-    assert p.window("map") is not None and "Persian" in p.window("map").title, p.windows()
+                                      power=People.named("Carthaginians"))
+    assert scenario.title == "The Rise Of Rome", scenario.title
+    assert any(line.startswith("Length:") for line in scenario.briefing), scenario.briefing
+    assert [p_.plural for p_ in scenario.powers[:2]] == ["Romans", "Carthaginians"], scenario.powers
+    seen: list[str] = []
+    end = time.time() + 30
+    while time.time() < end:                 # the powers before ours move first, and the title names what the map
+        shown = p.window("map")              # shows of them (a city of theirs); ours once our turn is up. The title
+        # is drawn text, and a city's label can stand above it (1024x768: Syracuse at the view's top edge)
+        playing = next((t["text"] for t in shown.texts if t["text"].endswith(" " + Line.MAP)), shown.title)
+        if playing not in seen:
+            seen.append(playing)
+        if "Carthaginian" in playing:
+            break
+        time.sleep(0.2)
+    assert "Carthaginian" in playing, seen
     # The scenario keeps its own calendar: the status panel writes the scenario's date, not the rulebook's year.
-    assert any("335" in line for line in p.window("status").lines()), p.window("status").lines()
-    return f"{scenario.title}: {len(scenario.powers)} powers, playing {p.window('map').title}"
+    assert any("278 B.C." in line for line in p.window("status").lines()), p.window("status").lines()
+    return f"{scenario.title}: {len(scenario.powers)} powers, playing {playing}"
 
 
 @check("lifecycle: Retire with final score → main menu → rejected setup → new game with choices")
@@ -2653,6 +2904,77 @@ def t_changes(m):
             f"a wait with nothing done: {time.time() - t0:.2f} s ({'no change' if same == now else 'a change'})")
 
 
+@check("peoples named blank and alike: the Foreign Minister's rows, an emissary's request and an audience give the "
+       "right People (a new game in a debug instance); the names a civilization was given handed out (senior.sav)")
+def t_blank_tribe(m):
+    """A tribe a player names at the start may be blank, and Edit Name gives a running game the same (a saved game
+    loaded again keeps such names for the human's people alone: the computer's go back to the rules'). A new game:
+    the player's tribe named blank (leader Botulf), handed to the computer, the player the next people; met by our
+    Warriors stepping beside them - their emissary asks by the leader - then the third people named blank too and
+    met. Every row and title names both by an empty word: the leader tells them apart, and never as the other."""
+    from civ2bot.dev.cheat import Cheat
+    from civ2bot.lobby import CustomTribe, Difficulty, GameSetup, WorldSize
+    from civ2bot.questions import AudienceRequest
+    p = fixture(m, "senior.sav")             # the trust boundary hands out the names a civilization was given
+    me = p.rulebook.people(p.view.me().leader)
+    assert me is not None and (me.plural, me.leader) == ("Spanish", "Senior Player"), me
+    m.host.ui.restart({"CIV2BOT_DEBUG": "1"})
+    try:
+        end = time.time() + 60
+        while not m.players()[0].lobby.at_main_menu() and time.time() < end:
+            time.sleep(0.5)
+        p = m.players()[0]
+        p.lobby.new_game(GameSetup(world_size=WorldSize.SMALL, competition=3, difficulty=Difficulty.KING,   # no tutorial
+                                   custom_tribe=CustomTribe("Botulf", "", "")))
+        cheat = Cheat(p)
+        cheat.clear()
+        cheat.on()
+        cheat._command("Set Human Player")                              # the blank tribe's own row stands greyed
+        p.answer(option=next(o for o in cheat._dialog("SETHUMAN").options if o.strip()), button="OK")
+        cheat.clear()
+
+        def met(civ: int, leader: str):
+            """Meets civilization `civ`: its request for an audience is to name the people that plays it."""
+            cheat.meet(civ)
+            q = m.players()[0]
+            end = time.time() + 15
+            while (d := q.decisions.pending()) is None and time.time() < end:
+                time.sleep(0.2)
+            want = q.rulebook.people(next(c.leader for c in q._raw.civs() if c.index == civ))
+            assert want is not None and want.plural == "" and want.leader == leader, want
+            if d is not None and d.topic == "EMISSARY":
+                asks = d.question
+                assert isinstance(asks, AudienceRequest) and asks.people == want and d.speaker == want, (d, asks, want)
+                q.decisions.decide(d, asks.refuse)
+            q.client.settled(still_ms=FIXTURE_REST_MS, timeout=10)       # the contact's work done before the next step
+            cheat.clear()
+            return want, d is not None and d.topic == "EMISSARY"
+
+        others = [c for c in p._raw.civs() if c.index not in (0, p.view.my_civ)]
+        botulf_civ = next(c.index for c in others if p.rulebook.people(c.leader).leader == "Botulf")
+        third = next(c for c in others if c.index != botulf_civ)
+        botulf, asked_first = met(botulf_civ, "Botulf")
+        third_leader = p.rulebook.people(third.leader).leader
+        cheat.edit_names(p.rulebook.people(third.leader).adjective, tribe="", adjective="")
+        twin, asked_second = met(third.index, third_leader)
+        p = m.players()[0]                                                 # the rules read anew: both blank
+        cheat.off()
+        rows = {r.civ: r for r in p.diplomacy.foreign_minister().relations}
+        assert set(rows) == {botulf_civ, third.index}, rows
+        assert rows[botulf_civ].people == botulf and rows[third.index].people == twin and botulf != twin, rows
+        powers = {pw.civ: pw.people for pw in p.world.survey(with_map=False).powers}
+        assert powers == {botulf_civ: botulf, third.index: twin}, powers
+        talk = p.diplomacy.request_audience(botulf)
+        assert talk.people == botulf, talk
+        if not talk.is_over:
+            p.diplomacy.end(talk)
+        return (f"two peoples named blank, led by Botulf (civ {botulf_civ}) and {third_leader} (civ {third.index}): the "
+                f"minister's rows, the powers and an audience told them apart; emissaries asked: "
+                f"{int(asked_first) + int(asked_second)}")
+    finally:
+        m.host.ui.restart()
+
+
 @check("the trust boundary: the same reads with and without CIV2BOT_DEBUG")
 def t_trust_boundary(m):
     if not m.host.running():
@@ -2747,10 +3069,10 @@ def t_referee_score(m):
 BASIC = (t_view, t_no_leak, t_world, t_specials, t_menu, t_dialog, t_dialog_under_report, t_trade, t_reference, t_proposal, t_windows, t_census, t_rates, t_tax_window, t_realm, t_log, t_science,
          t_city_plan, t_production, t_build, t_end_turn, t_unit_plan, t_goto_and_stacks, t_city_window_rest,
          t_center_on, t_disband, t_menu_rebuilt, t_step_when_up)   # build on each other, in one game from senior.sav
-OWN_FIXTURE = (t_terrain_change, t_overflow, t_nuclear, t_caravan, t_agents, t_missions, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_spies, t_frontier, t_modern, t_refusals, t_senate, t_stacked, t_disorder_bought, t_climate, t_space, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_historian,
-               t_demographics_best_other, t_settings, t_scenario, t_lifecycle, t_game_start, t_idle, t_changes, t_trust_boundary, t_referee_score)   # restart the game themselves
+OWN_FIXTURE = (t_terrain_change, t_overflow, t_nuclear, t_caravan, t_agents, t_missions, t_diplomat_bribe, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_spies, t_frontier, t_modern, t_wonders_pages, t_refusals, t_senate, t_stacked, t_eras, t_disorder_drawn, t_units_afield, t_disorder_bought, t_climate, t_space, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_stack_row_taken, t_historian,
+               t_demographics_best_other, t_settings, t_scenario, t_lifecycle, t_game_start, t_idle, t_changes, t_trust_boundary, t_blank_tribe, t_trade_blank_tribe, t_referee_score)   # restart the game themselves
 LONGEST_FIRST = (t_frontier, t_terrain_change, t_spies, t_modern, t_refusals, t_idle, t_lifecycle, t_nuclear, t_overflow, t_settings, t_caravan,
-                 t_scenario, t_game_start, t_agents, t_missions, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_senate, t_stacked, t_disorder_bought, t_climate, t_space, t_trust_boundary, t_changes, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_historian, t_demographics_best_other, t_referee_score)   # by the time each takes, for -j
+                 t_scenario, t_game_start, t_agents, t_missions, t_diplomat_bribe, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_senate, t_stacked, t_eras, t_disorder_drawn, t_units_afield, t_disorder_bought, t_climate, t_space, t_trust_boundary, t_changes, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_stack_row_taken, t_historian, t_demographics_best_other, t_blank_tribe, t_referee_score)   # by the time each takes, for -j
 
 
 def main() -> int:
@@ -2760,6 +3082,8 @@ def main() -> int:
     ap.add_argument("-k", metavar="TEXT", default="", help="run only the checks whose function name contains TEXT")
     ap.add_argument("-j", metavar="N", type=int, default=1, help="game instances side by side (default 1)")
     ap.add_argument("--coverage", action="store_true", help="record what the run exercised (tools/coverage.py)")
+    ap.add_argument("--screen", type=screen_size, metavar="WxH",
+                    help="the game's screen size, e.g. 1024x768 (default: the image's, 1280x960)")
     args = ap.parse_args()
     if not 1 <= args.j <= 6:
         ap.error("-j must be 1-6")
@@ -2777,7 +3101,8 @@ def main() -> int:
         if args.k in t.__name__:
             own.put(t)
             selected.append(t)
-    matches = [Match(players=1, slot=1 + n) for n in range(args.j)]   # own names/ports: no clash with a match in progress
+    matches = [Match(players=1, slot=1 + n, screen=args.screen)   # own names/ports: no clash with a match in progress
+               for n in range(args.j)]
 
     def work(m: Match, chain: list) -> None:
         if chain:

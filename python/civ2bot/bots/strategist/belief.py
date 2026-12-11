@@ -24,6 +24,7 @@ from ...kit import Sighting, TerrainModel, remember_sightings
 from ...world import City, Government, KnownCity, MapTile, Position, Terrain, Treaty, Unit, World, WorldMap, distance
 from .image import PAUSE_RECALL
 from .knowledge import Knowledge, Role, UnitStats, developed_yield
+from .opponents import Figures, Opponent, figures_for
 from .value import Weights
 
 if TYPE_CHECKING:
@@ -31,6 +32,10 @@ if TYPE_CHECKING:
     from .strike import Garrison
 
 BARBARIANS = 0                       # civ 0 is the barbarians
+FOG_CLEAR = 2                        # H183 rev 9: a fogged tile an agent's way in crosses lies beyond this many tiles of
+                                     # every foreign unit last seen and every foreign city known (L50)
+JOIN_REACH = 6                       # H156: the most tiles from a frontier tile of ours to a foreign city "overseas" read as
+                                     # maybe on our land across the unexplored tiles between (Belief.land_links)
 #: the seconds zone_reachable took, the floods made for it and the questions asked, since the bot last read them (its
 #: turn line)
 ZONE_TIME: list[float] = [0.0, 0, 0]
@@ -58,12 +63,20 @@ CITY_NEXT_TO_CITY = civilopedia.CITY_NEXT_TO_CITY   # ... but what the game allo
                                      # which weighs the tiles cities share, may go as close as this
 DEFENCE_VALUE = 1.2                  # shield equivalents per point of terrain defence at the border
 DEFENCE_AT_HOME = 0.3                # ... and this share of it deep inside our own land
+SIGHT_UNIT = 1                       # the rules: a unit sees the tiles one move round it ... (Belief.enemy_sight)
+SIGHT_CITY = 2                       # ... and a city two (H183 rev 5, the second machine's L41)
 EXPOSURE_REACH = 10                  # moves to a foreign city: beyond this the place counts as our own land
 EXPOSURE_THREAT = 4.0                # attack strength on its way that counts as full exposure
 THREATENED = 1.0                     # threat that counts as danger: about one hostile warrior within reach
 PEACE_HOSTILITY = 0.2                # a power's hostility short of war, by its treaty with us: at peace ...
 CEASE_FIRE_HOSTILITY = 0.4           # ... in a cease-fire just signed ...
 NO_TREATY_HOSTILITY = 0.6            # ... and with none
+TRUCE_GRACE = 2                      # turns past CEASE_FIRE_TURNS a cease-fire still standing is read as one that does
+                                     # not run out (Belief.truce_overdue): an AI's expires on its turn
+EXPEL_NIGHT = 0.17                   # H132 rev 8: the chance a non-combat unit of ours is expelled in a night on a treaty
+                                     # partner's land within a turn's reach of a unit of theirs, measured: 127 expulsions
+                                     # (x002a, x001a, m004a/b) against ~610 agent-nights there that ended in none (the
+                                     # saves' census of agents in their land, 29 of 30 within such reach) - 127 / 736
 NUCLEAR_HOSTILITY = NO_TREATY_HOSTILITY   # ... and at least, whatever it signed, with a power that has used nuclear weapons
 CEASE_FIRE_TURNS = civilopedia.CEASE_FIRE_TURNS   # turns a cease-fire runs before it expires - into war: the
                                      # game's AI attacks the turn it does (b274 t161, b268 t266 and t334)
@@ -114,8 +127,8 @@ class CityFact:
     worth little after a few turns because the unit has moved; here what fades is the chance the city has changed,
     and it fades slowly.
 
-    Two kinds of look fill this in. The map shows a city's walls wherever something of ours is near enough to see
-    them, and that is all it shows. An agent sent inside brings back the whole list of what the city has built -
+    Two kinds of look fill this in. The map shows every known city's walls as they stand, and that is all it
+    shows. An agent sent inside brings back the whole list of what the city has built -
     the coastal fortress the map never draws, the barracks nothing announces - and that is what `buildings` holds,
     with the turn it was taken on."""
     city: str
@@ -160,6 +173,10 @@ class Belief:
     continents: Mapping[Position, int] = field(repr=False)
     seas: Mapping[Position, int] = field(repr=False, default_factory=dict)
     facts: "Mapping[Position, CityFact]" = field(repr=False, default_factory=dict)   # foreign city → what we last saw
+    # H158: the walls of every known city read as the map draws them, live also on a fogged tile (on), or only those of
+    # the cities a unit or city of ours stands near (off: `walls_seen`, the cities whose walls are read this turn)
+    drawn_defence: bool = True
+    walls_seen: frozenset[Position] = field(repr=False, default=frozenset())
     wariness: Mapping[int, float] = field(repr=False, default_factory=dict)   # player → hostility by its record
     attitudes: Mapping[int, int] = field(repr=False, default_factory=dict)    # power → its attitude's warmth, as last shown
     truces: Mapping[int, int] = field(repr=False, default_factory=dict)       # power → the turn its cease-fire with us
@@ -168,6 +185,9 @@ class Belief:
     # powers whose attack our senate overruled under the government we have now, with no treaty to break (contact
     # alone): bound as a treaty partner is, for what a war of our choosing costs (`senate_holds`)
     senate_bound: frozenset[int] = frozenset()
+    # H165: a city's worth to a conquest counts the citizens its assault costs it (campaign.size_at_fall) - each defender
+    # a land unit beats in a city without City Walls takes one, and a city emptied of them falls as rubble
+    assault_shrinks: bool = False
     # foreign city → the garrison expected there (garrison.estimate, as the bot's `garrisons` makes it once a turn and
     # after each fight): the one estimate the war, the last resort and a unit's tactics all read
     garrisons: "Mapping[Position, Garrison]" = field(repr=False, default_factory=dict)
@@ -203,6 +223,18 @@ class Belief:
     # power → kind of unit → the last turn one was seen in its hands, for ARSENAL_MEMORY turns (`update`): what a people
     # fields outlives the sighting of one unit (garrison.best_defender)
     arsenal: "Mapping[int, Mapping[UnitType, int]]" = field(repr=False, default_factory=dict)
+    # the powers a player rules - a person or a bot at the table, as the chat window lists them (bot.know_players); the
+    # rest are the game's AI. What a tactic expects of a people is its ruler's kind's (opponents.FIGURES)
+    players: frozenset[int] = frozenset()
+    # the game's difficulty (the Game Profile's, an index of lobby.Difficulty; -1 unread): some figures of a kind move
+    # with it (opponents.figures_for)
+    level: int = -1
+    # H183: power at war → its hunting rate, the share of our non-combat units near its cities it destroyed lately
+    # with the prior (bot.hunting; operations.arrive_chance prices an agent's walk by it); None - the flat walk_lost
+    hunting: "Mapping[int, float] | None" = field(repr=False, default=None)
+    # H183 rev 4: the powers at war that killed a stack of our agents lately (bot.hunt_stack_killed): no agent walks
+    # to their cities through a turn's end within reach of the hunters (operations.walk_kept; L25 / L40)
+    stack_hunters: frozenset[int] = field(repr=False, default=frozenset())
 
     # --- the map ------------------------------------------------------------------------
     @property
@@ -292,7 +324,54 @@ class Belief:
         breaking the treaty first."""
         power = next((p for p in self.world.powers if p.civ == owner), None)
         return power is not None and bool({Treaty.CEASE_FIRE, Treaty.PEACE, Treaty.ALLIANCE} & power.treaties) \
-            and (not {Treaty.WAR, Treaty.VENDETTA} & power.treaties or owner in self.treaty_shown)
+            and (not self.warring(power.treaties) or owner in self.treaty_shown)
+
+    @cached_property
+    def _expellers(self) -> tuple[Position, ...]:
+        """The known cities of the peoples that may expel our non-combat units from their land: bound to us by a
+        cease-fire or peace (`under_treaty`), not allied - those whose units are sent home under a treaty (UPMINE)."""
+        allied = {p.civ for p in self.world.powers if Treaty.ALLIANCE in p.treaties}
+        return tuple(c.position for c in self.world.known_cities
+                     if c.owner != self.my_civ and c.owner not in allied and self.under_treaty(c.owner))
+
+    def in_expellers_land(self, position: Position) -> bool:
+        """Whether the tile is a treaty partner's territory, where a non-combat unit of ours (a Diplomat, a Spy, an
+        Explorer) may be expelled: by the game's own measure (GAME.TXT @NOEXPEL: "nearer to one of your cities than
+        to one of its own"), of the cities we know."""
+        theirs = self._expellers
+        if not theirs:
+            return False
+        nearest_theirs = min(self.distance(position, c) for c in theirs)
+        nearest_ours = min((self.distance(position, c.position) for c in self.world.cities), default=None)
+        return nearest_ours is None or nearest_theirs < nearest_ours
+
+    @cached_property
+    def _expelling_units(self) -> tuple[tuple[Position, int], ...]:
+        """The treaty partners' units seen now that may walk onto a non-combat unit of ours in their turn, each with
+        its moves (ground units with an attack, as `shelter.night_threats` counts a threat), and their known cities as
+        a unit of one move each (the garrison inside, unseen)."""
+        theirs = set(self._expellers)
+        owners = {c.owner for c in self.world.known_cities if c.position in theirs}
+        out = [(c, 1) for c in self._expellers]
+        for s in self.world.sighted_units:
+            st = self.knowledge.unit(s.kind)
+            if s.owner in owners and st is not None and st.domain is Domain.GROUND and st.attack > 0:
+                out.append((s.position, max(1, st.moves)))
+        return tuple(out)
+
+    def expulsion_risk(self, position: Position) -> float:
+        """H132 rev 8: the chance a non-combat unit of ours spending the night on the tile is sent home to our capital
+        (UPMINE): EXPEL_NIGHT on a treaty partner's land (`in_expellers_land`) within a turn's moves, over the
+        roads (`travel`), of a unit of theirs seen now, or beside it or a city of theirs; nothing elsewhere - an expulsion is
+        a unit of theirs walking onto ours in their turn (GAME.TXT @EXPEL), never on our step (160 of 160 came
+        between our turns) and never outside their land."""
+        if not self.in_expellers_land(position):
+            return 0.0
+        units = self._expelling_units
+        if any(self.distance(position, p) <= 1 for p, _ in units):
+            return EXPEL_NIGHT                       # a step is always allowed a unit with its whole moves
+        reach = self.travel(position, float(max(m for _, m in units)))
+        return EXPEL_NIGHT if any(reach.get(p, float("inf")) <= m for p, m in units) else 0.0
 
     def senate_holds(self, owner: int) -> bool:
         """Whether an attack on the power waits for a treaty broken or a senate overruled: under a treaty, or - not at
@@ -337,15 +416,12 @@ class Belief:
             # another player, weighed by its record (image.py) - and by an army massed beside a city of ours, whatever
             # the record: replayb237's Romans watched seven Babylonian Artillery stand by their capital, the record
             # clean, and built an Offshore Platform
-            massed = max((sum(1 for x in self.sightings if x.owner == owner and self.turn - x.seen_turn <= 1
-                              and self.distance(x.position, c.position) <= MASSED_REACH)
-                          for c in self.world.cities), default=0)
-            return max(self.wariness[owner], MASSED_HOSTILITY if massed >= MASSED_UNITS else 0.0)
+            return max(self.wariness[owner], self._massed_floor(owner))
         power = next((p for p in self.world.powers if p.civ == owner), None)
         if power is None:
             return 0.8                                    # no contact yet: unknown intentions
         t = power.treaties
-        if Treaty.WAR in t or Treaty.VENDETTA in t:
+        if self.warring(t):
             return 1.0
         if Treaty.ALLIANCE in t:
             return 0.0
@@ -359,10 +435,31 @@ class Belief:
         mood = 1.0 if warmth is None else 2.0 ** (-warmth / ATTITUDE_DOUBLING)
         return min(1.0, base * (1.0 + TEMPERAMENT * power.people.aggressive) * mood)
 
+    def _massed_floor(self, owner: int) -> float:
+        """MASSED_HOSTILITY where MASSED_UNITS or more of the power's units were seen this turn or the last within
+        MASSED_REACH of a city of ours; else 0."""
+        massed = max((sum(1 for x in self.sightings if x.owner == owner and self.turn - x.seen_turn <= 1
+                          and self.distance(x.position, c.position) <= MASSED_REACH)
+                      for c in self.world.cities), default=0)
+        return MASSED_HOSTILITY if massed >= MASSED_UNITS else 0.0
+
     def truce_left(self, owner: int) -> int:
         """The turns a cease-fire with the power has left before it expires into war (CEASE_FIRE_TURNS from the turn
-        it was first seen, `truces`)."""
+        it was first seen, `truces`) - or, where it stands past its clock (`truce_overdue`), PAUSE_RECALL: a pause
+        whose end nothing shows, as a peace's."""
+        if self.truce_overdue(owner):
+            return PAUSE_RECALL
         return civilopedia.truce_left(self.truces.get(owner, self.turn), self.turn)
+
+    def truce_overdue(self, owner: int) -> bool:
+        """A cease-fire still standing TRUCE_GRACE turns past CEASE_FIRE_TURNS: it does not run out by itself. Between
+        two human players the game never expires one (no CEASEEXPIRE named a human seat in round 3's matches; b017 s4's
+        with the Germans stood from t270 past t312) - it has the one ask the other for an audience every 16 turns
+        instead - while an AI's expires on its turn and the Foreign Minister then shows the war. So a cease-fire the
+        snapshot still shows past its clock has an end nobody knows: read as a peace's, not as war due now (b017 s4
+        t296-312: "expected to hold 0 turn(s) ... its end weighs 1.00" held a sneak in assembly for 13 turns)."""
+        signed = self.truces.get(owner)
+        return signed is not None and self.turn - signed > civilopedia.CEASE_FIRE_TURNS + TRUCE_GRACE
 
     def truce_hostility(self, owner: int) -> float:
         """A cease-fire's hostility: a treaty with a known end, it protects only for the turns it has left of the
@@ -378,8 +475,15 @@ class Belief:
         out (what a war with it would put at stake, bot.war_losses) - or, with `treaty` CEASE_FIRE, the war with it
         paused by a cease-fire signed this turn (what a pause spares, bot._pause_worth). What the ground and the
         cities alone decide is carried over (GROUND_CACHES): a war changes none of it, and the roads between our
-        cities, worked out anew for each power, took a second a turn."""
-        out = replace(self, wariness={k: v for k, v in self.wariness.items() if k != owner},
+        cities, worked out anew for each power, took a second a turn.
+        A people not met (the owner of a city we know, no contact) has no treaty to strike: its war is its hostility
+        at war's, 1 (`wariness`), where unmet it reads "unknown intentions" (H157: the attack on an unmet people asks
+        ANNOY, "Shall we declare war on the X?", and the war it brings is ours)."""
+        wariness = {k: v for k, v in self.wariness.items() if k != owner}
+        if treaty is Treaty.WAR and owner not in (self.my_civ, BARBARIANS) \
+                and not any(p.civ == owner for p in self.world.powers):
+            wariness[owner] = 1.0
+        out = replace(self, wariness=wariness,
                       truces={**self.truces, owner: self.turn} if treaty is Treaty.CEASE_FIRE else self.truces,
                       world=replace(self.world, powers=tuple(replace(p, treaties=frozenset({treaty}))
                                                              if p.civ == owner else p for p in self.world.powers)))
@@ -432,10 +536,31 @@ class Belief:
         for it."""
         return sum(FORCE_FADE ** (self.turn - s.seen_turn) for s in self.sightings if s.owner == BARBARIANS)
 
+    def ruler(self, owner: int) -> Opponent:
+        """Who rules the power: a player (a person or a bot, the chat's list) or the game's AI."""
+        return Opponent.PLAYER if owner in self.players else Opponent.AI
+
+    def figures(self, owner: int) -> Figures:
+        """What a tactic expects of the power's ruler (opponents.FIGURES by `ruler`, at the game's level)."""
+        return figures_for(self.ruler(owner), self.level)
+
+    def figures_at(self, position: Position) -> Figures:
+        """... of the ruler of the foreign city at `position` (the AI's where none is known there)."""
+        city = self.foreign_city_at(position)
+        return self.figures(city.owner) if city is not None else figures_for(Opponent.AI, self.level)
+
     def at_war_with(self, owner: int) -> bool:
         power = next((p for p in self.world.powers if p.civ == owner), None)
-        return owner == BARBARIANS or (power is not None and bool({Treaty.WAR, Treaty.VENDETTA} & power.treaties)
+        return owner == BARBARIANS or (power is not None and self.warring(power.treaties)
                                        and owner not in self.treaty_shown)
+
+    def warring(self, treaties: "frozenset[Treaty]") -> bool:
+        """Whether a power's flags read war: the war flag, or a vendetta beside no treaty. A vendetta beside a treaty
+        (peace, cease-fire, alliance) is a grievance, not war: the game sets it on the side of a people whose city was
+        incited by the other and keeps the treaty (H140; b007's subverts) - what the player sees is the treaty."""
+        if Treaty.WAR in treaties:
+            return True
+        return Treaty.VENDETTA in treaties and not {Treaty.CEASE_FIRE, Treaty.PEACE, Treaty.ALLIANCE} & treaties
 
     # --- the threat map --------------------------------------------------------------------
     @cached_property
@@ -605,6 +730,39 @@ class Belief:
     @cached_property
     def _hostile_units_at(self) -> frozenset[Position]:
         return frozenset(s.position for s in self.sightings if self.hostility(s.owner) > 0)
+
+    @cached_property
+    def stages(self) -> dict[tuple[Position, int], tuple[Position, ...]]:
+        """H183 rev 5: (a city, an agent's moves) -> the tiles it is staged on out of sight (operations.unseen_stage),
+        found once a belief."""
+        return {}
+
+    @cached_property
+    def enemy_sight(self) -> frozenset[Position]:
+        """H183 rev 5: the tiles a power at war with us sees, as far as we can tell - by the rules a unit sees the
+        tiles one move round it (SIGHT_UNIT) and a city two (SIGHT_CITY), so the tiles within that of every unit of
+        theirs we see now and every city of theirs we know. Their units we do not see are not in it (a player sees
+        no more): those remain a risk the price carries."""
+        out: set[Position] = set()
+        for s in self.world.sighted_units:
+            if self.at_war_with(s.owner):
+                out.update(self.within(s.position, SIGHT_UNIT))
+        for k in self.world.known_cities:
+            if k.owner != self.my_civ and self.at_war_with(k.owner):
+                out.update(self.within(k.position, SIGHT_CITY))
+        return frozenset(out)
+
+    @cached_property
+    def our_sight(self) -> frozenset[Position]:
+        """H183 rev 7: the tiles we see now - within SIGHT_UNIT of every unit of ours and SIGHT_CITY of every city of
+        ours, the rules' reach; a tile outside it may hold a unit of theirs we do not see (L42b: a stage beside a
+        hunter in our fog)."""
+        out: set[Position] = set()
+        for u in self.world.units:
+            out.update(self.within(u.position, SIGHT_UNIT))
+        for c in self.world.cities:
+            out.update(self.within(c.position, SIGHT_CITY))
+        return frozenset(out)
 
     def within(self, position: Position, reach: int) -> list[Position]:
         """The tiles within `reach` moves of `position` (itself included), read off the tiles around it."""
@@ -895,6 +1053,46 @@ class Belief:
         return tuple(sorted(p for p, c in self.continents.items() if c == continent and p not in self.foreign_occupied
                             and any(self.tile(n) is None for n in self.world.map.adjacent(p))))
 
+    def land_links(self, reach: int = JOIN_REACH) -> dict[Position, tuple[KnownCity, float]]:
+        """H156: the frontier tiles of our continents that face a known foreign city on a continent not ours across
+        unexplored tiles only, within `reach` - the city maybe on our land, the gap between unseen (`continents`
+        numbers only seen tiles: b014's Fukushima / Yokohama stood on the Romans' own continent and read overseas) -
+        with the city and the chance of a land link: the land model's chance of each unexplored tile on the straight
+        walk from the frontier tile to the city (terrain_model); 0 where a tile on it is known sea. Per frontier tile,
+        the city with the best chance."""
+        ours = self.my_continents
+        out: dict[Position, tuple[KnownCity, float]] = {}
+        far = [k for k in self.world.known_cities if k.owner != BARBARIANS
+               and self.continent(k.position) not in ours]
+        if not far or not ours:
+            return out
+        edge = [p for c in sorted(ours) for p in self.frontier(c)]
+        for k in far:
+            for f in edge:
+                if self.distance(f, k.position) > reach:
+                    continue
+                chance = self._link_chance(f, k.position)
+                if chance > 0.0 and chance > out.get(f, (k, 0.0))[1]:
+                    out[f] = (k, chance)
+        return out
+
+    def _link_chance(self, start: Position, goal: Position) -> float:
+        """The chance the straight walk from `start` to `goal` is land: each step to the adjacent tile nearest the
+        goal; a known tile land or sea for sure, an unexplored one by the land model."""
+        chance, at = 1.0, start
+        for _ in range(2 * self.distance(start, goal) + 2):         # (each step nears the goal: a bound for safety)
+            if at == goal:
+                break
+            at = min(self.world.map.adjacent(at), key=lambda q: (self.distance(q, goal), q.x, q.y))
+            if at == goal:
+                break
+            tile = self.tile(at)
+            if tile is None:
+                chance *= self.terrain_model.p_land(at)
+            elif not tile.terrain.is_land:
+                return 0.0
+        return chance
+
     def unknown_land_near(self, position: Position, radius: int = 2) -> float:
         """Expected number of land tiles among the unexplored tiles within `radius` moves (terrain_model.py)."""
         total = 0.0
@@ -1050,7 +1248,11 @@ class Belief:
                     break
                 odds = civilopedia.fight(mine, theirs, t.terrain, river=t.river, attacker_veteran=veteran,
                                          defender_veteran=s.veteran, defender_damage=s.damage,
-                                         fortified=theirs.role is Role.DEFENDER)
+                                         fortified=theirs.role is Role.DEFENDER,
+                                         fortress=Improvement.FORTRESS in t.improvements,
+                                         attacker_side=civilopedia.Side.OURS,
+                                         defender_side=civilopedia.Side.BARBARIAN if s.owner == BARBARIANS
+                                         else civilopedia.Side.RIVAL)
                 if odds < CLEAR_FLOOR:
                     turns = float("inf")
                     break
@@ -1122,6 +1324,58 @@ class Belief:
                     cost[n] = nc
                     heapq.heappush(heap, (nc, n))
         return cost
+
+    def agent_way(self, start: Position, target: Position, moves: int) -> float:
+        """The moves a unit that heeds no zones of control (an agent) spends from `start` into `target` over the known
+        land and its roads (`travel`, no units priced), infinite beyond `moves` - one search per start a belief."""
+        key = (start, moves)
+        ways = self._agent_ways.get(key)
+        if ways is None:
+            ways = self._agent_ways[key] = self.travel(start, moves + 1e-6)   # (six road steps sum past 2.0)
+        return ways.get(target, float("inf"))
+
+    @cached_property
+    def _agent_ways(self) -> dict[tuple[Position, int], dict[Position, float]]:
+        return {}
+
+    def seen_way(self, start: Position, target: Position, moves: int) -> float:
+        """H183 rev 8: `agent_way` over tiles we see now (`our_sight`) and no foreign unit or city seen on them -
+        the target excepted; infinite where every way in runs through our fog. The second machine's L47: Ephesos's
+        agents stopped 3 tiles out, two hidden Greek units on their road in our fog, and died as a stack. Rev 9
+        (L50: rev 8 left one stage of six Greek cities, our own city, and dropped the clean Delphi stage for a fogged
+        step): a tile in our fog is walked where it lies beyond FOG_CLEAR tiles of every foreign unit ever seen
+        (where it was last seen) and every foreign city known (`fog_kept_clear`)."""
+        key = (start, moves)
+        ways = self._seen_ways.get(key)
+        if ways is None:
+            sight, occupied, limit = self.our_sight | self.fog_kept_clear, self.foreign_occupied, moves + 1e-6
+            cost = {start: 0.0}
+            heap = [(0.0, start)]
+            while heap:
+                c, p = heapq.heappop(heap)
+                if c > cost.get(p, float("inf")) or p in occupied:
+                    continue
+                for n in self.world.map.adjacent(p):
+                    if n not in sight and n != target:
+                        continue
+                    nc = c + self.step_cost(p, n)
+                    if nc <= limit and nc < cost.get(n, float("inf")):
+                        cost[n] = nc
+                        heapq.heappush(heap, (nc, n))
+            ways = self._seen_ways[key] = cost
+        return ways.get(target, float("inf"))
+
+    @cached_property
+    def _seen_ways(self) -> dict[tuple[Position, int], dict[Position, float]]:
+        return {}
+
+    @cached_property
+    def fog_kept_clear(self) -> frozenset[Position]:
+        """H183 rev 9: the known tiles beyond FOG_CLEAR tiles of every foreign unit's last sighting and every foreign
+        city known - fog an agent's way in may cross (seen_way)."""
+        near = {q for p in {s.position for s in self.sightings} | {c.position for c in self.world.known_cities}
+                for q in self.within(p, FOG_CLEAR)}
+        return frozenset(p for p in self.world.map.tiles if p not in near)
 
     def walk_in(self, ways: dict[Position, float], at: Position) -> float:
         """Moves from `at` to beside the start of `ways` (Belief.travel from a city out): the ways count the tile each
@@ -1295,12 +1549,25 @@ def same_land(old: WorldMap, new: WorldMap) -> bool:
     return all((o := was.get(p)) is not None and o.terrain.is_land is t.terrain.is_land for p, t in new.tiles.items())
 
 
+def in_sight(world: World) -> frozenset[Position]:
+    """The foreign cities a unit of ours stands beside or a city of ours takes into its own area (H158's arm off: the
+    walls read only there, as the bot server once handed them out)."""
+    eyes = [(u.position, UNIT_SIGHT) for u in world.units] + [(c.position, CITY_SIGHT) for c in world.cities]
+    return frozenset(k.position for k in world.known_cities
+                     if any(abs(at.x - k.position.x) <= 2 * r and abs(at.y - k.position.y) <= 2 * r for at, r in eyes))
+
+
+UNIT_SIGHT, CITY_SIGHT = 1, 2      # H158 off: how near a unit or a city of ours stands to a city whose walls it reads
+
+
 def update(previous: Belief | None, world: World, knowledge: Knowledge,
-           reports: "Mapping[Position, CityIntelligence] | None" = None) -> Belief:
+           reports: "Mapping[Position, CityIntelligence] | None" = None, drawn_defence: bool = True,
+           assault_shrinks: bool = False) -> Belief:
     """What we believe now, from what we believed and what we can see - and from what agents brought back.
 
     `reports` are the city screens agents have walked in and read. They are the only word on what a city holds
-    beyond its walls, so they are folded in over what the map alone showed."""
+    beyond its walls, so they are folded in over what the map alone showed. `drawn_defence` is H158's arm,
+    `assault_shrinks` H165's."""
     turn = world.clock.turn
     if previous is not None and same_land(previous.world.map, world.map):
         continents: Mapping[Position, int] = previous.continents
@@ -1311,13 +1578,15 @@ def update(previous: Belief | None, world: World, knowledge: Knowledge,
                                    lambda kind: s.moves if (s := knowledge.unit(kind)) is not None else 1)
     # What we can see of a foreign city now replaces what we remember; what we cannot see, we go on remembering.
     facts = dict(previous.facts) if previous else {}
+    seen = frozenset(k.position for k in world.known_cities) if drawn_defence else in_sight(world)
     for k in world.known_cities:
-        if k.walled is not None:
-            was = facts.get(k.position)
-            # What an agent brought back from inside is kept: the map cannot show it, so a fresh look at the walls
-            # is no reason to forget the coastal fortress somebody walked in and counted.
-            facts[k.position] = CityFact(k.name, turn, k.walled,
-                                         was.buildings if was else frozenset(), was.looked_turn if was else None)
+        if k.position not in seen:
+            continue
+        was = facts.get(k.position)
+        # What an agent brought back from inside is kept: the map cannot show it, so a fresh look at the walls
+        # is no reason to forget the coastal fortress somebody walked in and counted.
+        facts[k.position] = CityFact(k.name, turn, k.walled,
+                                     was.buildings if was else frozenset(), was.looked_turn if was else None)
     for where, report in (reports or {}).items():
         was = facts.get(where)
         if was is None or was.looked_turn is None or report.turn >= was.looked_turn:
@@ -1333,8 +1602,8 @@ def update(previous: Belief | None, world: World, knowledge: Knowledge,
     # the zones felt this turn hold while the turn's picture is read again (the unseen unit is still there)
     felt = previous.felt_zones if previous is not None and previous.turn == turn else frozenset()
     arsenal = remember_arsenal(getattr(previous, "arsenal", {}) if previous is not None else {}, sightings, turn)
-    return Belief(turn, world.my_civ, world, knowledge, sightings, continents, seas, facts, truces=truces,
-                  felt_zones=felt, arsenal=arsenal)
+    return Belief(turn, world.my_civ, world, knowledge, sightings, continents, seas, facts, drawn_defence, seen,
+                  truces=truces, felt_zones=felt, arsenal=arsenal, assault_shrinks=assault_shrinks)
 
 
 def remember_arsenal(previous: "Mapping[int, Mapping[UnitType, int]]", sightings: Iterable[Sighting],

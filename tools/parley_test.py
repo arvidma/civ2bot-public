@@ -21,7 +21,7 @@ from civ2bot.match import Match                      # noqa: E402
 from civ2bot.plans import PlanRejected               # noqa: E402
 from civ2bot.proposals import OfferKind              # noqa: E402
 from civ2bot.turn import Attention                   # noqa: E402
-from civ2bot.bots.strategist.negotiation import Move, next_move   # noqa: E402
+from civ2bot.bots.strategist.negotiation import Move, marked, next_move   # noqa: E402
 from civ2bot.diplomacy import ParleyAction, ParleyButton   # noqa: E402
 from civ2bot.world import Treaty                     # noqa: E402
 
@@ -105,7 +105,18 @@ def main() -> int:
     assert next_move(talk, hostile=False, done=False) == Move("press", ParleyButton.CONTINUE), talk
     talk = romans.diplomacy.parley_press(talk, ParleyButton.CONTINUE)
     assert "Transmit Offer" in talk.actions and "Peace Treaty" in talk.choices, talk
-    assert next_move(talk, hostile=False, done=False) == Move("press", ParleyButton.TRANSMIT), talk
+    # the highest treaty it would sign is marked, not the one the page marks first; a mark the page refuses leaves
+    # the earlier one on, which a Transmit would send - read back after the mark (negotiation.marked)
+    first_marked = talk.picked_treaty
+    assert next_move(talk, hostile=False, done=False) == Move("choose", Treaty.PEACE), talk
+    asked = romans.diplomacy.parley_choose(talk, Treaty.PEACE)
+    if marked(asked, Treaty.PEACE):
+        assert next_move(asked, hostile=False, done=False) == Move("press", ParleyButton.TRANSMIT), asked
+    else:
+        assert asked.picked_treaty is first_marked, (first_marked, asked)
+    print(f"the treaty page: {first_marked} marked first, {asked.picked_treaty} stands after Peace Treaty is marked")
+    talk = romans.diplomacy.parley_choose(asked, Treaty.CEASE_FIRE)
+    assert marked(talk, Treaty.CEASE_FIRE), talk
     talk = romans.diplomacy.parley_press(talk, ParleyButton.TRANSMIT)
     offer = until(lambda: (t := aztecs.diplomacy.parley()) and "Accept Offer" in t.actions and t)
     assert offer.message and offer.offer.kind is OfferKind.TREATY and offer.offer.treaty is Treaty.CEASE_FIRE, offer

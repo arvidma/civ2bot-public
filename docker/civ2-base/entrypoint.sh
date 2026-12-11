@@ -32,6 +32,19 @@ if ! found "$CIV2_DIR" "$CIV2_EXE"; then
     chown -R civ:civ "$CIV2_DIR"
 fi
 
+# The Wine virtual desktop is the screen's size (the Dockerfile). The image is built with SCREEN_GEOMETRY's default; a
+# container started with another size gets the desktop's registry value set to it here, before Wine reads it.
+size="${SCREEN_GEOMETRY%x*}"
+desktops='/^\[Software\\\\Wine\\\\Explorer\\\\Desktops\]/,/^$/'
+if [[ ! "$size" =~ ^[0-9]+x[0-9]+$ ]]; then
+    log "SCREEN_GEOMETRY=$SCREEN_GEOMETRY is not WIDTHxHEIGHTxDEPTH"
+    exit 1
+fi
+if [ "$(sed -n "${desktops}s/^\"Default\"=\"\\(.*\\)\"\$/\\1/p" "$WINEPREFIX/user.reg")" != "$size" ]; then
+    as_civ sed -i "${desktops}s/^\"Default\"=\".*\"\$/\"Default\"=\"$size\"/" "$WINEPREFIX/user.reg"
+    log "Wine desktop: $size"
+fi
+
 rm -f /tmp/.X0-lock
 as_civ Xvfb "$DISPLAY" -screen 0 "$SCREEN_GEOMETRY" -nolisten tcp &
 for _ in $(seq 50); do as_civ xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done

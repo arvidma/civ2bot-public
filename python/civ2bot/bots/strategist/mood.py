@@ -365,11 +365,14 @@ class CalmPrices:
                                      # rate at its ceiling and starved all the same - 294 spent for nothing)
 
     def cheapest(self) -> CalmRemedy:
-        options = [(self.city, CalmRemedy.STARVE), (self.riot, CalmRemedy.RIOT)]
+        # the city starved away last: on a tie it is the remedy no player takes (b019 s3 Detroit: the city 178
+        # against a luxury step 178, starved away two turns on)
+        options = [(self.riot, CalmRemedy.RIOT)]
         if self.luxury is not None:
             options.append((self.luxury + self.luxury_taken, CalmRemedy.LUXURY))
         if self.buy is not None:
             options.append((self.buy, CalmRemedy.BUY))
+        options.append((self.city, CalmRemedy.STARVE))
         return min(options, key=lambda o: o[0])[1]
 
 

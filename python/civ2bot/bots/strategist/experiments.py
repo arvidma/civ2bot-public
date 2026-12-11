@@ -1,0 +1,239 @@
+"""The Strategist's open experiments: changes played in some matches and not in others, so that their effect can be
+read from the matches' logs.
+
+An experiment is a line in `Experiment`: its name and the environment variable that sets its arm - "on", "off", or
+"ab" (the default), which draws the arm from the match's salt (SALT_ENV, a value whoever starts the match gives every
+seat of it): every seat of a match plays the same arm, matches split evenly, and each experiment splits them its own
+way. Without a salt - a bot run by hand, a test - every experiment is on: the Strategist as it is written. An
+experiment in UNDRAWN is not drawn: it plays its own default unless its variable says otherwise.
+"""
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from enum import Enum
+from typing import Mapping
+
+SALT_ENV = "CIV2BOT_AB_SALT"     # the match's salt: the same in every seat of a match, another in the next match
+
+
+class Experiment(Enum):
+    """An open experiment → the environment variable that sets its arm."""
+    H136 = "CIV2BOT_FIRST_OUT_FREE"      # a republic's first unit out of each city makes no one unhappy (weariness)
+    H149 = "CIV2BOT_IDLE_NET"            # the attackers a campaign is short of asked of the yards only beyond those
+                                         # standing idle on its staging land that its attack reaches (rev 2: not
+                                         # withheld from it - operations.idle_netted, allocate's idle_net)
+    H148 = "CIV2BOT_FORCE_BY_COST"       # spies in a campaign's force by the same reckoning as its attackers: built
+                                         # where one adds more to the strike a shield (strike_gains), walking with
+                                         # the force, counted in its odds and wanted force (Arms.bare), several in
+                                         # for the walls on the day (sabotage_walls)
+    H151 = "CIV2BOT_FORCE_KNEE"          # where not even FORCE_CAP more reach FORCE_ODDS, the force wanted is the force
+                                         # in the field, not the whole pool (campaign.force_wanted)
+    H152 = "CIV2BOT_HOLD_BY_PROSPECT"    # a treaty's hold reads the go-ahead over the force the campaign builds toward
+                                         # (its keep's prospect) where the force at hand gives nothing
+                                         # (bot.h152_go_ahead)
+    H145 = "CIV2BOT_SCOUT_AHEAD"         # the map's unknown share prices the search (bot.finding), agents walk past the
+                                         # foreign cities (bot.circuits), a Diplomat's look charged the Diplomat
+                                         # (allocate's honest_looks) - adopted, a switch for its extra save pair
+    H146 = "CIV2BOT_IDLE_TO_WORK"        # idle attackers put to work: a march whose treaty hold says break is offered
+                                         # through the zones (bot.breaking_aims), side campaigns begun on the idle
+                                         # attackers (bot.idle_spare) - adopted, a switch for its extra save pairs
+    H153 = "CIV2BOT_KEEP_FOR_NEXT_WAR"   # the attackers kept between and beside the campaigns are those the wars under
+                                         # way and the next war (campaign.next_war) want; the surplus beyond them
+                                         # goes (operations.kept_for_wars)
+    H154 = "CIV2BOT_LAND_SWEEP"          # under bloodlust with no war winnable, attackers explore our own lands' frontier
+    #                                     (rev 2, H156: and the frontier facing a city "overseas" that may stand on our land)
+                                         # at the sea search's price (bot.land_sweep, allocate's sweep)
+    H155 = "CIV2BOT_LIFT_TRIPS"          # an overseas campaign sized and priced by what all our transports (and one to
+                                         # build) carry over up to LIFT_TRIPS trips, not one hold (campaign.Lift)
+    H158 = "CIV2BOT_DRAWN_DEFENCE"       # the defences the map draws for every known city read where they are drawn:
+                                         # the walls of every known city (live, fog or not), a look's worth by what
+                                         # only a look shows (intelligence.certainty) - off: walls read near ours only
+    H163 = "CIV2BOT_TURN_BACK_COST"      # a force turned back onto a city it turned away from lately is charged the swing
+                                         # that turn claimed, faded (campaign.reconsider's `turned_back`)
+    H164 = "CIV2BOT_BUILD_TURN_BACK"     # a build turned back to the kind it was turned from lately is charged the
+                                         # shields the first change lost, faded (broker.choose_build's `turned_from`)
+    H165 = "CIV2BOT_ASSAULT_SHRINKS"     # a city's worth to a conquest counts the citizens its assault costs it: one a
+                                         # defender beaten by land where it has no walls (campaign.size_at_fall)
+    H166 = "CIV2BOT_INCITE_STAKE"        # an enemy agent near a city of ours whose revolt its people can pay is struck at
+                                         # the city's stake, not its own shields (bot.incite_stake, the counterstrike)
+    H167 = "CIV2BOT_SLOTS_BY_STRENGTH"   # a city's garrison slots filled by its guards' strength, not their count: the
+                                         # slots weak guards leave short asked of the yards (operations.slot_shortfall)
+    H168 = "CIV2BOT_HELD_STALLS"         # a strike held back by a peace: its force coming together is no progress, the
+                                         # stall clock runs on (bot.held_from_striking)
+    H169 = "CIV2BOT_VET_BY_PROSPECT"     # the begin vet's first reconsider reads the prospect over every attacker (the
+                                         # trial's measure), so it turns only onto a city a strike reaches
+    H170 = "CIV2BOT_RIOT_BEFORE_BUY"     # a city on the buy list: a Spy beside it wrecks its Courthouse (the price at
+                                         # once a third lower) or a mood building (its riot halves the price the next
+                                         # turn) where the saving outweighs the Spy; a rioting city guessed at half
+                                         # (bot.riot_before_buy, operations.buyable_cities' `riot_halves`); rev 2:
+                                         # a Spy sent to stand beside a city a buyer walks to (bot.riot_errands);
+                                         # rev 3: a city named too dear kept on the list at its price, and a Spy
+                                         # sent in at once where its riot would bring it within the budget
+    H172 = "CIV2BOT_THREAT_REINFORCES"   # a city at war reinforces from the turn our attackers first stand within
+                                         # reach of it, not only from the first fight (garrison.estimate's `threatened`)
+    H171 = "CIV2BOT_VET_CYCLE"           # the begin vet's turn back onto a city it tried this turn (a cycle) tries the city
+                                         # in hand for its force where its own measure keeps it above nothing
+    H173 = "CIV2BOT_ZONES_COUNTED"       # the begin vet's trial and H149's net count only the attackers whose way to the
+                                         # campaign's siege tile the zones of control leave open - the march's own test
+                                         # (bot._trial_assigned, operations.allocate's `zones_counted`)
+    H175 = "CIV2BOT_HOLD_GROUND"         # a waiting unit with slack is sent to no shelter farther from its city than
+                                         # it stands (shelter.place's `hold_ground`): the force keeps the ground it made
+    H174 = "CIV2BOT_UNITS_ALONE"         # a city in disorder for its units away alone is told by the unhappy its
+                                         # improvements leave, not counting the entertainers a calm already made: the
+                                         # units-away remedy (retire_for_calm) reaches the city its calm starves
+    H177 = "CIV2BOT_DEFEND_FADES"        # DEFEND's hold in the band between DANGER_LEAVE and DANGER_ENTER fades by half
+                                         # every DEFEND_FADE turns since the danger last reached DANGER_ENTER
+    H179 = "CIV2BOT_SABOTAGE_SIEGE"      # a city found too dear to buy whose Courthouse lost (or its riot) would bring it
+                                         # within the budget: Diplomats sabotage it at random, or Spies at the
+                                         # lever, until it may (the user's idea; bot.sabotage_siege_gain, siege_errands);
+                                         # rev 2: with nothing seen inside, a Diplomat's look first (siege_looks);
+                                         # rev 9: the price asked from the tile beside it farthest from the owner's
+                                         # capital (bot._approach)
+    H182 = "CIV2BOT_SEARCH_HULLS"        # the sea search's ships counted by what the k-th one's share of the search
+                                         # pays against its hull and keep, not a flat SEARCH_SHIP_WORTH
+                                         # (campaign.search_ships' floor, bot.search_floor)
+    H183 = "CIV2BOT_HUNT_ARRIVAL"        # an agent's walk to a city at war priced by its owner's hunting rate learned
+                                         # from our losses near its cities - one rate an owner, whatever the city's
+                                         # size (the second machine's L24, corrected; operations.arrive_chance,
+                                         # bot.hunting), not the flat walk_lost
+    H184 = "CIV2BOT_SETTLERS_FIRST"      # a lone capital of H184_SCOUT_SHIELDS shields a turn or fewer builds its first
+                                         # Settlers before the opening's scout (bot._settlers_before_scout)
+    H185 = "CIV2BOT_GATE_GROWTH"         # an Aqueduct in a city at its gate priced by the citizens it lets in - the food
+                                         # surplus the gate wastes at what it would grow, and the next burst's citizens
+                                         # past the gate - where more than the flat worth (broker.gate_aqueduct)
+    H187 = "CIV2BOT_ENEMY_LANDING"       # a people's landing announced near a city of ours ("Japanese land near
+                                         # Lugdunum!") alarms it and our cities within its reach (by kind) as a
+                                         # barbarian landing does (bot.alarms) and counts in the threat's landings
+    H188 = "CIV2BOT_GUARD_AT_GATE"       # a city at risk on the evidence counts a guard given its garrison only within
+                                         # one step (operations.GUARD_AT_GATE), not GUARD_EN_ROUTE's two: it builds
+                                         # and buys its own guard where its bound guard stands off (bot.guard_reach)
+    H189 = "CIV2BOT_CAPTURE_SWING"       # a site's chance of losing the new city empty (H111's founding risk) counted
+                                         # twice in the settler's offer: the city taken is the taker's
+                                         # (operations.FOUND_CAPTURE_SWING)
+    H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
+                                         # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
+
+
+# experiments whose arm is not drawn: what each plays where its variable says nothing ("on" / "off" set it). H136 is
+# frozen: its seats left the republic for monarchy within 39-55 senate turns in three of four save pairs, so the arm
+# could not be read; its switch stays for reprises until the government choice keeps a republic. H170 is frozen by
+# the user (2026-12-10): past its bulk checkpoint it had acted 0 times - no seat met a player's Democracy at war with
+# Spies and an embassy - so it is too hard to test for now; its switch stays for save pairs and labs
+# H144 is a scenario switch (the all-out attack from a save), never drawn in bulk matches; H145 and H146 are adopted
+# (on in every match) and switched off only by their save pairs; H148 is reverted (off unless set on: its two save
+# pairs took fewer cities on the arm, 2 / 11 and 2 / 5, while its spies never went in); H153 is adopted (two save
+# pairs: fewer idle attackers on the arm in both, cities taken within one save's spread); H155 is adopted (two save
+# pairs: more cities taken on the arm in both, 3 / 0 and 3 / 2, none lost against one each). H149 rev 2 is adopted
+# (three save pairs: more cities taken on the arm in each, 4 / 2, 7 / 3, 9 / 0; idle attackers within the save's
+# spread). H159 (H155 rev 2) and H160 are reverted and removed (their save pairs took fewer cities on the arm); H161 is
+# retired and removed (three save pairs: cities taken +5 / +1 / -4 on the arm, no effect within one save's spread);
+# H162 is retired and removed (two save pairs: no effect). H163-H165 are read by their save pairs first: off unless set
+# on. H166 was drawn (the agents it prices come too seldom for a save pair). H167-H175 are read by their save pairs first
+# H164 is adopted (two save pairs: no reversal within 6 turns on the arm against 1 and 2 off, shields lost 128 / 157
+# and 144 / 145, no city lost on the arm). H165 is retired off (two save pairs: cities taken 3 / 6 and 4 / 2 - no
+# one sign). H151, H154 and H158 are folded in on (save pairs: no effect seen on outcomes, each did what it should where its
+# precondition came - the knee, the sweep finding the next war, the walls the map draws - and no harm seen); H152 is
+# retired off (two save pairs: no effect seen; it only brings a treaty's break forward, a risk with nothing measured
+# for it). H167 is retired off (two save pairs: cities lost 1 / 1 and 0 / 0, no city saved; the arm founded fewer, 15 /
+# 20 and 17 / 19 cities, its guards' shields taken from the settlers). H168 is retired off (two save pairs from inside
+# b017 s3's stall, both inert: no strike was held behind a pause while its force came on). H171 is retired off (two
+# save pairs from b017-auto-t280 / t285, both inert: the vet's turn-back cycle did not come again). H163 is retired off
+# (two acting save pairs on b017-auto-t195: turns onto a city left within 10 turns 1 / 4 and 1 / 1 - no one sign;
+# taken 0 / 0 in both). H172 is retired off (two save pairs on b019-auto-t225: attackers lost per defender killed 13 /
+# 9.5 and 3.5 / 2.0, taken 0 / 1 and 1 / 1 - no gain on either). H173 is folded in on (two save pairs on
+# b017-auto-t320: taken 0 / 1 and 2 / 1, idle 26.5 / 12.3 and 12.7 / 15.9 - no effect seen on outcomes; it did what it
+# should - no campaign begun on a city none of its attackers could reach, where the off arm began Knossos so - the
+# models no longer disagree, no harm seen). H169 is retired off (three save pairs on b017-auto-t225 / t320: "not
+# fielded" turns 28 / 33, 12 / 40, 40 / 40, begun 1 / 1, 1 / 0, 0 / 0, taken 0 / 0 in all - the stall shorter in two,
+# nothing taken; the city it turned onto was barred by the zones, H173's phantom force). H170 is drawn (rev 3; three
+# save pairs inert - the city found too dear and opened by a riot comes too seldom for a save pair: b003's Nina was
+# size 4, below RIOT_SIZE, and the treasury covered it two turns on). H174 is folded in on (three save pairs on
+# b017-auto-t335 / t340 and b019-auto-t300: two without the riot it is for, the third with it - Issus read as rioting
+# for its three Triremes alone on the arm, the remedy priced them and kept them, the same disorder on both arms; no
+# effect seen, the entertainers of a calm no longer hide what the city riots for, no harm seen). H175 is folded in on (two acting save pairs on
+# b017-auto-t120 / t125: taken 2 / 0 and 0 / 1 - no one sign; stacks killed in the open 2 / 6 and 0 / 1, idle attackers
+# 3.2 / 8.4 and 8.8 / 9.6 - fewer on the arm in both; no stack held forward was lost). H177 is folded in on (two save
+# pairs on b019-auto-t200 / t300: one inert, one acting with no effect, cities 16 / 17; drawn in bulk, three seats on
+# against six off in no shared level cell - no effect seen, and no city lost within ten turns of leaving DEFEND on the
+# arm; it ends the hold b019 s4 kept 325 turns in the band below DANGER_ENTER, no harm seen)
+# H186 is retired off and removed (four save pairs, two here and two on the second machine: revolts bought 4 / 4 and
+# 8 / 7, cities inside the noise; the dear flips it enables, at gold_worth 0.5-0.6, buy a city worth ~0.55 of its gold
+# and close before an agent is built - no effect seen; a bribe stays at w.gold)
+# H178 is retired off and removed (two save pairs inert on the arm; drawn in bulk, 20 seats on / 14 off past t300: the
+# record of three failed campaigns on one people was rare and, where it held on the arm, the one audience traced was
+# granted for another reason - no effect seen)
+# H166 is retired off (its bulk checkpoint, 9 seats on / 12 off past t300: incites suffered 0 / 0 in the matched King
+# and Prince cells - 29 of the 31 incites measured were our own seat buying from another in seat-vs-seat pairs - cities
+# lost of no one sign, King 1.01 / 1.49, Prince 0.93 / 0.43 a hundred turns; no effect seen, 260 sorties after agents)
+# H182 is retired off (two save pairs on b017-auto-t500: the arm searched with more ships and knew +0.015 / +0.026 of
+# the map, inside the map's spread, taken 0 / 0; drawn in bulk, 4 seats on against 11 off past t300 in unlike worlds -
+# the map known follows the map's size, no effect seen; its hulls cost shields with nothing measured for them)
+# H179 is retired off (inert: no Diplomat was ever sent into a siege - eight save pairs, h179t1, and its bulk
+# checkpoint, 4 seats on / 3 off past t320; b047 offered Roskilde's siege on 5 turns with 21-26 Diplomats at hand and
+# sent none: the allocator prices an agent's walk at its ruler's walk_lost, so every Diplomat beyond one turn's walk bid
+# below nothing, while the siege's own net counted only the loss beside the city); its switch stays for save pairs.
+# The two now price the walk alike (operations.stream_kept); on that price Roskilde's siege nets below nothing too
+# (our nearest city three tiles off, no Diplomat within a turn's walk), so the arm stays off
+# H183 is retired off on its cost (four inert save pairs; its matched Prince cell, three seats on against one off,
+# leaned no gain - fewer agent missions on the arm, 1.0 against 2.0 a hundred turns, none bought); its switch stays
+# H184 is folded in on (its bulk checkpoint, 5 seats on / 2 off past t150: the poor capital's Settlers first acted on
+# three on seats - cities at t100 14 / 13 / 9 - against one off seat's 16 in another world; the second machine's L45
+# put a single run's sd at ~1.5 cities and ~18 pairs to see 2 cities - no effect seen; kept for its cost: one order)
+# H185 is folded in on (rev 3; two save pairs on b037-auto-t240: citizens at t300 +46 and +93, cities above 8 +5 / +9,
+# against the A/A pair's 0 citizens and 3 above 8 on the same save - one sign, beyond the A/A spread; the second pair's
+# on arm stayed in Democracy where both A/A seats and its off arm left for Fundamentalism)
+# H187 is folded in on (two save pairs at landings, h187s1 / h187s2: it acted, no city saved - cities lost t200-240
+# 0 / 1, the one fallen the turn its landing was announced; its bulk checkpoint, 3 seats on / 5 off past t300: 11
+# landings heard on, 7 off, no city of ours lost within 3 tiles and 6 turns of one on either arm - no effect seen;
+# kept for its cost: a four-turn alarm on the cities within the landing people's reach, as a barbarian landing's)
+UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
+                                     Experiment.H146: "on", Experiment.H148: "off",
+                                     Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
+                                     Experiment.H153: "on", Experiment.H154: "on", Experiment.H155: "on",
+                                     Experiment.H158: "on",
+                                     Experiment.H163: "off",
+                                     Experiment.H164: "on", Experiment.H165: "off", Experiment.H167: "off",
+                                     Experiment.H168: "off", Experiment.H169: "off", Experiment.H172: "off",
+                                     Experiment.H171: "off", Experiment.H173: "on", Experiment.H174: "on", Experiment.H175: "on",
+                                     Experiment.H177: "on", Experiment.H166: "off",
+                                     Experiment.H182: "off", Experiment.H184: "on",
+                                     Experiment.H185: "on", Experiment.H179: "off", Experiment.H183: "off",
+                                     Experiment.H187: "on"}
+WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
+
+
+def experiment_salt(name: str, salt: str) -> int:
+    """The experiment's own draw from the match's salt: a number that is the same in every seat of the match and
+    unrelated between experiments."""
+    return int.from_bytes(hashlib.sha256(f"{name}:{salt}".encode()).digest()[:8], "big")
+
+
+def arm_of(e: Experiment, environ: Mapping[str, str]) -> bool:
+    """Whether the experiment is on with these settings: as its variable says, and by the match's salt where it
+    says "ab" or nothing."""
+    said = environ.get(e.value, UNDRAWN.get(e, "ab")).strip().lower()
+    if said in ("on", "off"):
+        return said == "on"
+    salt = environ.get(SALT_ENV, "")
+    if e in UNDRAWN:
+        return UNDRAWN[e] == "on"
+    return not salt or experiment_salt(e.name, salt) % 2 == 0
+
+
+@dataclass(frozen=True)
+class Arms:
+    """The arm of every open experiment, as this seat plays them."""
+    on: frozenset[Experiment] = WRITTEN
+
+    def plays(self, e: Experiment) -> bool:
+        return e in self.on
+
+    def lines(self) -> tuple[tuple[Experiment, str], ...]:
+        """Each experiment with its arm in words, for the log."""
+        return tuple((e, "on" if e in self.on else "off") for e in Experiment)
+
+
+def arms(environ: Mapping[str, str]) -> Arms:
+    """The arms these settings give."""
+    return Arms(frozenset(e for e in Experiment if arm_of(e, environ)))

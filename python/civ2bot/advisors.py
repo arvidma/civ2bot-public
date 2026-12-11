@@ -247,13 +247,17 @@ class CommodityTrader:
     supplies: bool                                # True = the city supplies the commodity, False = it demands it
 
 
-_TRADER = re.compile(r"^(?P<city>.+?)\((?:(?P<people>[^,()]+), )?(?P<size>\d+)\) (?P<verb>Supplies|Demands) ")
+_TRADER = re.compile(r"^(?P<city>.+?)\((?:(?P<people>[^,()]*), )?(?P<size>\d+)\) (?P<verb>Supplies|Demands) ")
 
 
 def parse_traders(rows: "tuple[str, ...] | list[str]", rules: Rulebook,
                   towns: TownLookup | None = None) -> tuple[CommodityTrader, ...]:
+    """The rows of "Cities Trading In ...": a foreign city's people by its tribe's word - a blank word (a tribe named
+    blank) the one people in play so named (`Rulebook.people_told`), else an unknown people (id -1); none for ours."""
     found = (_TRADER.match(row) for row in rows)
-    return tuple(CommodityTrader((towns or Town)(m["city"]), rules.people_shown(m["people"]) if m["people"] else None,
+    return tuple(CommodityTrader((towns or Town)(m["city"]),
+                                 None if m["people"] is None
+                                 else rules.people_told(m["people"]) or rules.people_shown(m["people"]),
                                  int(m["size"]), m["verb"] == "Supplies") for m in found if m)
 
 
@@ -282,10 +286,13 @@ class Council:
                 numbers = [int(c) for c in cells if c.isdigit()]
                 words = [c for c in cells if not c.isdigit()]
                 progress = next((re.match(r"\((\d+)/(\d+)\)", w) for w in words if re.match(r"\(\d+/\d+\)", w)), None)
-                building = next((w.strip("() ") for w in words if not re.match(r"\(\d+/\d+\)", w)), "")
+                # the rules write Capitalization in brackets of its own: the name as the row has it first
+                building = next((w.strip() for w in words if not re.match(r"\(\d+/\d+\)", w)), "")
+                rules = self._p.rulebook
                 if len(numbers) >= 3 and name not in rows:
                     rows[name] = CityStatus(town(name), size, numbers[0], numbers[1], numbers[2],
-                                            self._p.rulebook.buildable_named(building) if building else None,
+                                            (rules.buildable_named(building) or rules.buildable_named(building.strip("() ")))
+                                            if building else None,
                                             int(progress[1]) if progress else None, int(progress[2]) if progress else None)
         return tuple(rows.values())
 
@@ -419,8 +426,12 @@ class Council:
             _, low, high = self._p.scrollbar(bar)
             for position in range(low + 1, high + 1):
                 self._p.scroll(bar, position)
-                shown = next((w for w in self._p.windows() if w.title == title), None)
-                lines += [line for line in (shown.lines()[1:] if shown else []) if line not in lines]
+                # the window is found by its handle: a list's window is titled by its top row, which the scroll moves
+                # (the Wonders of the World: "WONDERS OF THE ANCIENT WORLD", then each row in turn - found by the
+                # first title alone, every row past the first page was lost), and that top row is one of the lines
+                shown = next((w for w in self._p.windows() if w.hwnd == window.hwnd), None)
+                seen = [shown.title, *shown.lines()[1:]] if shown is not None else []
+                lines += [line for line in seen if line not in lines and line != title]
         self._p.turn.close_window()
         return AdvisorPage(title, tuple(lines))
 
@@ -438,15 +449,18 @@ class Council:
         out: list[TopCity] = []
         town = self._p.town_lookup()
         for line in self.page("Top 5 Cities").lines:
-            if m := re.match(r"(\d)\.\s+(.+?) \((.+)\)", line):
-                out.append(TopCity(int(m[1]), town(m[2]), self._p.rulebook.people_shown(m[3]), None))
+            if m := re.match(r"(\d)\.\s+(.+?) \((.*)\)", line):
+                where = town(m[2])
+                out.append(TopCity(int(m[1]), where, self._people_of(m[3], where), None))
             elif line.strip().isdigit() and out and out[-1].size is None:
                 out[-1] = TopCity(out[-1].rank, out[-1].city, out[-1].people, int(line))
         return tuple(out)
 
     @action(ActionKind.ADVISOR)
     def wonders(self) -> tuple[Wonder, ...]:
-        found = (re.match(r"(.+) of (.+?) \((.+)\)$", line.strip()) for line in self.page("Wonders of the World").lines)
+        # "The Great Wall of Madrid (Spanish)", and without the article "Sun Tzu's War Academy in Seville (Spanish)"
+        found = (re.match(r"(.+) (?:of|in) (.+?) \((.*)\)$", line.strip())
+                 for line in self.page("Wonders of the World").lines)
         town, rules = self._p.town_lookup(), self._p.rulebook
         rows = []
         for m in found:
@@ -454,8 +468,16 @@ class Council:
                 continue
             wonder = rules.improvement_type(m[1].strip()) or rules.improvement_type(m[1].strip().removeprefix("The "))
             if wonder is not None:                   # a wonder the rules do not name is left out
-                rows.append(Wonder(wonder, town(m[2]), rules.people_shown(m[3])))
+                where = town(m[2])
+                rows.append(Wonder(wonder, where, self._people_of(m[3], where)))
         return tuple(rows)
+
+    def _people_of(self, word: str, town: Town) -> People:
+        """The people a report's row names in brackets after a city: by its name where that tells it, else by the
+        owner of the city (a tribe named blank, two named alike: the colour the city is drawn in tells a player),
+        else an unknown people of that name (`Rulebook.people_shown`)."""
+        rules = self._p.rulebook
+        return rules.people_named(word) or self._p.people_of_civ(town.owner) or People.named(word)
 
     # --- internal ------------------------------------------------------------------
     def _pages(self, menu_label: str, title: str) -> Iterator[list["ScreenText"]]:

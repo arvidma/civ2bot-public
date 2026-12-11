@@ -20,17 +20,17 @@ from ...rulebook import Ability, Advance, AdvanceKey, Buildable, Domain, Improve
 from ...rulebook import ImprovementKey as I
 from ...city import CityTotals
 from ...world import City, Improvement, Position, Government, Terrain
-from .mood import RIOT_COST, STEP_LUXURIES, CityMood, calming_worth
+from .mood import RIOT_COST, CityMood, calming_worth
 from .belief import Belief
 from .knowledge import Knowledge, Role, UnitStats
 from . import air, defence, operation, space
-from . import intelligence
+from . import intelligence, operations
 from .defence import REINFORCE_REACH, Standing
-from .operations import AGE_GUARD_WORTH, holds_city, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, expansion_premium
+from .operations import AGE_GUARD_WORTH, holds_city, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, settler_site, expansion_premium
 from .strategy import GrandStrategy, Posture
 from ...production import build_category
-from . import wonders
-from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, SURPLUS, Weights, annuity, regrow_worth
+from . import rapture, wonders
+from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, SURPLUS, Weights, annuity, citizen_worth, regrow_worth
 from .citizens import growth_worth
 from .prices import estimated_price
 
@@ -41,13 +41,14 @@ INDUSTRY_SEEN: "dict[Position, tuple[float, float, str]]" = {}
                                      # per shield, the chosen build's and what that was (the "industry weighed" line;
                                      # program F1: no Factory in 66 cities, and why not was not logged)
 SWITCH_LOSS = 0.5                    # share of the stored shields lost when switching between unit and improvement
+TURN_BACK_FADE = 0.85                # H164: the shields a build's turn lost, charged to a turn back - a turn (half gone in
+                                     # four; build_turn_back_cost)
 HORIZON = 60                         # turns an improvement is valued over
 POLLUTION_ADVANCES = (AdvanceKey.INDUSTRIALIZATION, AdvanceKey.AUTOMOBILE, AdvanceKey.MASS_PRODUCTION, AdvanceKey.PLASTICS)
 POLLUTION_WORTH = 0.5             # a point of a city's pollution chance (a percent a turn): a polluted tile halves
                                   # its yields until engineers clean it, and every one warms the world
 SLOW_RESEARCH_TURNS = 8.0         # turns an advance may take before science buildings are pushed ...
 SCIENCE_PUSH_MAX = 2.0            # ... up to twice their worth (at sixteen turns an advance)
-LUX_TO_SCIENCE = 0.5                 # H41: the share of a city's luxury a science work counts as science to come
 #: what a gold of upkeep costs more while the treasury runs into the red (`deficit` 1): every coin a new building
 #: costs then is a coin the game sells something else for - b257 ran 30 to 90 gold a turn short at its highest
 #: tax rate from turn 300, and went on building Colosseums and Cathedrals at a gold of upkeep a shield
@@ -90,6 +91,7 @@ class Purpose(Enum):
     TRADE_ROUTE = "caravan for a trade route"
     AIR_STRIKE = "bomber for the war"
     AIR_DEFENCE = "fighter against enemy aircraft"
+    SABOTEUR = "spy to go in for the walls of the campaign's city"   # H148 (strike_gain of a Spy)
     IMPROVEMENT = "improvement"
 
 
@@ -103,6 +105,7 @@ class BuildChoice:
     city: Position | None = None     # the city a guard is built for (this one or a neighbour)
     bought_for: int = 0              # the gold its purchase was reckoned at, where buying it weighed in (`bought_now`)
     aim: Position | None = None      # the target of the further campaign an attacker is built for (None: the slot's)
+    site: Position | None = None     # the site a settler is built for, where it was valued by one
 
     @property
     def reason(self) -> str:
@@ -252,13 +255,12 @@ def _of_its_day(guard: UnitStats, defenders: Sequence[UnitStats]) -> bool:
     return not guard.is_siege and guard.defense_value >= CONTEMPORARY_SHARE * best
 
 
-def attack_scale(attack_value: float, per: float, capped: bool) -> float:
+def attack_scale(attack_value: float, per: float) -> float:
     """What an attacker's share of its campaign's worth is multiplied by for its strength (`attack_value / per`) -
     capped at ATTACK_SCALE_CAP (H30). Uncapped, a Howitzer (12 x 2 x 2 over 4) took twelve times its share: b525 s3
     valued one at 1891 for a campaign worth 408, b556 s1 at 17351, and walls, SAM batteries and the second guard a
     threatened city was asked for (worth 40-150) were changed for them."""
-    scale = attack_value / per
-    return min(ATTACK_SCALE_CAP, scale) if capped else scale
+    return min(ATTACK_SCALE_CAP, attack_value / per)
 
 
 def force_share(worth: float, short: int, whole: int) -> float:
@@ -275,7 +277,7 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
                      units: Mapping[UnitType, UnitStats],
                      standings: Mapping[Position, Standing] | None = None,
                      yields: "CityTotals | None" = None, great: bool = False,
-                     share_capped: bool = False, mood: "CityMood | None" = None) -> list[BuildChoice]:
+                     mood: "CityMood | None" = None) -> list[BuildChoice]:
     w = strategy.weights
     out: list[BuildChoice] = []
     ground = {n: s for n, s in units.items() if s.domain is Domain.GROUND}
@@ -325,31 +327,61 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
         kept = GREAT_WORKER if great else 1.0
         workers = mood.workers if mood is not None and mood.size == city.size else None
         freed = freed_food(yields, city.size, workers)   # the citizen who leaves with it eats no more
-        if needs.settlers > 0 and not great:
-            per_turn = 20.0 * 0.3 * w.expansion             # a young city yields about a third of a grown one
+        # ... and the settler under way with shields in its box where the count of settlers wanted is used up by what
+        # the other cities build or fell since it was begun (`needs.settlers` 0 for this city): it stays in the
+        # running at what the allocator would offer it as it comes out - the best open site no other city builds
+        # for, after the walk, or else kept for the site to come (`needs.settler_kept`, the allocator's hold) - so
+        # it is given up only for a build worth more with the box lost counted (the score, `switch_gain`), not
+        # because the count went to another yard for a turn (b002 s1 Rome t404-406: Settlers at 69 for a site,
+        # a Caravan at 8 the turn the plan's sites fell from 9 to 4, Settlers again the turn after)
+        # (not where it is offered as one more worker: that worth is the allocator's too)
+        begun = needs.settlers <= 0 and not (needs.workers > 0 and city.size >= 2) and city.shields_stored > 0 \
+            and isinstance(city.building, UnitType) and city.building in units \
+            and units[city.building].role is Role.SETTLER
+        if begun and isinstance(city.building, UnitType):
+            settler = units[city.building]
+        if (needs.settlers > 0 or begun) and not great:
             # a city of one must grow before the settler leaves: the turns the growth takes beyond the shields
-            wait = SETTLER_WAIT + growth_wait(city, yields, to_pay(settler.kind, settler.cost, city))
+            growth = growth_wait(city, yields, to_pay(settler.kind, settler.cost, city))
+            sent = settler_site(belief, city.position, needs.open_sites, settler.moves)
+            if sent is None and begun:
+                site, trip = None, float(SETTLER_TRIP)
+                wait = growth
+                founded = needs.settler_kept * w.discount ** growth
+                detail = "kept for a site to come, its box in it"
+            elif sent is not None:
+                # the site it would be sent to (operations.settler_site): the city founded there as the allocator
+                # values it for a settler - the site's own gain on the land's clock, the realm's premium - after the
+                # walk from this city, and the growth it waits for. So the city near a good site builds its settler
+                # and none is built for a site that is poor or far: at one flat price a city ten moves from the
+                # only site left valued its settler as the city beside it did
+                site, there, trip = sent
+                wait = trip + growth
+                founded = there * w.discount ** growth
+                detail = f"at {site.position}"
+            else:
+                # no site known on this city's land (the need is for land still hidden, or across the sea): a young
+                # city yields about a third of a grown one
+                site, trip = None, float(SETTLER_TRIP)
+                wait = SETTLER_WAIT + growth
+                founded = annuity(20.0 * 0.3 * w.expansion, w.discount, start_in=wait, horizon=HORIZON,
+                                  left=w.turns_left) * expansion_premium(len(belief.world.cities))
+                detail = ""
             # ... less the citizen the city gives for it: its yield until the city has grown it back - a box of food at
             # the size it falls to, at the surplus it has (b213: 66 cities of two, each giving its citizens away as
             # fast as it grew them, 140 citizens at turn 250 on Chieftain)
             surplus = max(1, yields.food_surplus or 1) if yields is not None else 2
             citizen = regrow_worth(city.size, w.discount, surplus, start_in=wait, left=w.turns_left) * w.shields
-            worth = annuity(per_turn, w.discount, start_in=wait, horizon=HORIZON, left=w.turns_left) \
-                * expansion_premium(len(belief.world.cities)) - citizen
-            out.append(BuildChoice(settler.kind, worth * fed_share(yields, city.food_stored, eats, SETTLER_TRIP, freed),
-                                   settler.cost, Purpose.SETTLE))
+            worth = founded - citizen
+            out.append(BuildChoice(settler.kind, worth * fed_share(yields, city.food_stored, eats, max(1.0, trip), freed),
+                                   settler.cost, Purpose.SETTLE, detail,
+                                   site=site.position if site is not None else None))
         if needs.workers > 0 and city.size >= 2:      # also while expanding: some settlers are held back for work
             # what the next worker adds to the work in hand over the forecast (operations: improvements.worker_gains),
             # from the turn it is built - an engineer where the city can build one, working twice as fast
             worker = next((s for s in units.values() if s.key is UnitKey.ENGINEERS), settler)
             per_turn_shields = max(1, city.shields_per_turn or city.size)
-            if needs.worker_discount is not None:
-                # H50: from the turn it is out, at the discount the land plan reckoned its gains at, the box counted
-                # (b685 s1 asked 12 for 15 turns with 2-6 shields a city: at the posture's 0.93 a 30-shield worker
-                # was worth a third of its gain, the builds flipped from city to city and 6-9 came out)
-                ready = needs.worker_discount ** (to_pay(worker.kind, worker.cost, city) / per_turn_shields)
-            else:
-                ready = w.discount ** (worker.cost / per_turn_shields)
+            ready = w.discount ** (worker.cost / per_turn_shields)
             worth = needs.worker_gains[0] * ready if needs.worker_gains else \
                 annuity(1.5 * w.food, w.discount, start_in=4, horizon=HORIZON, left=w.turns_left)
             # (a worker is fed by its home city for as long as it works: over the forecast's horizon)
@@ -373,7 +405,8 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
             out.append(BuildChoice(n, timely(missed_strike(gain, turns, needs.strike_due), w, turns,
                                              to_pay(n, st.cost, city) / max(1, city.shields_per_turn or 1),
                                              needs.ready_in, needs.idle_share * st.cost),
-                                   st.cost, Purpose.AIR_STRIKE if st.domain is Domain.AIR else Purpose.ATTACK))
+                                   st.cost, Purpose.AIR_STRIKE if st.domain is Domain.AIR
+                                   else Purpose.SABOTEUR if st.role is Role.DIPLOMAT else Purpose.ATTACK))
     elif needs.attackers > 0 and needs.staging is not None \
             and walks_in(belief, needs.attack_way, needs.staging, city.position):
         strikers = [s for s in ground.values() if s.role is Role.ATTACKER]
@@ -383,7 +416,7 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
             turns = arrival(needs.attack_way, city.position, d, best_attacker.moves)
             v = missed_strike(force_share(needs.campaign_value, needs.attackers, needs.campaign_force), turns,
                               needs.strike_due) * 1.5 * w.shields * w.discount ** turns if turns is not None else 0.0
-            scale = attack_scale(best_attacker.attack_value, 4.0, share_capped)
+            scale = attack_scale(best_attacker.attack_value, 4.0)
             if v > 0.0:
                 out.append(BuildChoice(best_attacker.kind, v * scale, best_attacker.cost,
                                        Purpose.ATTACK))
@@ -418,7 +451,7 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
                     continue
                 v = missed_strike(force_share(cn.value, cn.attackers, cn.force), turns, cn.strike_due) \
                     * 1.5 * w.shields * w.discount ** turns
-                out.append(BuildChoice(pick.kind, v * attack_scale(pick.attack_value, 4.0, share_capped), pick.cost, Purpose.ATTACK,
+                out.append(BuildChoice(pick.kind, v * attack_scale(pick.attack_value, 4.0), pick.cost, Purpose.ATTACK,
                                        f"for {cn.target}", aim=cn.target))
     # the air arm: bombers for a war with a campaign, fighters against enemy aircraft seen near our cities
     fliers = [s for s in units.values() if s.domain is Domain.AIR and s.attack > 0 and not s.is_missile
@@ -428,7 +461,7 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
         bomber = max(strikers, key=lambda s: (s.attack_value / s.cost ** 0.5, s.fuel or 0, -s.cost))
         v = max(BOMBER_FLOOR, force_share(needs.campaign_value, needs.attackers + needs.bombers,
                                           needs.campaign_force + needs.bombers)) * 1.5 * w.shields
-        out.append(BuildChoice(bomber.kind, v * attack_scale(bomber.attack_value, 12.0, share_capped), bomber.cost,
+        out.append(BuildChoice(bomber.kind, v * attack_scale(bomber.attack_value, 12.0), bomber.cost,
                                Purpose.AIR_STRIKE))
     interceptors = [s for s in fliers if s.attacks_air]
     if needs.fighters > 0 and interceptors:
@@ -473,12 +506,23 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
         if boats:
             worth = (60.0 if belief.isolated else 25.0) * w.expansion
             # (H67 (d): under bloodlust the search for the rivals' cities we have not seen - needs.finding)
-            out.append(BuildChoice(boats[0].kind, max(worth, needs.finding), boats[0].cost, Purpose.SHIP))
+            # ... less, for a ship that can attack, what its city pays in unhappiness while it is out under a
+            # republic or a democracy (needs.weary_away: the allocator's own charge on the task it would be given -
+            # c001's Caravels built "to explore the sea" at 32 and offered the sea at -107 to -162): the hull that
+            # costs no mood where there is one, none where the exploring is not worth the mood
+            weary_cost = needs.weary_away.get(city.position, 0.0)
+            hull = min(boats, key=lambda s: weary_cost if s.attack > 0 else 0.0)   # (the first of the order at a tie)
+            net = max(worth, needs.finding) - (weary_cost if hull.attack > 0 else 0.0)
+            if net > 0.0:
+                out.append(BuildChoice(hull.kind, net, hull.cost, Purpose.SHIP))
     # an agent to walk into a foreign city and count what the map does not show
-    if needs.agents > 0:
+    # (H132, `needs.hidden`: worth the errand the one built here would be offered, `needs.errands` - the look or the
+    # embassy after its walk; the flat price only where no city of ours has one in its walk, the embassy overseas)
+    if needs.agents > 0 and (needs.hidden is None or not needs.errands or city.position in needs.errands):
         agents = sorted((s for s in ground.values() if s.role is Role.DIPLOMAT), key=lambda s: s.cost)
         if agents:
-            out.append(BuildChoice(agents[0].kind, intelligence.AGENT_COST * 1.5 * w.security,
+            out.append(BuildChoice(agents[0].kind, needs.errands.get(city.position,
+                                                                     intelligence.AGENT_COST * 1.5 * w.security),
                                    agents[0].cost, Purpose.LOOK))
     # an agent to stand watch in a city of ours: what it stops there and what it may do later (operations.watch_worth)
     # (needs.watch: per city of ours, what one built there is kept for - the realm's best watch elsewhere was built
@@ -517,13 +561,56 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
         if traders:
             out.append(BuildChoice(traders[0].kind, route.worth, traders[0].cost, Purpose.TRADE_ROUTE,
                                    f"to {route.partner}"))
-    # an explorer
-    if needs.explorers > 0:
-        scouts = sorted((s for s in ground.values() if s.role is Role.EXPLORER), key=lambda s: s.cost) or \
+    # an explorer: one that explores for good - an Explorer, or an agent, which walks two tiles a turn past every zone
+    # of control - before the cheapest guard, which its city calls back the turn after (H132, `needs.hidden`): the one that explores for good is built for an open frontier of the city's land no
+    # explorer is at, worth what the land it would open is taken to hold after the walk (operations.explore_worth:
+    # the allocator's offer to the one built) and, for an agent, the errand or the watch it would then be kept for,
+    # the walk out and back later; the kind worth most, the cheaper at a tie. Each further one built is offered the
+    # next frontier (`remaining_needs`), and none where the map is known.
+    # ... and where no frontier pays for one, none is built at the flat price either: a guard explores only for a
+    # realm with neither kind to build.
+    scout = scout_choice(city.position, needs, ground, w)
+    priced = needs.hidden is not None and any(s.role in (Role.EXPLORER, Role.DIPLOMAT) for s in ground.values())
+    if scout is not None:
+        out.append(scout)
+    elif needs.explorers > 0 and not priced:
+        scouts = sorted((s for s in ground.values() if s.role is Role.EXPLORER),
+                        key=lambda s: (s.cost, s.kind.name)) or \
             sorted((s for s in defenders), key=lambda s: s.cost)
         if scouts:
             out.append(BuildChoice(scouts[0].kind, 25.0 * w.expansion, scouts[0].cost, Purpose.EXPLORE))
     return out
+
+
+def scout_choice(city: Position, needs: Needs, units: Mapping[UnitType, UnitStats], w: "Weights") -> BuildChoice | None:
+    """The unit a city builds to explore for good, and what it is worth (H132): for the best open frontier of the
+    city's land (`needs.scouts`), each kind at `operations.explore_worth` after its walk - an agent with what it is
+    kept for afterwards beside (`needs.errands`, `needs.watch`: the allocator's offers to it, put off by the walk out
+    and back). None for a Needs without the hidden land reckoned, with no frontier left for this city, with neither kind to build, or where the one
+    built would be worth no more than broken up (c001b s2's Telloh built one at 9 for a frontier 11 turns off and
+    broke it up as it came out)."""
+    spots = needs.scouts.get(city, ())
+    if needs.hidden is None or not spots:
+        return None
+    spot = spots[0]
+    brake = operations.agent_brake(needs.agents_have, needs.agents_wanted)
+    best: tuple[float, int, str, UnitStats] | None = None
+    for st in units.values():
+        if st.role not in (Role.EXPLORER, Role.DIPLOMAT):
+            continue
+        agent = st.role is Role.DIPLOMAT
+        walk = spot.tiles / max(1, st.moves)
+        worth = (spot.plain + operations.explore_worth(spot.opened, needs.hidden, w, st.moves, agent, brake)) \
+            * w.discount ** walk
+        if agent:
+            worth += max(needs.errands.get(city, 0.0), needs.watch.get(city, 0.0)) * w.discount ** (2 * walk)
+        if best is None or (-worth, st.cost, st.kind.name) < (-best[0], best[1], best[2]):
+            best = (worth, st.cost, st.kind.name, st)
+    if best is None or best[0] <= DISBAND_SHARE * best[1] * max(1.0, w.shields):
+        # (worth less after this city's walk than broken up as it comes out, by the allocator's measure or by the
+        # review's own - `_broken_up`: one chosen between the two was given up at the next review, c001b s1 Veii at 14)
+        return None
+    return BuildChoice(best[3].kind, best[0], best[1], Purpose.EXPLORE, f"for the land beyond {spot.spot}")
 
 
 PLANT_ADVANCES = frozenset({AdvanceKey.REFINING, AdvanceKey.ELECTRONICS})   # a Power or a Hydro Plant to be had
@@ -681,6 +768,35 @@ def sdi_terms(belief: Belief, at: Position, security: float, shielded: frozenset
     return SdiTerms(powers, sighted, stack, cities)
 
 
+@dataclass(frozen=True)
+class GateGrowth:
+    """H185 (given on its arm): what prices the Aqueduct of a city standing at its gate by the citizens it lets in -
+    the Sewer System's gate (the rulebook's), and the turns until the realm's next burst of celebration may begin
+    (None where none can: a government that does not celebrate, a posture that runs none)."""
+    sewer_size: int = SEWER_SIZE
+    burst_in: float | None = None
+
+
+def gate_aqueduct(size: int, surplus: int | None, w: Weights, land_discount: float, gate: GateGrowth,
+                  mood: "CityMood | None" = None) -> tuple[float, float]:
+    """H185: the Aqueduct of a city at its gate (the size it cannot pass without one) priced by the citizens it lets
+    in, as (a turn's worth, a lump): the food surplus the gate throws away each turn at what it would grow
+    (citizens.growth_worth on the city's citizen to the Sewer's gate, on its land's discount, as a Harbour's food is
+    priced), and the citizens the realm's next burst would grow past the gate (rapture.past_the_gate), discounted to
+    the burst. Off the arm the Aqueduct is a flat 2 x CITIZEN_YIELD a turn whatever the city wastes: b037 t250-300 had
+    10.8 cities capped on average, 26 at t260, and ranked the Aqueduct (value 8-37) under a Bank (11-96)."""
+    grown = 0.0
+    if surplus is not None and surplus > 0:
+        citizen = citizen_worth(size, gate.sewer_size, land_discount, surplus, left=w.turns_left) \
+            if land_discount > 0 else 0.0
+        grown = surplus * growth_worth(size, CITIZEN_YIELD, False, citizen)
+    lump = 0.0
+    if gate.burst_in is not None:
+        lump = rapture.past_the_gate(size, gate.sewer_size, w, mood, surplus=surplus) \
+            * w.discount ** max(0.0, gate.burst_in)
+    return grown, lump
+
+
 def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy, available: frozenset[Buildable],
                             knowledge: Knowledge, unhappy: bool,
                             standings: Mapping[Position, Standing] | None = None,
@@ -689,20 +805,26 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
                             yields: "CityTotals | None" = None, mood: "CityMood | None" = None, rate: int = 0,
                             short: bool = False, deficit: float = 0.0,
                             fortify: "Mapping[Position, tuple[ImprovementKey, float]] | None" = None,
-                            lux_beaker: float = 0.0, race_shield: float = 0.0,
+                            race_shield: float = 0.0,
                             race_turns: float = 0.0, palace: float = 0.0, race_yard: float = 0.0,
                             relief: Mapping[int, float] | None = None,
                             land_shields: float | None = None,
                             shielded: frozenset[Position] = frozenset(),
                             staged: Mapping[Position, float] | None = None,
                             programme: Mapping[int, float] | None = None,
-                            gold_price: float = 1.0, research_share: float = 1.0) -> list[BuildChoice]:
+                            gold_price: float = 1.0, research_share: float = 1.0,
+                            land_discount: float = 0.0,
+                            gate_growth: GateGrowth | None = None) -> list[BuildChoice]:
     w = strategy.weights
     # a gold of upkeep at what the treasury's state makes it (UPKEEP_PRESS): `deficit`, 0..1, how far it runs short -
     # and at what a gold buys (`gold_price`, shields a gold: bot.gold_worth, the price the rates review sets the taxes
     # by). At a gold a shield, a Factory's upkeep of 4 ate a quarter of the shields of any city under sixteen: b1113
     # s1 had none in 66 cities at t400, the best city at 13 shields (program F1)
     upkeep_gold = w.gold * gold_price * (1.0 + UPKEEP_PRESS * max(0.0, min(1.0, deficit)))
+    # ... and a gold the city's coin works add (a Marketplace, a Bank, a Stock Exchange) at the same price: the coin
+    # in is the coin out. Priced at w.gold while their upkeep went at w.gold x gold_price, a rich treasury (gold_price
+    # at its floor GOLD_IN_SHIELDS) read their yield at twice their keep, a poor one (GOLD_WORTH_MAX) a fifth under
+    coin_gold = w.gold * gold_price
     # The works' years at the posture's own discount, the clock every other build of the city is weighed on: a
     # Library on the land's 0.975 against Settlers and Caravans on EXPAND's 0.93 read 5.7x its worth at 20 turns to
     # build - b1113 from t075 (h628a/b) built Libraries and Marketplaces in cities of two and three where the original
@@ -719,7 +841,10 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
             break
         ahead = min(float(gate), ahead + surplus / (FOOD_ROW * (int(ahead) + 1)))
     grows = ahead / max(1, city.size)                  # what the city's trade and shields grow by, by then
-    food = max(w.food, growth_worth(city.size, CITIZEN_YIELD, city.size >= gate))
+    # (`land_discount` given): ... the citizen at the price of the one a worker takes
+    food = max(w.food, growth_worth(city.size, CITIZEN_YIELD, city.size >= gate,
+                                    citizen_worth(city.size, gate, land_discount, left=w.turns_left)
+                                    if land_discount > 0 else 0.0))
 
     def keep(name: ImprovementKey) -> float:
         """H84's cap on the programme's share: PROGRAMME_UPKEEP_CAP times the work's upkeep at the treasury's price."""
@@ -761,16 +886,6 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
     luxury_now = float(yields.luxury) if yields is not None and yields.luxury is not None else 0.0
     corruption_now = float(yields.corruption) if yields is not None and yields.corruption is not None else trade * 0.8
     coin = tax_now + luxury_now
-    # H41: under a luxury rate the luxury a city takes in is science given up, and a work that calms its citizens
-    # lets the rate come down by its share - b593 (King) ran 35-55 % luxury from t250 for the peace plan, science
-    # 25-45 %, last of four in advances from t200, with 51 Temples and 1 Cathedral in 33-40 cities: each calming step
-    # (STEP_LUXURIES luxuries) a work takes over is that luxury freed, as far as the city takes in, at a beaker's worth
-    def freed(steps: int) -> float:
-        return min(luxury_now, steps * float(STEP_LUXURIES)) * lux_beaker if lux_beaker > 0.0 else 0.0
-    # ... and the science works multiply the science the city will make, not the share the luxury leaves it today: on
-    # H41's arm, half the luxury it takes in, as the rate comes down over the work's life (b593 gated its
-    # Universities at size 6 and valued them at a 25-45 % science rate, University t264 against 162-175)
-    science_base = science_now + (luxury_now * LUX_TO_SCIENCE if lux_beaker > 0.0 else 0.0)
     stand = standings.get(city.position) if standings else None
     # the realm's few numbers (wonders.py), for the wonders below and for how badly science buildings are wanted
     here = realm if realm is not None else wonders.Realm(
@@ -798,9 +913,9 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
         # a city in disorder makes nothing at all: its temple is worth the whole of its output while it riots
         # (Verona kept its Freight, value 18, over a Temple of 4, and brought a democracy down)
         I.TEMPLE: calming(2, max(2.0 * w.shields * 2, shields_now * w.shields + trade * w.trade) if unhappy
-                          else max(0.0, ahead - 3) * 1.2, upkeep=keep(I.TEMPLE)) + freed(2),
-        I.LIBRARY: science_base * grows * 0.5 * w.science * science_push,
-        I.MARKETPLACE: (tax_now * w.gold + luxury_now * max(w.gold, lux_beaker)) * grows * 0.5
+                          else max(0.0, ahead - 3) * 1.2, upkeep=keep(I.TEMPLE)),
+        I.LIBRARY: science_now * grows * 0.5 * w.science * science_push,
+        I.MARKETPLACE: coin * coin_gold * grows * 0.5
                        + (1.0 if ahead >= 6 else 0.0),
         I.GRANARY: 0.8 if city.size >= 4 else 0.2,
         # a food on each ocean tile worked (about half the city's), worth the growth it buys (citizens.growth_worth)
@@ -816,18 +931,18 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
         # the citizens the gate would turn away: wanted as the city nears it, built by the time it stands there
         I.AQUEDUCT: 2 * CITIZEN_YIELD * w.shields if city.size >= AQUEDUCT_SIZE - 2 else 0.0,
         I.COLOSSEUM: calming(3, max(4.0, shields_now * w.shields + trade * w.trade) if unhappy
-                             else max(0.0, city.size - 7) * 1.0, upkeep=keep(I.COLOSSEUM)) + freed(3),
+                             else max(0.0, city.size - 7) * 1.0, upkeep=keep(I.COLOSSEUM)),
         # a Cathedral keeps three citizens content: valued like a Colosseum (none was ever built - it was not on this
         # list at all - while the realms rioted, lived on 30-40 % luxuries and gave their democracies up)
         I.CATHEDRAL: calming(3, max(4.0, shields_now * w.shields + trade * w.trade) if unhappy
-                             else max(0.0, city.size - 7) * 1.0, upkeep=keep(I.CATHEDRAL)) + freed(3),
+                             else max(0.0, city.size - 7) * 1.0, upkeep=keep(I.CATHEDRAL)),
         # ... and under a democracy a content citizen made happy (PEDIA.TXT), a step against any unhappiness in the
         # city - the units' in the field too, so not bounded by the works' reach. b611 s1 (King, democracy, t400):
         # 60 % luxury, 22 of 51 cities short at 0 % by 44 steps with Michelangelo's; Temples and Colosseums close 20,
         # a Courthouse in each city still short 15 of the other 24 - and one stood in 1 of 51, priced by corruption
         # alone (b743 s1 10 of its 17 left)
         I.COURTHOUSE: corruption_now * grows * 0.5 * w.trade
-                      + (calming(1, 0.0, works=False, upkeep=keep(I.COURTHOUSE)) + freed(1)
+                      + (calming(1, 0.0, works=False, upkeep=keep(I.COURTHOUSE))
                          if belief.government is Government.DEMOCRACY else 0.0),
         # a realm whose capital fell: the trade a Palace here would save across it (palace_trade)
         I.PALACE: palace * w.trade,
@@ -837,12 +952,12 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
         # fall (half its citizens, its guards - defence.strike_loss; the fall is the H38 remedy's, `fortify`)
         I.SAM_MISSILE_BATTERY: SAM_PER_SIZE * city.size * w.security * min(1.0, air.air_menace(belief, city.position) / 2),
         I.SDI_DEFENSE: sdi_worth(belief, city.position, w.security, shielded, staged),
-        I.BANK: coin * 0.5 * w.gold if city.size >= 8 else 0.0,
+        I.BANK: coin * 0.5 * coin_gold if city.size >= 8 else 0.0,
         # a University half the city's science again, a Research Lab half again (the Civilopedia): on the build list
         # they stand on a Library (and a University), whose half is in the science read - no size gate, the upkeep
         # weighs a small city's (the University was gated at size 6, and no Research Lab was ever valued or chosen)
-        I.UNIVERSITY: science_base / 1.5 * 0.5 * grows * w.science * science_push,
-        I.RESEARCH_LAB: science_base / 2.0 * 0.5 * grows * w.science * science_push,
+        I.UNIVERSITY: science_now / 1.5 * 0.5 * grows * w.science * science_push,
+        I.RESEARCH_LAB: science_now / 2.0 * 0.5 * grows * w.science * science_push,
         # a Sewer System lets a city grow past twelve (RULES.TXT): wanted as it nears that, not three sizes after it
         # (none was ever built: the gate stood at fifteen)
         I.SEWER_SYSTEM: 5.0 * w.food if city.size >= SEWER_SIZE - 1 else 0.0,
@@ -863,7 +978,7 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
         if land_shields is not None and factory_built else 0.0,
         I.RECYCLING_CENTER: smoke * (2 / 3) * POLLUTION_WORTH,
         I.MASS_TRANSIT: soot * POLLUTION_WORTH,
-        I.STOCK_EXCHANGE: coin * 0.5 * w.gold if city.size >= 10 else 0.0,
+        I.STOCK_EXCHANGE: coin * 0.5 * coin_gold if city.size >= 10 else 0.0,
         # under a republic or a democracy the units away from home are what makes a city unhappy: a Police Station
         # takes that away, worth half the rioting city's output
         I.POLICE_STATION: (calming(1, (shields_now * w.shields + trade * w.trade) * 0.5 if unhappy else 0.0, works=False,
@@ -877,6 +992,12 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
         # sea and the miles, a defender where the threat is (the airlift in bot.py)
         I.AIRPORT: AIRPORT_PER_SIZE * city.size * w.security if _airport_hub(city, belief) else 0.0,
     }
+    # H185 (`gate_growth` given): at the gate, the Aqueduct by the citizens it lets in where that is more than the flat
+    gate_lump = 0.0
+    if gate_growth is not None and city.size == AQUEDUCT_SIZE:
+        grown, gate_lump = gate_aqueduct(city.size, yields.food_surplus if yields is not None else None, w,
+                                         land_discount, gate_growth, mood)
+        per_turn[I.AQUEDUCT] = max(per_turn[I.AQUEDUCT], grown)
     out: list[BuildChoice] = []
     for wonder in knowledge.wonders & available:
         cost = knowledge.improvement_cost.get(wonder, 300)
@@ -924,6 +1045,9 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
         upkeep = knowledge.improvement_upkeep.get(building, 1)
         v = annuity(benefit - upkeep * upkeep_gold, w.discount, start_in=cost / shields_now, horizon=HORIZON,
                     left=w.turns_left)
+        if name is I.AQUEDUCT and gate_lump > 0 and gate_growth is not None:
+            # the burst's citizens come once the work stands: discounted on to its building where that is later
+            v += gate_lump * w.discount ** max(0.0, cost / shields_now - (gate_growth.burst_in or 0.0))
         if v > 0:
             out.append(BuildChoice(building, v, cost, Purpose.IMPROVEMENT))
     # The ship's yards: in an open race bound by the yards, a Factory adds a quarter to the city's shields for parts
@@ -959,20 +1083,22 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
                  realm: "wonders.Realm | None" = None, known: frozenset[Advance] = frozenset(),
                  yields: "CityTotals | None" = None, mood: "CityMood | None" = None, rate: int = 0,
                  short: bool = False, great: bool = False, deficit: float = 0.0,
-                 box_counts: bool = False, share_capped: bool = False, lux_beaker: float = 0.0,
                  spare: "SpareGold | None" = None, race_shield: float = 0.0,
                  race_turns: float = 0.0, palace: float = 0.0, race_yard: float = 0.0,
                  relief: Mapping[int, float] | None = None, land_shields: float | None = None,
                  shielded: frozenset[Position] = frozenset(),
                  programme: Mapping[int, float] | None = None, gold_price: float = 1.0,
                  research_share: float = 1.0, held: BuildChoice | None = None,
-                 staged: Mapping[Position, float] | None = None) -> BuildChoice | None:
+                 staged: Mapping[Position, float] | None = None,
+                 land_discount: float = 0.0,
+                 turned_from: "tuple[Buildable, float] | None" = None,
+                 gate_growth: GateGrowth | None = None) -> BuildChoice | None:
     """The best build for the city among `available` (what its build list offers), or None when nothing is worth it.
     `deficit` (0..1): how far the treasury runs short at the rates there are - a building's upkeep weighs the more.
-    `box_counts`: builds are ranked by their worth per shield still to pay, the box counted towards them (`to_pay`).
-    `share_capped` (H30): an attacker valued by its share of the campaign is scaled by its strength at most
-    ATTACK_SCALE_CAP (`attack_scale`). `lux_beaker` (H41): what a point of the luxury the rate spends is worth as the
-    science it would be (0: luxury not priced so) - the calming works and a Marketplace's luxury valued by it.
+    Builds are ranked by their worth per shield still to pay, the box counted towards them (`to_pay`); an attacker
+    valued by its share of the campaign is scaled by its strength at most ATTACK_SCALE_CAP (`attack_scale`, H30).
+    `land_discount` (0: not counted): the discount the city's land is reckoned at - the food a
+    Harbour adds is priced at the citizen it grows (citizens.growth_worth's `citizen`).
     `spare`: the treasury the turn's purchases may draw on - an improvement is worth, besides its value, what buying it
     at once adds (`bought_now`): gold idle above the reserve switches a city to a Library or a University and buys it.
     `race_shield`, `race_turns` (H43): what a part shield a turn is worth in an open race bound by the yards, and the
@@ -987,19 +1113,29 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     running campaign still short of attackers counts on, in the running at the worth it was ordered at where this
     review does not offer it - so the build under way is given up only for one worth more by `switch_gain` (the box
     lost and the campaign's delay), not because the slot was counted to another yard. `staged`: the ports our war
-    ferries serve and the shields of their lifts (bot.staged_stacks) - an SDI Defense there valued by them."""
+    ferries serve and the shields of their lifts (bot.staged_stacks) - an SDI Defense there valued by them.
+    `turned_from` (H164, bot.build_turn_back): the build the city turned from lately across the game's kinds and the
+    shields that turn lost, faded - a change back to that kind is charged them besides its own loss, so a build
+    turned for a threat is turned back only where the worths move by more than both changes lose (b017 Cairo: Pikemen
+    -> Walls t193 -> Pikemen t198, 16 of 33 lost -> Walls t200; Tarentum four changes t183-191).
+    `gate_growth` (H185, None off the arm): an Aqueduct in a city at its gate priced by the citizens it lets in
+    (gate_aqueduct) where that is more than the flat worth."""
     knowledge = belief.knowledge
     if standings is None:                        # the bot passes the picture it read; on its own we work it out here
         standings = defence.standings(belief, frozenset(), strategy.weights)
     units = {n: s for n, s in knowledge.units.items() if n in available}
-    raw = _unit_candidates(city, belief, strategy, needs, units, standings, yields, great, share_capped, mood) \
+    raw = _unit_candidates(city, belief, strategy, needs, units, standings, yields, great, mood) \
         + _improvement_candidates(city, belief, strategy, available, knowledge, unhappy, standings,
                                   realm, known, yields, mood, rate, short, deficit, needs.fortify,
-                                  lux_beaker, race_shield, race_turns, palace, race_yard, relief,
-                                  land_shields, shielded, staged, programme, gold_price, research_share)
+                                  race_shield, race_turns, palace, race_yard, relief,
+                                  land_shields, shielded, staged, programme, gold_price, research_share,
+                                  land_discount, gate_growth)
     if held is not None and held.item == city.building \
             and not any(c.item == held.item and c.purpose is Purpose.ATTACK for c in raw):
         raw.append(held)
+    at_hand = agent_under_way(city, needs, units)
+    if at_hand is not None and not any(c.item == at_hand.item for c in raw):
+        raw.append(at_hand)
     factory = next((c for c in raw if isinstance(c.item, ImprovementType) and c.item.key is I.FACTORY), None)
     offers_factory = as_built(I.FACTORY, available) is not None
     INDUSTRY_SEEN.pop(city.position, None)
@@ -1036,22 +1172,16 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
 
     def score(i: int, c: BuildChoice) -> float:
         # a change across the game's kinds of build loses SWITCH_LOSS of the box, charged off the change's worth
-        # (with box_counts too: b565 s1, H20 on, gave up City Walls at 57 shields for Pikemen of value 4, 28 lost)
+        # (b565 s1, H20 on, gave up City Walls at 57 shields for Pikemen of value 4, 28 lost); each build is weighed by
+        # what is still to pay (re-weighed whole each turn, a half-built SDI Defense lost to every Mech. Inf.: program F5)
         switching = city.building is not None and build_category(c.item) != build_category(city.building)
         loss = stored * SWITCH_LOSS if switching else 0.0
+        if switching and turned_from is not None and build_category(c.item) == build_category(turned_from[0]):
+            loss += turned_from[1]                  # H164: back to the kind turned from - the first change's loss too
         worth = c.value + buying[i][0]
-        if box_counts:
-            if c.item == city.building:
-                return worth / to_pay(c.item, c.cost, city) * (1 + MARGIN)
-            return (worth - loss) / to_pay(c.item, c.cost, city)
         if c.item == city.building:
-            # a defence work under way is weighed by what is still to pay: re-weighed whole each turn, a half-built
-            # SDI Defense (14 a turn on 200 shields) lost to every Mech. Inf. (37 on 50) - 34 of b1113 s1's 47 SDI
-            # orders given up, 14 with 7-90 shields lost (program F5)
-            if isinstance(c.item, ImprovementType) and (c.purpose is Purpose.DEFEND or c.item.key is I.SDI_DEFENSE):
-                return worth / to_pay(c.item, c.cost, city) * (1 + MARGIN)
-            return worth / max(1, c.cost) * (1 + MARGIN)
-        return (worth - loss) / max(1, c.cost)
+            return worth / to_pay(c.item, c.cost, city) * (1 + MARGIN)
+        return (worth - loss) / to_pay(c.item, c.cost, city)
 
     # a change worth less than the shields it loses is no change at all (b566 s1: 16 walls given up at a net worth
     # below nothing, 237 shields lost; the best of the rest was taken however far below zero)
@@ -1059,6 +1189,17 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     if not worth_it:
         return None
     i, best = max(worth_it, key=lambda ic: (score(*ic), _order(ic[1].item)))
+    if best.purpose is Purpose.EXPLORE and needs.hidden is not None:
+        # H132: the opening first - where the city would otherwise build a settler for a site, or a guard for itself
+        # standing empty or at risk on the evidence, the scout waits for it: what the unknown holds is still there
+        # the turn after, the site and the city may not be
+        rest = [ic for ic in worth_it if ic[1].purpose is not Purpose.EXPLORE]
+        if rest:
+            j, second = max(rest, key=lambda ic: (score(*ic), _order(ic[1].item)))
+            if second.purpose is Purpose.SETTLE or (
+                    second.purpose is Purpose.DEFEND and second.city == city.position and st is not None
+                    and (st.strength <= 0.0 or st.risk_seen() > 0.0)):
+                i, best = j, second
     if offers_factory:
         INDUSTRY_SEEN[city.position] = (factory.ratio if factory is not None else 0.0, best.ratio, str(best.item))
     under_way = next((c for c in candidates if c.item == city.building), None)
@@ -1070,6 +1211,34 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     if buying[i][1] <= 0:
         return best
     return replace(best, bought_for=buying[i][1], detail=f"{best.detail}, bought now".lstrip(", "))
+
+
+def build_turn_back_cost(turned: "tuple[int, Buildable, int] | None", turn: int) -> "tuple[Buildable, float] | None":
+    """H164: the build a city turned from (`turned`: the turn, the build left, the shields the change lost) and those
+    shields faded by TURN_BACK_FADE a turn - what a change back to its kind is charged (choose_build's `turned_from`);
+    None where nothing was lost or it has faded under a shield."""
+    if turned is None:
+        return None
+    when, was, lost = turned
+    left = lost * TURN_BACK_FADE ** max(0, turn - when)
+    return (was, left) if left >= 1.0 else None
+
+
+def agent_under_way(city: City, needs: Needs, units: Mapping[UnitType, UnitStats]) -> BuildChoice | None:
+    """The agent `city` has under way with shields in its box, at what it is kept for as it comes out whatever
+    became of the errand it was begun for (`Needs.agent_at_hand`: the option an agent in service holds, the
+    allocator's own offer to it) - in the running where this review names the city no errand, so the build is given
+    up only for one worth more by the score and by `switch_gain`, the box lost counted, and not because the need
+    went to another for a turn. A look, a watch and a frontier are named a city while nobody has them and no longer
+    the turn an agent at hand takes them or another comes out: c001a s2's Telloh began a Diplomat for a watch at 31
+    (t275) and turned it to a MarketPlace three turns later, 5 of 10 shields lost, Ebla's for a frontier to an
+    Aqueduct in two, 6 of 12 lost; 36-60 % of the agents and explorers chosen in eight seats were given up within
+    three turns, b002's Diplomat chosen 13 times and never built. None where the one built would be broken up."""
+    st = units.get(city.building) if isinstance(city.building, UnitType) else None
+    if st is None or st.role is not Role.DIPLOMAT or city.shields_stored <= 0 \
+            or needs.agent_at_hand.get(city.position, 0.0) <= DISBAND_SHARE * st.cost:
+        return None                              # (worth no more than broken up as it comes out: `_broken_up`)
+    return BuildChoice(st.kind, needs.agent_at_hand[city.position], st.cost, Purpose.WATCH, "at hand as it comes out, its box in it")
 
 
 def switch_gain(current: BuildChoice, other: BuildChoice, city: City, discount: float) -> float:
@@ -1196,9 +1365,9 @@ FALLBACK_WAIT_PRICE = 0.25           # what a stopgap improvement loses a shield
 
 
 def box_loss(current: Buildable, item: Buildable, stored: int) -> float:
-    """The shields the game takes when the build changes from `current` to `item`: half the box across the line
-    between units and improvements, nothing within either."""
-    if stored <= 0 or isinstance(current, UnitType) == isinstance(item, UnitType):
+    """The shields the game takes when the build changes from `current` to `item`: half the box across the game's
+    kinds of build - units, improvements, wonders with the spaceship parts (`build_category`) - nothing within one."""
+    if stored <= 0 or build_category(current) == build_category(item):
         return 0.0
     return stored * (1.0 - SWITCH_KEEPS)
 
@@ -1308,6 +1477,13 @@ def _fallback_build(available: frozenset[Buildable], knowledge: Knowledge, curre
         and can_finish(current, knowledge, size) and not (short and upkeep_dearer_than_box(current))
     if keep:
         return current
+    if stored > 0 and build_category(current) == "wonder":
+        # a wonder's box (a race lost, a part no longer wanted) goes whole into another wonder on the list, the
+        # cheapest to finish, rather than half into a stopgap of another kind: b017 s4 Edfu t285 "Copernicus'
+        # Observatory -> Bank (fallback), 112 of 225 shields lost"; 17 such losses in b017 (Berlin 116, Capua 93)
+        others = [n for n in available if n != current and build_category(n) == "wonder"]
+        if others:
+            return min(others, key=lambda n: (max(0, knowledge.cost_of(n) - stored), str(n)))
     coinage = as_built(COINAGE, available)
     settler = _unit_of(available, UnitKey.SETTLERS, UnitKey.ENGINEERS)
     if short:
@@ -1362,7 +1538,12 @@ def _fallback_build(available: frozenset[Buildable], knowledge: Knowledge, curre
                     key=lambda s: (s.cost, -s.defense, s.kind.id))
     if guards:
         return guards[0].kind
-    return payable[0] if payable else (min(available, key=_order) if available else None)
+    # the last resort is never the Palace or a Courthouse (NEVER_FALLBACK): with nothing else on the list the build is
+    # kept (b017 s1 t328-331: Syracuse "Riflemen -> Palace (fallback)" and Aurelianorum "Settlers -> Palace
+    # (fallback)", both bought, the capital moved twice and 39 shields lost turning the second back)
+    rest = [n for n in payable if not _works(n, NEVER_FALLBACK)] \
+        or sorted((n for n in available if not _works(n, NEVER_FALLBACK)), key=_order)
+    return rest[0] if rest else None
 
 
 TAX_WORKS = (I.MARKETPLACE, I.BANK, I.STOCK_EXCHANGE)   # each adds TAX_WORK_SHARE of the city's base tax and luxury
@@ -1436,7 +1617,7 @@ def purpose_holds(purpose: Purpose, needs: Needs, city: Position) -> bool:
     if purpose is Purpose.HELP_WONDER:
         return bool(needs.wonders)
     if purpose is Purpose.LOOK:
-        return needs.agents > 0
+        return needs.agents > 0 and (needs.hidden is None or not needs.errands or city in needs.errands)
     if purpose is Purpose.BUY:
         return needs.buyers > 0 and city in needs.buy
     if purpose is Purpose.WATCH:
@@ -1461,9 +1642,12 @@ def still_needed(building: Buildable, knowledge: Knowledge, needs: Needs, city: 
     if role is Role.SETTLER:
         return needs.settlers > 0 or needs.workers > 0
     if role is Role.EXPLORER:
-        return needs.explorers > 0
+        return (needs.explorers > 0 and needs.hidden is None) or bool(needs.scouts.get(city))
     if role is Role.DIPLOMAT:
-        return needs.agents > 0 or (needs.buyers > 0 and city in needs.buy) or needs.watch.get(city, 0.0) > 0.0
+        # (H148 / H179 rev 4: one for the walls of the campaign's city, while it adds to the strike - bot.strike_gains)
+        return needs.agents > 0 or (needs.buyers > 0 and city in needs.buy) or needs.watch.get(city, 0.0) > 0.0 \
+            or bool(needs.scouts.get(city)) \
+            or (isinstance(building, UnitType) and needs.strike_gain.get(building, 0.0) > 0.0)
     if role is Role.SHIP:
         return needs.ships > 0 or (needs.carriers > 0 and stats.hold > 0) \
             or (needs.escorts > 0 and _escort_able(stats))
@@ -1564,17 +1748,30 @@ def escort_behind(cities: "Iterable[City]", purposes: Mapping[Position, Purpose]
                      and (escort_turns(c, cost(c), True, sail(c.position)) * ESCORT_KEEP, c.position) > mine)
 
 
+AGENT_PURPOSES = (Purpose.EXPLORE, Purpose.LOOK, Purpose.WATCH, Purpose.BUY)   # what an agent (or an Explorer) is
+                                     # built for: one under way elsewhere counts against the next (operations.agent_brake)
+
+
 def remaining_needs(needs: Needs, purposes_elsewhere: Iterable[Purpose],
-                    guards_elsewhere: Iterable[Position] = ()) -> Needs:
+                    guards_elsewhere: Iterable[Position] = (), sites_elsewhere: Iterable[Position] = ()) -> Needs:
     """The needs left for one city once what the other cities already build for them is counted. `guards_elsewhere`:
-    the cities other cities build a guard for, one entry per guard."""
+    the cities other cities build a guard for, one entry per guard; `sites_elsewhere`: the sites other cities build
+    a settler for."""
     count = Counter(purposes_elsewhere)
     guards = Counter(guards_elsewhere)
+    taken = frozenset(sites_elsewhere)
+    # H148: one spy for the walls built at a time (the next is reckoned with it under way: bot.strike_gains)
+    gain = {n: g for n, g in needs.strike_gain.items() if not (count[Purpose.SABOTEUR] and n.key is UnitKey.SPY)}
     defenders = {c: n - guards[c] for c, n in needs.defenders.items() if n - guards[c] > 0}
-    return replace(needs, defenders=defenders, settlers=max(0, needs.settlers - count[Purpose.SETTLE]),
+    return replace(needs, defenders=defenders, strike_gain=gain, settlers=max(0, needs.settlers - count[Purpose.SETTLE]),
+                   open_sites=tuple(s for s in needs.open_sites if s.position not in taken),
                    workers=max(0, needs.workers - count[Purpose.IMPROVE_LAND]),
                    worker_gains=needs.worker_gains[count[Purpose.IMPROVE_LAND]:],
                    explorers=max(0, needs.explorers - count[Purpose.EXPLORE]),
+                   scouts={c: spots[count[Purpose.EXPLORE]:] for c, spots in needs.scouts.items()
+                           if len(spots) > count[Purpose.EXPLORE]},
+                   agents_have=needs.agents_have + sum(count[p] for p in AGENT_PURPOSES),
+                   errands=needs.errands if count[Purpose.LOOK] < needs.agents else {},
                    ships=max(0, needs.ships - count[Purpose.SHIP]),
                    carriers=max(0, needs.carriers - count[Purpose.CARRY]),
                    escorts=max(0, needs.escorts - count[Purpose.ESCORT]),

@@ -40,7 +40,8 @@ from .client import Civ2Error, QuestionPending, ServerGone
 from .decisions import Decision
 from .diplomacy import Parley
 from .rulebook import People
-from .events import CityWindowInTheWay, CivilizationDestroyed, ConnectionLost, OurTurn, SpaceshipArrived, sections_of
+from .events import (CityWindowInTheWay, CivilizationDestroyed, ConnectionLost, OurTurn, ParleyPending, SpaceshipArrived,
+                     sections_of)
 from .lobby import FinalScore
 from .advisors import score_of
 from .plans import PlanRejected
@@ -473,7 +474,7 @@ class BotBase(Generic[T]):
     # to QUIET_OPTIONS reach a bot whose memory says it quieted the game before (the Civilopedia on advances stayed on
     # in every campaign seat that had been quieted without it)
     NOT_REMEMBERED: frozenset[str] = frozenset({"p", "name", "log", "memory", "set_up_anew", "game_pid",
-                                                "quieted", "quiet_blocked", "heartbeat", "kit", "stuck_level",
+                                                "first_turn_seen", "quieted", "quiet_blocked", "heartbeat", "kit", "stuck_level",
                                                 "stuck_progress", "last_active", "move_word_at", "parley_waiting",
                                                 "city_pass_through", "city_pass_unsure",
                                                 "awaiting_city_pass"})
@@ -496,6 +497,7 @@ class BotBase(Generic[T]):
         self.ended_turn = -1                               # the turn on_end_of_turn() ran for, nothing done since
         self.turns_begun = 0                               # turns this seat has begun to play, restarts included
         self.set_up_anew = False                           # the world was retired before our first turn, for another
+        self.first_turn_seen: int | None = None            # the game's turn when this process first looked at it
         self.game_pid: int | None = None                   # the game process we play in (PING): a new one was started again
         self.cities_held: frozenset[Position] = frozenset()   # our cities' tiles at the start of our last turn
         self.cities_held_turn = -1                         # ... and that turn
@@ -514,7 +516,7 @@ class BotBase(Generic[T]):
         self.city_pass_through = False             # the game's pass through our cities after the word waited for
         self.city_pass_unsure = False              # ... and its end not seen (the wait timed out)
         self.awaiting_city_pass = False            # within await_city_pass (answers given there do not wait again)
-        self.our_people: tuple[str, str] | None = None   # (plural, adjective), seen at our turn's start
+        self.our_people: People | None = None             # our people, seen at our turn's start
         self.idle_in_our_turn_since: float | None = None   # our move, the game at rest, and no unit of ours active
         self.actions: dict[int, int] = {}                  # unit → asks this turn (count_ask)
         self.asked_on: dict[int, set[Position]] = {}       # unit → the tiles it was asked on this turn (asks_counted)
@@ -573,6 +575,8 @@ class BotBase(Generic[T]):
         last = getattr(self, "last_word", None)
         if last is not None and not isinstance(getattr(last, "people", None), People):
             self.last_word = None                      # a notice remembered before its peoples were People objects
+        if not isinstance(getattr(self, "our_people", None), (People, type(None))):
+            self.our_people = None                     # remembered as names by an earlier version: read anew
         self.after_recall()
         self.kit.info(KitTopic.MEMORY, f"recalled its memory ({len(state) - 1} items)")
 
@@ -599,6 +603,8 @@ class BotBase(Generic[T]):
                         if self.game_over or self.set_up_anew:
                             return
                         turn = self.p.world.clock().turn
+                        if self.first_turn_seen is None:
+                            self.first_turn_seen = turn
                         if turn >= until_turn:
                             return
                         self._observe(turn)
@@ -763,10 +769,12 @@ class BotBase(Generic[T]):
             self.seat_lost = True
             self.kit.warning(KitTopic.LOOP, "the game left for the main menu before its end: waiting to be joined to the game again")
             return
-        if a is Attention.GAME_OVER and self.turns_begun <= 1:
-            # Before our first turn, or on it: the world is being set up anew - the referee retires a start that placed
-            # too few peoples and makes another, and may do so after the bot has begun its first turn (b074). No game is
-            # over at its first turn. Its closing screens are the referee's to answer; the runner waits for the next.
+        if a is Attention.GAME_OVER and self.turns_begun <= 1 and self._at_the_opening():
+            # Before our first turn, or on it, in a world at its opening: the world is being set up anew - the referee
+            # retires a start that placed too few peoples and makes another, and may do so after the bot has begun its
+            # first turn (b074). No new game is over at its first turn. Its closing screens are the referee's to
+            # answer; the runner waits for the next. A game loaded late (a reprise from a save at or past the game's
+            # end) is over for real at our first turn: it goes on to GameOver below, and the bot is done.
             self.set_up_anew = True
             return
         if isinstance(s, (UnitUp, EndOfTurn)) and self.p.world.clock().turn != self.turn_started:
@@ -1040,6 +1048,14 @@ class BotBase(Generic[T]):
         if len(self.asked) > 64:
             self.asked = {k: v for k, v in self.asked.items() if k[0] == turn}
 
+    #: the last turn a world can be retired for another: a new game's opening (the referee's retirement, b074)
+    OPENING_TURN = 1
+
+    def _at_the_opening(self) -> bool:
+        """Whether the game this process began in stood at a new world's opening when it first looked. Unknown (the
+        loop never looked) counts as the opening: the retirement's case, which must not end the bot."""
+        return self.first_turn_seen is None or self.first_turn_seen <= self.OPENING_TURN
+
     def _ended_for_us(self) -> bool:
         """Whether the game's last word ends it for us: a spaceship arrived, or our own people destroyed."""
         e = self.last_word
@@ -1061,7 +1077,7 @@ class BotBase(Generic[T]):
         try:
             self.network_game = bin(self.p._raw.game().human_civs).count("1") > 1   # the players' list shows them
             me = self.p.rulebook.people(self.p.view.me().leader)
-            self.our_people = (me.plural, me.adjective) if me is not None else self.our_people
+            self.our_people = me if me is not None else self.our_people
         except (Civ2Error, AttributeError, StopIteration):
             pass
         self.long_moves.clear()                        # a new turn: every journey gets its chances again
@@ -1275,8 +1291,9 @@ class BotBase(Generic[T]):
             d = self.p.decisions.pending()
             talk = self.p.diplomacy.parley() if d is None else None
             if d is not None and d.topic == Section.PARLEYWAITING:
-                seen = True                                 # our request (the game's) waits for its answer: Cancel
-                time.sleep(0.3)                             # is its only button, never pressed here
+                seen = True                                 # our request (the game's) waits for its answer: withdrawn
+                if not self.answer_parley_pending(d):       # where nothing would be talked about, else waited out
+                    time.sleep(0.3)
             elif d is not None and d.topic in PARLEY_NOTICES:
                 seen, notices = True, notices + 1
                 self.on_decision(d)
@@ -1398,8 +1415,8 @@ class BotBase(Generic[T]):
 
     def on_decision(self, d: Decision) -> None:
         """The safe answers first, then the game's default (the default option and the first button)."""
-        for answer in (self.answer_long_move, self.answer_city_news, self.answer_council, self.answer_city_name,
-                       self.answer_spaceship_part, self.answer_unasked_bribe, self.answer_tired_attack,
+        for answer in (self.answer_parley_pending, self.answer_long_move, self.answer_city_news, self.answer_council,
+                       self.answer_city_name, self.answer_spaceship_part, self.answer_unasked_bribe, self.answer_tired_attack,
                        self.answer_landfall, self.answer_city_window_in_the_way):
             if answer(d):
                 return
@@ -1437,10 +1454,9 @@ class BotBase(Generic[T]):
         """Every unit has moved; the turn is ended when this returns."""
 
     def _ours(self, people: People) -> bool:
-        """Whether a people named in a notice is ours, as seen at the turn's start."""
-        return self.our_people is not None and any(
-            n.lower().rstrip("s") in (people.plural.lower().rstrip("s"), people.adjective.lower().rstrip("s"))
-            for n in self.our_people)
+        """Whether a people named in a notice is ours, as seen at the turn's start: the same people of the rules (its
+        number in the leader table), never a name - a tribe's name may be blank or given twice."""
+        return self.our_people is not None and people.id >= 0 and people.id == self.our_people.id
 
     def on_game_over(self, score: FinalScore) -> None:
         # a notice from turns ago is not what ended the game (a people destroyed long before the landing)
@@ -1495,6 +1511,25 @@ class BotBase(Generic[T]):
         self.kit.debug(KitTopic.ANSWERS, f"{d.kind.value} {d.topic} {d.event if d.event is not None else d.message[:70]!r} → Continue")
         self.p.decisions.decide(d, option=q.carry_on)
         return True
+
+    def answer_parley_pending(self, d: Decision) -> bool:
+        """"Awaiting Opponent's Response..." (PARLEYWAITING, `ParleyPending`): the request for an audience the game
+        makes by itself where a unit of ours steps next to a human player's. It stands until the counterpart answers
+        (h204d s1 t453: the first of a burst 10 s), and the window it opens is where treaties with a player are made:
+        withdrawn at once - its one button, Cancel, named - only where `withdraw_audience` says nothing would be
+        talked about. False (left standing) otherwise."""
+        e = d.event
+        if not isinstance(e, ParleyPending) or Line.CANCEL not in d.buttons or not self.withdraw_audience(e.people):
+            return False
+        self.kit.info(KitTopic.ANSWERS, f"our audience with the {e.people} withdrawn: nothing to talk about with them",
+                      section=d.topic)
+        self.p.decisions.decide(d, button=Line.CANCEL)
+        return True
+
+    def withdraw_audience(self, people: People) -> bool:
+        """Whether a request for an audience with `people` that the game made for us is withdrawn at once
+        (`answer_parley_pending`); the kit's default lets it stand."""
+        return False
 
     def answer_city_window_in_the_way(self, d: Decision) -> bool:
         """"You must close the City Window before the game can proceed" (CITYMODAL1): Close City Window, as a player

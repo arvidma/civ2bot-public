@@ -5,9 +5,11 @@ floor builds an offer; the other accepts it, declines it or counters. The Strate
 
   - an offer of a cease-fire or a peace treaty is accepted, unless we are marching on that people's city;
   - a gift is accepted; anything else (a trade, a demand, a joint war) is declined;
-  - holding the floor, it offers the treaty the game proposes (a cease-fire at war, peace after it) - once per
-    counterpart and turn, so that two bots do not hand offers back and forth for ever - but never an alliance,
-    which it would not accept either;
+  - holding the floor, it offers the highest treaty above the one standing that it would accept itself (peace at
+    war or in a cease-fire, an alliance only to a player whose record earns it) - once per counterpart and turn, so
+    that two bots do not hand offers back and forth for ever;
+  - a mark the page refuses leaves the earlier mark on, and Transmit would send that one (at peace an alliance,
+    under an alliance a Cancel): a choice that does not stand marked ends the window (`marked`);
   - otherwise it ends the negotiation, and so it does when the other side keeps it waiting too long (a request the
     game turned down on their side leaves our window waiting for an offer that never comes).
 
@@ -27,6 +29,7 @@ from ...world import Treaty
 from .belief import THREATENED
 
 TREATIES = (Treaty.CEASE_FIRE, Treaty.PEACE)
+_TREATY_RANK = {Treaty.CEASE_FIRE: 1, Treaty.PEACE: 2, Treaty.ALLIANCE: 3}   # a treaty offered stands above these
 
 
 @dataclass(frozen=True)
@@ -36,14 +39,18 @@ class Move:
 
 
 def next_move(talk: Parley, hostile: bool, done: bool, patient: bool = True, again: bool = False,
-              trusted: bool = False, shunned: bool = False) -> Move | None:
+              trusted: bool = False, shunned: bool = False, standing: frozenset[Treaty] = frozenset()) -> Move | None:
     """What to do in the window now. `hostile`: we are at war with them by choice (a campaign against their city).
     `done`: we have already made or taken an offer from them this turn. `patient`: we have not yet waited too long
     for their move. `again`: a second window with them this turn, ended at once. `trusted`: their record makes an
     alliance worth having (image.py); `shunned`: they betrayed us lately, and no treaty with them is signed until
-    the betrayal is answered or has faded. None = wait (their move)."""
+    the betrayal is answered or has faded. `standing`: the treaties in force with them - only one above them is
+    offered (the page lists Peace Treaty with a peace or an alliance standing and will not keep it marked: b030,
+    8 windows ended so). None = wait (their move)."""
     buttons = talk.buttons
     treaties = TREATIES + ((Treaty.ALLIANCE,) if trusted else ())
+    held = max((_TREATY_RANK.get(t, 0) for t in standing), default=0)
+    offered = tuple(t for t in treaties if _TREATY_RANK[t] > held)
     end = Move("press", ParleyButton.END) if ParleyButton.END in buttons else None
     if again:
         return end
@@ -58,16 +65,33 @@ def next_move(talk: Parley, hostile: bool, done: bool, patient: bool = True, aga
     if not hostile and not done and not shunned:
         if ParleyButton.TRANSMIT in buttons:
             # only what we would accept ourselves: after peace the game proposes an alliance, which only a player
-            # whose record earns it is offered
-            if talk.picked_treaty in treaties:
-                return Move("press", ParleyButton.TRANSMIT)
-            wanted = next((t for t in reversed(treaties) if t in talk.treaties), None)
-            return Move("choose", wanted) if wanted is not None else end
+            # whose record earns it is offered. The highest of those the page lists, not the one it marks first: at
+            # war it marks Cease Fire, yet keeps Peace Treaty marked and a human seat may take it at once (a debug
+            # lab between two human seats: war to peace in one accept) - a cease-fire first only put the peace off
+            # by a turn and a second window
+            wanted = next((t for t in reversed(offered) if t in talk.treaties), None)
+            if wanted is None:
+                return end
+            return Move("press", ParleyButton.TRANSMIT) if talk.picked_treaty is wanted else Move("choose", wanted)
+        if not offered:
+            return end
         if talk.picked_action is ParleyAction.OFFER_TREATY and ParleyButton.CONTINUE in buttons:
             return Move("press", ParleyButton.CONTINUE)
         if talk.offers(ParleyAction.OFFER_TREATY):
             return Move("choose", ParleyAction.OFFER_TREATY)
     return end
+
+
+def marked(talk: Parley, what: "ParleyButton | ParleyAction | Treaty") -> bool:
+    """Whether the page stands marked on the choice asked for. The treaty page refuses some marks (Peace Treaty with
+    a peace or an alliance standing, Cancel at war) and keeps the earlier mark on: a single Transmit then sends what
+    stayed - at peace "We offer a strategic alliance.", under an alliance a Cancel (a debug lab between two human
+    seats). Read after each mark; never Transmit on a mark that did not take."""
+    if isinstance(what, Treaty):
+        return talk.picked_treaty is what
+    if isinstance(what, ParleyAction):
+        return talk.picked_action is what
+    return False
 
 
 WAR_GOES_ON = 0.5                    # the chance of war unsigned, as a treaty offered at war is weighed: the war goes on,
@@ -349,6 +373,7 @@ class RefusalJump:
     refusal_class: RefusalClass
     averts: float
     now: float
+    floored: bool = False            # the ruler's measured floor (refusal_jumps' `floor`) set a figure above the class
 
     @property
     def deferred(self) -> float:
@@ -380,13 +405,15 @@ def refusal_class(warmth: int | None, grudge: bool = False, record: float = 0.0,
 
 
 def refusal_jumps(warmth: int | None, war_per_city: float, grudge: bool = False, record: float = 0.0,
-                  warned: float = 0.0) -> RefusalJump:
+                  warned: float = 0.0, floor: tuple[float, float] = (0.0, 0.0)) -> RefusalJump:
     """How much likelier a refused demand makes the asker's war than giving in (H49, decision 28), within 30 turns and
     in the refusal's own turn: the class's measured difference (gift_averts), never below what the asker's record of
     answering a refusal with war (`record`: refusal_record) or of warning us (`warned`) still counts of those classes,
     scaled by its might (the war's price per city of ours, `war_per_city`). An asker that comes either way buys
     nothing with a gift (averts 0); one whose war a gift only defers is priced at the blow a refusal brings at once
-    (`RefusalJump.deferred`, bot: their attackers beside our cities, truce_exposure)."""
+    (`RefusalJump.deferred`, bot: their attackers beside our cities, truce_exposure). `floor` (averts, at once): the
+    least the asker's ruler is measured to answer a refusal with by its kind and temperament (opponents.refusal_floor:
+    the game's AI declares war at once after most peacetime refusals whatever its attitude reads), past the class's."""
     cls = refusal_class(warmth, grudge, record, warned)
     base = refusal_class(warmth, grudge)
     averts, now = _REFUSAL_JUMPS[base]
@@ -394,7 +421,8 @@ def refusal_jumps(warmth: int | None, war_per_city: float, grudge: bool = False,
         f = max(0.0, min(1.0, faded))
         averts, now = max(averts, f * _REFUSAL_JUMPS[c][0]), max(now, f * _REFUSAL_JUMPS[c][1])
     scale = REFUSAL_MIGHT_WEAK if war_per_city < REFUSAL_MIGHT_CUT else REFUSAL_MIGHT_STRONG
-    return RefusalJump(cls, min(1.0, averts * scale), min(1.0, now * scale))
+    return RefusalJump(cls, min(1.0, max(averts * scale, floor[0])), min(1.0, max(now * scale, floor[1])),
+                       floor[0] > averts * scale or floor[1] > now * scale)
 
 
 def refusal_jump(warmth: int | None, war_per_city: float, grudge: bool = False, record: float = 0.0,

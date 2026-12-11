@@ -1169,6 +1169,29 @@ int botserver_map_window_exists(void)
     return map != NULL;
 }
 
+static BOOL CALLBACK find_city_window(HWND hwnd, LPARAM lp)
+{
+    char cls[32] = "";
+
+    GetClassNameA(hwnd, cls, sizeof(cls));
+    if (!strcmp(cls, "MSWindowClass") && IsWindowVisible(hwnd) && (DWORD)GetWindowLongA(hwnd, 0xC) == GFX_CITY) {
+        *(int *)lp = 1;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/* Is the city window on screen? (viewfilter.c: the citizens row of the city it shows is in front of the player) */
+int botserver_city_window_shown(void)
+{
+    HWND mw = main_window();
+    int shown = 0;
+
+    if (mw)
+        EnumChildWindows(mw, find_city_window, (LPARAM)&shown);
+    return shown;
+}
+
 static int cmd_mapxy(SOCKET s, const char *args)
 {
     HWND mw = main_window(), map = NULL;

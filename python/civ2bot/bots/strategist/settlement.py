@@ -31,6 +31,10 @@ MIN_GAIN = 8.0                       # a site adding less per turn is not worth 
                                      # (glacier, desert), not a bar - under despotism the best site on a land of forest
                                      # added 13.6 a turn, and a floor of 15 left a free settler wandering for fifty
                                      # turns; whether a site beats other work is the allocator's question
+FIRST_CITY_GAIN = 0.5                # ... and before the first city the floor drops to this: any city beats none. b010 s5
+                                     # (Chieftain, one Settlers on a five-tile islet of glacier and tundra) held its
+                                     # settler asleep for 160 turns with no city, no research and no ship - the tundra
+                                     # site beside it read +6.2 a turn, under MIN_GAIN
 MIN_DISTANCE = CITY_NEXT_TO_CITY     # the game allows no city next to another
 SPACIOUS_BAND = 3.0                  # ... and how far beyond it the room must go before the spacing changes
 SPACIOUS = 8.0                       # land room (sites per contender) from which the plan spaces its sites PLAN_SPACING
@@ -218,7 +222,8 @@ def plan(belief: Belief, weights: Weights, previous: SettlementPlan | None = Non
          excluded: frozenset[Position] = frozenset(), outlook: SuperOutlook = SuperOutlook(),
          starved: Mapping[Position, Starved] | None = None) -> SettlementPlan:
     """The sites worth founding on the continents where we have cities, best gain first; a site where a city of
-    ours starved (`starved`) is believed to bring that much less (Starved.keep). A site must bring MIN_GAIN a turn."""
+    ours starved (`starved`) is believed to bring that much less (Starved.keep). A site must bring MIN_GAIN a turn -
+    FIRST_CITY_GAIN while we have no city: the capital is founded on poor land rather than not at all."""
     own = [c.position for c in belief.world.cities]
     foreign = [c.position for c in belief.world.known_cities]
     # before the first city the settlers themselves are where the realm starts - and so on a continent where a
@@ -230,6 +235,7 @@ def plan(belief: Belief, weights: Weights, previous: SettlementPlan | None = Non
     if not anchors:
         return SettlementPlan(())
     capital = own[0] if own else None
+    floor = MIN_GAIN if own else FIRST_CITY_GAIN
     home = {belief.continent(c) for c in anchors}
     room = land_room(belief, own, foreign)
     # the spacing follows the land race: with room to spare cities PLAN_SPACING apart grow into their land (bench
@@ -308,7 +314,7 @@ def plan(belief: Belief, weights: Weights, previous: SettlementPlan | None = Non
         if s.position in candidates and all(belief.distance(s.position, c.position) >= spacing for c in chosen) \
                 and all(belief.distance(s.position, c) > 2 for c in realm.supers):
             g = gain(s.position)
-            if g >= MIN_GAIN:
+            if g >= floor:
                 take(s.position, g)
     # then the best gain first ("lazy greedy": a site's gain only shrinks as cities are added, so its last known gain
     # bounds the real one; the top of the heap is recomputed and taken when it still beats the next bound)
@@ -317,7 +323,7 @@ def plan(belief: Belief, weights: Weights, previous: SettlementPlan | None = Non
     heapq.heapify(heap)
     while heap and len(chosen) < MAX_SITES:
         bound, p = heapq.heappop(heap)
-        if -bound < MIN_GAIN:
+        if -bound < floor:
             break
         if any(belief.distance(p, s.position) < spacing for s in chosen) \
                 or any(belief.distance(p, c) <= 2 for c in realm.supers):
@@ -326,7 +332,7 @@ def plan(belief: Belief, weights: Weights, previous: SettlementPlan | None = Non
         if heap and g < -heap[0][0]:
             heapq.heappush(heap, (-g, p))              # no longer the best: back in line with its real gain
             continue
-        if g >= MIN_GAIN:
+        if g >= floor:
             take(p, g)
     return SettlementPlan(tuple(sorted(chosen, key=lambda s: (-s.gain, s.position))), great, room, spacing)
 
