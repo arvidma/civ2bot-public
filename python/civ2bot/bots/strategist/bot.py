@@ -12080,13 +12080,16 @@ class StrategistBot(BotBase[Topic]):
             self.log.info(Topic.SETTLE, f"founding risk: settler #{r.unit} for "
                                         f"{r.site} - threat {r.danger:.1f}, {r.unguarded:.0f} turn(s) empty, "
                                         f"{r.loss:.0%} lost"
+                                        + (f", a walker at war in {r.reach:.0f} turn(s)" if r.reach is not None
+                                           and r.reach != float("inf") else "")
                                         + (f"; escort #{r.escort}" if r.escort else "; no escort at hand")
                                         + (" - holds for it" if r.waits else ""),
                           unit=r.unit, site=r.site, danger=round(r.danger, 2),
                           unguarded=round(r.unguarded, 1), loss=round(r.loss, 3), escort=r.escort,
                           waits=r.waits, alone=round(r.alone, 3), claim=round(r.claim, 1),
                           offer=round(r.offer, 1) if r.offer is not None else None, offered=r.offered,
-                          took=r.took, took_value=round(r.took_value, 1))
+                          took=r.took, took_value=round(r.took_value, 1),
+                          reach=(None if r.reach is None else -1 if r.reach == float("inf") else int(r.reach)))
 
     def founding_waits(self, unit: int) -> bool:
         """H111: whether the settler holds short of its site this turn for the escort walking there."""
@@ -13192,6 +13195,7 @@ class StrategistBot(BotBase[Topic]):
                                    or any(not self._ours(p) for p in self.launches),
                                    arms_prospect=self.arms_prospect(), lift_odds=self.lift_odds(),
                                    found_rate=FOUND_RATE_FIT if self.experiments.plays(Experiment.H190) else FOUND_RATE,
+                                   founding_reach=self.experiments.plays(Experiment.H192),
                                    support=self.support,
                                    best_guard=self.best_guard(),
                                    modern=self.modern(),

@@ -968,6 +968,8 @@ class FoundingRisk:
     offered: int = 0
     took: TaskKind | None = None
     took_value: float = 0.0
+    reach: float | None = None        # H192: the fewest turns a walker at war needs to the site (inf: none within
+                                      # REACH_MEASURED; read on both arms, decides only on the arm)
 
 
 def founding_loss(danger: float, unguarded: float, rate: float = FOUND_RATE) -> float:
@@ -1007,6 +1009,66 @@ def escort_waits(danger: float, gap: float, discount: float, rate: float = FOUND
     """H111: whether a settler `gap` turns ahead of its escort does better holding for it than founding at once -
     the city founded later (discount ** gap) against the chance of losing it empty in the gap."""
     return gap > 0 and discount ** gap > 1.0 - founding_loss(danger, gap, rate)
+
+
+# H192 (the founding hazard by reach; the second machine's L64, 360 unescorted foundings at King and Emperor): at war,
+# every empty new city with an attacker within 4 tiles was lost - 216 of 216 - on the turn the nearest attacker's walk
+# reached it (~ceil(path cost / moves); 3-6 turns for 1-move units at 3-4 tiles over rough terrain); under peace or a
+# cease-fire none was taken in turns 1-5 (the aggressive Japanese took some from turn 6, the Mongols none)
+REACH_MEASURED = 6                    # turns of walk within which the step holds: the lab's slowest loss came at t6;
+                                      # beyond it the unit is priced as today (its threat term), not as certain
+REACH_LOSS = 1.0                      # the chance an empty new city is lost when a walker at war reaches it first
+TREATY_GRACE = 5                      # turns after founding in which an AI bound by a treaty took no empty city
+
+@dataclass(frozen=True)
+class SiteReach:
+    """H192: a site read for the founding hazard by reach - `war`: the fewest turns until a hostile attacker seen
+    lately and bound by no treaty can walk onto it (inf: none within REACH_MEASURED); `free`: the threat priced as
+    today over every empty turn (aged or fogged sightings, ships, units beyond the measured walk, a player's units
+    under a treaty, and the walkers themselves when the guard comes first); `bound`: the threat of the game's AI's
+    units under a treaty, priced as today only past TREATY_GRACE turns empty (its hostility already weighs the
+    treaty's chance of breaking: Belief._treaty_hostility)."""
+    war: float = float("inf")
+    free: float = 0.0
+    bound: float = 0.0
+
+    @property
+    def danger(self) -> float:
+        return self.free + self.bound
+
+
+def site_reach(belief: Belief, site: Position, turns: int = REACH_MEASURED) -> SiteReach:
+    """H192: SiteReach for `site` from what the bot has seen (Belief.walkers_in_reach, Belief.threat_terms). The step
+    is the same for a player's units at war as for the AI's (the cautious default); only the AI's treaty grace is
+    the AI's own rule (L64)."""
+    walks = belief.walkers_in_reach(site, turns)
+    war = min((float(k) for _, k, bound in walks if not bound), default=float("inf"))
+    free = bound_ai = 0.0
+    for s, v in belief.threat_terms(site):
+        if belief.under_treaty(s.owner) and belief.ruler(s.owner) is Opponent.AI:
+            bound_ai += v
+        else:
+            free += v
+    return SiteReach(war, free, bound_ai)
+
+
+def reach_loss(reach: SiteReach, eta: float, unguarded: float, rate: float = FOUND_RATE) -> float:
+    """H192: the chance a city founded `eta` turns from now and standing `unguarded` turns empty after is lost - the
+    step (REACH_LOSS) where a walker at war reaches it while it is still empty (by eta + unguarded turns from now),
+    else today's term (`founding_loss`'s rate on the threat, nothing below FOUND_DANGER) with the AI's treaty-bound
+    threat counted only past TREATY_GRACE turns. Nothing where a guard comes with the settler."""
+    if unguarded <= 0:
+        return 0.0
+    if reach.war <= eta + unguarded:
+        return REACH_LOSS
+    if reach.danger < FOUND_DANGER:
+        return 0.0
+    return 1.0 - math.exp(-rate * (reach.free * unguarded + reach.bound * max(0.0, unguarded - TREATY_GRACE)))
+
+
+def reach_waits(reach: SiteReach, eta: float, gap: float, discount: float, rate: float = FOUND_RATE) -> bool:
+    """H192: `escort_waits` on the hazard by reach - holding `gap` turns for the escort against founding at once."""
+    return gap > 0 and discount ** gap > 1.0 - reach_loss(reach, eta, gap, rate)
 
 
 def city_worth(size: int) -> float:
@@ -1672,11 +1734,14 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              lift_odds: float = 0.0, support: "Mapping[Position, int] | None" = None,
              betrayal: "Mapping[int, float] | None" = None,
              arms_for: "frozenset[int] | None" = None, sweep: float = 0.0,
-             links: "Mapping[Position, float] | None" = None, found_rate: float = FOUND_RATE) -> Allocation:
+             links: "Mapping[Position, float] | None" = None, found_rate: float = FOUND_RATE,
+             founding_reach: bool = False) -> Allocation:
     """Tasks for every unit except the `reserved` ones (a ferry's), and the needs nobody covers.
 
     `found_rate` (H190, FOUND_RATE_FIT on the arm): the chance a turn, per point of threat, that a new city standing
     empty is taken (H111's founding risk: the settlers' offers, an escort's worth, a settler waiting for its escort).
+    `founding_reach` (H192): that risk read by reach instead (`site_reach`, `reach_loss`) - certain where a hostile
+    attacker at war seen lately can walk onto the empty city before its first guard stands in it.
 
     `arms_prospect` (H75 (c): a next campaign's target is worth beginning, bot.conquest_prospect): an attacker is kept
     between the campaigns where its own option pays its keep (arms_pick, kept_for_option: the odds on its land where
@@ -2383,6 +2448,14 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 escort_of[a.task.target] = e_unit
     by_unit = {u.id: u for u in units}
     risky_sites: dict[Position, tuple[float, float, float, float]] = {}   # site -> (danger, settler eta, stake, rate)
+    reaches: dict[Position, SiteReach] = {}            # H192: each site's reading by reach, once an allocation
+    escorts_first: set[Position] = set()               # H192: sites a holding settler waits on a guard for
+
+    def _reach(site: Position) -> SiteReach:
+        r = reaches.get(site)
+        if r is None:
+            r = reaches[site] = site_reach(belief, site)
+        return r
     founding_read: dict[tuple[int, Position], FoundingRisk] = {}
 
     def _escort_eta(site: Position) -> tuple[float, int]:
@@ -2402,7 +2475,22 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
 
     def _founding(settler: Unit, site: Position, eta_s: float) -> FoundingRisk:
         danger = belief.threat(site)
-        if danger < FOUND_DANGER:
+        if founding_reach:
+            r = _reach(site)
+            if r.war > eta_s + FOUND_OWN_GUARD and r.danger < FOUND_DANGER:
+                return FoundingRisk(settler.id, site, danger, 0.0, 0.0)
+            rate = _site_rate(site)
+            eta_e, escort = _escort_eta(site)
+            gap = max(0.0, eta_e - eta_s) if escort else float(FOUND_OWN_GUARD)
+            waits = escort_of.get(site) is not None and reach_waits(r, eta_s, gap, w.discount, rate)
+            return FoundingRisk(settler.id, site, danger, 0.0 if waits else gap,
+                                reach_loss(r, eta_s, 0.0 if waits else gap, rate), escort, waits,
+                                reach_loss(r, eta_s, FOUND_OWN_GUARD, rate), reach=r.war)
+        # (off the arm the walk is read and said all the same, decided by nothing: the off arm's foundings with a
+        # walker at war in reach and their fate calibrate L64's step in bulk)
+        war_reach = _reach(site).war
+        walked = war_reach <= eta_s + FOUND_OWN_GUARD
+        if danger < FOUND_DANGER and not walked:
             return FoundingRisk(settler.id, site, danger, 0.0, 0.0)
         rate = _site_rate(site)
         eta_e, escort = _escort_eta(site)
@@ -2411,17 +2499,36 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         waits = sent is not None and escort_waits(danger, gap, w.discount, rate)
         return FoundingRisk(settler.id, site, danger, 0.0 if waits else gap,
                             founding_loss(danger, 0.0 if waits else gap, rate), escort, waits,
-                            founding_loss(danger, FOUND_OWN_GUARD, rate))
+                            founding_loss(danger, FOUND_OWN_GUARD, rate), reach=war_reach)
 
     for uid, a in previous.items():
         if a.task.kind is TaskKind.SETTLE and a.task.target is not None and uid in by_unit:
             danger = belief.threat(a.task.target)
-            if danger >= FOUND_DANGER:
+            eta_t = _eta(belief, by_unit[uid], a.task.target)
+            if danger >= FOUND_DANGER or (founding_reach and _reach(a.task.target).war <= eta_t + FOUND_OWN_GUARD):
                 gain = next((v for p, v in sites if p == a.task.target), None)
                 if gain is not None:
-                    risky_sites[a.task.target] = (danger, _eta(belief, by_unit[uid], a.task.target),
+                    risky_sites[a.task.target] = (danger, eta_t,
                                                   city_value(gain, w, site_clocks.get(a.task.target)) * premium,
                                                   _site_rate(a.task.target))
+    if founding_reach and room:
+        # H192: a settler that holds (or is new) because every site near it would be lost empty asks no escort through
+        # a SETTLE of last turn - its best site by worth and walk (the settler's own ranking, before the risk) is offered to
+        # the guards as a site settled, so that a guard walks there and the settler goes once it can come first
+        travel_s = TRAVEL_DISCOUNT if belief.world.cities else 0.5
+        for u in units:
+            if belief.role(u) is not Role.SETTLER or (p_s := previous.get(u.id)) is not None \
+                    and p_s.task.kind is not TaskKind.HOLD:
+                continue
+            best_s = max(((p, v, _eta(belief, u, p)) for p, v in sites
+                          if _reachable(belief, u, p) and not walled(u, p) and not boxed_out(u, p)),
+                         key=lambda t: (t[1] * travel_s ** t[2], t[0]), default=None)
+            if best_s is None or best_s[0] in risky_sites or _reach(best_s[0]).war > best_s[2] + FOUND_OWN_GUARD:
+                continue
+            p_b, v_b, eta_b = best_s
+            risky_sites[p_b] = (belief.threat(p_b), eta_b, city_value(v_b, w, site_clocks.get(p_b)) * premium,
+                                _site_rate(p_b))
+            escorts_first.add(p_b)
 
     for u in units:
         role = belief.role(u)
@@ -2668,8 +2775,15 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 eta_g = _eta(belief, u, site)
                 # what this guard walking to the site takes off the chance of losing the new city empty: its own
                 # build's turns against the guard's walk beyond the settler's
-                spared = founding_loss(danger, FOUND_OWN_GUARD, site_rate) \
-                    - founding_loss(danger, max(0.0, eta_g - eta_s), site_rate)
+                if founding_reach:
+                    # ... the settler holding for it where that costs less than the loss (reach_waits): a walker at
+                    # war that would come first is beaten by founding together
+                    gap_g = max(0.0, eta_g - eta_s)
+                    spared = reach_loss(_reach(site), eta_s, FOUND_OWN_GUARD, site_rate) \
+                        - min(reach_loss(_reach(site), eta_s, gap_g, site_rate), 1.0 - w.discount ** gap_g)
+                else:
+                    spared = founding_loss(danger, FOUND_OWN_GUARD, site_rate) \
+                        - founding_loss(danger, max(0.0, eta_g - eta_s), site_rate)
                 if spared > 0.0:
                     offer(u, Task(TaskKind.PICKET, site), stake * spared * w.discount ** eta_g - leave_cost)
         if campaign is not None:
@@ -3073,7 +3187,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         elif task.kind is TaskKind.PICKET:
             assert task.target is not None
             # H111: an escort walks to a site only where a settler goes this turn - held until the claim comes
-            if task.city is None and task.target in risky_sites and task.target not in claimed_sites:
+            # (H192: not for a site a holding settler waits on the guard for - the guard goes first)
+            if task.city is None and task.target in risky_sites and task.target not in claimed_sites \
+                    and task.target not in escorts_first:
                 held_escorts.setdefault(task.target, []).append((value, uid, task))
                 continue
             key = (f"picket:{task.target.x},{task.target.y}", 0)
@@ -3563,7 +3679,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     founding = tuple(_escort_read(fr, a.value)
                      for uid, a in sorted(out.items()) if a.task.kind is TaskKind.SETTLE
                      and (fr := founding_read.get((uid, a.task.target or a.origin))) is not None
-                     and fr.danger >= FOUND_DANGER)
+                     and (fr.danger >= FOUND_DANGER or fr.alone > 0.0
+                          or (fr.reach is not None and fr.reach < float("inf"))))
     return Allocation(out, Needs({c: n for c, n in missing.items() if n > 0}, settlers,
                                  1 if frontier_left and explore_pays and not exploring else 0, len(gains), ships, open_seas, coastal_edges,
                                  attackers, campaign.staging if campaign else None,

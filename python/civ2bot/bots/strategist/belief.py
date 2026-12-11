@@ -16,6 +16,7 @@ from ...rulebook import Ability, Domain, ImprovementKey, ImprovementType, UnitTy
 from ...world import Improvement
 
 import heapq
+import math
 import time
 
 from ... import civilopedia
@@ -637,6 +638,57 @@ class Belief:
         from .convoy import CUT_REACH
         return min((c for p, c in getattr(self, "convoyed", {}).items() if self.distance(p, start) <= CUT_REACH),
                    default=1.0)
+
+    def walkers_in_reach(self, site: Position, turns: int, fresh: int = 1) -> tuple[tuple[Sighting, int, bool], ...]:
+        """H192: the hostile ground attackers seen within `fresh` turns that can walk onto `site` within `turns` turns,
+        each with the turns its walk takes and whether a treaty binds its owner (`_threat_sources`). The walk is the
+        path cost over the land as we know it and its roads (`step_cost`, searched from the site outward in the
+        walker's direction), a tile we never saw counted at one move (cautious: the fog holds no mountain we know of);
+        turns = ceil(cost / moves), at least one, less the turns since the sighting. Our units' zones of control are
+        not counted against the walker (cautious: the walk reads no slower than it can be). The second machine's L64:
+        at war an empty new city was lost on the turn the nearest attacker's walk reached it, ~ceil(path cost /
+        moves), slower over rough terrain."""
+        walkers = [(s, st, bound) for s, st, _, bound in self._threat_sources
+                   if st.domain is Domain.GROUND and self.turn - s.seen_turn <= fresh]
+        if not walkers:
+            return ()
+        limit = max(max(1, st.moves) for _, st, _ in walkers) * turns + 1e-6
+        wanted = {s.position for s, _, _ in walkers}
+        key = (site, limit, fresh)
+        cost = self._walk_ins.get(key)
+        if cost is None:
+            m = self.world.map
+            cost = {site: 0.0}
+            heap = [(0.0, site)]
+            left = set(wanted)
+            while heap and left:
+                c, p = heapq.heappop(heap)
+                if c > cost.get(p, float("inf")):
+                    continue
+                left.discard(p)
+                for n in m.adjacent(p):
+                    tn, tp = m.get(n), m.get(p)
+                    if (tn is not None and not tn.terrain.is_land) or (tp is not None and not tp.terrain.is_land):
+                        continue
+                    step = 1.0 if tn is None or tp is None else self.step_cost(n, p)    # the walker steps n -> p
+                    nc = c + step
+                    if nc <= limit and nc < cost.get(n, float("inf")):
+                        cost[n] = nc
+                        heapq.heappush(heap, (nc, n))
+            self._walk_ins[key] = cost
+        out = []
+        for s, st, bound in walkers:
+            walk = cost.get(s.position)
+            if walk is None:
+                continue
+            k = max(1, math.ceil(walk / max(1, st.moves) - 1e-9) - (self.turn - s.seen_turn))
+            if k <= turns:
+                out.append((s, k, bound))
+        return tuple(out)
+
+    @cached_property
+    def _walk_ins(self) -> dict[tuple[Position, float, int], dict[Position, float]]:
+        return {}
 
     def threat(self, position: Position, horizon: int = THREAT_HORIZON) -> float:
         """Attack strength that could reach `position` within `horizon` turns (threat_terms, summed)."""

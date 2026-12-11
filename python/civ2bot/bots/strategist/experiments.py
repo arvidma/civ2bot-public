@@ -113,6 +113,11 @@ class Experiment(Enum):
                                          # over the turns the danger comes in (broker.danger_rate), not RATES_LOOK,
                                          # and that gold set against science at its present value - a beaker had when
                                          # its advance comes (broker.science_present_share; bot.rates_score)
+    H192 = "CIV2BOT_FOUNDING_REACH"      # the founding hazard by reach (the second machine's L64): a new city is lost
+                                         # for certain where a hostile attacker at war seen lately walks onto it before
+                                         # its first guard stands in it, the AI's units under a treaty only past
+                                         # TREATY_GRACE turns, the rest as before (operations.site_reach, reach_loss):
+                                         # the settlers' offers, an escort's worth, a settler waiting for its escort
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

@@ -1432,6 +1432,82 @@ class AllocationTest(unittest.TestCase):
         self.assertAlmostEqual(site_found_rate(played, site, FOUND_RATE_FIT), FOUND_RATE)       # a player rules the Huns
         self.assertEqual(site_found_rate(b, site, FOUND_RATE), FOUND_RATE)                # off the arm
 
+    def test_h192_the_founding_hazard_by_reach(self):
+        """H192 (the second machine's L64): at war an empty new city is lost on the turn the nearest attacker's walk
+        reaches it - certain where it comes before the first guard, nothing of the step where the guard comes first;
+        under a treaty the AI took none in the first TREATY_GRACE turns; a player's units get no such grace."""
+        from civ2bot.bots.strategist.operations import (FOUND_OWN_GUARD, REACH_LOSS, TREATY_GRACE, reach_loss,
+                                                        reach_waits, site_reach)
+        war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
+        peace = replace(war, treaties=frozenset({Treaty.PEACE}))
+        site = Position(32, 20)
+
+        def read(kind: str, x: int, power: ForeignPower = war, wmap: WorldMap | None = None, seen: int = 10,
+                 players: frozenset[int] = frozenset()):
+            b = belief(world(sighted=[SightedUnit(U(kind), Position(x, 20), 2, False, 0)], powers=[power],
+                             wmap=wmap, turn=seen))
+            if seen != 10:
+                b = belief(world(powers=[power], wmap=wmap, turn=10), b)
+            return site_reach(replace(b, players=players) if players else b, site)
+
+        # adjacent Warriors at war: reached on the first enemy turn - certain with no guard, nothing with one at once
+        adjacent = read("Warriors", 30)
+        self.assertEqual(adjacent.war, 1)
+        self.assertEqual(reach_loss(adjacent, 0.0, FOUND_OWN_GUARD), REACH_LOSS)
+        self.assertEqual(reach_loss(adjacent, 0.0, 1.0), REACH_LOSS)
+        self.assertEqual(reach_loss(adjacent, 0.0, 0.0), 0.0)
+        # Horsemen 4 tiles off: two moves a turn, the walk two turns; a 1-move unit over hills, two moves a tile
+        self.assertEqual(read("Horsemen", 24).war, 2)
+        self.assertEqual(read("Warriors", 26, wmap=land(Terrain.HILLS)).war, 6)
+        # Warriors 4 tiles off, the escort one turn behind the settler: the guard first, nothing of the step
+        far = read("Warriors", 24)
+        self.assertEqual(far.war, 4)
+        self.assertLess(reach_loss(far, 0.0, 1.0), 0.1)
+        self.assertEqual(reach_loss(far, 0.0, FOUND_OWN_GUARD), REACH_LOSS)
+        # ... and a settler three turns from the site: the walker is there before the guard's one turn ends
+        self.assertEqual(reach_loss(far, 3.0, 1.0), REACH_LOSS)
+        # an escort one turn behind: holding for it beats a certain loss
+        self.assertTrue(reach_waits(adjacent, 0.0, 1.0, 0.95))
+        # a sighting three turns old is no walker (fogged: today's term)
+        self.assertEqual(read("Warriors", 30, seen=7).war, float("inf"))
+        # peace with the AI, a Legion beside the site: nothing for TREATY_GRACE turns, today's term after
+        calm = read("Legion", 30, peace)
+        self.assertEqual(calm.war, float("inf"))
+        self.assertGreater(calm.bound, 0.0)
+        self.assertEqual(reach_loss(calm, 0.0, TREATY_GRACE), 0.0)
+        self.assertGreater(reach_loss(calm, 0.0, FOUND_OWN_GUARD), 0.0)
+        # a player's Legion at peace: no grace (the cautious default), and at war the same step as the AI's
+        played = read("Legion", 30, peace, players=frozenset({2}))
+        self.assertEqual(played.bound, 0.0)
+        self.assertGreater(reach_loss(played, 0.0, TREATY_GRACE), 0.0)
+        self.assertEqual(read("Warriors", 30, players=frozenset({2})).war, 1)
+
+    def test_h192_on_the_arm_a_settler_holds_for_a_guard_where_a_walker_at_war_comes_first(self):
+        """H192 in the allocation: with an enemy Horsemen at war two tiles from the settler's site and no guard to
+        come first, the arm founds nowhere a walk of the Horsemen reaches (the settler holds), off founds at today's
+        rate; with a spare guard at hand, the holding settler's best site is offered to it as an escort's walk."""
+        from civ2bot.bots.strategist.experiments import Experiment, arms
+        settler = unit(2, "Settlers", 24, 20)
+        site = Position(24, 18)
+        war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
+        raiders = [SightedUnit(U("Horsemen"), Position(26, 16), 2, False, 0)]
+        previous = {2: Assignment(2, U("Settlers"), Task(TaskKind.SETTLE, site), 50.0, 5, Position(20, 20))}
+        w = world(units=[settler], cities=[self.rome], sighted=raiders, powers=[war])
+        on = allocate(belief(w), self.strategy, previous, founding_reach=True)
+        off = allocate(belief(w), self.strategy, previous)
+        self.assertIsNot(on.assignments[2].task.kind, TaskKind.SETTLE)
+        self.assertIs(off.assignments[2].task.kind, TaskKind.SETTLE)
+        self.assertTrue(all(r.loss < 1.0 for r in off.founding))
+        self.assertTrue(any(r.reach is not None and r.reach < 6 for r in off.founding))   # read and said off too
+        guards = [unit(5, "Phalanx", 20, 20, UnitOrders.FORTIFIED), unit(6, "Phalanx", 20, 20, UnitOrders.FORTIFIED)]
+        held = {2: Assignment(2, U("Settlers"), Task(TaskKind.HOLD, settler.position), 5.0, 9, settler.position)}
+        guarded_w = world(units=[settler, *guards], cities=[self.rome], sighted=raiders, powers=[war])
+        walk = allocate(belief(guarded_w), self.strategy, held, founding_reach=True)
+        self.assertTrue(any(a.task.kind is TaskKind.PICKET and a.task.city is None
+                            for a in walk.assignments.values()))
+        self.assertTrue(arms({"CIV2BOT_FOUNDING_REACH": "on"}).plays(Experiment.H192))
+        self.assertFalse(arms({"CIV2BOT_FOUNDING_REACH": "off"}).plays(Experiment.H192))
+
     def test_a_city_at_risk_counts_its_guard_only_at_the_gate(self):
         """H188 (bk1211w1 Eburacum t270-274: its Riflemen bound two tiles off for four turns and the city fell empty):
         a guard on its way counts within GUARD_EN_ROUTE, and within GUARD_AT_GATE (one step) for a city whose danger
