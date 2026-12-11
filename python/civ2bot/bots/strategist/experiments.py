@@ -189,6 +189,10 @@ class Experiment(Enum):
 # 0 / 1, the one fallen the turn its landing was announced; its bulk checkpoint, 3 seats on / 5 off past t300: 11
 # landings heard on, 7 off, no city of ours lost within 3 tiles and 6 turns of one on either arm - no effect seen;
 # kept for its cost: a four-turn alarm on the cities within the landing people's reach, as a barbarian landing's)
+# H190 is retired off pending a redesign (a debug lab, 144 unescorted foundings with one enemy AI unit beside the
+# site, Warriors to Archers at King and Emperor: every city lost on the first enemy turn, a size-1 city taken empty -
+# the hazard is a step by reach, certain when an attacker can reach the empty city this turn, not a rate per point
+# of threat; the arm's lower rate priced that case further from the truth)
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
@@ -201,7 +205,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H177: "on", Experiment.H166: "off",
                                      Experiment.H182: "off", Experiment.H184: "on",
                                      Experiment.H185: "on", Experiment.H179: "off", Experiment.H183: "off",
-                                     Experiment.H187: "on"}
+                                     Experiment.H187: "on", Experiment.H190: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 

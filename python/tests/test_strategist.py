@@ -1398,7 +1398,7 @@ class AllocationTest(unittest.TestCase):
         """H190 (231 sites founded at 10 % lost or more: forecast 0.28 on the mean, 8 lost within 10 turns): on the arm
         the loss runs at FOUND_RATE_FIT, a fifth of FOUND_RATE - Treveri's "24% lost" reads about 5 %, and an army in
         reach no longer holds a settler two turns for its escort."""
-        from civ2bot.bots.strategist.experiments import Experiment, arms
+        from civ2bot.bots.strategist.experiments import SALT_ENV, Experiment, arms
         from civ2bot.bots.strategist.operations import (FOUND_OWN_GUARD, FOUND_RATE, FOUND_RATE_FIT, escort_waits,
                                                         founding_loss)
         self.assertAlmostEqual(founding_loss(0.55, FOUND_OWN_GUARD), 0.24, places=2)
@@ -1409,6 +1409,8 @@ class AllocationTest(unittest.TestCase):
         self.assertTrue(escort_waits(9.0, 2.0, 0.95, FOUND_RATE_FIT))   # a great host in reach still holds it
         self.assertTrue(arms({"CIV2BOT_FOUND_RATE_FIT": "on"}).plays(Experiment.H190))
         self.assertFalse(arms({"CIV2BOT_FOUND_RATE_FIT": "off"}).plays(Experiment.H190))
+        # retired undrawn off pending a redesign (a lab: every empty city with an attacker beside it lost at once)
+        self.assertFalse(any(arms({SALT_ENV: str(k)}).plays(Experiment.H190) for k in range(8)))
 
     def test_h190_the_refit_rate_only_for_the_ais_threat(self):
         """H190 is fitted on foundings beside AI peoples: the refit rate prices the threat the game's AI brings, while
