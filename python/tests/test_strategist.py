@@ -4612,6 +4612,50 @@ class BuyTest(unittest.TestCase):
 
         self.assertLess(score(1, 34.9), score(11, 23.5) * 0.99)                    # 30/70 against 50/50 (beakers net)
 
+    def test_h191_the_danger_asks_its_gold_by_the_turn_it_strikes(self) -> None:
+        """H191: the guards in danger's shortfall is made up by the turn each danger can strike - the most, over the
+        turns ahead, of what the guards due by then lack beyond the treasury, spread over those turns."""
+        from civ2bot.bots.strategist.broker import danger_rate, earmarked_needs, science_present_share
+        self.assertEqual(danger_rate([], 58), 0.0)
+        self.assertAlmostEqual(danger_rate([(1, 405)], 58), 347.0)               # b055 s1 t374, the attackers beside
+        self.assertAlmostEqual(danger_rate([(3, 405)], 58), 347 / 3)
+        self.assertAlmostEqual(danger_rate([(1, 100), (3, 300)], 58), 114.0)     # 42 at once; 342 within 3 turns
+        self.assertAlmostEqual(danger_rate([(1, 200), (3, 60)], 58), 142.0)      # the soonest asks the most
+        self.assertEqual(danger_rate([(2, 40)], 58), 0.0)                        # the treasury pays it already
+        near = replace(self.build(1, Purpose.DEFEND, Urgency.EMERGENCY, value=10, price=52), gain=253.0)
+        far = replace(self.build(3, Purpose.DEFEND, Urgency.EMERGENCY, value=10, price=80), gain=200.0)
+        cheap = replace(self.build(4, Purpose.DEFEND, Urgency.EMERGENCY, value=10, price=120), gain=26.0)
+        eta = {near.city: 1, far.city: 3}
+        self.assertEqual(earmarked_needs([far, near, cheap], [], 0.93, lambda at: eta.get(at, 0)), ((1, 52), (3, 80)))
+        self.assertEqual(earmarked_needs([far, near], [near], 0.93, lambda at: 0), ((1, 80),))   # at least a turn
+        self.assertAlmostEqual(science_present_share(0.9, 15.0), 0.9 ** 7.5)
+        self.assertEqual(science_present_share(0.9, 0.0), 1.0)                    # the pace unknown
+
+    def test_h191_b055_t374_the_war_treasury(self) -> None:
+        """b055 s1 t374, a democracy at war, five cities lost t374-377: "guards in danger lack 347 gold" (405
+        earmarked, treasury 58, reserve 104), a science point 5.28 beakers at 1.50, a gold 1.177, the earmark 0.958;
+        the review kept 20/40 (net 29, 350.6) over 60/0 (net 254, 123.9). Off the arm the logged scores come out
+        again; on it (DEFEND's discount 0.9, a discovery every 15 turns) the danger at hand (one turn) takes 60/0, and
+        one three turns off 40/20."""
+        from civ2bot.bots.strategist.bot import rates_score
+        from civ2bot.bots.strategist.broker import danger_rate, science_present_share
+        options = [(20, 40, 29, 350.6), (30, 30, 89, 320.2), (40, 20, 138, 260.1), (50, 10, 201, 195.3),
+                   (60, 0, 254, 123.9)]
+
+        def best(danger: "tuple[float, float] | None") -> tuple[int, int]:
+            scored = [(rates_score(net, 5.28 * science * 1.5, 1.177, 58, 405, 0.958, 10.0 * 104, danger), (t, science))
+                      for t, science, net, _ in options]
+            return max(scored)[1]
+
+        for t, science, net, logged in options:
+            self.assertAlmostEqual(rates_score(net, 5.28 * science * 1.5, 1.177, 58, 405, 0.958, 1040.0), logged,
+                                   delta=0.5)
+        share = science_present_share(0.9, 15.0)
+        self.assertEqual(best(None), (20, 40))
+        self.assertEqual(best((danger_rate([(1, 405)], 58), share)), (60, 0))
+        self.assertEqual(best((danger_rate([(3, 405)], 58), share)), (40, 20))
+        self.assertEqual(best((danger_rate([(1, 405)], 58), 1.0)), (20, 40))     # the horizon alone does not flip it
+
     def test_a_shortfall_coming_or_going_reviews_the_rates_early(self) -> None:
         """b839 s2 t128-138: the shortfall arose between routine reviews and waited for the next. Its coming calls a
         review, and so does its going (the taxes it raised come down); not twice in RATES_EARLY_AFTER turns, and no

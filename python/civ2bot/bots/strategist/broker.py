@@ -1924,6 +1924,42 @@ def shortfall_filled(net: float, shortfall: float, look: int) -> float:
     return min(max(0.0, net) * look, max(0.0, shortfall)) / max(1, look)
 
 
+def earmarked_needs(candidates: "Iterable[PurchaseCandidate]", bought: "Iterable[PurchaseCandidate]",
+                    discount: float, eta: "Callable[[Position], int]") -> tuple[tuple[int, int], ...]:
+    """H191: the guards in danger left unbought (earmarked_gold's), each as (the turns until its danger can strike the
+    city - `eta`, at least 1 - and its price), the soonest first: what `danger_rate` reads."""
+    return tuple(sorted((max(1, eta(c.city)), c.price) for c in _earmarked(candidates, bought, discount)))
+
+
+def danger_rate(needs: "Iterable[tuple[int, int]]", treasury: float) -> float:
+    """H191: the gold a turn that buys every guard in danger by the turn its danger can strike (`needs`: (turns,
+    price) each, earmarked_needs) - the most, over the turns k ahead, of what the guards due within k turns lack
+    beyond the treasury, spread over k. A guard's gain is the city's risk while it waits (defence.Standing.wait_loss,
+    THREAT_HORIZON turns at most), but the rates review spread the shortfall over RATES_LOOK turns: b055 s1 t374
+    ("guards in danger lack 347 gold", the attackers beside the cities) credited 20/40's net of 29 with 29 of it
+    and 60/0's 254 with 35, and five cities fell t374-377. 0 with nothing lacking."""
+    due: dict[int, int] = {}
+    for turns, price in needs:
+        due[max(1, turns)] = due.get(max(1, turns), 0) + price
+    rate, total = 0.0, 0
+    for k in sorted(due):
+        total += due[k]
+        rate = max(rate, (total - treasury) / k)
+    return rate
+
+
+def science_present_share(discount: float, per_discovery: float) -> float:
+    """H191: what a beaker is worth now, as a share of its weight, set against gold that buys a guard in danger at
+    once: a beaker is had when the advance it goes into comes - half a discovery's turns ahead on average
+    (`per_discovery`, the Science Advisor's "Discoveries every N turns") - at the posture's discount a turn, as
+    purchase_gain prices a build had sooner. While no purchase waits on the gold both sides are deferred alike (the
+    gold piles up, treasury_damping) and the flat weights stand; while a guard in danger waits on it, the gold's gain
+    is had at once. b055 s1 t374 (DEFEND's 0.9, a discovery every 15 turns): 0.45 - 40 points of science at 5.3
+    beakers x 1.50 weighed 318 against 216 for the 225 gold more of 60/0 at the guards' 0.96 a gold. 1 with the pace
+    unknown."""
+    return float(discount ** (per_discovery / 2)) if per_discovery > 0 else 1.0
+
+
 def gold_worth(candidates: "Iterable[PurchaseCandidate]", bought: "Iterable[PurchaseCandidate]", gold: int,
                reserve: int, discount: float) -> float:
     """What a gold is worth in shields, from what it could buy: the best gain per gold among the builds not bought

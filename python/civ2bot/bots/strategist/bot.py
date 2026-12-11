@@ -58,7 +58,7 @@ from ...world import AnyGood, City, CityEra, Direction, ForeignPower, Government
 from ... import civilopedia, kit
 from . import campaign
 from .belief import BARBARIANS as BARBARIANS_CIV, CEASE_FIRE_TURNS, FORCE_FADE, NUCLEAR_HOSTILITY, SUNK_MEMORY, \
-    THREAT_HORIZON, Belief, Sinking, update
+    THREAT_HORIZON, THREATENED, Belief, Sinking, update
 from . import air, convoy, defence, ferry, government, improvements, negotiation, settlement, tactics, theatre, war
 from . import belief as belief_mod
 from .campaign import Campaign, ClockCarried, Stage
@@ -72,7 +72,8 @@ from .recent import Recent
 from .settlement import SettlementPlan
 from .prices import estimated_price
 from .broker import SWITCH_LOSS, TOP_RATE, GateGrowth, gate_aqueduct, worthless_work
-from .broker import (as_built, earmark_worth, earmarked_gold, gold_worth, shortfall_filled, treasury_damping, PurchaseRound, purchase_gain, IDLE_GOLD, BUY_RESERVE, BUY_RESERVE_PER_CITY, COINAGE, UNDER_ATTACK, BuildChoice, PurchaseCandidate, max_price, Purpose, Urgency,
+from .broker import (as_built, danger_rate, earmark_worth, earmarked_gold, earmarked_needs, gold_worth,
+                     science_present_share, shortfall_filled, treasury_damping, PurchaseRound, purchase_gain, IDLE_GOLD, BUY_RESERVE, BUY_RESERVE_PER_CITY, COINAGE, UNDER_ATTACK, BuildChoice, PurchaseCandidate, max_price, Purpose, Urgency,
                      choose_build, fallback_build, fallback_purpose, plan_purchases, remaining_needs,
                      still_needed, purpose_holds, SpareGold, palace_trade, worker_box_kept,
                      attack_behind, escort_behind, escort_sail, force_share, walks_in)
@@ -127,6 +128,24 @@ def rates_due_early(turn: int, last: int, short: bool, short_then: bool) -> bool
     what moves the taxes (broker.shortfall_filled), so its coming and its going each call one review, no sooner than
     RATES_EARLY_AFTER turns after the last. b839 s2 t128-138: Izibia's Phalanx lacked ~30 gold for ten turns."""
     return short != short_then and turn - last >= RATES_EARLY_AFTER
+
+
+def rates_score(net: float, beakers: float, coin: float, treasury: float, earmarked: float, earmark: float,
+                scale: float, danger: "tuple[float, float] | None" = None) -> float:
+    """A rates option's worth in the review (review_rates): its net gold a turn at a coin's worth, damped by the
+    treasury it piles up RATES_LOOK turns on (broker.treasury_damping; the gold earmarked for the guards in danger is
+    no idle gold), the part of it that makes up what those guards lack at their gain per gold (`earmark`, at a coin's
+    worth at the least), and its beakers at science's worth (`beakers`, already priced). The guards' part is
+    broker.shortfall_filled over RATES_LOOK turns; on H191's arm (`danger`: the gold a turn the danger asks,
+    broker.danger_rate, and science's present share, broker.science_present_share) it is the gold up to that rate,
+    worth its gain against beakers had at their present value."""
+    damped = treasury_damping(treasury - earmarked, net, scale, RATES_LOOK)
+    if danger is None:
+        filled = shortfall_filled(net, earmarked - treasury, RATES_LOOK)
+        return (net - filled) * coin * damped + filled * max(coin, earmark) + beakers
+    rate, share = danger
+    filled = min(max(0.0, net), max(0.0, rate))
+    return (net - filled) * coin * damped + filled * max(coin, earmark) / max(1e-6, share) + beakers
 
 
 GOLD_WORTH_SMOOTHING = 0.2           # the share of a turn's measured worth of gold that moves the smoothed one
@@ -983,7 +1002,8 @@ class StrategistBot(BotBase[Topic]):
                                                "siege_want", "siege_wrecked", "siege_looks", "asks_read",
                                                "siege_save_read", "dear_size",
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
-                                               "steal_read", "level_read", "h182_said", "riots_noted"}
+                                               "steal_read", "level_read", "h182_said", "riots_noted",
+                                               "earmark_needs"}
 
     def __init__(self, player: Player, name: str = "strategist"):
         super().__init__(player, name, Topic)
@@ -1255,6 +1275,7 @@ class StrategistBot(BotBase[Topic]):
         self.treasury = 0                                # gold at hand, as the turn's plan read it
         self.earmarked = 0                               # ... the unbought guards in danger would take (earmarked_gold)
         self.earmark_worth = 0.0                         # ... shields a gold of it is worth (broker.earmark_worth)
+        self.earmark_needs: tuple[tuple[int, int], ...] = ()   # H191: ... each guard's (turns to its danger, price)
         self.promised = (0, 0)                           # (turn, gold) the turn's build reviews reckoned on buying with
         self.no_revolt: set[Position] = set()            # enemy cities whose revolt is not for sale, or not for us
         self.space_yards: set[Position] = set()          # cities whose build list offers the parts
@@ -14306,6 +14327,8 @@ class StrategistBot(BotBase[Topic]):
         everything, made = candidates + purchases.bought, plan + purchases.bought
         self.earmarked = earmarked_gold(everything, made, discount)
         self.earmark_worth = earmark_worth(everything, made, discount)
+        self.earmark_needs = earmarked_needs(everything, made, discount, self.danger_eta) \
+            if self.experiments.plays(Experiment.H191) else ()
         self.gold_worth += GOLD_WORTH_SMOOTHING * (gold_worth(everything, made, purchases.gold_before,
                                                               purchases.reserve, discount) - self.gold_worth)
         # ... and as a guard in danger pays it: not by the reserve, which is kept for this very purchase - below it a
@@ -14316,6 +14339,14 @@ class StrategistBot(BotBase[Topic]):
                                                                     purchases.gold_before, 0, discount)
                                                          - self.guard_gold_worth)
         return bought
+
+    def danger_eta(self, at: Position) -> int:
+        """H191: the turns until the danger can strike the city at `at` - the fewest, up to THREAT_HORIZON, within
+        which the threat map's attackers in reach make a threat (Belief.threat at that horizon, THREATENED or more);
+        THREAT_HORIZON where none does (a city in danger on the evidence of a war, with no attacker seen)."""
+        if self.belief is None:
+            return THREAT_HORIZON
+        return next((k for k in range(1, THREAT_HORIZON) if self.belief.threat(at, k) >= THREATENED), THREAT_HORIZON)
 
     def _say_guards_unbought(self, candidates: "Sequence[PurchaseCandidate]", plan: "Sequence[PurchaseCandidate]",
                              purchases: "PurchaseRound", by_tile: "Mapping[Position, City]") -> None:
@@ -16362,6 +16393,12 @@ class StrategistBot(BotBase[Topic]):
             reserve = BUY_RESERVE + BUY_RESERVE_PER_CITY * len(self.belief.world.cities)
             allowed = -max(0.0, self.treasury - 2 * reserve) / DEFICIT_TURNS
             coin = self.gold_worth * w.gold * gold_press
+            # H191: the shortfall made up over the turns its danger comes in, against science at its present value
+            danger: "tuple[float, float] | None" = None
+            if self.experiments.plays(Experiment.H191) and self.earmarked > self.treasury:
+                needs = self.earmark_needs or ((THREAT_HORIZON, self.earmarked),)   # unread since a restart
+                danger = (danger_rate(needs, self.treasury),
+                          science_present_share(w.discount, self.research_turns))
             best, best_score, now_score = None, 0.0, None
             scored: list[tuple[int, int, int, float]] = []     # (taxes, science, net, score) of each option tried
             # every option tried in one open tax window (realm.evaluate_each): the same figures as one evaluate an
@@ -16386,12 +16423,10 @@ class StrategistBot(BotBase[Topic]):
                 # gold is worth less the more of it the option piles up (as hurdle's IDLE_GOLD): the treasury it
                 # leads to RATES_LOOK turns on - a linear score chose 80 % or 20 % taxes and nothing between
                 # (the gold the unbought guards in danger would take at once is no idle gold: broker.earmarked_gold)
-                damped = treasury_damping(self.treasury - self.earmarked, net, IDLE_GOLD * max(1, reserve), RATES_LOOK)
                 # ... and the gold that makes up what those guards lack buys them as it comes in: at their gain per
-                # gold, not at a coin's worth (broker.shortfall_filled)
-                filled = shortfall_filled(net, self.earmarked - self.treasury, RATES_LOOK)
-                score = (net - filled) * coin * damped + filled * max(coin, self.earmark_worth * w.gold) \
-                    + per_point * science * beaker
+                # gold, not at a coin's worth (broker.shortfall_filled; H191: danger_rate, science_present_share)
+                score = rates_score(net, per_point * science * beaker, coin, self.treasury, self.earmarked,
+                                    self.earmark_worth * w.gold, IDLE_GOLD * max(1, reserve), danger)
                 scored.append((taxes, science, net, round(score, 1)))
                 if (taxes, science, luxury) == (b.rates.taxes, b.rates.science, b.rates.luxuries):
                     now_score = score
@@ -16403,11 +16438,17 @@ class StrategistBot(BotBase[Topic]):
                                          f"{coin:.2f} (treasury {self.treasury}, "
                                          + (f"earmarked {self.earmarked} at {self.earmark_worth:.2f}, "
                                             if self.earmarked else "")
+                                         + (f"H191: the danger asks {danger[0]:.0f} a turn, science at "
+                                            f"{danger[1]:.2f} of its worth against it, " if danger is not None else "")
                                          + f"reserve {reserve}); "
                                          + ", ".join(f"{t}/{s} net {n} → {v}" for t, s, n, v in scored),
                           per_point=round(per_point, 2), beaker=round(beaker, 3),
                           gold=round(coin, 3), treasury=self.treasury, reserve=reserve, earmarked=self.earmarked,
                           earmark_worth=round(self.earmark_worth, 3), options=[list(o) for o in scored],
+                          danger_rate=round(danger[0], 1) if danger is not None else None,
+                          present_share=round(danger[1], 3) if danger is not None else None,
+                          research_turns=round(self.research_turns, 1), discount=w.discount,
+                          needs=[list(n) for n in self.earmark_needs],
                           research_left=self.research_left())
             if best is None:
                 # no rates keep the treasury out of the red: the most taxes the government allows, the luxuries the

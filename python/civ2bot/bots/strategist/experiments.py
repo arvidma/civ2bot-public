@@ -109,6 +109,10 @@ class Experiment(Enum):
                                          # (operations.FOUND_RATE_FIT, a fifth of FOUND_RATE): the settlers' offers
                                          # at a site under threat, an escort's worth, a settler waiting for its escort;
                                          # for the threat the game's AI brings only - a player's keeps FOUND_RATE
+    H191 = "CIV2BOT_WAR_TREASURY"        # the rates review while guards in danger lack gold: the shortfall made up
+                                         # over the turns the danger comes in (broker.danger_rate), not RATES_LOOK,
+                                         # and that gold set against science at its present value - a beaker had when
+                                         # its advance comes (broker.science_present_share; bot.rates_score)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
