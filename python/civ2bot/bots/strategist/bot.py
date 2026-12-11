@@ -80,7 +80,7 @@ from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose
                        settler_tiles, settler_turns, tile_yield, worth_trying)
 from .knowledge import Knowledge, Role, UnitStats
 from .trade import TradeOutlook, choose_goods
-from .operations import (FOUND_CAPTURE_SWING, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
+from .operations import (FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
                          TaskKind, WonderHelp, allocate, bare_exposure, guarded, opening, quiet_start, short_exposure)
 from . import mood, rapture
 from .moves import own_way_reason
@@ -973,7 +973,7 @@ class StrategistBot(BotBase[Topic]):
     # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
     # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"gate_said", "experiments", "experiments_said", "peace_inputs", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said", "peace_inputs", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
@@ -1520,7 +1520,6 @@ class StrategistBot(BotBase[Topic]):
                                                              # in, and its best assault's value (_force_closing)
         self.striking = False                            # within execute_strike: a break comes with the strike itself
         self.countering = False                          # within a counterstrike's attack: it breaks no treaty
-        self.gate_said: dict[Position, int] = {}          # H188: the turn each city's "H188 gate" line was said
         self.demographics_read: tuple[Demographic, ...] = ()  # H108: the last Demographics read (report_standing)
         self.top_city_peoples: frozenset[People] = frozenset()   # H108: the peoples with a city in the top five
         self.unseen_said: dict[int, tuple[int, float]] = {}   # H108: power → (turn, cities estimated) last said
@@ -13171,7 +13170,7 @@ class StrategistBot(BotBase[Topic]):
                                    keep_arms=self.outpaced is not None or self.berserk_people is not None
                                    or any(not self._ours(p) for p in self.launches),
                                    arms_prospect=self.arms_prospect(), lift_odds=self.lift_odds(),
-                                   capture_swing=FOUND_CAPTURE_SWING if self.experiments.plays(Experiment.H189) else 0.0,
+                                   found_rate=FOUND_RATE_FIT if self.experiments.plays(Experiment.H190) else FOUND_RATE,
                                    support=self.support,
                                    best_guard=self.best_guard(),
                                    modern=self.modern(),
@@ -15384,27 +15383,14 @@ class StrategistBot(BotBase[Topic]):
 
     def guard_reach(self, at: Position) -> int:
         """How far off a guard given the city's garrison may stand and still count as its guard (operations.guarded,
-        the builds' and the purchases' measure): GUARD_EN_ROUTE; on H188's arm GUARD_AT_GATE - one step, a guard that
-        can be inside this turn - for a city whose danger on the evidence reaches GUARD_AT_GATE_RISK. bk1211w1
+        the builds' and the purchases' measure): GUARD_EN_ROUTE; GUARD_AT_GATE - one step, a guard that can be inside
+        this turn - for a city whose danger on the evidence reaches GUARD_AT_GATE_RISK (H188, folded in). bk1211w1
         Eburacum t270-274: its Riflemen "bound" two tiles off for four turns, held back by the Germans' units beside
-        the city, while the city counted itself guarded, built an Ironclad and fell empty; in the bulk losses of
-        b041-b050, 46 of 67 cities fell held by one guard or none. Said once a turn a city where the two reaches part
-        (both arms: "H188 gate")."""
+        the city, while the city counted itself guarded, built an Ironclad and fell empty."""
         st = self.standings.get(at)
         if st is None or self.belief is None or st.danger_seen() < GUARD_AT_GATE_RISK:
             return GUARD_EN_ROUTE
-        on = self.experiments.plays(Experiment.H188)
-        turn = self.belief.turn
-        if self.gate_said.get(at) != turn:
-            self.gate_said[at] = turn
-            far = guarded(self.belief, self.assignments, at, GUARD_EN_ROUTE)
-            near = guarded(self.belief, self.assignments, at, GUARD_AT_GATE)
-            if far and not near:
-                self.log.info(Topic.DEFENCE, f"H188 gate: {self._label(at)} at danger {st.danger_seen():.2f} has its "
-                                             f"guard on the way, not at the gate - "
-                                             f"{'unguarded' if on else 'guarded'} (arm {'on' if on else 'off'})",
-                              city=self._label(at), danger=round(st.danger_seen(), 3), arm="on" if on else "off")
-        return GUARD_AT_GATE if on else GUARD_EN_ROUTE
+        return GUARD_AT_GATE
 
     def build_turn_back(self, at: Position) -> "tuple[Buildable, float] | None":
         """H164: the build `at` turned from lately and the shields that change lost, faded (broker.build_turn_back_cost)

@@ -936,10 +936,11 @@ FOUND_DANGER = 0.5                    # threat at a site (Belief.threat: hostile
                                       # the first turns are not priced: half a warrior's worth is the fog's noise
 FOUND_RATE = 0.05                     # the chance a turn, per point of threat, that an empty new city is taken
 FOUND_OWN_GUARD = 10                  # turns a new city takes to build its own first guard (Warriors, 10 shields at 1)
-FOUND_CAPTURE_SWING = 1.0             # H189: a new city taken empty is the taker's - a city of theirs beside ours, its
-                                      # citizens and the gold of the capture - counted once more against the site
-                                      # (bk1211w2 Treveri t284 -> t285 at "24% lost; no escort at hand"; b050 Arretium,
-                                      # (62,2), b047 (31,3): founded at war, fell empty within 1-6 turns)
+FOUND_RATE_FIT = 0.01                 # H190: FOUND_RATE refit to the foundings taken - 231 sites founded within 5 turns
+                                      # of a "founding risk" line at 10 % lost or more (b020-b057, the bench's runs):
+                                      # forecast 0.28 on the mean, 8 lost within 10 turns (0.035; none of the 37 read at
+                                      # 40 % or more). A fifth of the rate: the forecast then about twice the measured
+                                      # loss, cautious within its spread of 8 events
 ESCORT_REACH = 6                      # moves from a site within which a guard of ours is an escort at hand
 ESCORT_LATE = 1                       # turns an escort not yet sent counts as later than its walk (its first turn's
                                       # assignment)
@@ -968,24 +969,19 @@ class FoundingRisk:
     took_value: float = 0.0
 
 
-def founding_loss(danger: float, unguarded: float) -> float:
+def founding_loss(danger: float, unguarded: float, rate: float = FOUND_RATE) -> float:
     """H111: the chance a city founded where `danger` bears is lost in the `unguarded` turns before its first guard
-    stands in it - each turn a raider in reach takes it at FOUND_RATE per point of threat. Nothing below FOUND_DANGER."""
+    stands in it - each turn a raider in reach takes it at `rate` (FOUND_RATE; H190's arm FOUND_RATE_FIT) per point of
+    threat. Nothing below FOUND_DANGER."""
     if danger < FOUND_DANGER or unguarded <= 0:
         return 0.0
-    return 1.0 - math.exp(-FOUND_RATE * danger * unguarded)
+    return 1.0 - math.exp(-rate * danger * unguarded)
 
 
-def founding_kept(loss: float, swing: float = 0.0) -> float:
-    """H111 / H189: what a site's offer keeps of the new city's worth where it is lost empty at `loss` - each loss
-    counted 1 + `swing` times (H189: the city taken is the taker's), never below nothing."""
-    return max(0.0, 1.0 - loss * (1.0 + swing))
-
-
-def escort_waits(danger: float, gap: float, discount: float) -> bool:
+def escort_waits(danger: float, gap: float, discount: float, rate: float = FOUND_RATE) -> bool:
     """H111: whether a settler `gap` turns ahead of its escort does better holding for it than founding at once -
     the city founded later (discount ** gap) against the chance of losing it empty in the gap."""
-    return gap > 0 and discount ** gap > 1.0 - founding_loss(danger, gap)
+    return gap > 0 and discount ** gap > 1.0 - founding_loss(danger, gap, rate)
 
 
 def city_worth(size: int) -> float:
@@ -1651,11 +1647,11 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              lift_odds: float = 0.0, support: "Mapping[Position, int] | None" = None,
              betrayal: "Mapping[int, float] | None" = None,
              arms_for: "frozenset[int] | None" = None, sweep: float = 0.0,
-             links: "Mapping[Position, float] | None" = None, capture_swing: float = 0.0) -> Allocation:
+             links: "Mapping[Position, float] | None" = None, found_rate: float = FOUND_RATE) -> Allocation:
     """Tasks for every unit except the `reserved` ones (a ferry's), and the needs nobody covers.
 
-    `capture_swing` (H189, FOUND_CAPTURE_SWING on the arm): a site's chance of losing the new city empty (H111) counted
-    that much again - the city taken is the taker's, not only lost to us.
+    `found_rate` (H190, FOUND_RATE_FIT on the arm): the chance a turn, per point of threat, that a new city standing
+    empty is taken (H111's founding risk: the settlers' offers, an escort's worth, a settler waiting for its escort).
 
     `arms_prospect` (H75 (c): a next campaign's target is worth beginning, bot.conquest_prospect): an attacker is kept
     between the campaigns where its own option pays its keep (arms_pick, kept_for_option: the odds on its land where
@@ -2383,10 +2379,10 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         eta_e, escort = _escort_eta(site)
         gap = max(0.0, eta_e - eta_s) if escort else float(FOUND_OWN_GUARD)
         sent = escort_of.get(site)
-        waits = sent is not None and escort_waits(danger, gap, w.discount)
+        waits = sent is not None and escort_waits(danger, gap, w.discount, found_rate)
         return FoundingRisk(settler.id, site, danger, 0.0 if waits else gap,
-                            founding_loss(danger, 0.0 if waits else gap), escort, waits,
-                            founding_loss(danger, FOUND_OWN_GUARD))
+                            founding_loss(danger, 0.0 if waits else gap, found_rate), escort, waits,
+                            founding_loss(danger, FOUND_OWN_GUARD, found_rate))
 
     for uid, a in previous.items():
         if a.task.kind is TaskKind.SETTLE and a.task.target is not None and uid in by_unit:
@@ -2482,7 +2478,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 for p, v, eta in near:
                     safety = 1.0 / (1.0 + belief.path_threat(u.position, p) / 2 + belief.threat(p) / 2)
                     reading = founding_read[(u.id, p)] = _founding(u, p, eta)
-                    kept = founding_kept(reading.loss, capture_swing)
+                    kept = 1.0 - reading.loss
                     if reading.waits:
                         kept = w.discount ** max(0.0, _escort_eta(p)[0] - eta)
                     offer(u, Task(TaskKind.SETTLE, p), city_value(v, w, site_clocks.get(p)) * premium * travel ** eta * safety * kept)
@@ -2642,7 +2638,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 eta_g = _eta(belief, u, site)
                 # what this guard walking to the site takes off the chance of losing the new city empty: its own
                 # build's turns against the guard's walk beyond the settler's
-                spared = founding_loss(danger, FOUND_OWN_GUARD) - founding_loss(danger, max(0.0, eta_g - eta_s))
+                spared = founding_loss(danger, FOUND_OWN_GUARD, found_rate) \
+                    - founding_loss(danger, max(0.0, eta_g - eta_s), found_rate)
                 if spared > 0.0:
                     offer(u, Task(TaskKind.PICKET, site), stake * spared * w.discount ** eta_g - leave_cost)
         if campaign is not None:

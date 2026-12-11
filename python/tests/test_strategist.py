@@ -1394,24 +1394,27 @@ class AllocationTest(unittest.TestCase):
         self.assertFalse(guarded(b, {3: Assignment(3, U("Warriors"), task, 30.0, 5, Position(20, 34))}, self.rome.position))
         self.assertFalse(guarded(b, {}, self.rome.position))
 
-    def test_h189_a_city_founded_empty_at_risk_counts_its_capture_twice(self):
-        """H189 (bk1211w2 Treveri: founded t284 at "24% lost; no escort at hand", taken t285): off, the offer keeps
-        1 - loss of the site's worth (H111); on, the loss counts 1 + FOUND_CAPTURE_SWING times, never below nothing."""
+    def test_h190_the_founding_risk_at_its_refit_rate(self):
+        """H190 (231 sites founded at 10 % lost or more: forecast 0.28 on the mean, 8 lost within 10 turns): on the arm
+        the loss runs at FOUND_RATE_FIT, a fifth of FOUND_RATE - Treveri's "24% lost" reads about 5 %, and an army in
+        reach no longer holds a settler two turns for its escort."""
         from civ2bot.bots.strategist.experiments import Experiment, arms
-        from civ2bot.bots.strategist.operations import FOUND_CAPTURE_SWING, founding_kept
-        self.assertAlmostEqual(founding_kept(0.24), 0.76)
-        self.assertAlmostEqual(founding_kept(0.24, FOUND_CAPTURE_SWING), 0.52)
-        self.assertEqual(founding_kept(0.7, FOUND_CAPTURE_SWING), 0.0)
-        self.assertEqual(founding_kept(0.0, FOUND_CAPTURE_SWING), 1.0)
-        self.assertTrue(arms({"CIV2BOT_CAPTURE_SWING": "on"}).plays(Experiment.H189))
-        self.assertFalse(arms({"CIV2BOT_CAPTURE_SWING": "off"}).plays(Experiment.H189))
+        from civ2bot.bots.strategist.operations import (FOUND_OWN_GUARD, FOUND_RATE, FOUND_RATE_FIT, escort_waits,
+                                                        founding_loss)
+        self.assertAlmostEqual(founding_loss(0.55, FOUND_OWN_GUARD), 0.24, places=2)
+        self.assertAlmostEqual(founding_loss(0.55, FOUND_OWN_GUARD, FOUND_RATE_FIT), 0.054, places=3)
+        self.assertEqual(founding_loss(0.3, FOUND_OWN_GUARD, FOUND_RATE_FIT), 0.0)
+        self.assertTrue(escort_waits(4.0, 2.0, 0.95, FOUND_RATE))
+        self.assertFalse(escort_waits(4.0, 2.0, 0.95, FOUND_RATE_FIT))
+        self.assertTrue(escort_waits(9.0, 2.0, 0.95, FOUND_RATE_FIT))   # a great host in reach still holds it
+        self.assertTrue(arms({"CIV2BOT_FOUND_RATE_FIT": "on"}).plays(Experiment.H190))
+        self.assertFalse(arms({"CIV2BOT_FOUND_RATE_FIT": "off"}).plays(Experiment.H190))
 
-    def test_h188_a_city_at_risk_counts_its_guard_only_at_the_gate(self):
+    def test_a_city_at_risk_counts_its_guard_only_at_the_gate(self):
         """H188 (bk1211w1 Eburacum t270-274: its Riflemen bound two tiles off for four turns and the city fell empty):
         a guard on its way counts within GUARD_EN_ROUTE, and within GUARD_AT_GATE (one step) for a city whose danger
-        on the evidence reaches GUARD_AT_GATE_RISK on the arm; off the arm, or a quiet city, as before."""
+        on the evidence reaches GUARD_AT_GATE_RISK (folded in); a quiet city as before."""
         from types import SimpleNamespace
-        from civ2bot.bots.strategist.experiments import arms
         from civ2bot.bots.strategist.operations import GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, guarded
         two = unit(2, "Warriors", 20, 24)
         b = belief(world(units=[two], cities=[self.rome]))
@@ -1425,9 +1428,6 @@ class AllocationTest(unittest.TestCase):
         bot.assignments = bound
         at = self.rome.position
         bot.standings = {at: SimpleNamespace(danger_seen=lambda: GUARD_AT_GATE_RISK)}
-        bot.experiments = arms({"CIV2BOT_GUARD_AT_GATE": "off"})
-        self.assertEqual(bot.guard_reach(at), GUARD_EN_ROUTE)
-        bot.experiments = arms({"CIV2BOT_GUARD_AT_GATE": "on"})
         self.assertEqual(bot.guard_reach(at), GUARD_AT_GATE)
         bot.standings = {at: SimpleNamespace(danger_seen=lambda: GUARD_AT_GATE_RISK / 2)}   # a quiet city
         self.assertEqual(bot.guard_reach(at), GUARD_EN_ROUTE)

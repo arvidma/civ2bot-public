@@ -105,12 +105,9 @@ class Experiment(Enum):
     H187 = "CIV2BOT_ENEMY_LANDING"       # a people's landing announced near a city of ours ("Japanese land near
                                          # Lugdunum!") alarms it and our cities within its reach (by kind) as a
                                          # barbarian landing does (bot.alarms) and counts in the threat's landings
-    H188 = "CIV2BOT_GUARD_AT_GATE"       # a city at risk on the evidence counts a guard given its garrison only within
-                                         # one step (operations.GUARD_AT_GATE), not GUARD_EN_ROUTE's two: it builds
-                                         # and buys its own guard where its bound guard stands off (bot.guard_reach)
-    H189 = "CIV2BOT_CAPTURE_SWING"       # a site's chance of losing the new city empty (H111's founding risk) counted
-                                         # twice in the settler's offer: the city taken is the taker's
-                                         # (operations.FOUND_CAPTURE_SWING)
+    H190 = "CIV2BOT_FOUND_RATE_FIT"      # H111's founding risk at the rate refit to the foundings taken
+                                         # (operations.FOUND_RATE_FIT, a fifth of FOUND_RATE): the settlers' offers
+                                         # at a site under threat, an escort's worth, a settler waiting for its escort
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
