@@ -7829,6 +7829,41 @@ class FightOnTest(unittest.TestCase):
         self.assertAlmostEqual(got[True][4], 400.0)                            # ... and the victory put off counts
         self.assertTrue(worth_signing(*got[False], 0.0))
 
+    def test_h193_the_victory_a_pause_puts_off_counts_nothing_where_fighting_has_shown_nothing(self) -> None:
+        """b059: the Greeks' cease-fire refused ~13 times at "fighting on wins 6.8k-17.9k" - all of it the victory a
+        pause puts off - while every campaign on them had failed ("fight on shown ... 0"). On the arm the postponed
+        victory counts nothing where fight_on_shown reads 0, as before where it reads no proof (None) or a campaign's
+        ev; off, as before throughout. The line's postponed field reads the term before the arm on both."""
+        from civ2bot.bots.strategist import campaign as campaign_mod
+        from civ2bot.bots.strategist import experiments
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.bots.strategist.experiments import Experiment
+        greeks = ForeignPower(5, People(5, "Greeks", "Greek", ""), frozenset({Treaty.WAR}), None)
+        rome = City("Rome", Position(20, 20), 8, T("Legion"), 0, 0)
+        kish = KnownCity("Kish", Position(26, 20), 5, 5)
+        got = {}
+        for arm in ("on", "off"):
+            bot = StrategistBot(None)  # type: ignore[arg-type]
+            bot.experiments = experiments.arms({Experiment.H193.value: arm})
+            bot.strategy = GrandStrategy(Posture.DEFEND, 0)
+            bot.belief = belief(world(cities=[rome], powers=[greeks], known=[kish], turn=100))
+            for shown in (0.0, None, 250.0):
+                with mock.patch.object(bot, "_pause_terms", return_value=(1.0, 0.5, 300.0, 0.0, 0.0)), \
+                        mock.patch.object(bot, "_losing", return_value=False), \
+                        mock.patch.object(bot, "conquest_priced", return_value=True), \
+                        mock.patch.object(bot, "front_hold", return_value=1.0), \
+                        mock.patch.object(bot, "victory_shares", return_value={}), \
+                        mock.patch.object(bot, "fight_on_shown", return_value=shown), \
+                        mock.patch.object(campaign_mod, "pause_postpones", return_value=5000.0):
+                    got[(arm, shown)] = bot._pause_reckoning(greeks.people)[4]
+                    self.assertAlmostEqual(bot.postponed_read(5) or 0.0, 5000.0)   # the line's field, both arms
+            self.assertIsNone(bot.postponed_read(6))
+        self.assertAlmostEqual(got[("on", 0.0)], 0.0)              # every campaign failed: nothing put off
+        self.assertAlmostEqual(got[("off", 0.0)], 5000.0)          # ... off: the whole victory, as before
+        for shown in (None, 250.0):                                # no proof yet, or a campaign showing gains: as before
+            self.assertAlmostEqual(got[("on", shown)], 5000.0)
+            self.assertAlmostEqual(got[("off", shown)], 5000.0)
+
     def test_fighting_on_wins_only_what_every_front_lets_us_hold(self) -> None:
         """b999 s1 (nine cities) refused the Mongols' cease-fire at "fighting on wins 10725" and lost every city: a
         prize is held only by the might of all the war's fronts (war.front_hold) - nothing against twice ours."""

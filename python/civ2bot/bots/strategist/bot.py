@@ -1003,7 +1003,7 @@ class StrategistBot(BotBase[Topic]):
                                                "siege_save_read", "dear_size",
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
                                                "steal_read", "level_read", "h182_said", "riots_noted",
-                                               "earmark_needs"}
+                                               "earmark_needs", "h193_read"}
 
     def __init__(self, player: Player, name: str = "strategist"):
         super().__init__(player, name, Topic)
@@ -20251,8 +20251,24 @@ class StrategistBot(BotBase[Topic]):
                                                  [k.position for k in self.belief.world.known_cities
                                                   if k.owner == civ]) \
                 * self.front_hold(civ)                     # ... as far as a war on every front can win it
+            if self.experiments.plays(Experiment.H193) and self.fight_on_shown(civ) == 0.0:
+                # H193: ... and not where fighting has shown it wins nothing - every campaign on them dropped as a
+                # real failure, none running past its proof (b059 t319-467: the Greeks' cease-fires, gold offered,
+                # refused at "fighting on wins 5.3k-14.5k", nearly all of it this term, while "fight on shown" read 0;
+                # the war ran from t64 to the end, 7 cities lost)
+                self.h193_read = (civ, self.belief.turn, postponed, 0.0)
+                postponed = 0.0
+            else:
+                self.h193_read = (civ, self.belief.turn, postponed, postponed)
             gain += postponed
         return reliability, unsigned, spared, exposure, gain
+
+    def postponed_read(self, civ: int) -> float | None:
+        """H193's line: the victory a pause with the power puts off as `_pause_reckoning` read it this turn (before the
+        arm's proof), or None where it read none."""
+        read = getattr(self, "h193_read", None)
+        return read[2] if read is not None and self.belief is not None and read[0] == civ \
+            and read[1] == self.belief.turn else None
 
     def night_charged(self, target: Position) -> float:
         """The cost of the night held enough at `target` last turn, for this turn's keep."""
@@ -20439,7 +20455,9 @@ class StrategistBot(BotBase[Topic]):
                                            + f" → {'sign' if sign else 'refuse'}",
                           reliability=round(reliability, 2), spared=round(spared), exposure=round(exposure),
                           fight_on=round(gain), offered=round(offered),
-                          toll=round(self.front_toll(civ) + self.new_front_charge(civ)))
+                          toll=round(self.front_toll(civ) + self.new_front_charge(civ)),
+                          postponed=round(p) if (p := self.postponed_read(civ)) is not None else None,
+                          shown=self.fight_on_shown(civ) if civ >= 0 else None)
             return sign
         if kind in (ProposalKind.CANCEL_TREATY, ProposalKind.JOIN_WAR, ProposalKind.SWEETENER):
             # "Cancel your treaty with the Egyptians", "prove your worthiness by declaring war on the Germans", "throw in

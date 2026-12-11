@@ -118,6 +118,10 @@ class Experiment(Enum):
                                          # its first guard stands in it, the AI's units under a treaty only past
                                          # TREATY_GRACE turns, the rest as before (operations.site_reach, reach_loss):
                                          # the settlers' offers, an escort's worth, a settler waiting for its escort
+    H193 = "CIV2BOT_PAUSE_PROVEN"        # the victory a pause puts off (H67 / H75, campaign.pause_postpones) counts
+                                         # nothing where fighting has shown it wins nothing - every campaign on the
+                                         # people dropped as a real failure and none running past its proof
+                                         # (fight_on_shown 0): a war the realm cannot win is signed off
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
