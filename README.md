@@ -5,6 +5,8 @@
 *One network game, five bots: each seat is a Strategist bot playing against the other four, shown at once in the
 [spectator grid](docs/spectator-mode.md) with the scoreboard as its sixth tile.*
 
+**Documentation: <https://arvidma.github.io/civ2bot-public/>**
+
 A programmatic API that lets a bot take a human player's seat in Civ2 MGE – in single-player mode or
 in a network game with other bots and humans – with **exactly the information and the possible actions
 that the game's GUI gives a human**.
@@ -15,7 +17,8 @@ the game process. The Python library `civ2bot` talks to that server and gives a 
 game and plans for changing it. All input goes the same way as a human's (menu choices, keys, clicks),
 so the game itself handles rules, simulation and network sync.
 
-**The documentation** is a site (mkdocs-material, organised according to Diátaxis) under `docs/`:
+**The documentation** is a site, published at <https://arvidma.github.io/civ2bot-public/> (mkdocs-material, organised
+according to Diátaxis), from `docs/`; to read it locally:
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
