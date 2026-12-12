@@ -10151,6 +10151,25 @@ class ExchangeTest(unittest.TestCase):
         self.assertEqual(answers[-1]["option"].label, "Declare war.")
         self.assertEqual(bot.we_broke, {})                                            # no word broken
 
+    def test_the_counterstrike_s_reach_counts_who_could_walk_beside_the_stack_this_turn(self):
+        """H198 stage A's measure: the line draws on units beside the stack alone; the log counts those a step or
+        more off that could walk beside it with a whole move left to strike."""
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.world import SightedUnit
+        at = Position(20, 20)
+        ours = [unit(1, "Horsemen", 22, 20),      # beside it
+                unit(2, "Horsemen", 24, 20),      # two off: a move to walk beside it, a move to strike
+                unit(3, "Horsemen", 26, 20),      # three off: too far
+                unit(4, "Warriors", 23, 21)]      # two off with one move: none left to strike with
+        b = belief(world(units=ours, sighted=[SightedUnit(U("Catapult"), at, 2, False, 0)]))
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.belief = b
+        bot.actions = {}
+        bot.log = mock.MagicMock()
+        bot.log_counter_reach({at: [x for x in b.sightings if x.position == at]})
+        fields = bot.log.info.call_args.kwargs
+        self.assertEqual((fields["beside"], fields["reach"]), (1, 1))
+
     def test_a_counterstrike_breaks_no_treaty_on_the_campaigns_worth(self):
         """b1085 s1 t419: a Cannon's counterstrike (gain 80) on a Persian stack the snapshot still showed at war broke
         a peace signed the turn before, on the Antium campaign's worth 7805. The counterstrike cancels; the campaign's

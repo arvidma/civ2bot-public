@@ -9914,6 +9914,7 @@ class StrategistBot(BotBase[Topic]):
                 continue
             if any(belief.distance(x.position, c.position) <= tactics.THREAT_REACH for c in belief.world.cities):
                 stacks.setdefault(x.position, []).append(x)
+        self.log_counter_reach(stacks)
         done = 0
         # a unit the game no longer had up after its strike (`spent`: its moves ran out) is not picked for the next
         # stack - the turn's snapshot still shows its moves (b013 s7 t229 / t244: Musketeers #471 won at (83,91) and
@@ -10074,6 +10075,37 @@ class StrategistBot(BotBase[Topic]):
                     break
             if used:
                 done += 1
+
+    def log_counter_reach(self, stacks: "Mapping[Position, Sequence[Sighting]]") -> None:
+        """H198 stage A's measure, on the log alone (no unit moves by it): for each enemy stack the counterstrike
+        weighs, our ground units of attack beside it (the line `counterstrike` draws from) and those that could walk
+        beside it this turn over the roads and railways, zones of control priced (`Belief.travel`), with a whole move
+        left to strike - the counter-attacks the line leaves out because the unit stands a step too far."""
+        b = self.belief
+        if b is None or not stacks:
+            return
+        ways: dict[int, dict[Position, float]] = {}
+        for at, seen in stacks.items():
+            beside_at = set(b.world.map.adjacent(at))
+            beside = far = attackers = 0
+            for u in b.world.units:
+                st = b.stats(u)
+                if st is None or st.attack <= 0 or st.domain is not Domain.GROUND or ferry.aboard(b, u) \
+                        or u.damage > st.hit_points * 10 // 2 or self.actions.get(u.id, 0) > 0:
+                    continue
+                if b.distance(u.position, at) == 1:
+                    beside += 1
+                    continue
+                if u.id not in ways:
+                    # (a whole move kept to strike with: a one-move unit goes along the railways alone)
+                    ways[u.id] = b.travel(u.position, max(0, st.moves - 1) + 1e-6, free=frozenset())
+                if any(p in ways[u.id] for p in beside_at):
+                    far += 1
+                    attackers += b.role(u) is Role.ATTACKER
+            if far:
+                self.log.info(Topic.STRIKE, f"COUNTERSTRIKE reach {at}: {len(seen)} seen; {beside} of ours beside it, "
+                                            f"{far} more could walk beside it this turn ({attackers} attackers)",
+                              target=at, seen=len(seen), beside=beside, reach=far, reach_attackers=attackers)
 
     def incite_stake(self, kinds: "Sequence[tuple[UnitStats, Sighting]]") -> float:
         """H166: what the enemy agents among `kinds` put at stake - for each, the best of our cities it can walk into
@@ -16709,6 +16741,10 @@ class StrategistBot(BotBase[Topic]):
                           held_view={g.value: [round(r, 3), a] for g, (r, a) in polity.held_view.items()},
                           luxury_est={g.value: round(government.luxury_share(g, polity), 3) for g in worth},
                           luxury_guess={g.value: round(v, 3) for g, v in polity.luxury_guess.items()},
+                          # (H197: the cities whose fresh moods the guess reads, of the realm's - a guess on a few
+                          # windows sets the rate by the cities read alone)
+                          guess_cities=len(self.guess_fresh) if polity.luxury_guess else 0,
+                          cities=len(self.belief.world.cities),
                           net_forecast={g.value: round(n) for g in worth
                                         if (n := government.net_forecast(g, polity)) is not None},
                           # each government's worth taken apart, and the units its upkeep reckoning keeps (of
