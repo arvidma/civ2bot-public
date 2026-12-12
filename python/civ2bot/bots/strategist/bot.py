@@ -1097,6 +1097,9 @@ class StrategistBot(BotBase[Topic]):
         # the game's barbarian activity (0 Villages Only .. 3 Raging Hordes) as World -> Civilization Score shows it
         # ("Barbarians: (25 x level - 50)"); None until the page is read (H192 rev 4's barbarian_rate)
         self.barbarian_level: int | None = None
+        # H192 rev 6: whether we have ever seen a barbarian unit - under Villages Only the only word a player has that
+        # bands exist on the map (L82: 0.012 a turn empty where they do, 0 only in a world without bands)
+        self.barbarians_met = False
         self.entertained: set[Position] = set()          # cities calmed with entertainers, to be put back to work
         self.calmed_turn: set[Position] = set()          # cities calmed this turn (govern_cities): looked at again at its end
         self.left_to_rate: set[Position] = set()         # cities whose margin calm left to the luxury rate (secure_peace)
@@ -13285,6 +13288,7 @@ class StrategistBot(BotBase[Topic]):
                   campaign_in_slot: Campaign | None = None, last_resort: bool = False,
                   withheld_before: "Mapping[Position, frozenset[int]] | None" = None) -> Allocation:
         assert self.belief is not None and self.strategy is not None
+        self.barbarians_met = self.barbarians_met or BARBARIANS_CIV in self.belief.arsenal
         return allocate(self.belief, self.strategy, previous, barred, frozenset(self.bad_sites),
                                    campaign_in_slot or self.campaign, frozenset(legs), self.settlement, self.work, self.guard_posts,
                                    self.standings, self.unit_upkeep(), explore=not self.world_revealed,
@@ -13318,7 +13322,7 @@ class StrategistBot(BotBase[Topic]):
                                    arms_prospect=self.arms_prospect(), lift_odds=self.lift_odds(),
                                    found_rate=FOUND_RATE_FIT if self.experiments.plays(Experiment.H190) else FOUND_RATE,
                                    founding_reach=self.experiments.plays(Experiment.H192),
-                                   barbarians=barbarian_rate(self.barbarian_level),
+                                   barbarians=barbarian_rate(self.barbarian_level, self.barbarians_met),
                                    support=self.support,
                                    best_guard=self.best_guard(),
                                    modern=self.modern(),

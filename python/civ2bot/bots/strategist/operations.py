@@ -42,6 +42,7 @@ from . import operation
 
 if TYPE_CHECKING:
     from .improvements import Job
+    from ...kit import Sighting
 from .strategy import GOOD_SITE, GrandStrategy, Posture
 
 MARGIN = 0.25                         # a new task must be this much better than the current one
@@ -1073,14 +1074,19 @@ EMPTY_WAR_NEAR_PLAYER = 12            # tiles within which a player's city bears
 # enemy city, 32 reps a level over 12 turns, the save's barbarian bands kept or removed at load). With none on the map
 # the hazard a turn empty is about flat over the game's barbarian activity: none under Villages Only, ~0.012 / 0.016 /
 # 0.011 under Roving Bands / Restless Tribes / Raging Hordes - more bands spawn at the higher levels, but they take no
-# more of the empty cities 8-12 tiles off. Bands already on the map matter more than the level: 0.019 even under
-# Villages Only, 0.022-0.029 at the others. So a flat base wherever the level lets bands rise (the level as World ->
-# Civilization Score shows it, "Barbarians: (25 x level - 50)"; before the page is read, the base - cautious), and a
-# part for bands the player has seen near the site lately (the sightings remembered, faded a turn) on any level
-BARBARIAN_BASE = 0.013                # a turn empty where the level lets bands rise (L74, no band on the map: L1-L3)
-BARBARIAN_SEEN_RATE = 0.016           # a turn empty with a barbarian band seen lately near the site (L74: kept less
-                                      # removed ~0.010-0.018 at L1-L3, 0.019 alone under Villages Only)
-BARBARIAN_SEEN_NEAR = 12              # tiles from the site within which a band seen counts (L74's sites: 8-12 tiles)
+# more of the empty cities 8-12 tiles off. So a flat base wherever the level lets bands rise (the level as World ->
+# Civilization Score shows it, "Barbarians: (25 x level - 50)"; before the page is read, the base - cautious).
+# Rev 6 (L82, the independent-reps redo of L74 / L81, 320 reps): the flat base stands (bands removed: L0 0, L1-L3
+# 0.012-0.019); a band seen is all-or-nothing and close in - one beside an empty city takes it on its first move
+# every time, at 2-4 tiles about 1 in 30 over 12 turns, at 7-12 tiles nothing beyond the base (rev 5's 0.016 a turn
+# for a band seen within 12 tiles is dropped). Under Villages Only the base is 0.012 where bands exist on the map (far
+# from any band seen: those unseen) and 0 only in a world without bands - which a player knows only by having seen
+# barbarians or not (the level setting does not say: huts release bands under Villages Only too)
+BARBARIAN_BASE = 0.013                # a turn empty where the level lets bands rise (L74, L82: L1-L3)
+BARBARIAN_VILLAGES = 0.012            # ... under Villages Only once the player has met barbarians (L82: 0.012)
+BARBARIAN_NEAR = 2                    # tiles from the site within which a band seen is a walker at war (the step,
+                                      # REACH_LOSS); farther off it adds nothing beyond the base (L82)
+BARBARIAN_SEEN_NEAR = 12              # tiles within which the bands seen are logged (rev 5's reading, now diagnostic)
 
 
 def _by_distance(points: tuple[tuple[int, float], ...], tiles: int) -> float:
@@ -1106,15 +1112,20 @@ def empty_war_rate(tiles: int, player: bool = False) -> float:
     return max(floor, _by_distance(EMPTY_WAR_PLAYER_BY_DISTANCE, tiles))
 
 
-def barbarian_rate(level: int | None) -> float:
-    """H192 rev 5: the barbarians' base hazard a turn an empty new city bears anywhere, by the game's barbarian
+def barbarian_rate(level: int | None, met: bool = True) -> float:
+    """H192 rev 6: the barbarians' base hazard a turn an empty new city bears anywhere, by the game's barbarian
     activity (0 Villages Only .. 3 Raging Hordes, as World -> Civilization Score shows it; None: not read yet) - flat
-    wherever bands can rise (L74), none under Villages Only. The bands seen are `barbarians_seen`'s."""
-    return 0.0 if level is not None and level <= 0 else BARBARIAN_BASE
+    wherever bands can rise (L74, L82); under Villages Only BARBARIAN_VILLAGES once the player has `met` barbarians
+    (seen a unit of theirs: bands exist on the map), none before. A band seen near is the walk's step (site_reach,
+    BARBARIAN_NEAR)."""
+    if level is not None and level <= 0:
+        return BARBARIAN_VILLAGES if met else 0.0
+    return BARBARIAN_BASE
 
 
 def barbarians_seen(belief: Belief, site: Position) -> float:
-    """H192 rev 5: how much of a barbarian band the player has seen lately near `site` - the barbarian attackers
+    """H192 rev 5 (diagnostic since rev 6: logged, priced at nothing): how much of a barbarian band the player has
+    seen lately near `site` - the barbarian attackers
     remembered within BARBARIAN_SEEN_NEAR tiles (ground units on the site's land or land not yet joined to it; ships
     anywhere in reach: a landing), each faded FORCE_FADE a turn since it was seen, at most 1 (a band seen counts once:
     L74 read its bands' presence, not their number). Parity: only the units the player saw."""
@@ -1145,8 +1156,8 @@ class SiteReach:
     hazard of a site near a known city of a people bound by no treaty runs (EMPTY_WAR_SAFE; a player's under a treaty
     after TREATY_GRACE, the generic cautious reading; inf: no such city within EMPTY_WAR_NEAR); `front_rate` (rev 3):
     that hazard a turn by the tiles to the nearest such city (empty_war_rate) - with rev 4 the barbarians' part
-    (`barbarians`) added, which runs from EMPTY_WAR_SAFE anywhere: rev 5's base by the level (barbarian_rate) and
-    `barbarians_seen` x BARBARIAN_SEEN_RATE for the bands seen near (`seen`, 0-1)."""
+    (`barbarians`) added, which runs from EMPTY_WAR_SAFE anywhere: the base by the level (barbarian_rate); `seen`
+    (0-1) the bands seen within BARBARIAN_SEEN_NEAR, logged only (rev 6)."""
     war: float = float("inf")
     free: float = 0.0
     bound: float = 0.0
@@ -1163,19 +1174,24 @@ class SiteReach:
 def site_reach(belief: Belief, site: Position, turns: int = REACH_MEASURED, barbarians: float = 0.0) -> SiteReach:
     """H192: SiteReach for `site` from what the bot has seen (Belief.walkers_in_reach, Belief.threat_terms). The step
     is the same for a player's units at war as for the AI's (the cautious default); only the AI's treaty grace is
-    the AI's own rule (L64). `barbarians` (rev 4): the barbarians' base hazard a turn (barbarian_rate), on every site;
-    rev 5 adds BARBARIAN_SEEN_RATE for the barbarian bands seen near it (barbarians_seen), on any level."""
+    the AI's own rule (L64). `barbarians` (rev 4): the barbarians' base hazard a turn (barbarian_rate), on every site.
+    Rev 6 (L82): a barbarian band is a walker at war only within BARBARIAN_NEAR tiles of the site - beside an empty
+    city it takes it on its first move; farther off it adds nothing beyond the base, neither the step nor today's
+    threat term."""
+    def far_band(s: Sighting) -> bool:
+        return s.owner == BARBARIANS and belief.distance(s.position, site) > BARBARIAN_NEAR
     walks = belief.walkers_in_reach(site, turns)
-    war = min((float(k) for _, k, bound in walks if not bound), default=float("inf"))
+    war = min((float(k) for s, k, bound in walks if not bound and not far_band(s)), default=float("inf"))
     free = bound_ai = 0.0
     for s, v in belief.threat_terms(site):
+        if far_band(s):
+            continue
         if belief.under_treaty(s.owner) and belief.ruler(s.owner) is Opponent.AI:
             bound_ai += v
         else:
             free += v
     front, front_rate = front_hazard(belief, site)
     seen = barbarians_seen(belief, site)
-    barbarians += BARBARIAN_SEEN_RATE * seen
     if barbarians > 0.0:
         # the barbarians' part runs from EMPTY_WAR_SAFE wherever the site lies; a player's grace (TREATY_GRACE) keeps
         # its own start only where the barbarians bear nothing

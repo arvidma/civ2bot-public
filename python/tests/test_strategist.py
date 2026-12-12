@@ -1517,7 +1517,8 @@ class AllocationTest(unittest.TestCase):
         tiles) - none beyond EMPTY_WAR_NEAR; a player's city keeps rev 3's cautious reading and EMPTY_WAR_FLOOR out to
         EMPTY_WAR_NEAR_PLAYER. The barbarians' part, by the game's barbarian activity, is added on every site from
         EMPTY_WAR_SAFE. The nearest city decides; reach_loss runs it past EMPTY_WAR_SAFE."""
-        from civ2bot.bots.strategist.operations import (BARBARIAN_BASE, EMPTY_WAR_FLOOR, EMPTY_WAR_NEAR,
+        from civ2bot.bots.strategist.operations import (BARBARIAN_BASE, BARBARIAN_VILLAGES, EMPTY_WAR_FLOOR,
+                                                        EMPTY_WAR_NEAR,
                                                         EMPTY_WAR_NEAR_PLAYER, EMPTY_WAR_SAFE, FOUND_OWN_GUARD,
                                                         TREATY_GRACE, barbarian_rate, empty_war_rate, reach_loss,
                                                         site_reach)
@@ -1535,7 +1536,8 @@ class AllocationTest(unittest.TestCase):
         self.assertAlmostEqual(empty_war_rate(7, player=True), 0.044)
         self.assertAlmostEqual(empty_war_rate(11, player=True), EMPTY_WAR_FLOOR)
         self.assertEqual(empty_war_rate(EMPTY_WAR_NEAR_PLAYER + 1, player=True), 0.0)
-        self.assertEqual(barbarian_rate(0), 0.0)                                   # Villages Only: no uprising
+        self.assertEqual(barbarian_rate(0, met=False), 0.0)                        # Villages Only, none ever seen
+        self.assertEqual(barbarian_rate(0), BARBARIAN_VILLAGES)                    # rev 6 (L82): bands met exist
         self.assertEqual({barbarian_rate(n) for n in (1, 2, 3)}, {BARBARIAN_BASE})  # rev 5 (L74): flat by level
         self.assertEqual(barbarian_rate(None), BARBARIAN_BASE)                     # unread: the cautious base
         war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
@@ -1565,33 +1567,39 @@ class AllocationTest(unittest.TestCase):
         self.assertAlmostEqual(reach_loss(quiet, 0.0, FOUND_OWN_GUARD),
                                1.0 - math.exp(-barb * (FOUND_OWN_GUARD - EMPTY_WAR_SAFE)))
         self.assertAlmostEqual(read(3, power=peace, barbarians=barb).front_rate, barb)
-        self.assertEqual(read(3, power=peace, barbarians=barbarian_rate(0)).front, float("inf"))   # Villages Only
+        self.assertEqual(read(3, power=peace, barbarians=barbarian_rate(0, False)).front, float("inf"))
         graced = read(3, power=peace, players=frozenset({2}))
         self.assertEqual(graced.front, TREATY_GRACE)
 
-    def test_h192_rev5_the_barbarian_bands_seen_near_a_site_add_to_its_hazard_on_any_level(self):
-        """H192 rev 5 (L74): bands already on the map matter more than the level - 0.019 a turn empty even under
-        Villages Only. A barbarian attacker the player has seen within BARBARIAN_SEEN_NEAR tiles of the site, on its
-        land, adds BARBARIAN_SEEN_RATE (faded with the sighting's age, a band counted once); none seen, none farther
-        off, and an unarmed barbarian (a Diplomat) add nothing."""
-        from civ2bot.bots.strategist.operations import (BARBARIAN_BASE, BARBARIAN_SEEN_NEAR, BARBARIAN_SEEN_RATE,
-                                                        EMPTY_WAR_SAFE, barbarian_rate, site_reach)
+    def test_h192_rev6_a_barbarian_band_is_a_walker_only_close_in(self):
+        """H192 rev 6 (L82): a band beside an empty city takes it on its first move every time, at 2-4 tiles about 1
+        in 30 over 12 turns, at 7-12 tiles nothing beyond the base. A barbarian attacker within BARBARIAN_NEAR tiles
+        is the walk's step (REACH_LOSS); farther off it adds nothing - neither the step nor the threat term - and the
+        bands seen within BARBARIAN_SEEN_NEAR are logged (`seen`) at no price. An AI's walker 4 tiles off keeps its
+        step (L64)."""
+        from civ2bot.bots.strategist.operations import (BARBARIAN_NEAR, BARBARIAN_SEEN_NEAR, FOUND_OWN_GUARD,
+                                                        REACH_LOSS, barbarian_rate, reach_loss, site_reach)
         site = Position(32, 20)
 
-        def read(*bands: tuple[str, int], level: int = 0):
-            sighted = [SightedUnit(U(kind), Position(32 + 2 * tiles, 20), 0, False, 0) for kind, tiles in bands]
-            return site_reach(belief(world(sighted=sighted)), site, barbarians=barbarian_rate(level))
+        def read(*bands: tuple[str, int], owner: int = 0, level: int = 0, met: bool = False):
+            sighted = [SightedUnit(U(kind), Position(32 + 2 * tiles, 20), owner, False, 0) for kind, tiles in bands]
+            war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
+            return site_reach(belief(world(sighted=sighted, powers=[war])), site,
+                              barbarians=barbarian_rate(level, met))
 
-        none = read()
-        self.assertEqual((none.seen, none.barbarians, none.front), (0.0, 0.0, float("inf")))   # Villages Only
-        near = read(("Legion", 6))
-        self.assertEqual(near.seen, 1.0)
-        self.assertAlmostEqual(near.barbarians, BARBARIAN_SEEN_RATE)
-        self.assertEqual(near.front, EMPTY_WAR_SAFE)
-        self.assertAlmostEqual(read(("Legion", 6), level=2).barbarians, BARBARIAN_BASE + BARBARIAN_SEEN_RATE)
-        self.assertEqual(read(("Legion", 6), ("Archers", 4), ("Horsemen", 2)).seen, 1.0)   # a band counts once
-        self.assertEqual(read(("Legion", BARBARIAN_SEEN_NEAR + 1)).seen, 0.0)              # beyond the reach
-        self.assertEqual(read(("Diplomat", 3)).seen, 0.0)                                  # unarmed
+        beside = read(("Legion", 1))
+        self.assertEqual(beside.war, 1)
+        self.assertEqual(reach_loss(beside, 0.0, 1.0), REACH_LOSS)                 # taken on its first move
+        self.assertEqual(read(("Legion", BARBARIAN_NEAR)).war, BARBARIAN_NEAR)
+        far = read(("Legion", 4))
+        self.assertEqual((far.war, far.danger, far.barbarians), (float("inf"), 0.0, 0.0))
+        self.assertEqual(reach_loss(far, 0.0, FOUND_OWN_GUARD), 0.0)               # Villages Only, never met
+        self.assertEqual(far.seen, 1.0)                                            # ... but logged
+        self.assertEqual(read(("Legion", BARBARIAN_SEEN_NEAR + 1)).seen, 0.0)
+        self.assertEqual(read(("Legion", 4), owner=2).war, 4)                      # the AI's walker: L64's step
+        met = read(("Legion", 6), met=True)
+        self.assertGreater(reach_loss(met, 0.0, FOUND_OWN_GUARD), 0.0)             # the Villages Only base
+        self.assertEqual(read(("Legion", 6), level=2).barbarians, read(level=2).barbarians)   # nothing for the band
 
     def test_h192_on_the_arm_a_settler_holds_for_a_guard_where_a_walker_at_war_comes_first(self):
         """H192 in the allocation: with an enemy Horsemen at war two tiles from the settler's site and no guard to
