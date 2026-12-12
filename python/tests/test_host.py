@@ -129,3 +129,28 @@ class GameFileTest(unittest.TestCase):
             (Path(d) / "Game.txt").write_text("x")
             self.assertEqual(game_file(d, "GAME.TXT").name, "Game.txt")
             self.assertEqual(game_file(d, "RULES.TXT").name, "RULES.TXT")     # none there: the name as given
+
+
+class SlotPortsTest(unittest.TestCase):
+    """A slot's ports (`Match(slot=K)`, the test suites): a series of their own, clear of a match in progress."""
+
+    def test_slot_0_is_the_match_itself(self) -> None:
+        from civ2bot.match import BOT_PORT, Instance
+        self.assertEqual((Instance(0).name, Instance(0).port, Instance(1).port), ("civ2-m0", BOT_PORT, BOT_PORT + 1))
+
+    def test_a_slot_has_a_series_of_its_own(self) -> None:
+        from civ2bot.match import BOT_PORT, NOVNC_PORT, VNC_PORT, Instance, slot_shift
+        self.assertEqual((Instance(0, 1).name, Instance(0, 1).port), ("civ2-t1-0", 14980))
+        self.assertEqual([base + slot_shift(3) for base in (BOT_PORT, NOVNC_PORT, VNC_PORT)], [15020, 16150, 15970])
+        with self.assertRaises(ValueError):
+            slot_shift(-1)
+
+    def test_no_slot_takes_a_port_of_an_arena_match(self) -> None:
+        from civ2bot.dev.arena import DEFAULT_PORT_BASE, GAME_PORT, MAX_SEATS, Arena
+        from civ2bot.match import BOT_PORT, NOVNC_PORT, VNC_PORT, slot_shift
+        taken = {GAME_PORT}
+        for base in range(DEFAULT_PORT_BASE, 10000, 100):            # the arena's matches, bulk's and bench's
+            taken |= set(Arena(None, base).ports(MAX_SEATS))
+        for slot in range(1, 33):
+            ours = {base + slot_shift(slot) + n for base in (BOT_PORT, NOVNC_PORT, VNC_PORT) for n in range(MAX_SEATS)}
+            self.assertFalse(ours & taken, (slot, sorted(ours & taken)))

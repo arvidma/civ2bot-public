@@ -8,7 +8,8 @@
     m.stop()
 
 The instances are named civ2-m<N>. Bot port 4960+N, noVNC 6090+N (http://localhost:609N/vnc.html),
-VNC 5910+N. Everything concerning menus before the game starts is driven by dev.ui.GameUI.
+VNC 5910+N. A match in a slot of its own (`Match(slot=K)`, the test suites) has a series of ports far above these
+(`slot_shift`). Everything concerning menus before the game starts is driven by dev.ui.GameUI.
 """
 from __future__ import annotations
 
@@ -28,6 +29,18 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGE, NETWORK = "civ2-base", "civ2-match"
 GAME_DIR = "/home/civ/civ2"
 BOT_PORT, NOVNC_PORT, VNC_PORT = 4960, 6090, 5910
+#: a slot's ports lie this far above the match's own, SLOT_STEP apart: a series of the test suites' own, clear of
+#: every port a match of the arena's takes (its noVNC from 6100, 100 a match; its status at +50; the game port 4993),
+#: of bulk's and bench's matches (7000 and 9000 up) and of the ports a system hands out by itself (32768 up)
+SLOT_PORTS, SLOT_STEP = 10000, 20
+
+
+def slot_shift(slot: int) -> int:
+    """What a slot's ports lie above the match's own (BOT_PORT, NOVNC_PORT, VNC_PORT): nothing for slot 0, the match
+    itself; for slot 1 bot port 14980, noVNC 16110, VNC 15930, and SLOT_STEP more for each slot after it."""
+    if slot < 0:
+        raise ValueError(f"a slot is 0 or more, not {slot}")
+    return SLOT_PORTS + SLOT_STEP * slot if slot else 0
 
 
 def _run(*cmd: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -38,12 +51,12 @@ class Instance:
     """A game instance in a container."""
 
     def __init__(self, index: int, slot: int = 0, screen: str | None = None):
-        """`slot` > 0 gives separate names and ports (civ2-t<slot>-<N>, +20 per slot) so that e.g. the test suite can
-        run while a match is in progress. `screen` (WIDTHxHEIGHT): the game's screen, None = the image's (1280x960)."""
+        """`slot` > 0 gives separate names and ports (civ2-t<slot>-<N>, `slot_shift`) so that e.g. the test suite can
+        run while a match is in progress - this module's or the arena's. `screen` (WIDTHxHEIGHT): the game's screen, None = the image's (1280x960)."""
         self.index = index
         self.screen = screen
         self.name = f"civ2-m{index}" if slot == 0 else f"civ2-t{slot}-{index}"
-        self.shift = 20 * slot
+        self.shift = slot_shift(slot)
         self.port = BOT_PORT + self.shift + index
         self.ui: GameUI | None = None
 

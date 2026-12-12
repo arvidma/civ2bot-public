@@ -2,9 +2,9 @@
 """Regression test of the bot API against a single-player instance (senior.sav: the Spanish, turn 112) and the fixtures.
 
   tools/api_test.py [--build] [--keep] [-k TEXT] [-j N] [--coverage] [--screen WxH]
-                                  ~6 min; --keep leaves the instances running (noVNC :6110)
+                                  ~6 min; --keep leaves the instances running (noVNC :16110)
 
--j N runs the checks in N game instances side by side (slots 1..N, noVNC :6110, :6130, ...): the checks that build
+-j N runs the checks in N game instances side by side (slots 1..N, noVNC :16110, :16130, ...): the checks that build
 on each other in the first, the ones with their own fixture shared among all of them, longest first. Each instance
 is a whole game under Wine - mind the Podman machine's CPUs and memory.
 

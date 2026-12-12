@@ -185,10 +185,10 @@ function name and then runs all of them up to the last one selected. Then follow
 the game themselves: crowding (`crowded.sav`), the frontier (`frontier.sav`), bribery (`missions.sav` a spy's, `bribe.sav` a diplomat's), modern (`modern.sav`), the space race (`spaceship.sav`), the preferences (the options dialogs
 against `civ2dat --list`), the life cycle (Retire → new game) and the trust boundary.
 
-The instance has its own names and ports (`civ2-t1-0`, bot port 4980, noVNC :6110), so the suite can run while a match
-is in progress. `--keep` leaves the instance running.
+The instance has its own names and ports (`civ2-t1-0`, bot port 14980, noVNC :16110), so the suite can run while a match
+is in progress, with or without `-j`. `--keep` leaves the instance running.
 
-`-j N` runs N instances side by side (`civ2-t1-0`, `civ2-t2-0` ..., noVNC :6110, :6130 ...); `-j 3` is as fast as
+`-j N` runs N instances side by side (`civ2-t1-0`, `civ2-t2-0` ..., noVNC :16110, :16130 ...); `-j 3` is as fast as
 the suite gets (~2 min against ~6), and each instance is a whole game under Wine. `--coverage` records what the run
 exercised in `arena/coverage/api-test/` (below). `--screen WxH` runs the instances at another screen size than the
 image's 1280x960 (an instance left running at another size is started anew); the checks pass from 512x384 to
@@ -294,7 +294,8 @@ tools/match.py stop
   `--debug` sets `CIV2BOT_DEBUG=1` in all instances, `--env K=V` gives the game processes an environment variable.
 - Instances `civ2-m<N>` (N = 0 for the host) on the network `civ2-match`: bot port **4960+N**, noVNC **6090+N**, VNC 5910+N.
 - `start` tears down a running match with the same name without asking. From Python `Match(slot=K)` gives separate names
-  (`civ2-t<K>-<N>`) and ports (+20 per slot) for parallel runs.
+  (`civ2-t<K>-<N>`) and ports for parallel runs: a series of their own, 10000 above the match's and 20 a slot
+  (slot 1: bot port 14980+N, noVNC 16110+N, VNC 15930+N), clear of every port a match of the arena's takes.
 - From Python: `civ2bot.match.Match(players=2).start(save="lanfix.net")`, `.players()`, `.save()`, `.stop()`.
   `start(setup=GameSetup(...))` takes the same choices for a new game as the flags above.
 
