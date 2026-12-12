@@ -19140,6 +19140,133 @@ class CounterApproachTest(unittest.TestCase):
         self.assertIsNone(tactics.counter_approach(hurt, Position(24, 20), b))
 
 
+class ActiveDefenceTest(unittest.TestCase):
+    """H198 stage A (CIV2BOT_ACTIVE_DEFENCE, labs only): the counterstrike weighs a stack by its turns to a city of
+    ours and draws its line from the units that can walk beside the stack this turn, not only those beside it. The
+    second machine's L83 pilot (nuclear.sav, King): a Mongol stack of four Howitzers and a Mech. Inf. two tiles from
+    Cordoba with an Armor inside, and no line at all - the Armor stood two tiles off."""
+
+    def test_a_unit_walks_up_to_the_stack_with_a_whole_move_left(self) -> None:
+        from civ2bot.bots.strategist import tactics
+        rome = City("Rome", Position(20, 20), 4, T("Warriors"), 0, 0)
+        stack = Position(26, 20)                                                     # three tiles off
+        horde = [SightedUnit(U("Legion"), stack, BARBARIANS, False, 0)]
+        armor, legion = unit(1, "Armor", 20, 20), unit(2, "Legion", 20, 20)
+        b = belief(world(units=[armor, legion], cities=[rome], sighted=horde))
+        way = tactics.counter_walk(b, armor.position, stack, 3 - 1.0)
+        assert way is not None
+        self.assertEqual(len(way), 2)                                                # two grassland steps, one move left
+        self.assertEqual(b.distance(way[-1], stack), 1)
+        self.assertTrue(all(b.distance(p, q) == 1 for p, q in zip((armor.position, *way), way)))
+        self.assertIsNone(tactics.counter_walk(b, legion.position, stack, 1 - 1.0))  # a one-move unit: no move left
+        self.assertIsNone(tactics.counter_walk(b, armor.position, Position(28, 20), 2.0))   # four tiles: too far
+        self.assertIsNone(tactics.counter_walk(b, Position(24, 20), stack, 2.0))     # already beside: the old line's
+
+    def test_the_tile_struck_from_has_no_other_enemy_beside_it(self) -> None:
+        from civ2bot.bots.strategist import tactics
+        rome = City("Rome", Position(20, 20), 4, T("Warriors"), 0, 0)
+        stack, other = Position(26, 20), Position(23, 17)
+        horde = [SightedUnit(U("Legion"), stack, BARBARIANS, False, 0),
+                 SightedUnit(U("Legion"), other, BARBARIANS, False, 0)]
+        armor = unit(1, "Armor", 20, 20)
+        b = belief(world(units=[armor], cities=[rome], sighted=horde))
+        way = tactics.counter_walk(b, armor.position, stack, 2.0)
+        assert way is not None
+        self.assertEqual(b.distance(way[-1], stack), 1)
+        self.assertGreater(b.distance(way[-1], other), 1)
+
+    def test_a_stack_is_weighed_by_its_turns_to_a_city_of_ours(self) -> None:
+        from civ2bot.bots.strategist import tactics
+        rome = City("Rome", Position(20, 20), 4, T("Warriors"), 0, 0)
+        b = belief(world(cities=[rome]))
+        far = Position(30, 20)                                                       # five tiles of grassland
+        self.assertFalse(tactics.stack_arrives(b, far, 2, turns=2))                  # four moves in two turns
+        self.assertTrue(tactics.stack_arrives(b, far, 3, turns=2))                   # six
+        self.assertTrue(tactics.stack_arrives(b, Position(24, 20), 1, turns=2))
+
+    def test_the_counterstrike_walks_up_on_the_switch_only(self) -> None:
+        """The L83 pilot's t113 in small: the Horsemen in the city two tiles from the stack strikes on the switch (its
+        walk, then the attack), and stands as before off it."""
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.bots.strategist.experiments import Experiment
+        rome = City("Rome", Position(20, 20), 6, T("Warriors"), 0, 0)
+        armor = unit(1, "Horsemen", 20, 20)
+        huns = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
+        stack = Position(24, 20)
+        raiders = [SightedUnit(U("Warriors"), stack, 2, False, 0)]
+
+        def run(on: bool) -> "list[str]":
+            w = world(units=[armor], cities=[rome], sighted=raiders, powers=[huns])
+            bot = StrategistBot.__new__(StrategistBot)
+            bot.belief = belief(w)
+            bot.knowledge = KNOWLEDGE
+            for name in ("spent", "attack_refused", "strike_unpicked", "standings", "defence_works", "actions"):
+                setattr(bot, name, {})
+            bot.battles = []
+            bot.countering = False
+            bot.experiments = mock.MagicMock()
+            bot.experiments.plays = lambda e: on and e is Experiment.H198
+            bot.level_read = 3
+            bot.assignments = {1: Assignment(1, U("Horsemen"), Task(TaskKind.GARRISON, rome.position), 10.0,
+                                             w.clock.turn, armor.position)}
+            bot.log = mock.MagicMock()
+            bot.note = mock.MagicMock()
+            where = [armor.position]
+            bot._activate_answering = lambda u: mock.MagicMock(unit=replace(armor, position=where[-1]))
+            done: list[str] = []
+
+            def refresh() -> Belief:
+                moved = replace(armor, position=where[-1])
+                bot.belief = belief(world(units=[moved], cities=[rome], sighted=raiders if len(done) < 3 else [],
+                                          powers=[huns]))
+                return bot.belief
+
+            def carry_out(active, step, a) -> bool:
+                to = active.unit.position.step(step.direction, bot.belief.wrap)
+                if to == stack:
+                    done.append("strike")
+                    bot.battles.append(Battle(stack, U("Warriors"), True, 0, True))
+                else:
+                    done.append("walk")
+                    where.append(to)
+                return True
+            bot._refresh = refresh
+            bot._carry_out = carry_out
+            bot.counterstrike()
+            return done
+
+        self.assertEqual(run(False), [])
+        self.assertEqual(run(True), ["walk", "strike"])
+
+    def test_the_switch_is_off_unless_set(self) -> None:
+        from civ2bot.bots.strategist.experiments import Experiment, arm_of
+        self.assertFalse(arm_of(Experiment.H198, {}))
+        self.assertFalse(arm_of(Experiment.H198, {"CIV2BOT_AB_SALT": "x"}))
+        self.assertTrue(arm_of(Experiment.H198, {"CIV2BOT_ACTIVE_DEFENCE": "on"}))
+
+    def test_the_pilots_43_percent_is_a_covering_defender_assumed_under_the_howitzer(self) -> None:
+        """L83 pilot t115: a Howitzer at (20,24), on plains, declined "taken 43%" for the Armor out of Cordoba. A
+        Howitzer alone (D2) falls to an Armor (A10) about always, in either combat model and at any wear the line
+        admits (half its hit points); 0.4-0.5 is the odds against the Mongols' best defender assumed under a stacked
+        top unit (tactics.covering_defender: a Mech. Inf., dug in, veteran at VETERAN_UNKNOWN) - the Mech. Inf.
+        declined at (20,24) the turn before."""
+        from civ2bot.bots.strategist import strike
+        from civ2bot.bots.strategist import garrison as garrisons
+        from civ2bot.civilopedia import CombatModel, combat_model_used
+        from civ2bot.world import Terrain
+        armor, howitzer, mech = _FULL.unit(U("Armor")), _FULL.unit(U("Howitzer")), _FULL.unit(U("Mech. Inf."))
+        assert armor is not None and howitzer is not None and mech is not None
+        alone = strike.Garrison((strike.Defender(howitzer),), terrain=Terrain.PLAINS, stack=True)
+        covered = strike.Garrison((garrisons.covering(mech), strike.Defender(howitzer)), terrain=Terrain.PLAINS,
+                                  stack=True)
+        for measured in (False, True):
+            with combat_model_used(CombatModel(measured=measured, level=3)):
+                self.assertGreater(strike.simulate(alone, [strike.Attacker(1, armor)]).taken, 0.95)
+                self.assertGreater(strike.simulate(alone, [strike.Attacker(1, armor, damage=15)]).taken, 0.65)
+                self.assertLess(strike.simulate(covered, [strike.Attacker(1, armor)]).taken, 0.6)
+                self.assertGreater(strike.simulate(covered, [strike.Attacker(1, armor)]).taken, 0.4)
+
+
 class ColonyLandsTest(unittest.TestCase):
     """A colony ferry's lands are the continents its riders cannot walk to: b581, b595, b599 - the first ferry's
     settlers set down took every site of their landfall off the other ferries' lists ("worth nothing now")."""

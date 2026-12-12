@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import heapq
 import itertools
 from collections import Counter
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ LOSS_WORTH = 1.5                     # what our unit lost is worth against its c
 LAST_GUARD_ODDS = 0.9                # the odds the last unit of ours inside a city of ours needs to attack out of it
 GOTO_REACH = 8                       # moves a single Go To is given; a farther target is reached in legs
 SEA_ROUTE_LIMIT = 20000              # tiles a ship's own route search across the map's edge may look at: the whole sea
+ARRIVAL_TURNS = 2                    # H198: turns within which an enemy stack's walk to a city of ours makes it a threat
 FLEE_THREAT = 2.0                    # a civilian outside a city flees when the threat next turn exceeds this
 
 
@@ -625,6 +627,61 @@ def _waypoint(unit: Unit, target: Position, belief: Belief) -> Position | None:
         return None
     best = min(near, key=lambda p: (belief.distance(p, target), -belief.distance(unit.position, p), p))
     return best if belief.distance(best, target) < belief.distance(unit.position, target) else None
+
+
+def stack_arrives(belief: Belief, at: Position, moves: int, turns: int = ARRIVAL_TURNS) -> bool:
+    """H198 stage A: whether an enemy stack at `at` whose slowest attacker has `moves` moves can stand at a city of
+    ours within `turns` turns - over the known land and its roads and railways (`Belief.travel`, the zones left
+    out: the enemy's walk, not ours). Reach is time, not tiles (the project owner, 2026-12-12): a Howitzer stack on a
+    railway is one turn off from twenty tiles, a Cannon in the hills three tiles off is two."""
+    if moves <= 0 or turns <= 0:
+        return False
+    ways = belief.travel(at, moves * turns + 1e-6)
+    return any(c.position in ways for c in belief.world.cities)
+
+
+def counter_walk(belief: Belief, start: Position, target: Position, budget: float) -> tuple[Position, ...] | None:
+    """H198 stage A: our own way from `start` to a tile beside the enemy stack at `target` within `budget` moves -
+    the tiles stepped onto, the last the one the unit strikes from; None where none is in reach. Our steps
+    (`Belief.step_cost`, roads and railways), round the zones of control (`Belief.passage` with no fight: `detour`),
+    never onto a foreign unit or city; the tile struck from is land and has no other enemy unit seen beside it - the
+    unit that wins stands there in the open when the enemy's turn comes. The cheapest such tile; of equals the
+    first in the map's order."""
+    if budget <= 0 or belief.distance(start, target) <= 1:
+        return None
+    free = frozenset({p.civ for p in belief.world.powers if belief.at_war_with(p.civ)} | {belief_mod.BARBARIANS})
+    occupied = belief.foreign_occupied
+    others = frozenset(s.position for s in belief.sightings
+                       if s.seen_turn == belief.turn and s.position != target and belief.at_war_with(s.owner))
+    beside = frozenset(belief.world.map.adjacent(target))
+    cost: dict[Position, float] = {start: 0.0}
+    came: dict[Position, Position] = {}
+    heap: list[tuple[float, Position]] = [(0.0, start)]
+    while heap:
+        c, p = heapq.heappop(heap)
+        if c > cost.get(p, float("inf")):
+            continue
+        if p in beside:
+            if not any(q in others for q in belief.world.map.adjacent(p)):
+                way = [p]
+                while way[-1] in came:
+                    way.append(came[way[-1]])
+                return tuple(reversed(way[:-1]))
+            continue                                   # in the stack's zone: no step on along it
+        for n in belief.world.map.adjacent(p):
+            t = belief.tile(n)
+            if n == target or t is None or not t.terrain.is_land or n in occupied \
+                    or belief.foreign_city_at(n) is not None:
+                continue
+            nc = c + belief.step_cost(p, n)
+            if nc > budget:
+                continue
+            nc += belief.passage(p, n, free, detour=True)
+            if nc <= budget and nc < cost.get(n, float("inf")):
+                cost[n] = nc
+                came[n] = p
+                heapq.heappush(heap, (nc, n))
+    return None
 
 
 def covering_defender(belief: Belief, s: Sighting) -> UnitStats | None:

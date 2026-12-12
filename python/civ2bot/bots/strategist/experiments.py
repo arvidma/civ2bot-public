@@ -127,6 +127,11 @@ class Experiment(Enum):
                                          # nothing where fighting has shown it wins nothing - every campaign on the
                                          # people dropped as a real failure and none running past its proof
                                          # (fight_on_shown 0): a war the realm cannot win is signed off
+    H198 = "CIV2BOT_ACTIVE_DEFENCE"      # stage A, labs only (never drawn): the counterstrike weighs enemy stacks by
+                                         # their turns to a city of ours (tactics.ARRIVAL_TURNS) and draws its line
+                                         # from every ground unit that can walk beside the stack this turn with a
+                                         # whole move left (tactics.counter_walk), its odds in the measured
+                                         # combat model (bot.counterstrike)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
@@ -207,6 +212,8 @@ class Experiment(Enum):
 # site, Warriors to Archers at King and Emperor: every city lost on the first enemy turn, a size-1 city taken empty -
 # the hazard is a step by reach, certain when an attacker can reach the empty city this turn, not a rate per point
 # of threat; the arm's lower rate priced that case further from the truth)
+# H198 is a lab switch (stage A of the active defence, the second machine's fixed scenarios first): off unless set on,
+# never a bulk arm before its labs
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
@@ -219,7 +226,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H177: "on", Experiment.H166: "off",
                                      Experiment.H182: "off", Experiment.H184: "on",
                                      Experiment.H185: "on", Experiment.H179: "off", Experiment.H183: "off",
-                                     Experiment.H187: "on", Experiment.H190: "off"}
+                                     Experiment.H187: "on", Experiment.H190: "off", Experiment.H198: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 

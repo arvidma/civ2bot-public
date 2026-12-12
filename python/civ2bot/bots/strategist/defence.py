@@ -678,6 +678,12 @@ def _fall(a: float, assaults: float, strengths: tuple[float, ...]) -> float:
     return min(1.0, out)
 
 
+def forget_duels() -> None:
+    """Empties the duel's cache (`_fall`): its odds are the combat model's in use, and the key does not name the
+    model - H198's counterstrike weighs in the measured model while the rest of the turn weighs in the manual's."""
+    _fall.cache_clear()
+
+
 @dataclass(frozen=True)
 class Sortie:
     """One attacker of a line struck at a stack in the open, as the city it stands in sees it (`line_sortie_cost`)."""

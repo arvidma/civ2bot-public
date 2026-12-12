@@ -9902,9 +9902,29 @@ class StrategistBot(BotBase[Topic]):
         worn) - priced on the line as a whole (`defence.sortie_line`): each unit's sortie at the chance it strikes,
         a city's unit left home where the line does better without it. Judged one at a time, several units of a city
         each kept home at poor odds never tried the line that kills the stack (b045 s1 t457-459)."""
+        if not self.experiments.plays(Experiment.H198):
+            self._counterstrike(False)
+            return
+        # H198 stage A: the line's odds in the measured combat model, for the counterstrike alone (the owner's
+        # decision on the model at large is pending); the duel's cache (defence._fall) is model-blind, so it is
+        # emptied on the way in and out
+        level = self.game_level()
+        defence.forget_duels()
+        try:
+            with civilopedia.combat_model_used(civilopedia.CombatModel(measured=True, level=level if level >= 0 else None)):
+                self._counterstrike(True)
+        finally:
+            defence.forget_duels()
+
+    def _counterstrike(self, active_defence: bool) -> None:
+        """`counterstrike`'s body. `active_defence` (H198 stage A, `CIV2BOT_ACTIVE_DEFENCE`): a stack is weighed where
+        its walk reaches a city of ours within tactics.ARRIVAL_TURNS turns as well as within THREAT_REACH tiles, and
+        the line is drawn from our ground units that can walk beside it this turn with a whole move left
+        (tactics.counter_walk) as well as from those beside it - each walks to its tile first, then strikes."""
         assert self.belief is not None
         belief = self.belief
         stacks: dict[Position, list[Sighting]] = {}
+        arrives: dict[tuple[Position, int], bool] = {}
         for x in belief.sightings:
             if x.seen_turn != belief.turn or not belief.at_war_with(x.owner) or belief.foreign_city_at(x.position) \
                     or self.attack_refused.get(x.owner) == belief.turn:
@@ -9914,7 +9934,18 @@ class StrategistBot(BotBase[Topic]):
                 continue
             if any(belief.distance(x.position, c.position) <= tactics.THREAT_REACH for c in belief.world.cities):
                 stacks.setdefault(x.position, []).append(x)
+            elif active_defence and (xs := belief.knowledge.unit(x.kind)) is not None and xs.attack > 0 \
+                    and xs.domain is Domain.GROUND:
+                key = (x.position, xs.moves)
+                if key not in arrives:
+                    arrives[key] = tactics.stack_arrives(belief, x.position, xs.moves)
+                if arrives[key]:
+                    stacks.setdefault(x.position, []).append(x)
+        # (a stack weighed by its walk holds every unit seen on its tile, not only the attackers that walk)
+        for at in stacks:
+            stacks[at] = [x for x in belief.sightings if x.position == at and x.seen_turn == belief.turn]
         self.log_counter_reach(stacks)
+        ways: dict[int, tuple[Position, ...] | None] = {}          # H198: each unit's walk to the stack in hand
         done = 0
         # a unit the game no longer had up after its strike (`spent`: its moves ran out) is not picked for the next
         # stack - the turn's snapshot still shows its moves (b013 s7 t229 / t244: Musketeers #471 won at (83,91) and
@@ -9934,6 +9965,7 @@ class StrategistBot(BotBase[Topic]):
             worth = (sum(st.cost for st, _ in kinds) + covered) * (1.0 + tactics.THREAT_WORTH)
             worth += self.incite_stake(kinds)            # H166: an agent that could buy a city of ours
             used: set[int] = set()
+            ways.clear()
             beaten_off = False                   # an attack of ours on the stack lost this turn
             showed = 1.0                         # the stack's defence as the fights lost showed it (strike.shown_defence)
             lost_to: tuple[strike.Garrison, strike.Attacker, strike.Defender] | None = None   # the last fight lost
@@ -9983,9 +10015,16 @@ class StrategistBot(BotBase[Topic]):
                     if u.id in used or st is None or st.attack <= 0 or st.domain is not Domain.GROUND \
                             or self.strike_unpicked.get(u.id) == belief.turn \
                             or self.spent.get(u.id) == belief.turn \
-                            or belief.distance(u.position, at) != 1 or ferry.aboard(belief, u) \
+                            or (belief.distance(u.position, at) != 1 and not active_defence) or ferry.aboard(belief, u) \
                             or u.damage > st.hit_points * 10 // 2 or self.actions.get(u.id, 0) > 0:
                         continue
+                    if belief.distance(u.position, at) != 1:
+                        if u.id not in ways:
+                            # a whole move kept to strike with, of the moves its wounds leave it
+                            whole = st.moves * (1.0 - u.damage / max(1, st.hit_points * 10))
+                            ways[u.id] = tactics.counter_walk(belief, u.position, at, whole - 1.0)
+                        if ways[u.id] is None:
+                            continue
                     if (home_st := self.standings.get(u.position)) is not None:
                         # what its city risks by its going out - priced on the line as a whole (defence.sortie_line),
                         # not on its own odds alone
@@ -10015,13 +10054,20 @@ class StrategistBot(BotBase[Topic]):
                         self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at} not made: {g} against {len(ready)} - {out}, worth {worth:.0f}"
                                       f"{held}")
                     break
+                walking = [a.uid for a in line if ways.get(a.uid)]
                 if not used:
                     self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at}: {g}; {', '.join(a.stats.name for a in line)} - {out}, gain {gain:.0f}"
-                                  f"{f' ({len(homed.keys() & {a.uid for a in line})} out of cities)' if homed else ''}{held}")
+                                  f"{f' ({len(homed.keys() & {a.uid for a in line})} out of cities)' if homed else ''}"
+                                  f"{f' ({len(walking)} walk up)' if walking else ''}{held}",
+                                  target=at, gain=round(gain, 1), taken=round(out.taken, 3), line=len(line),
+                                  walk=len(walking), active_defence=active_defence)
                 first = line[0]
                 u = ready[first.uid][0]
                 used.add(u.id)
                 p_win = strike.simulate(g, [first]).taken
+                if (way := ways.get(u.id)) and not self._counter_walk(u, way, at):
+                    self.strike_unpicked[u.id] = belief.turn
+                    continue
                 try:
                     active = self._activate_answering(u)
                 except Civ2Error as e:
@@ -10075,6 +10121,33 @@ class StrategistBot(BotBase[Topic]):
                     break
             if used:
                 done += 1
+
+    def _counter_walk(self, u: Unit, way: "Sequence[Position]", at: Position) -> bool:
+        """H198 stage A: the unit of a counterstrike's line walked step by step along its way (tactics.counter_walk)
+        to the tile it strikes the stack at `at` from; True once it stands there, False where a step was refused or
+        took it elsewhere (it stays out of the line this turn)."""
+        a = self.assignments.get(u.id)
+        if a is None:
+            return False
+        for q in way:
+            try:
+                active = self._activate_answering(u)
+            except Civ2Error as e:
+                self.log.warning(Topic.STRIKE, f"COUNTERSTRIKE: #{u.id} {u.kind} could not be activated on its walk ({e})")
+                return False
+            d = self.belief.world.map.direction_towards(active.unit.position, q) if self.belief is not None else None
+            if d is None:
+                return False
+            self._carry_out(active, Step(d, f"counterstrike walk to {at}"), a)
+            now = self._refresh().world.unit(u.id)
+            if now is None or now.position != q:
+                self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at}: #{u.id} {u.kind}'s walk stopped at "
+                                            f"{now.position if now else '-'} short of {q}", unit=u.id, target=at)
+                return False
+            u = now
+        self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at}: #{u.id} {u.kind} walked up to {u.position}",
+                      unit=u.id, target=at, steps=len(way))
+        return True
 
     def log_counter_reach(self, stacks: "Mapping[Position, Sequence[Sighting]]") -> None:
         """H198 stage A's measure, on the log alone (no unit moves by it): for each enemy stack the counterstrike

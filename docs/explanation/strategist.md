@@ -1438,6 +1438,11 @@ expected (`LOSS_WORTH`). A guard goes out of its city only for a gain net of wha
 (`Standing.sortie_cost`): beaten, its city stands without it - and where it was the last guard and the stack struck
 reaches the city within its moves, the city falls. Another player's units massed beside a city of ours
 (`MASSED_UNITS` within `MASSED_REACH`) count as a threat whatever its record (`MASSED_HOSTILITY`). A counterstrike breaks no treaty: where the game asks whether its attack may break one (a stack the snapshot still shows at war after a pause), it cancels - the break is the campaign's own strike's to make, on the campaign's worth.
+Behind the lab switch `CIV2BOT_ACTIVE_DEFENCE` (H198, off unless set on) the counterstrike reaches further: a stack
+also counts where its slowest attacker's walk reaches a city of ours within `ARRIVAL_TURNS` turns
+(`tactics.stack_arrives`), the line is drawn from every ground unit that can walk beside the stack this turn with a
+whole move left (`tactics.counter_walk`: our own steps, round the zones of control, to a tile with no other enemy
+beside it) - each walks there, then strikes - and the line's odds are the measured combat model's.
 
 **Cities on the way** (`tactics.cities_on_the_way`, `bot.consider_waypoint`). The cheapest way to the target is
 searched once more with the foreign cities as nodes: a city costs the turns its garrison takes to clear at the
