@@ -137,6 +137,10 @@ class Experiment(Enum):
                                          # manual's A / (A + D): the strikes, sorties, counterstrikes, single attacks
                                          # and assault plans, and the enemy's attacks on us alike; the bars stand as
                                          # set - they name a fight's chance (bot.play, bot.tune_combat_model)
+    H200 = "CIV2BOT_COVER_SHARE"         # the hidden unit under the top of an AI stack in the open (the map's doubled
+                                         # shield) in the counterstrike's line at the chance it is the owner's best
+                                         # defender (garrison.cover_share), not for certain; a player's as before
+                                         # (bot._counterstrike)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

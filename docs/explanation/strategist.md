@@ -1453,7 +1453,10 @@ the era its cities are drawn in or its kinds seen imply, whichever is later (`ta
 `garrison.implied_era`: a people fielding Howitzers holds the advances of the Mech. Inf.'s era; where none of its
 cities is known and its kinds seen say no more than the ancient era, our own best if only its attackers have been
 seen; a barbarian band keeps the kinds seen) - one such unit a tile, however
-many tops a client seat's lagging stack chain shows there. Another player's units massed beside a city of ours
+many tops a client seat's lagging stack chain shows there. The experiment `CIV2BOT_COVER_SHARE` (H200, drawn by
+match) weighs an AI's hidden unit at the chance it is that defender (`garrison.cover_share`: `COVER_SHARE_AI`,
+`COVER_SHARE_AI_MODERN` for a cover as strong as the Mech. Inf.), in the other runs a unit no stronger than the top;
+a player's stack keeps its cover for certain. Another player's units massed beside a city of ours
 (`MASSED_UNITS` within `MASSED_REACH`) count as a threat whatever its record (`MASSED_HOSTILITY`). A counterstrike breaks no treaty: where the game asks whether its attack may break one (a stack the snapshot still shows at war after a pause), it cancels - the break is the campaign's own strike's to make, on the campaign's worth.
 Behind the lab switch `CIV2BOT_ACTIVE_DEFENCE` (H198, off unless set on) the counterstrike reaches further: a stack
 also counts where its slowest attacker's walk reaches a city of ours within `ARRIVAL_TURNS` turns

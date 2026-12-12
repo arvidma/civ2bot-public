@@ -10075,8 +10075,15 @@ class StrategistBot(BotBase[Topic]):
                 # after a Paratroopers' fight; b450-b568: 75% of the 351 fought at odds under 0.2 won)
                 on_map = [strike.Defender(st, 1.0 if x.veteran else 0.0, x.damage, x.fortified)
                           for x in here if (st := belief.knowledge.unit(x.kind)) is not None]
-                inside = sorted(on_map + [garrisons.covering(c, beaten_off) for c in self._covering(belief, here)],
-                                key=lambda d: -d.stats.defense_value)
+                covers = [garrisons.covering(c, beaten_off) for c in self._covering(belief, here)]
+                # H200: an AI's hidden unit at the chance it is the cover named, listed last - the one the garrison's
+                # `more` below nought leaves out in the rest of the runs (strike.simulate)
+                share = garrisons.cover_share(belief, here[0].owner, covers[0].stats) \
+                    if covers and self.experiments.plays(Experiment.H200) else 1.0
+                if share < 1.0:
+                    inside = sorted(on_map, key=lambda d: -d.stats.defense_value) + covers
+                else:
+                    inside = sorted(on_map + covers, key=lambda d: -d.stats.defense_value)
                 if lost_to is not None:
                     # the fight just lost, read from the defender's health bar: the blows it took against the rounds
                     # our attacker lost tell its defence as the game weighed it - the next plan is made on that, not
@@ -10095,7 +10102,7 @@ class StrategistBot(BotBase[Topic]):
                             break                # not a blow landed: nothing of ours does better on this plan
                 if showed != 1.0:
                     inside = [replace(d, shown=d.shown * showed) for d in inside]
-                g = strike.Garrison(tuple(inside),
+                g = strike.Garrison(tuple(inside), more=share - 1.0,
                                     terrain=t.terrain if t else None, river=bool(t and t.river), source="seen",
                                     stack=True, barbarian=all(x.owner == BARBARIANS_CIV for x in here))
                 if not g.defenders:
@@ -10211,7 +10218,8 @@ class StrategistBot(BotBase[Topic]):
                 # what the estimate took and what the battle showed, to calibrate it: the defender expected (the
                 # stack's best by defence, its health bar, dug in or not), the stack's top unit the map showed as
                 # the fight began (not necessarily the game's defender: the stack's best fights), the wear we took
-                expected = g.defenders[0]
+                expected = max(g.defenders, key=lambda d: d.stats.defense_value)     # the first of the strongest
+                full = strike.simulate(replace(g, more=0.0), [first]).taken if g.more < 0.0 else p_win
                 shown = next((b.defender for b in fought if b.defender is not None), None)
                 # (an attacker that died shows no wear: "-", not 0)
                 took = sum(b.damage_taken or 0 for b in fought) if result == 'won' else None
@@ -10226,7 +10234,9 @@ class StrategistBot(BotBase[Topic]):
                               fought=str(shown) if shown else None, stack=len(g.defenders),
                               damage_taken=took, weaker=strike.weaker(g, first),
                               measured=civilopedia.combat_model().measured,
-                              terrain=t.terrain.name if t else None, shown=round(showed, 2), spectators=True)
+                              terrain=t.terrain.name if t else None, shown=round(showed, 2),
+                              cover_share=round(g.more + 1.0, 2) if g.more < 0.0 else None,
+                              odds_covered=round(full, 3), spectators=True)
                 self.note("strikes", target=at, unit=u.id, kind=u.kind, odds=round(p_win, 3), result=result,
                           counterstrike=True)
                 if result == 'lost' and replace(expected, shown=1.0) in on_map:

@@ -11922,6 +11922,38 @@ class CloseCombatTest(unittest.TestCase):
             self.assertNotIn("stacked", back.__dict__)
             self.assertFalse(back.stacked)
 
+    def test_h200_an_ai_stacks_cover_is_weighed_at_its_share(self) -> None:
+        """H200: the counterstrikes of b060-b074 won 212 of 273 fights against a stack whose hidden unit was assumed
+        the owner's best defender, at odds summing to 145.5. An AI's cover is there at COVER_SHARE_AI (the modern
+        era's at COVER_SHARE_AI_MODERN), a player's for certain; listed last with the garrison's `more` at the share
+        less one, the strike's odds lie between the top's alone and the covered stack's."""
+        from civ2bot.bots.strategist import garrison as garrisons, strike
+        from civ2bot.bots.strategist.tactics import covering_defender
+        from civ2bot.world import SightedUnit
+        greeks = ForeignPower(2, People(5, "Greeks", "Greek", "H"), frozenset({Treaty.WAR}), None)
+        rome = City("Rome", Position(20, 20), 6, T("Warriors"), 0, 0)
+        legion = unit(1, "Legion", 22, 20)
+        stacked = SightedUnit(U("Catapult"), Position(23, 20), 2, False, 0, stacked=True)
+        pikemen = SightedUnit(U("Pikemen"), Position(40, 30), 2, False, 0)
+        b = update(None, world(units=[legion], cities=[rome], sighted=[stacked, pikemen], powers=[greeks], turn=10), _FULL)
+        cover = covering_defender(b, next(s for s in b.sightings if s.stacked))
+        assert cover is not None
+        self.assertEqual(garrisons.cover_share(b, 2, cover), garrisons.COVER_SHARE_AI)
+        self.assertEqual(garrisons.cover_share(replace(b, players=frozenset({2})), 2, cover), 1.0)
+        mech = _FULL.unit(U("Mech. Inf."))
+        assert mech is not None
+        self.assertEqual(garrisons.cover_share(b, 2, mech), garrisons.COVER_SHARE_AI_MODERN)
+        top = strike.Defender(KNOWLEDGE.unit(U("Catapult")))
+        under = garrisons.covering(cover)
+        a = [strike.Attacker(1, KNOWLEDGE.unit(U("Legion")), False, 0)]
+        alone = strike.simulate(strike.Garrison((top,), stack=True), a).taken
+        covered = strike.simulate(strike.Garrison((under, top), stack=True), a).taken
+        share = garrisons.COVER_SHARE_AI
+        weighed = strike.simulate(strike.Garrison((top, under), more=share - 1.0, stack=True), a).taken
+        self.assertLess(covered, weighed)
+        self.assertLess(weighed, alone)
+        self.assertAlmostEqual(weighed, share * covered + (1 - share) * alone, delta=0.05)
+
 
 class BetterGuardTest(unittest.TestCase):
     def test_a_better_defender_is_worth_more_research_the_harder_the_cities_are_pressed(self) -> None:

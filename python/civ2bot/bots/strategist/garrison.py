@@ -28,6 +28,7 @@ from ...world import CityEra, KnownCity
 from . import intelligence
 from .belief import BARBARIANS, Belief
 from .knowledge import Role, UnitStats
+from .opponents import Opponent
 from .strike import Defender, Garrison
 
 # (the prior by size and capital is the ruler's kind's: opponents.FIGURES garrison_base, _per_size, _capital)
@@ -129,6 +130,28 @@ def covering(kind: UnitStats, beaten_off: bool = False) -> Defender:
     stack has beaten off an attack of ours this turn. Taken as never a veteran, b1221 s2 t412-431 threw Cannon at
     0.33 and Artillery at 0.88 into a stack of Mech. Inf. at (22,50): 0 won of 15 at summed odds ~4.5."""
     return Defender(kind, VETERAN_PROMOTED if beaten_off else VETERAN_UNKNOWN)
+
+
+# H200: the chance the hidden unit under the top of an AI stack in the open is the defender `covering` names (the
+# owner's best seen, or its era's) rather than one no stronger than the top. The counterstrikes of b060-b074 and
+# t199p001-p002 against a stack with such a cover assumed won 212 of 273 fights at odds summing to 145.5 (below 0.5:
+# 93 of 137 at 34.0), where those with no hidden unit stronger than the top were near the mark (2048 fights, 1777 won
+# at 1831.6); a share by the cover's era - the modern stacks (a Mech. Inf. under a Howitzer, the second machine's L87)
+# the nearest to it: 23 won of 40 at 14.5
+COVER_SHARE_AI = 0.4
+COVER_SHARE_AI_MODERN = 0.6
+
+
+def cover_share(belief: Belief, owner: int, kind: UnitStats) -> float:
+    """H200: the chance the hidden defender `kind` (`covering`) stands under the top of `owner`'s stack: the game's AI
+    by its measured stacks (COVER_SHARE_AI, COVER_SHARE_AI_MODERN where `kind` defends as well as the modern era's
+    defender, ERA_DEFENDER); a player - a person or a bot - is taken to cover every stack with its best (the user's
+    ruling: the AI is the special case)."""
+    if belief.ruler(owner) is Opponent.PLAYER:
+        return 1.0
+    modern = belief.knowledge.unit(ERA_DEFENDER[CityEra.MODERN])
+    return COVER_SHARE_AI_MODERN if modern is not None and kind.defense_value >= modern.defense_value \
+        else COVER_SHARE_AI
 
 
 def owners_best(belief: Belief, owner: int, remembered: bool = True,
