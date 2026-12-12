@@ -5812,6 +5812,38 @@ class GovernmentChoiceTest(unittest.TestCase):
         self.assertIs(government.choose(known, p, w, aim=self.R)[0], self.D)
         self.assertIs(government.choose(known, p, w, aim=self.C)[0], self.D)
 
+    def test_a_government_held_without_its_advance_is_valued_and_kept_by_the_margin(self):
+        from civ2bot.bots.strategist import government
+        P, w = government.Polity, Weights()
+        # VM2's L79: a Democracy held (the Statue of Liberty offers every government) by a realm that knows only
+        # Monarchy and The Republic - valued with the rest, so its senate's price finds it and the margin holds
+        p = P(now=self.D, cities=20, trade=150, shields=75, units=25, luxury_seen={self.D: 0.0})   # type: ignore[arg-type]
+        known = {self.M, self.R}
+        worth = government.values(known, p, w)
+        self.assertEqual(set(worth), {Government.DESPOTISM, self.M, self.R, self.D})
+        self.assertIs(government.choose(known, p, w)[0], self.D)
+        # ... the anarchy is never valued as a government to have
+        self.assertNotIn(Government.ANARCHY, government.values(known, replace(p, now=Government.ANARCHY), w))
+        # ... and no advance is wanted for the government held
+        self.assertEqual(government.gains({"Democracy": self.D}, known, p, w), {})
+
+    def test_the_senate_s_price_under_a_government_whose_advance_is_not_known(self):
+        from civ2bot.bots.strategist import government
+        from civ2bot.bots.strategist.bot import StrategistBot
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.belief = belief(world())
+        bot.strategy = GrandStrategy(Posture.EXPAND, 0)
+        bot.government_now = self.D
+        bot.known = frozenset({A["Monarchy"], A["The Republic"]})   # Democracy held by the Statue alone
+        bot.p = mock.MagicMock()
+        bot.p.rulebook = RULES
+        realm = government.Polity(now=self.D, cities=20, trade=150, shields=75, units=25,   # type: ignore[arg-type]
+                                  luxury_seen={self.D: 0.0})
+        with mock.patch.object(bot, "polity", return_value=realm), \
+                mock.patch.object(bot, "government_weights", return_value=Weights()):
+            price = bot.senate_price()                # was KeyError: Government.DEMOCRACY
+        self.assertGreater(price, 0.0)
+
     def test_a_democracy_keeps_itself_for_a_war_under_way_and_gives_itself_up_for_a_dear_war_of_choice(self):
         known = {self.M, self.R, self.D, self.F}
         realm = dict(now=self.D, cities=20, trade=400, shields=150)
