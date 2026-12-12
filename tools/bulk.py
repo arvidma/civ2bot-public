@@ -7,8 +7,10 @@ settings - to reach the situations in the API that a short check never does.
   tools/bulk.py capacity [--days D]                                      turns per hour by seats running: what sets --max-seats
   tools/bulk.py status                                                   the campaign's matches and the machine's load
   tools/bulk.py queue [NAME --seats N --until T --env K=V -- ARENA_ARGS]  a reprise ahead of the next match, within the cap
-  tools/bulk.py target SPEC [--pairs N]                                  on/off pairs of a targeted series (TARGETED) into
-                                                                         the queue, on one fixed kind of world
+  tools/bulk.py target SPEC|--arm HNNN [--save FILE] [--turns T] [--pairs N]
+                                                                         on/off pairs of a targeted series into the queue:
+                                                                         a TARGETED spec or an open experiment's switch,
+                                                                         on new worlds of one kind or from one save
   tools/bulk.py plan [N]                                                 the next N settings the campaign would start
   tools/bulk.py turns [--csv FILE]                                       every turn's length, and how referee.stall_limit
                                                                          fits them (for tuning it)
@@ -76,6 +78,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ARENA = ROOT / "tools" / "arena.py"
 sys.path.insert(0, str(ROOT / "python"))
 from civ2bot.dev.arena import DEFAULT_PORT_BASE, STATUS_OFFSET, STATUS_TOKEN, Arena, SupervisorTopic, free_port   # noqa: E402  (the referee's status port and token's name)
+from civ2bot.bots.strategist.experiments import Experiment   # noqa: E402
 from civ2bot.bots.strategist.topics import Topic   # noqa: E402
 from civ2bot.dev import capacity, logserver, logstore, results, standing   # noqa: E402
 from civ2bot.lobby import Difficulty   # noqa: E402
@@ -1015,12 +1018,14 @@ def placement(args: argparse.Namespace) -> int:
 
 
 # Targeted series (`target`): an A/B arm whose situation random worlds rarely make, measured on worlds made for it -
-# each pair of matches on the same settings, one with the arm's switch "on", the other "off". The matches go through
-# the queue (started within the cap, taken down when done, like a reprise) and are filed in TARGETED_FILE.
+# each pair of matches on the same settings, one with the arm's switch "on", the other "off". A series is a spec below
+# or any open experiment (`--arm HNNN`, its switch from the registry), on new worlds or from one save (`--save`). The
+# matches go through the queue (started within the cap, taken down when done, like a reprise) and are filed in
+# TARGETED_FILE.
 _TARGET_WORLD = ["--world-size", "Normal", "--land-form", "varied", "--land-mass", "normal",
                  "--climate", "normal", "--temperature", "temperate", "--age", "middle",
                  "--barbarians", "roving-bands"]
-TARGETED = {
+TARGETED: dict[str, dict[str, Any]] = {
     # H136 (a republic's first unit out of each city is free of discontent): a realm under a republic to t300 - on
     # the levels the goal names, one seat a match, so that a pair fits beside the campaign's matches within the seats
     # kept for the queue
@@ -1056,42 +1061,131 @@ def targeted() -> dict[str, dict]:
     return json.loads(TARGETED_FILE.read_text()) if TARGETED_FILE.exists() else {}
 
 
+SAVE_AT = re.compile(r"-t(\d+)\.(net|sav)$", re.IGNORECASE)   # a save's turn in its name (w1-t000.sav)
+ARM_TURNS = 305                                 # an arm's series played to t305, so that a t300 checkpoint is read
+
+
+def arm_series(name: str, seats: int = 1, levels: Iterable[str] = ("Prince", "King"), turns: int = ARM_TURNS,
+               barbarians: str | None = None) -> dict[str, Any]:
+    """A targeted series for an open experiment named by its hypothesis (`target --arm H192`), the shape of a TARGETED
+    spec: the switch the experiments' registry gives it (`Experiment`, as the campaign draws it), its matches named
+    t<number>p<pair><a|b> (t192p001a), on TARGETED's world kind unless the barbarians are given."""
+    try:
+        e = Experiment[name.upper()]
+    except KeyError:
+        raise ValueError(f"{name} is no experiment of the registry ({', '.join(x.name for x in Experiment)})") from None
+    world = list(_TARGET_WORLD)
+    if barbarians is not None:
+        if barbarians not in BARBARIANS:
+            raise ValueError(f"--barbarians {barbarians}: one of {', '.join(BARBARIANS)}")
+        world[world.index("--barbarians") + 1] = barbarians
+    return {"hypothesis": e.name, "switch": e.value, "prefix": f"t{e.name[1:]}p", "seats": seats, "civs": 7,
+            "levels": list(levels), "turns": turns, "world": world}
+
+
+def save_level(save: Path, books: dict[str, dict[str, Any]]) -> tuple[str | None, str]:
+    """The level and the rules of the match a save is of, where the books know it (a campaign match's or a queued
+    one's save, NAME-auto-tNNN): (None, "") for a save of no match known, whose level the caller is to say."""
+    m = re.match(r"^(.+?)-auto-t\d+", save.name, re.IGNORECASE)
+    settings = (books.get(m.group(1)) or {}).get("settings") or {} if m else {}
+    level = settings.get("difficulty")
+    return (str(level) if level else None), str(settings.get("rules") or "")
+
+
+def target_start(spec: dict[str, Any], level: str, save: Path | None, until: int | None) -> list[str]:
+    """arena.py start's arguments for one match of a series, without ports and bots: a new world of the spec's kind
+    at `level`, or the save given, played to the turn `until` (the series' turns when None). From a save its
+    level, peoples and world are the save's; --turns counts from the save's turn (`reprise_turns`)."""
+    last = spec["turns"] if until is None else until
+    if save is None:
+        return ["--turns", str(last), "--save-every", str(SAVE_EVERY), "--difficulty", level,
+                "--civs", str(spec["civs"]), *spec["world"]]
+    start = ["--save", str(save)]
+    return [*start, *reprise_turns(start, last), "--save-every", str(SAVE_EVERY)]
+
+
 def target(args: argparse.Namespace) -> int:
-    """`--pairs` on/off pairs of a targeted series (TARGETED) put in the queue: the same settings in both, the levels
-    taken in turn, the arm by the spec's switch ("on" in a, "off" in b), each on ports no running or queued match
-    holds."""
-    spec = TARGETED[args.spec]
+    """`--pairs` on/off pairs of a targeted series put in the queue: a TARGETED spec, or an open experiment's
+    (`--arm`); on new worlds (the levels taken in turn) or from one save (`--save`, its level the save's). The arm by
+    the series' switch ("on" in a, "off" in b), the two halves on the same start and salt, each on ports no running
+    or queued match holds; filed in TARGETED_FILE with the series, its hypothesis, the arm and the level."""
+    try:
+        if (args.spec is None) == (args.arm is None):
+            raise ValueError("give a SPEC or --arm HNNN, one of the two")
+        levels = args.level or None
+        if args.spec is not None:
+            spec = dict(TARGETED[args.spec])
+            name = args.spec
+            if args.barbarians is not None:
+                raise ValueError("--barbarians goes with --arm (a SPEC carries its world)")
+        else:
+            spec = arm_series(args.arm, barbarians=args.barbarians)
+            name = spec["hypothesis"]
+        if levels:
+            for lv in levels:
+                if lv not in [d.value for d in Difficulty]:
+                    raise ValueError(f"--level {lv}: one of {', '.join(d.value for d in Difficulty)}")
+            spec["levels"] = levels
+        save: Path | None = None
+        rules = ""
+        if args.save is not None:
+            save = Path(args.save).resolve()
+            if not save.is_file():
+                raise ValueError(f"{args.save} is no file")
+            if args.barbarians is not None:
+                raise ValueError("--barbarians goes with new worlds (a save carries its own)")
+            if SAVE_AT.search(save.name) is None:
+                raise ValueError(f"{save.name}: a save whose name carries its turn (-tNNN.sav) - --turns counts to it")
+            known, rules = save_level(save, all_books())
+            if BARRED_RULE in rules:
+                raise ValueError(f"{save.name} is a save of a {BARRED_RULE} match: no series from it")
+            if known is not None and levels and levels != [known]:
+                raise ValueError(f"{save.name} is a {known} save, not {', '.join(levels)}")
+            if known is None and (not levels or len(levels) != 1):
+                raise ValueError(f"{save.name}: say its level (--level LEVEL, one): no match known makes it")
+            spec["levels"] = [known] if known is not None else [levels[0]] if levels else []
+        start_of = {lv: target_start(spec, lv, save, args.turns) for lv in spec["levels"]}
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     filed = targeted()
     entries = queued()
-    n = 1 + max((int(m.group(1)) for name in filed if (m := re.fullmatch(rf"{spec['prefix']}(\d+)[ab]", name))),
+    n = 1 + max((int(m.group(1)) for x in filed if (m := re.fullmatch(rf"{spec['prefix']}(\d+)[ab]", x))),
                 default=0)
     for k in range(args.pairs):
         level = spec["levels"][(n + k - 1) % len(spec["levels"])]
+        start = start_of[level]
+        pair = f"{spec['prefix']}{n + k:03d}"
         for half, arm in (("a", "on"), ("b", "off")):
-            name = f"{spec['prefix']}{n + k:03d}{half}"
-            start = ["--turns", str(spec["turns"]), "--save-every", str(SAVE_EVERY), "--difficulty", level,
-                     "--civs", str(spec["civs"]), *spec["world"]]
-            entry: dict = {}
+            entry: dict[str, Any] = {}
             for base in TARGET_PORTS:
-                pair = f"{spec['prefix']}{n + k:03d}"
                 # the pair's salt filed with the entry: the two halves draw every other experiment alike, whichever
                 # run starts them
-                entry = {"name": name, "seats": spec["seats"], "env": {spec["switch"]: arm, "CIV2BOT_AB_SALT": pair},
-                         "pair": pair, "args": [*start, "--port-base", str(base), *["bots/strategist"] * spec["seats"]]}
+                entry = {"name": pair + half, "seats": spec["seats"], "pair": pair,
+                         "env": {spec["switch"]: arm, "CIV2BOT_AB_SALT": pair},
+                         "args": [*start, "--port-base", str(base), *["bots/strategist"] * spec["seats"]]}
                 if ports_clash(entry, entries) is None:
                     break
             else:
-                print(f"error: no free ports for {name} in {TARGET_PORTS}", file=sys.stderr)
+                print(f"error: no free ports for {pair + half} in {TARGET_PORTS}", file=sys.stderr)
                 return 2
             entries.append(entry)
-            filed[name] = {"spec": args.spec, "hypothesis": spec["hypothesis"], "arm": arm, "difficulty": level,
-                           "settings": start, "queued": time.time()}
-            print(f"{name}: {level}, {spec['switch']}={arm}, {' '.join(entry['args'])}")
+            filed[pair + half] = target_row(name, spec, arm, level, start, rules)
+            print(f"{pair + half}: {level}, {spec['switch']}={arm}, {' '.join(entry['args'])}")
     write_queue(entries)
     tmp = TARGETED_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(filed, indent=1))
     tmp.replace(TARGETED_FILE)
     return 0
+
+
+def target_row(name: str, spec: dict[str, Any], arm: str, level: str, start: list[str], rules: str) -> dict[str, Any]:
+    """A series' match as TARGETED_FILE files it (read by `books_of` and the arms' counts): the series, its hypothesis
+    and arm, the level, the start's arguments (a save's --turns counts from its turn) and the seats; from a save, the
+    rules of the match it is of where known (the save carries them; the start does not say them)."""
+    row = {"spec": name, "hypothesis": spec["hypothesis"], "arm": arm, "difficulty": level, "settings": start,
+           "seats": spec["seats"], "queued": time.time()}
+    return row | ({"rules": rules} if rules else {})
 
 
 def queued() -> list[dict]:
@@ -1627,12 +1721,14 @@ def books_of(mark: dict, filed: dict | None, done_at: float | None) -> dict | No
         s.setdefault("difficulty", filed.get("difficulty"))
         s["targeted"] = {"spec": filed.get("spec"), "hypothesis": filed.get("hypothesis"), "arm": filed.get("arm")}
         if not s["bots"]:                    # the row files the start without its bots: the series' seats
-            s["bots"] = ["bots/strategist"] * int((TARGETED.get(str(filed.get("spec"))) or {}).get("seats") or 0)
+            s["bots"] = ["bots/strategist"] * int(filed.get("seats")
+                                                  or (TARGETED.get(str(filed.get("spec"))) or {}).get("seats") or 0)
     if entry.get("env"):
         s["env"] = dict(entry["env"])
     if "turns" in s and not s.get("save"):
         s["stopped_at"] = s["turns"]
-    elif "turns" in s and (saved := logstore.SAVE_TURN.search(str(s["save"]))):    # --turns counts from the save's
+    elif "turns" in s and (saved := logstore.SAVE_TURN.search(str(s["save"])) or SAVE_AT.search(str(s["save"]))):
+        # --turns counts from the save's
         s["stopped_at"] = int(saved[1]) + s["turns"]
     books = {"settings": s, "started": mark.get("started") or (filed or {}).get("queued"), "queued": True}
     finished = mark.get("finished") or done_at
@@ -1832,8 +1928,14 @@ def main() -> int:
     pl.add_argument("--reprises", action="store_true", help="matches started from a save too")
     pl.add_argument("--bloodlust", action="store_true", help="matches under bloodlust too")
     pl.add_argument("--write", action="store_true", help="file the placements read from the logs into the rows")
-    tg = sub.add_parser("target", help="on/off pairs of a targeted series into the queue (TARGETED)")
-    tg.add_argument("spec", choices=sorted(TARGETED))
+    tg = sub.add_parser("target", help="on/off pairs of a targeted series into the queue (a TARGETED spec, or --arm)")
+    tg.add_argument("spec", nargs="?", choices=sorted(TARGETED))
+    tg.add_argument("--arm", metavar="HNNN", help="an open experiment's series, its switch from the registry")
+    tg.add_argument("--save", metavar="FILE", help="every pair from this save (its name says its turn: -tNNN.sav)")
+    tg.add_argument("--turns", type=int, metavar="T", help="the turn the matches stop at (default: the series')")
+    tg.add_argument("--level", action="append", metavar="LEVEL",
+                    help="the level (repeated: taken in turn); from a save, its level where no match known says it")
+    tg.add_argument("--barbarians", choices=BARBARIANS, help="an --arm series' barbarians (default roving-bands)")
     tg.add_argument("--pairs", type=int, default=1)
     pa = sub.add_parser("pause", help="hold new campaign matches back, and freeze the matches named whole")
     pa.add_argument("names", nargs="*")

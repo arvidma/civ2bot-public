@@ -379,6 +379,78 @@ class QueuedResults(unittest.TestCase):
         self.assertNotIn("targeted", books["settings"])
         self.assertIsNone(self.bulk.books_of({"started": 5.0}, None, 9.0))   # nothing says how it was started
 
+    def test_an_arm_series_takes_its_switch_from_the_registry(self) -> None:
+        spec = self.bulk.arm_series("h192")
+        self.assertEqual((spec["hypothesis"], spec["switch"], spec["prefix"], spec["seats"], spec["turns"]),
+                         ("H192", "CIV2BOT_FOUNDING_REACH", "t192p", 1, 305))
+        self.assertEqual(spec["world"], self.bulk._TARGET_WORLD)
+        raging = self.bulk.arm_series("H191", barbarians="raging-hordes")["world"]
+        self.assertEqual(raging[raging.index("--barbarians") + 1], "raging-hordes")
+        with self.assertRaises(ValueError):
+            self.bulk.arm_series("H999")
+
+    def test_a_series_start_from_a_save_counts_its_turns_from_the_saves(self) -> None:
+        spec = self.bulk.arm_series("H191")
+        fresh = self.bulk.target_start(spec, "King", None, None)
+        self.assertEqual(self.bulk.start_settings(fresh)["difficulty"], "King")
+        self.assertEqual(fresh[:2], ["--turns", "305"])
+        start = self.bulk.target_start(spec, "King", Path("/s/bk1211w2-auto-t200.sav"), 305)
+        self.assertEqual(start, ["--save", "/s/bk1211w2-auto-t200.sav", "--turns", "105", "--save-every", "5"])
+        self.assertEqual(self.bulk.target_start(spec, "King", Path("/s/w1-t000.sav"), None)[2:4], ["--turns", "305"])
+        with self.assertRaises(ValueError):                                    # a stop before the save's turn
+            self.bulk.target_start(spec, "King", Path("/s/bk1211w2-auto-t200.sav"), 150)
+
+    def test_a_saves_level_and_rules_are_its_matchs(self) -> None:
+        books = {"b063": {"settings": {"difficulty": "Prince", "rules": "bloodlust"}}}
+        self.assertEqual(self.bulk.save_level(Path("/s/b063-auto-t200.sav"), books), ("Prince", "bloodlust"))
+        self.assertEqual(self.bulk.save_level(Path("/s/w1-t000.sav"), books), (None, ""))
+        self.assertEqual(self.bulk.save_level(Path("/s/bk1211w2-auto-t200.sav"), books), (None, ""))
+
+    def test_an_arm_series_from_a_save_is_filed_and_booked_with_its_stop(self) -> None:
+        spec = self.bulk.arm_series("H192")
+        start = self.bulk.target_start(spec, "King", Path("/s/w2-t000.sav"), 305)
+        row = self.bulk.target_row("H192", spec, "off", "King", start, "")
+        self.assertEqual((row["spec"], row["hypothesis"], row["arm"], row["difficulty"], row["seats"]),
+                         ("H192", "H192", "off", "King", 1))
+        self.assertNotIn("rules", row)
+        books = self.bulk.books_of({"started": 100.0}, row, 900.0)       # a mark without its entry: the row says all
+        s = books["settings"]
+        self.assertEqual((s["stopped_at"], len(s["bots"]), s["difficulty"]), (305, 1, "King"))
+        self.assertEqual(s["targeted"], {"spec": "H192", "hypothesis": "H192", "arm": "off"})
+        late = self.bulk.target_start(spec, "King", Path("/s/bk1209w4-auto-t200.sav"), 305)
+        self.assertEqual(self.bulk.books_of({"started": 1.0}, self.bulk.target_row("H191", spec, "on", "King", late,
+                                                                                   "bloodlust"), None)
+                         ["settings"]["stopped_at"], 305)
+
+    def test_target_queues_pairs_on_one_start_and_files_both_halves(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            bulk, root = self.bulk, Path(d)
+            save = root / "w3-t000.sav"
+            save.write_bytes(b"x")
+            bulk.BULK, bulk.STATE, bulk.QUEUE = root, root / "campaign.json", root / "queue.json"
+            bulk.TARGETED_FILE = root / "targeted.json"
+            bulk.STATE.write_text(json.dumps({"matches": {}}))
+            bulk.free_port = lambda port: True
+            bulk.print = lambda *a, **k: None
+            args = bulk.argparse.Namespace(spec=None, arm="H192", save=str(save), turns=305, level=None,
+                                           barbarians=None, pairs=1)
+            self.assertEqual(bulk.target(args), 2)                    # a save of no match known: its level is wanted
+            args.level = ["King"]
+            self.assertEqual(bulk.target(args), 0)
+            self.assertEqual(bulk.target(args), 0)                    # a second pair numbered on, on other ports
+            q = bulk.queued()
+            self.assertEqual([e["name"] for e in q], ["t192p001a", "t192p001b", "t192p002a", "t192p002b"])
+            self.assertEqual([e["env"]["CIV2BOT_FOUNDING_REACH"] for e in q], ["on", "off", "on", "off"])
+            self.assertEqual({e["env"]["CIV2BOT_AB_SALT"] for e in q[:2]}, {"t192p001"})
+            self.assertEqual(bulk.next_group(q), q[:2])               # a pair starts together
+            self.assertEqual(len({bulk.save_of(e) for e in q}), 1)
+            self.assertFalse(bulk.reprise_ports(q[0]) & bulk.reprise_ports(q[2]))
+            filed = bulk.targeted()
+            self.assertEqual((filed["t192p001b"]["arm"], filed["t192p001b"]["difficulty"]), ("off", "King"))
+            self.assertIn("--save", filed["t192p002a"]["settings"])
+            args.spec = "republic"                                    # a SPEC or --arm, not both
+            self.assertEqual(bulk.target(args), 2)
+
     def test_a_standing_reprise_without_a_supervisor_is_given_one(self) -> None:
         marks = {"k003a": {"started": 1.0}, "p005a": {"started": 2.0}, "p005b": {"starting": 2.0},
                  "h1": {"started": 3.0}}
