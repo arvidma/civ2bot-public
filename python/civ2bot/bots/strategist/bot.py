@@ -81,7 +81,7 @@ from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose
                        settler_tiles, settler_turns, tile_yield, worth_trying)
 from .knowledge import Knowledge, Role, UnitStats
 from .trade import TradeOutlook, choose_goods
-from .operations import (FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
+from .operations import (EMPTY_WAR_NEAR, FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
                          TaskKind, WonderHelp, allocate, bare_exposure, guarded, opening, quiet_start, short_exposure)
 from . import mood, rapture
 from .moves import own_way_reason
@@ -12082,6 +12082,9 @@ class StrategistBot(BotBase[Topic]):
                                         f"{r.loss:.0%} lost"
                                         + (f", a walker at war in {r.reach:.0f} turn(s)" if r.reach is not None
                                            and r.reach != float("inf") else "")
+                                        + (f", at the front (a people bound by no treaty within "
+                                           f"{EMPTY_WAR_NEAR} tiles) past {r.front:.0f} turn(s) empty"
+                                           if r.front is not None and r.front != float("inf") else "")
                                         + (f"; escort #{r.escort}" if r.escort else "; no escort at hand")
                                         + (" - holds for it" if r.waits else ""),
                           unit=r.unit, site=r.site, danger=round(r.danger, 2),
@@ -12089,7 +12092,8 @@ class StrategistBot(BotBase[Topic]):
                           waits=r.waits, alone=round(r.alone, 3), claim=round(r.claim, 1),
                           offer=round(r.offer, 1) if r.offer is not None else None, offered=r.offered,
                           took=r.took, took_value=round(r.took_value, 1),
-                          reach=(None if r.reach is None else -1 if r.reach == float("inf") else int(r.reach)))
+                          reach=(None if r.reach is None else -1 if r.reach == float("inf") else int(r.reach)),
+                          front=(None if r.front is None else -1 if r.front == float("inf") else int(r.front)))
 
     def founding_waits(self, unit: int) -> bool:
         """H111: whether the settler holds short of its site this turn for the escort walking there."""
@@ -16401,7 +16405,7 @@ class StrategistBot(BotBase[Topic]):
             danger: "tuple[float, float] | None" = None
             if self.experiments.plays(Experiment.H191) and self.earmarked > self.treasury:
                 needs = self.earmark_needs or ((THREAT_HORIZON, self.earmarked),)   # unread since a restart
-                danger = (danger_rate(needs, self.treasury),
+                danger = (danger_rate(needs, self.treasury, RATES_LOOK),
                           science_present_share(w.discount, self.research_turns))
             best, best_score, now_score = None, 0.0, None
             scored: list[tuple[int, int, int, float]] = []     # (taxes, science, net, score) of each option tried

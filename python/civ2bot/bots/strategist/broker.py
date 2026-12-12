@@ -1931,16 +1931,26 @@ def earmarked_needs(candidates: "Iterable[PurchaseCandidate]", bought: "Iterable
     return tuple(sorted((max(1, eta(c.city)), c.price) for c in _earmarked(candidates, bought, discount)))
 
 
-def danger_rate(needs: "Iterable[tuple[int, int]]", treasury: float) -> float:
+TAX_LAG = 2                # H191 rev 2 (the second machine's L65): the turns before a guard paid by the taxes can stand -
+                           # the rates set this turn bring their gold at the start of the next, and a guard bought then
+                           # stands only at the start of the turn after, every AI phase between: a danger that strikes
+                           # within TAX_LAG turns is past before the taxes' guard stands (Toledo, a Legion stack 2 tiles
+                           # off: bought on t1, lost on t2 in 8 of 8)
+
+
+def danger_rate(needs: "Iterable[tuple[int, int]]", treasury: float, look: int | None = None) -> float:
     """H191: the gold a turn that buys every guard in danger by the turn its danger can strike (`needs`: (turns,
     price) each, earmarked_needs) - the most, over the turns k ahead, of what the guards due within k turns lack
     beyond the treasury, spread over k. A guard's gain is the city's risk while it waits (defence.Standing.wait_loss,
     THREAT_HORIZON turns at most), but the rates review spread the shortfall over RATES_LOOK turns: b055 s1 t374
     ("guards in danger lack 347 gold", the attackers beside the cities) credited 20/40's net of 29 with 29 of it
-    and 60/0's 254 with 35, and five cities fell t374-377. 0 with nothing lacking."""
+    and 60/0's 254 with 35, and five cities fell t374-377. 0 with nothing lacking. Rev 2 (`look`, RATES_LOOK): a
+    guard whose danger strikes within TAX_LAG turns cannot be bought in time by the taxes' gold (L65) - it is asked
+    over `look` turns, as the rates review spreads any shortfall (for the turns after, should the city stand)."""
     due: dict[int, int] = {}
     for turns, price in needs:
-        due[max(1, turns)] = due.get(max(1, turns), 0) + price
+        k = look if look is not None and turns <= TAX_LAG else max(1, turns)
+        due[k] = due.get(k, 0) + price
     rate, total = 0.0, 0
     for k in sorted(due):
         total += due[k]

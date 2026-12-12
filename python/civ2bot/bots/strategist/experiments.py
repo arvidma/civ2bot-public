@@ -112,12 +112,16 @@ class Experiment(Enum):
     H191 = "CIV2BOT_WAR_TREASURY"        # the rates review while guards in danger lack gold: the shortfall made up
                                          # over the turns the danger comes in (broker.danger_rate), not RATES_LOOK,
                                          # and that gold set against science at its present value - a beaker had when
-                                         # its advance comes (broker.science_present_share; bot.rates_score)
+                                         # its advance comes (broker.science_present_share; bot.rates_score); rev 2
+                                         # (L65): a guard whose danger strikes before the taxes' gold can buy it
+                                         # (TAX_LAG) is asked over RATES_LOOK, as off
     H192 = "CIV2BOT_FOUNDING_REACH"      # the founding hazard by reach (the second machine's L64): a new city is lost
                                          # for certain where a hostile attacker at war seen lately walks onto it before
                                          # its first guard stands in it, the AI's units under a treaty only past
                                          # TREATY_GRACE turns, the rest as before (operations.site_reach, reach_loss):
-                                         # the settlers' offers, an escort's worth, a settler waiting for its escort
+                                         # the settlers' offers, an escort's worth, a settler waiting for its escort;
+                                         # rev 2 (L64's add-on): beside it a base hazard for a city left empty within
+                                         # EMPTY_WAR_NEAR of a people bound by no treaty (front_safe)
     H193 = "CIV2BOT_PAUSE_PROVEN"        # the victory a pause puts off (H67 / H75, campaign.pause_postpones) counts
                                          # nothing where fighting has shown it wins nothing - every campaign on the
                                          # people dropped as a real failure and none running past its proof

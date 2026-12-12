@@ -1482,6 +1482,35 @@ class AllocationTest(unittest.TestCase):
         self.assertGreater(reach_loss(played, 0.0, TREATY_GRACE), 0.0)
         self.assertEqual(read("Warriors", 30, players=frozenset({2})).war, 1)
 
+    def test_h192_rev2_an_empty_city_at_the_front_bears_a_base_hazard(self):
+        """H192 rev 2 (L64's add-on): an empty city 3 tiles from an enemy city at war fell within 12 turns in 56 of 90
+        even with no enemy within 5 tiles - beside the walk's step, a site within EMPTY_WAR_NEAR of a known city of a
+        people bound by no treaty bears EMPTY_WAR_RATE a turn empty past EMPTY_WAR_SAFE; none from the AI under a
+        treaty; a player's under a treaty past TREATY_GRACE (generic, cautious)."""
+        from civ2bot.bots.strategist.operations import (EMPTY_WAR_NEAR, EMPTY_WAR_RATE, EMPTY_WAR_SAFE, FOUND_OWN_GUARD,
+                                                        TREATY_GRACE, reach_loss, site_reach)
+        war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
+        peace = replace(war, treaties=frozenset({Treaty.PEACE}))
+        site = Position(32, 20)
+        town = KnownCity("Attila", Position(36, 20), 2, 3)
+
+        def read(power: ForeignPower, at: KnownCity = town, players: frozenset[int] = frozenset()):
+            b = belief(world(powers=[power], known=[at]))
+            return site_reach(replace(b, players=players) if players else b, site)
+
+        front = read(war)
+        self.assertEqual(front.war, float("inf"))
+        self.assertEqual(front.front, EMPTY_WAR_SAFE)
+        self.assertEqual(reach_loss(front, 0.0, EMPTY_WAR_SAFE), 0.0)               # an escort soon: nothing
+        alone = reach_loss(front, 0.0, FOUND_OWN_GUARD)
+        self.assertAlmostEqual(alone, 1.0 - math.exp(-EMPTY_WAR_RATE * (FOUND_OWN_GUARD - EMPTY_WAR_SAFE)))
+        self.assertTrue(0.35 < alone < 0.5)                                         # the lab: about half in 12 turns
+        self.assertEqual(read(war, replace(town, position=Position(32 + 2 * (EMPTY_WAR_NEAR + 1), 20))).front,
+                         float("inf"))                                              # too far off
+        self.assertEqual(read(peace).front, float("inf"))                           # the AI under a treaty
+        self.assertEqual(read(peace, players=frozenset({2})).front, TREATY_GRACE)  # a player's: past the grace
+        self.assertEqual(reach_loss(read(peace), 0.0, FOUND_OWN_GUARD), 0.0)
+
     def test_h192_on_the_arm_a_settler_holds_for_a_guard_where_a_walker_at_war_comes_first(self):
         """H192 in the allocation: with an enemy Horsemen at war two tiles from the settler's site and no guard to
         come first, the arm founds nowhere a walk of the Horsemen reaches (the settler holds), off founds at today's
@@ -4759,6 +4788,20 @@ class BuyTest(unittest.TestCase):
         self.assertEqual(best((danger_rate([(1, 405)], 58), share)), (60, 0))
         self.assertEqual(best((danger_rate([(3, 405)], 58), share)), (40, 20))
         self.assertEqual(best((danger_rate([(1, 405)], 58), 1.0)), (20, 40))     # the horizon alone does not flip it
+        # rev 2 (L65): a danger at hand strikes before the taxes' guard can stand - asked over RATES_LOOK, as off
+        self.assertEqual(best((danger_rate([(1, 405)], 58, 10), share)), (20, 40))
+
+    def test_h191_rev2_the_taxes_cannot_buy_a_guard_before_a_danger_at_hand(self) -> None:
+        """H191 rev 2 (the second machine's L65): the rates set this turn bring their gold at the start of the next and
+        a guard bought then stands the turn after - a danger striking within TAX_LAG turns is asked over the review's
+        look (the turns after, should the city stand), one further off by its turns as before."""
+        from civ2bot.bots.strategist.broker import TAX_LAG, danger_rate
+        self.assertEqual(TAX_LAG, 2)
+        self.assertAlmostEqual(danger_rate([(1, 44)], 10, 10), 3.4)              # b064 s3 t517: was 34 a turn
+        self.assertAlmostEqual(danger_rate([(2, 25)], 10, 10), 1.5)              # b065 s2 t102: was 7.5
+        self.assertAlmostEqual(danger_rate([(3, 405)], 58, 10), 347 / 3)         # in time: as before
+        self.assertAlmostEqual(danger_rate([(1, 100), (3, 300)], 58, 10), 242 / 3) # the far one within its 3 turns
+        self.assertAlmostEqual(danger_rate([(1, 405)], 58), 347.0)               # without a look: rev 1
 
     def test_a_shortfall_coming_or_going_reviews_the_rates_early(self) -> None:
         """b839 s2 t128-138: the shortfall arose between routine reviews and waited for the next. Its coming calls a
