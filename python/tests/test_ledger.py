@@ -61,5 +61,54 @@ class LedgerTest(unittest.TestCase):
         self.assertIs(ledger.fate_of(True, "ferry", False), Fate.OTHER)
 
 
+class BeginRecordTest(unittest.TestCase):
+    """H194: a begin priced at the seat's own record of what its campaigns of the kind came to."""
+
+    def test_struck_once_stays_struck(self) -> None:
+        e = ledger.begin(1, 2, A, "Rome", 100)
+        e = ledger.update(e, A, {}, {}, True, False, frozenset(), striking=True)
+        e = ledger.update(e, A, {}, {}, True, False, frozenset())
+        self.assertTrue(e.struck)
+        self.assertTrue(e.fields()["struck"])
+
+    def test_spend_counts_builds_at_the_price_and_purchases_at_their_gold(self) -> None:
+        e = ledger.spent(ledger.begin(1, 2, A, "Rome", 100), ordered=5, bought=2, gold=180)
+        self.assertAlmostEqual(ledger.spend_of(e, 40.0, 2.0), 3 * 40.0 + 90.0)
+
+    def test_short_record_reads_nothing(self) -> None:
+        h: tuple[ledger.Closed, ...] = ()
+        for _ in range(ledger.HISTORY_LEAST - 1):
+            h = ledger.closed(h, ledger.Closed("conquest", False, 100.0))
+        self.assertIsNone(ledger.begin_cost(h, "conquest"))
+
+    def test_unstruck_share_times_their_median(self) -> None:
+        h: tuple[ledger.Closed, ...] = ()
+        for struck, spend in ((True, 900.0), (False, 100.0), (False, 300.0), (False, 200.0)):
+            h = ledger.closed(h, ledger.Closed("conquest", struck, spend))
+        h = ledger.closed(h, ledger.Closed("counter", False, 5000.0))    # another kind is not read
+        r = ledger.begin_cost(h, "conquest")
+        assert r is not None
+        self.assertEqual(r.ended, 4)
+        self.assertAlmostEqual(r.unstruck_share, 0.75)
+        self.assertAlmostEqual(r.median_spend, 200.0)
+        self.assertAlmostEqual(r.expected, 150.0)
+
+    def test_every_one_struck_costs_nothing(self) -> None:
+        h = tuple(ledger.Closed("conquest", True, 500.0) for _ in range(4))
+        r = ledger.begin_cost(h, "conquest")
+        assert r is not None
+        self.assertEqual(r.expected, 0.0)
+
+    def test_window_keeps_the_last_of_each_kind(self) -> None:
+        h: tuple[ledger.Closed, ...] = (ledger.Closed("counter", False, 1.0),)
+        for i in range(ledger.HISTORY + 3):
+            h = ledger.closed(h, ledger.Closed("conquest", i < 3, float(i)))
+        self.assertEqual(sum(1 for x in h if x.kind == "conquest"), ledger.HISTORY)
+        self.assertEqual(sum(1 for x in h if x.kind == "counter"), 1)
+        r = ledger.begin_cost(h, "conquest")
+        assert r is not None
+        self.assertEqual(r.unstruck_share, 1.0)                     # the three struck ones fell out of the window
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -646,6 +646,22 @@ class LastResortTest(unittest.TestCase):
             self.assertAlmostEqual(bot.begin_waste(op()), waste)
         bot.victory_read = (-1, 0.0)
 
+    def test_h194_a_begin_priced_at_the_seats_own_record(self) -> None:
+        """H194: b041-b064's conquests never struck consumed ~1500 gold a seat; on the arm a begin's hurdle is
+        DROP_TOLL x the share of the kind's last campaigns that ended unstruck x the median one consumed, the guess
+        (DROP_TOLL x the force x an attacker's price) while the record is short; off: the guess."""
+        from civ2bot.bots.strategist import experiments
+        bot = self.bot()
+        o = replace(op(), force=4)
+        guess = bot.begin_waste(o)
+        self.assertGreater(guess, 0.0)
+        kind = bot.begin_kind(o).value
+        for struck, spend in ((False, 400.0), (False, 800.0), (True, 2000.0), (False, 600.0)):
+            bot.begin_history = ledger.closed(bot.begin_history, ledger.Closed(kind, struck, spend))
+        self.assertAlmostEqual(bot.begin_waste(o), campaign.DROP_TOLL * 0.75 * 600.0)
+        bot.experiments = experiments.Arms(experiments.WRITTEN - {experiments.Experiment.H194})
+        self.assertAlmostEqual(bot.begin_waste(o), guess)
+
     def test_h67e_a_senate_costs_a_running_campaign_its_captures_undivided(self) -> None:
         """H67 (e), h253a t399: the sneak on Wounded Knee three turns off its strike (W 10552 x P 0.84, to complete
         4707, to drop 2521) and the senate priced at "war 19" (the share over the weight 26.4) - a republic at 649 a
