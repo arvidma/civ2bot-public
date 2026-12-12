@@ -19908,6 +19908,39 @@ class FollowThroughTest(unittest.TestCase):
         self.assertGreater(full[4], 0.0)
         self.assertAlmostEqual(full[0], full[4], delta=0.15 * full[4])
 
+    def test_the_tagged_that_add_nothing_do_not_stand_in_for_the_force_wanted(self) -> None:
+        """VM2's L96b (Paris t202-208): ten Horsemen tagged against walled Musketeers (chance 0) were the whole force
+        wanted (10), so the full strike was read over them and one Cannon - 0 - on the turns they were tagged, and
+        2890 over twelve Cannons on the others. The force wanted built of the best kind is read as well."""
+        from civ2bot.bots.strategist import strike
+        from civ2bot.bots.strategist.operations import Allocation
+        bot = WarCostTest().bot(set())
+        assert bot.belief is not None and bot.knowledge is not None
+        bot.buildable = {T("Catapult")}        # the fixture's rules have no Cannon
+        here, target = Position(20, 20), Position(26, 20)
+        horsemen = tuple(unit(i, "Horsemen", 25, 20) for i in range(2, 12))
+        bot.belief = belief(replace(bot.belief.world, map=land(Terrain.GRASSLAND),
+                                    units=bot.belief.world.units + horsemen,
+                                    powers=[ForeignPower(3, VIKINGS, frozenset({Treaty.WAR}), None)]))
+        g = strike.Garrison((strike.Defender(_stats("Musketeers", 1, 2, hp=2, cost=20)),) * 3, walls=1.0)
+        bot.garrisons = lambda: {target: g}       # type: ignore[method-assign]
+        c = campaign.Campaign("Paris", target, 3, here, Position(25, 20), 10, campaign.Stage.GATHER, 90, 95,
+                              value=2900.0)
+        bot.campaign = c
+        bot.allocation = Allocation({}, Needs({}, 0, 0, 0, attackers=1))
+        tagged = {i: Assignment(i, U("Horsemen"), Task(TaskKind.ATTACK, target, aim=target), 10.0, 100, here)
+                  for i in range(2, 12)}
+        self.assertEqual(strike.chance(g, [strike.Attacker(i, bot.knowledge.unit(U("Horsemen")))  # type: ignore[arg-type]
+                                           for i in range(2, 12)], runs=campaign.PLAN_RUNS), 0.0)
+        full = {}
+        for name, assignments in (("tagged", tagged), ("untagged", {})):
+            bot.assignments = dict(assignments)
+            bot.strike_gain_cache = None
+            bot.strike_gains()
+            full[name] = bot.full_strikes[target][1]
+        self.assertGreater(full["untagged"], 0.0)
+        self.assertAlmostEqual(full["tagged"], full["untagged"], delta=0.15 * full["untagged"])
+
     def test_an_attacker_built_for_a_campaign_and_broken_up_at_once_is_counted(self) -> None:
         """H58's measure (METRICS `built_retired`): h201a's Cannons bought for Izibia and broken up the turn they came
         out. Counted where the unit came out within three turns and its city's build was an attacker for a campaign

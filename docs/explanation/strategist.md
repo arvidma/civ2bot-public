@@ -1499,7 +1499,9 @@ campaign, short or not (`refresh_full_strikes`): read only while the yards were 
 after a campaign stood whole, its force left for the others and came back with the shortfall, every other turn.
 It is the strike of the force wanted with its shortfall built, whatever the yards are asked: the attackers the floor
 brings are not in the force until they are tagged, and a reading over the yards' ask alone fell to nothing the turn
-the floor stood, which took the floor away the turn after.
+the floor stood, which took the floor away the turn after. Nor do the tagged stand in for the built where they add
+nothing: the force wanted all built of a kind is read as well and the better reading stands - ten Horsemen tagged
+against walled Musketeers filled the force wanted, and the strike read nothing on the turns they were tagged.
 The yards are asked for the shortfall net of the attackers the floor would
 give it (`operation.released`), an attacker built is worth at most what the allocator would offer it once built (the
 strike's share, or the floor where a place among the force wanted stands open: `operation.build_offer`), the `k`

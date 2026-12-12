@@ -9088,6 +9088,11 @@ class StrategistBot(BotBase[Topic]):
             # the ask came back whole and so did the reading: full 0 on alternate turns (VM2's L90, l85c1 Pompeii
             # t210-229: "offers 0, tagged 1" every other turn). The side campaigns' refresh reads the same shortfall.
             k_full = max(k, min(STRIKE_GAIN_SPAN, c.force - len(force)))
+            # ... and the tagged that add nothing must not stand in for the built (VM2's L96b, Paris t202-208): ten
+            # Horsemen tagged against walled Musketeers (chance 0) filled the force wanted, k_full fell to one, and
+            # the full strike read 0 on the turns they were tagged while twelve Cannons read 2890 on the others. The
+            # force wanted all built of a kind is a reading of the full strike as well; the better one stands.
+            bare = max(k_full, min(STRIKE_GAIN_SPAN, c.force)) if force else 0
             # H58 item 5: at no more than the allocator would offer the one built (operation.build_offer)
             fl = self.floors.get(c.target)
             fresh = fl is not None and fl[0] >= self.belief.turn - 1
@@ -9096,6 +9101,8 @@ class StrategistBot(BotBase[Topic]):
                 more = strike.chance(g, force + extra, runs=campaign.PLAN_RUNS)
                 whole = more if k_full == k else \
                     strike.chance(g, force + [strike.Attacker(0, st)] * k_full, runs=campaign.PLAN_RUNS)
+                if bare:
+                    whole = max(whole, strike.chance(g, [strike.Attacker(0, st)] * bare, runs=campaign.PLAN_RUNS))
                 out[st.kind] = operation.built_gain(base, more, worth, war, k)
                 if fl is not None and fresh:
                     out[st.kind] = operation.build_offer(out[st.kind], fl[2], fl[1],
