@@ -233,7 +233,7 @@ class Battle:
     target: Position
     defender: UnitType | None                     # the visible unit on the tile; None = a city (the defenders are not visible)
     attacker_survived: bool
-    damage_taken: int
+    damage_taken: int | None                      # the hit points our attacker lost; None where it died (nothing to read)
     defender_destroyed: bool | None               # None when it cannot be seen (a city, or more units in the stack)
 
 
@@ -1312,7 +1312,7 @@ class Commander:
         if spent:
             mine = None                              # a missile is gone with its strike, whatever its record says
         still_there = any((u.x, u.y) == (target.x, target.y) for u in self._p.view.visible_units())
-        return Battle(target, defender, mine is not None, (mine.hp_lost - before.unit.damage) if mine else 0,
+        return Battle(target, defender, mine is not None, (mine.hp_lost - before.unit.damage) if mine else None,
                       None if defender is None else (not still_there or None))
 
     def _fly(self, cur: ActiveUnit, step: Airlift | Paradrop) -> StopReason | None:

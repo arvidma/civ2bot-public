@@ -7546,7 +7546,8 @@ class StrategistBot(BotBase[Topic]):
                                            f"sheltered, {sorties} occupied enemy cit{'y' if sorties == 1 else 'ies'} "
                                            f"in sortie reach), {lost:.1f} expected lost, risk {cost:.0f} against a turn's "
                                            f"delay {delay:.0f}{' from a shelter' if departing else ''} -> {decision}"
-                                           f"{f' ({before + 1} of {shelter.NIGHT_HOLD_MAX})' if hold or back else ''}"
+                                           # (a hold priced past the holds is no count of them: "(3 of 2)")
+                                           f"{f' ({before + 1} of {shelter.NIGHT_HOLD_MAX})' if (hold or back) and not priced else ''}"
                                            + (f"; a turn back {back_lost:.1f} expected lost, risk {back_cost:.0f}"
                                               if back_cost is not None else ""),
                           city=op.city, target=aim, reason=decision.split(" ")[0], capped=capped,
@@ -10014,6 +10015,10 @@ class StrategistBot(BotBase[Topic]):
             covered = sum(c.cost for c in self._covering(belief, seen))
             worth = (sum(st.cost for st, _ in kinds) + covered) * (1.0 + tactics.THREAT_WORTH)
             worth += self.incite_stake(kinds)            # H166: an agent that could buy a city of ours
+            # H198: what killing the stack takes off our cities' risk for a turn, logged beside the worth (L94 (b))
+            relieves = sum(st_.relief_worth(defence.seen_threat(belief, p_, at=at))
+                           for p_, st_ in self.standings.items()
+                           if belief.distance(p_, at) <= 2 * tactics.THREAT_REACH) if active_defence else 0.0
             used: set[int] = set()
             ways.clear()
             beaten_off = False                   # an attack of ours on the stack lost this turn
@@ -10094,10 +10099,13 @@ class StrategistBot(BotBase[Topic]):
                         walks_in = any(
                             xs.attack > 0 and xs.domain is Domain.GROUND
                             and belief.reach_distance(x, xs, u.position) <= max(1, xs.moves) for xs, x in kinds)
+                        leaves = belief.distance(u.position, at) != 1
                         homed[u.id] = defence.Sortie(
                             home_st, defence.unit_strength(u, st, home_st.ground, home_st.walls, home_st.horse),
                             strike.win_wear(g, alone), I.BARRACKS in self.defence_works.get(u.position, ()), walks_in,
-                            leaves=belief.distance(u.position, at) != 1)
+                            leaves=leaves,
+                            # won, the stack is dead: its own threat is out of the city's turns without it
+                            relief=defence.seen_threat(belief, u.position, at=at) if leaves else 0.0)
                     ready[u.id] = (u, st)
                 line, out, gain, home = defence.sortie_line(
                     g, [strike.Attacker(u.id, st, u.veteran, u.damage) for u, st in ready.values()], homed, worth,
@@ -10114,15 +10122,19 @@ class StrategistBot(BotBase[Topic]):
                 if not line or gain <= 0:
                     if not used and ready:
                         self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at} not made: {g} against {len(ready)} - {out}, worth {worth:.0f}"
-                                      f"{held}", target=at, last_guards=len(last_guards & set(home)))
+                                      f"{f' (relieves {relieves:.0f})' if active_defence else ''}{held}", target=at,
+                                      last_guards=len(last_guards & set(home)),
+                                      relieves=round(relieves, 1) if active_defence else None)
                     break
                 walking = [a.uid for a in line if ways.get(a.uid)]
                 if not used:
                     self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at}: {g}; {', '.join(a.stats.name for a in line)} - {out}, gain {gain:.0f}"
                                   f"{f' ({len(homed.keys() & {a.uid for a in line})} out of cities)' if homed else ''}"
-                                  f"{f' ({len(walking)} walk up)' if walking else ''}{held}",
+                                  f"{f' ({len(walking)} walk up)' if walking else ''}"
+                                  f"{f' (relieves {relieves:.0f})' if active_defence else ''}{held}",
                                   target=at, gain=round(gain, 1), taken=round(out.taken, 3), line=len(line),
-                                  walk=len(walking), active_defence=active_defence)
+                                  walk=len(walking), active_defence=active_defence,
+                                  relieves=round(relieves, 1) if active_defence else None)
                 first = line[0]
                 u = ready[first.uid][0]
                 used.add(u.id)
@@ -10163,16 +10175,18 @@ class StrategistBot(BotBase[Topic]):
                 # the fight began (not necessarily the game's defender: the stack's best fights), the wear we took
                 expected = g.defenders[0]
                 shown = next((b.defender for b in fought if b.defender is not None), None)
+                # (an attacker that died shows no wear: "-", not 0)
+                took = sum(b.damage_taken or 0 for b in fought) if result == 'won' else None
                 self.log.info(Topic.STRIKE, f"STRIKE odds {p_win:.2f} → {result} (#{u.id} {u.kind}, counterstrike; "
                               f"expected {expected.stats.name} damage {expected.damage}"
                               f"{' veteran' if expected.veteran else ''}{' fortified' if expected.fortified else ''}, "
                               f"on top {shown or '-'}, "
-                              f"took {sum(b.damage_taken for b in fought)})",
+                              f"took {'-' if took is None else took})",
                               unit=u.id, kind=u.kind, odds=round(p_win, 3), result=result, target=at, counterstrike=True,
                               expected=expected.stats.name, expected_damage=expected.damage,
                               expected_veteran=expected.veteran >= 0.5, expected_fortified=bool(expected.fortified),
                               fought=str(shown) if shown else None, stack=len(g.defenders),
-                              damage_taken=sum(b.damage_taken for b in fought),
+                              damage_taken=took,
                               terrain=t.terrain.name if t else None, shown=round(showed, 2), spectators=True)
                 self.note("strikes", target=at, unit=u.id, kind=u.kind, odds=round(p_win, 3), result=result,
                           counterstrike=True)

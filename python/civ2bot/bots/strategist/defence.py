@@ -575,17 +575,41 @@ class Standing:
     def away_cost(self, strength: float, turns: int) -> float:
         """What the city risks while a defender of this strength stands out of it for `turns` turns and then comes
         back (H198: a walker that won its counterstrike, `line_sortie_cost`): the chance it falls in those turns
-        without it against the chance with it - the risk spread over THREAT_HORIZON turns, as `wait_loss` - times
-        what is at stake. A quiet city's last guard out for a turn costs it little; one under threat a great deal.
-        The second machine's L91: barred as their cities' last guards, Valencia's and Barcelona's lone Mech. Inf. -
-        the walkers that had killed the Howitzer stack before Cordoba in L87 - stayed home, and Cordoba fell."""
+        without it against the chance with it - the evidence's risk spread over THREAT_HORIZON turns, as
+        `wait_loss` - times what is at stake. A quiet city's last guard out for a turn costs it little; one under
+        threat a great deal. The second machine's L91: barred as their cities' last guards, Valencia's and
+        Barcelona's lone Mech. Inf. - the walkers that had killed the Howitzer stack before Cordoba in L87 - stayed
+        home, and Cordoba fell. On the evidence, not the fog's pressure as well (L94): the curve reads any empty city
+        at a quarter's fall a turn for the unseen alone, and a walker at odds 0.99 whose kill left nothing seen near
+        its city was priced at more than the stack it would kill."""
         if strength <= 0 or self.at_stake <= 0 or turns <= 0:
             return 0.0
         share = min(turns, THREAT_HORIZON) / THREAT_HORIZON
 
         def falls(risk: float) -> float:
             return 1.0 - float((1.0 - min(1.0, risk)) ** share)
-        return max(0.0, falls(self.without(strength).risk()) - falls(self.risk())) * self.at_stake
+        return max(0.0, falls(self.without(strength).risk_seen()) - falls(self.risk_seen())) * self.at_stake
+
+    def relieved(self, threat: float) -> "Standing":
+        """The city with `threat` of its seen pressure gone (`seen_threat`'s share of a stack killed): its pressure,
+        evidence and danger less that much, none below 0."""
+        if threat <= 0.0:
+            return self
+        return replace(self, pressure=max(0.0, self.pressure - threat), evidence=max(0.0, self.evidence - threat),
+                       danger=None if self.danger is None else max(0.0, self.danger - threat))
+
+    def relief_worth(self, threat: float, turns: int = 1) -> float:
+        """What taking `threat` of the city's seen pressure away (`relieved`) is worth over `turns` turns: the chance
+        it falls in those turns as it stands against with that much gone (the risk spread over THREAT_HORIZON turns,
+        as `away_cost`), times what is at stake. Logged beside a counterstrike's worth (H198, the second machine's
+        L94 (b): a Howitzer beside Cordoba was worth its 140 shields, the city it threatened none of it)."""
+        if threat <= 0.0 or self.at_stake <= 0 or turns <= 0:
+            return 0.0
+        share = min(turns, THREAT_HORIZON) / THREAT_HORIZON
+
+        def falls(risk: float) -> float:
+            return 1.0 - float((1.0 - min(1.0, risk)) ** share)
+        return max(0.0, falls(self.risk_seen()) - falls(self.relieved(threat).risk_seen())) * self.at_stake
 
     def without(self, strength: float) -> "Standing":
         """The city with the defender nearest this strength gone out of it (`sortie_cost`'s pick)."""
@@ -710,6 +734,8 @@ class Sortie:
     leaves: bool = False                # H198: it walks out of the city to strike, so the city stands without it
                                         # won or lost (a unit beside the stack strikes from inside and stays) -
     away: int = 1                       # ... won, for this many turns until it is back (`Standing.away_cost`)
+    relief: float = 0.0                 # the struck stack's own share of the city's pressure (`seen_threat`): won,
+                                        # the stack is dead, and the turns away are priced on the city without it
 
 
 def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won: "Sequence[float]") -> float:
@@ -731,8 +757,11 @@ def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won
             if s.leaves:
                 # won, the city stands without it until it is back (the stack it killed no longer walks in); lost,
                 # for good
+                # (the second machine's L94, l94hc2r3 t116: two Mech. Inf. at odds 0.99 against a lone Howitzer
+                # were kept home, "Valencia risks 340", "Cordoba risks 451", by the risk of their cities standing
+                # empty beside the very Howitzer they would kill, against a worth of 140 - and Cordoba fell)
                 total += f * ((1.0 - p_win) * st.sortie_cost(s.strength, 0.0, s.wear, s.barracks, s.walks_in)
-                              + p_win * st.away_cost(s.strength, s.away))
+                              + p_win * st.relieved(s.relief).away_cost(s.strength, s.away))
             else:
                 total += f * st.sortie_cost(s.strength, p_win, s.wear, s.barracks, s.walks_in)
         left[s.home.position] = st.without(s.strength)
@@ -1146,14 +1175,7 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
     for c in cities:
         # what could come here, with each raider's strength shared between the cities it could reach
         # every city carries some pressure for what we have not seen; the coast carries more once raiders take to sea
-        seen = 0.0
-        for sighting, force in belief.threat_terms(c.position, treaties=treaties):
-            # ... by the moves to each (a drop within its reach is one: Belief.reach_distance)
-            stats = belief.knowledge.unit(sighting.kind)
-            weights_by_city = {o.position: SHARE_DECAY ** belief.reach_distance(sighting, stats, o.position)
-                               for o in cities}
-            total = sum(weights_by_city.values())
-            seen += force * (weights_by_city[c.position] / total if total > 0 else 1.0)
+        seen = seen_threat(belief, c.position, treaties)
         # what the neighbours could send: a guard is in one place - its strength shared among the cities that count
         # on it, and even by rail a move away (b596: a railroaded core counted every neighbour's whole garrison at
         # full strength, each city's shortfall was 0, and 14 cities fell held by nobody, never on the defence list)
@@ -1187,6 +1209,24 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
                                    attacker_open, counter_duel, horse[c.position], carried, scale, duel_build,
                                    max(0.0, seen - latent_pressure), duel_danger)
     return out
+
+
+def seen_threat(belief: Belief, position: Position, treaties: bool = True, at: Position | None = None) -> float:
+    """What the foreign units remembered bring to bear on our city at `position` (`standings`' seen pressure), each
+    raider's strength shared between the cities it could reach by the moves to each (a drop within its reach is one:
+    Belief.reach_distance). `at`: only the units seen on that tile - a stack's own share of the city's pressure, what
+    killing it takes off (`Standing.relieved`)."""
+    cities = belief.world.cities
+    seen = 0.0
+    for sighting, force in belief.threat_terms(position, treaties=treaties):
+        if at is not None and sighting.position != at:
+            continue
+        stats = belief.knowledge.unit(sighting.kind)
+        weights_by_city = {o.position: SHARE_DECAY ** belief.reach_distance(sighting, stats, o.position)
+                           for o in cities}
+        total = sum(weights_by_city.values())
+        seen += force * (weights_by_city[position] / total if total > 0 and position in weights_by_city else 1.0)
+    return seen
 
 
 def strongest_attacker(belief: Belief, treaties: bool = True,

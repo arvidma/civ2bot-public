@@ -1240,7 +1240,7 @@ def learn(c: Campaign, battles: "Iterable[Battle]", turn: int | None = None) -> 
             c = replace(c, progress_turn=turn)     # a defender killed is the campaign coming on
         if not b.attacker_survived or b.defender_destroyed is False:
             gained += RESISTANCE_STEP
-        elif b.defender_destroyed is None and b.damage_taken > 0:
+        elif b.defender_destroyed is None and (b.damage_taken or 0) > 0:
             gained += RESISTANCE_STEP / 2        # a city hides its defenders: all we know is what it cost us
     return replace(c, resistance=c.resistance + gained) if gained else c
 

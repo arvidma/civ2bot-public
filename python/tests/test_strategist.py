@@ -19429,6 +19429,45 @@ class ActiveDefenceTest(unittest.TestCase):
         self.assertLess(stand.away_cost(4.0, 1), stand.away_cost(4.0, 2))
         self.assertLess(stand.away_cost(4.0, 3), stand.sortie_cost(4.0, 0.0, 0.1) + 1e-9)
 
+    def test_a_walkers_turn_away_is_priced_without_the_stack_it_kills(self) -> None:
+        """The second machine's L94, l94hc2r3 t116: Valencia's lone Mech. Inf. at odds 0.99 against a lone Howitzer
+        two tiles off was kept home - "Valencia risks 340, its last guard" against a worth of 140 - by the risk of its
+        city standing empty beside the very Howitzer it would kill, and Cordoba fell. Won, the stack is dead: the turn
+        away is priced on the city with that stack's threat out of it (`Sortie.relief`, `seen_threat`) and on the
+        evidence, not the fog's pressure (`away_cost`). A city with a threat of its own still keeps its guard."""
+        mongols = ForeignPower(2, People(2, "Mongols", "Mongol", ""), frozenset({Treaty.WAR}), None)
+        valencia = City("Valencia", Position(20, 20), 10, T("Warriors"), 0, 0)
+        cordoba = City("Cordoba", Position(26, 20), 8, T("Warriors"), 0, 0)
+        at = Position(24, 20)
+        b = update(None, world(units=[unit(1, "Mech. Inf.", 20, 20)], cities=[valencia, cordoba],
+                               sighted=[SightedUnit(U("Howitzer"), at, 2, False, 0),
+                                        SightedUnit(U("Armor"), Position(14, 20), 2, False, 0)], powers=[mongols]),
+                   _FULL)
+        relief = defence.seen_threat(b, valencia.position, at=at)
+        self.assertGreater(relief, 0.0)
+        self.assertGreater(defence.seen_threat(b, valencia.position), relief)      # the Armor's share is not the stack's
+        self.assertEqual(defence.seen_threat(b, valencia.position, at=Position(0, 0)), 0.0)
+        # the Howitzer's share sits more on Cordoba, a tile nearer
+        self.assertGreater(defence.seen_threat(b, cordoba.position, at=at), relief)
+        stand = defence.Standing("Valencia", valencia.position, 6.0, 0.0, defence.UNSEEN + relief, relief, 620.0, 1.0,
+                                 False, guards=(6.0,))
+        walker = defence.Sortie(stand, 6.0, 0.05, leaves=True)
+        worth = 140.0
+        self.assertGreater(defence.line_sortie_cost([walker], [1.0], [0.99]), worth)               # the bug
+        self.assertLess(defence.line_sortie_cost([replace(walker, relief=relief)], [1.0], [0.99]), 0.1 * worth)
+        # lost, the city is without it beside the stack still: that branch keeps the stack's threat
+        self.assertAlmostEqual(defence.line_sortie_cost([replace(walker, relief=relief)], [1.0], [0.0]),
+                               defence.line_sortie_cost([walker], [1.0], [0.0]))
+        # a threat of its own beyond the stack's keeps it costly
+        beset = replace(stand, pressure=stand.pressure + 3.0, evidence=stand.evidence + 3.0)
+        self.assertGreater(defence.line_sortie_cost([defence.Sortie(beset, 6.0, 0.05, leaves=True, relief=relief)],
+                                                    [1.0], [0.99]), worth)
+        # what the kill takes off the city's risk for a turn (logged beside the worth, L94 (b))
+        self.assertGreater(stand.relief_worth(relief), 0.0)
+        self.assertEqual(stand.relief_worth(0.0), 0.0)
+        self.assertEqual(stand.relieved(relief).evidence, 0.0)
+        self.assertAlmostEqual(stand.relieved(relief).pressure, defence.UNSEEN)
+
     def test_the_switch_is_off_unless_set(self) -> None:
         from civ2bot.bots.strategist.experiments import Experiment, arm_of
         self.assertFalse(arm_of(Experiment.H198, {}))

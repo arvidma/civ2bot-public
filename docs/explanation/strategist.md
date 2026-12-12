@@ -1456,9 +1456,12 @@ also counts where its slowest attacker's walk reaches a city of ours within `ARR
 whole move left (`tactics.counter_walk`: our own steps, round the zones of control, to a tile with no other enemy
 beside it) - each walks there, then strikes - and the line's odds are the measured combat model's. A walker leaves
 its city whatever its fight brings: its sortie is priced as the city without it - lost, for good; won, for the turn
-until it is back (`Sortie.leaves`, `Standing.away_cost`) - and the city's standing is recounted as it goes out. A
-city's last guard is priced the same way, never barred: out of a quiet city it goes, out of one under threat of its
-own it stays where the strike does not pay, and the "not made" line names it.
+until it is back (`Sortie.leaves`, `Standing.away_cost`) - and the city's standing is recounted as it goes out. The
+turn away after a win is priced on the evidence, with the struck stack's own share of the city's pressure taken out
+(`Sortie.relief`, `defence.seen_threat`): a stack that is dead no longer walks in. A city's last guard is priced the
+same way, never barred: out of a quiet city it goes, out of one under threat of its own it stays where the strike
+does not pay, and the "not made" line names it. The made and not-made lines also log what the kill would take off
+the nearby cities' risk for a turn (`relieves`, `Standing.relief_worth`) beside the stack's worth.
 
 **Cities on the way** (`tactics.cities_on_the_way`, `bot.consider_waypoint`). The cheapest way to the target is
 searched once more with the foreign cities as nodes: a city costs the turns its garrison takes to clear at the
