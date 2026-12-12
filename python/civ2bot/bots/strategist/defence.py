@@ -769,19 +769,28 @@ def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won
 
 
 def sortie_line(g: strike.Garrison, attackers: "Sequence[strike.Attacker]", homed: "Mapping[int, Sortie]",
-                worth: float, loss_worth: float) -> tuple[tuple[strike.Attacker, ...], strike.Outcome, float, tuple[int, ...]]:
+                worth: float, loss_worth: float,
+                relief: float = 0.0) -> tuple[tuple[strike.Attacker, ...], strike.Outcome, float, tuple[int, ...]]:
     """The line to strike a stack in the open with, priced whole: the attackers in `strike.order`, what killing the
-    stack brings (`worth` times the chance) less what is expected lost (`loss_worth` a shield) and what their cities
-    risk by it (`line_sortie_cost`; `homed`, by uid, the attackers standing in a city of ours). A unit of a city is
-    left home where the line does better without it, the worst first, until leaving out any other does no better.
-    Returns the line, its outcome, its gain, and the uids of the units left home."""
+    stack brings (`worth`, and `relief` - what its death takes off our cities' risk, `Standing.relief_worth` summed -
+    times the chance) less what is expected lost (`loss_worth` a shield) and what their cities risk by it
+    (`line_sortie_cost`; `homed`, by uid, the attackers standing in a city of ours). A unit of a city is left home
+    where the line does better without it, the worst first, until leaving out any other does no better. Returns the
+    line, its outcome, its gain, and the uids of the units left home.
+
+    `relief` counts a walker's own city as well: `line_sortie_cost` prices its turn away on that city relieved
+    (what the absence adds to a risk already lessened), never the lessening itself, so nothing is counted twice -
+    keeping the walker home leaves its city as it stands, beside the stack. The second machine's L96 (H198 v5): the
+    relief was only logged, and of 16 lines not made with a walker at odds 0.8 or more, 7 would have gone with it -
+    hx2r3 t116, "worth 140 (relieves 165); kept in #7 Mech. Inf. (odds 1.00, Valencia risks 246, its last guard)",
+    and Cordoba fell two turns later."""
     def price(pool: "Sequence[strike.Attacker]") -> tuple[tuple[strike.Attacker, ...], strike.Outcome, float]:
         if not pool:
             return (), strike.Outcome(0.0, 0.0, 0.0, g.expected), 0.0
         line = strike.order(g, pool)
         out = strike.simulate(g, line)
         cost = line_sortie_cost([homed.get(a.uid, Sortie(None)) for a in line], out.fought, out.won)
-        return line, out, out.taken * worth - out.lost * loss_worth - cost
+        return line, out, out.taken * (worth + relief) - out.lost * loss_worth - cost
 
     pool = list(attackers)
     best = price(pool)

@@ -1465,8 +1465,10 @@ until it is back (`Sortie.leaves`, `Standing.away_cost`) - and the city's standi
 turn away after a win is priced on the evidence, with the struck stack's own share of the city's pressure taken out
 (`Sortie.relief`, `defence.seen_threat`): a stack that is dead no longer walks in. A city's last guard is priced the
 same way, never barred: out of a quiet city it goes, out of one under threat of its own it stays where the strike
-does not pay, and the "not made" line names it. The made and not-made lines also log what the kill would take off
-the nearby cities' risk for a turn (`relieves`, `Standing.relief_worth`) beside the stack's worth.
+does not pay, and the "not made" line names it. What the kill takes off the nearby cities' risk for a turn
+(`relieves`, `Standing.relief_worth` summed, the walker's own city among them) is in the line's gain at the chance
+the stack dies, beside the stack's worth (`defence.sortie_line`'s `relief`), and the made and not-made lines log it.
+The walker's turn away is priced on its city relieved, never the relief itself, so nothing is counted twice.
 
 **Cities on the way** (`tactics.cities_on_the_way`, `bot.consider_waypoint`). The cheapest way to the target is
 searched once more with the foreign cities as nodes: a city costs the turns its garrison takes to clear at the

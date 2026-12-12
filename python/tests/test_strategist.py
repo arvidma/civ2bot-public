@@ -19468,6 +19468,37 @@ class ActiveDefenceTest(unittest.TestCase):
         self.assertEqual(stand.relieved(relief).evidence, 0.0)
         self.assertAlmostEqual(stand.relieved(relief).pressure, defence.UNSEEN)
 
+    def test_the_relief_of_the_threatened_cities_is_in_the_lines_gain(self) -> None:
+        """The second machine's L96 (H198 v5), hx2r3 t116: "worth 140 (relieves 165); kept in #7 Mech. Inf. (odds 1.00,
+        Valencia risks 246, its last guard)" - and Cordoba fell two turns later. The relief was only logged: the
+        line's gain is the kill's worth and the cities' relief at the chance the stack dies, less the losses and the
+        walker's city's risk."""
+        from civ2bot.bots.strategist import strike, tactics
+        mech = _stats("Mech. Inf.", 6, 6, hp=3, cost=50, moves=3)
+        howitzer = _stats("Howitzer", 12, 2, hp=2, cost=70, moves=2)
+        g = strike.Garrison((strike.Defender(howitzer),), terrain=Terrain.GRASSLAND, stack=True)
+        walker = strike.Attacker(7, mech)
+        out = strike.simulate(g, [walker])
+        self.assertGreater(out.taken, 0.95)
+        stand = defence.Standing("Valencia", Position(20, 20), 6.0, 0.0, defence.UNSEEN + 3.0, 3.0, 620.0, 1.0,
+                                 False, guards=(6.0,))
+        sortie = defence.Sortie(stand, 6.0, 0.05, leaves=True)
+        unit_cost = defence.line_sortie_cost([sortie], out.fought, out.won)
+        self.assertGreater(unit_cost, 0.0)
+        valencia = replace(stand, at_stake=stand.at_stake * 246.0 / unit_cost)      # "Valencia risks 246"
+        homed = {7: replace(sortie, home=valencia)}
+        cost = defence.line_sortie_cost([homed[7]], out.fought, out.won)
+        self.assertAlmostEqual(cost, 246.0, places=3)
+        worth, relieves = 140.0, 165.0
+        line, _, _, home = defence.sortie_line(g, [walker], homed, worth, tactics.LOSS_WORTH)
+        self.assertEqual((line, home), ((), (7,)))                                  # v5: kept home
+        line, made, gain, home = defence.sortie_line(g, [walker], homed, worth, tactics.LOSS_WORTH, relief=relieves)
+        self.assertEqual((line, home), ((walker,), ()))                             # v6: the line goes
+        self.assertAlmostEqual(gain, made.taken * (worth + relieves) - made.lost * tactics.LOSS_WORTH - cost)
+        # a relief short of the walker's risk past the kill's worth keeps it home still
+        line, _, _, home = defence.sortie_line(g, [walker], homed, worth, tactics.LOSS_WORTH, relief=60.0)
+        self.assertEqual(home, (7,))
+
     def test_the_switch_is_off_unless_set(self) -> None:
         from civ2bot.bots.strategist.experiments import Experiment, arm_of
         self.assertFalse(arm_of(Experiment.H198, {}))

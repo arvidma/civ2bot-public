@@ -10052,7 +10052,8 @@ class StrategistBot(BotBase[Topic]):
             covered = sum(c.cost for c in self._covering(belief, seen))
             worth = (sum(st.cost for st, _ in kinds) + covered) * (1.0 + tactics.THREAT_WORTH)
             worth += self.incite_stake(kinds)            # H166: an agent that could buy a city of ours
-            # H198: what killing the stack takes off our cities' risk for a turn, logged beside the worth (L94 (b))
+            # H198: what killing the stack takes off our cities' risk for a turn (L94 (b)), in the line's gain at the
+            # chance it is taken (v6, L96: only logged before; `defence.sortie_line`'s `relief`)
             relieves = sum(st_.relief_worth(defence.seen_threat(belief, p_, at=at))
                            for p_, st_ in self.standings.items()
                            if belief.distance(p_, at) <= 2 * tactics.THREAT_REACH) if active_defence else 0.0
@@ -10146,7 +10147,7 @@ class StrategistBot(BotBase[Topic]):
                     ready[u.id] = (u, st)
                 line, out, gain, home = defence.sortie_line(
                     g, [strike.Attacker(u.id, st, u.veteran, u.damage) for u, st in ready.values()], homed, worth,
-                    tactics.LOSS_WORTH)
+                    tactics.LOSS_WORTH, relief=relieves)
                 kept: list[str] = []
                 for uid in home:
                     hs = homed[uid]
