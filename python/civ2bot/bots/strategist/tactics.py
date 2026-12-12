@@ -21,6 +21,7 @@ from ...units import UnitAction
 from ... import kit
 from ...world import Direction, Improvement, Position, Terrain, Unit, UnitOrders
 from . import air, approach, campaign, intelligence, shelter
+from . import garrison as garrisons
 from . import belief as belief_mod
 from .belief import Belief
 from .knowledge import Role, UnitStats
@@ -692,7 +693,16 @@ def covering_defender(belief: Belief, s: Sighting) -> UnitStats | None:
     top says nothing of the Pikemen under it (b826 t263: two Cannon of a campaign at "odds 1.00" on a stacked
     Settlers, both lost). On the kinds in sight alone, b1221 s2 t439 took the Mech. Inf. under seat 1's Artillery at
     (22,50), out of sight that turn, for Riflemen and lost 14 fights at odds 0.87-0.99. None for a lone unit, or where
-    no defender of anyone's is known."""
+    no defender of anyone's is known.
+
+    Where the owner was seen fielding attackers only (no kind of its of Role.DEFENDER known), the stronger of its best
+    and the defender its era is drawn in (`_era_defender`: the visible era style of its cities, garrison.ERA_DEFENDER;
+    our own best where none of its cities is known) - as a city's garrison is reckoned (garrison.best_defender): a
+    people that fields Howitzers covers them with something. The second machine's L87 (hx2 r2 t115): a Mech. Inf.
+    walked out of Cordoba at "2.0 defenders (Howitzer) odds 0.92" - the stack's hidden unit priced as a second Howitzer,
+    the only kind of theirs seen in that run - against a Mech. Inf. under the Howitzer; the fight was lost with no hit
+    point taken off, and Cordoba fell. Barbarians are left to the kinds seen: their bands are raiders, and no city of
+    theirs draws an era."""
     if not s.stacked:
         return None
     k = belief.knowledge
@@ -700,10 +710,25 @@ def covering_defender(belief: Belief, s: Sighting) -> UnitStats | None:
     def ground(st: UnitStats | None, roles: tuple[Role, ...]) -> bool:
         return st is not None and st.defense > 0 and st.domain is Domain.GROUND and st.role in roles
     kinds = {x.kind for x in belief.sightings if x.owner == s.owner} | set(belief.arsenal.get(s.owner, {}))
-    theirs = [st for kind in kinds if ground(st := k.unit(kind), (Role.DEFENDER, Role.ATTACKER)) and st is not None]
-    if not theirs:
-        theirs = [st for u in belief.world.units if ground(st := belief.stats(u), (Role.DEFENDER,)) and st is not None]
+    seen = [st for kind in kinds if ground(st := k.unit(kind), (Role.DEFENDER, Role.ATTACKER)) and st is not None]
+    ours = [st for u in belief.world.units if ground(st := belief.stats(u), (Role.DEFENDER,)) and st is not None]
+    theirs = seen or ours
+    if seen and s.owner != belief_mod.BARBARIANS and not any(st.role is Role.DEFENDER for st in seen):
+        era = _era_defender(belief, s.owner)
+        if era is not None:
+            theirs = [*seen, era]
+        elif ours:
+            theirs = [*seen, max(ours, key=lambda st: (st.defense_value, st.cost))]
     return max(theirs, key=lambda st: (st.defense_value, st.cost), default=None)
+
+
+def _era_defender(belief: Belief, owner: int) -> UnitStats | None:
+    """The defender of the most advanced era `owner`'s known cities are drawn in (garrison.ERA_DEFENDER - what the map
+    shows every player, civ2.exe 0x56D410); None where none of its cities is known."""
+    eras = [c.drawn_era for c in belief.world.known_cities if c.owner == owner]
+    if not eras:
+        return None
+    return belief.knowledge.unit(garrisons.ERA_DEFENDER[max(eras, key=lambda e: garrisons.ERA_RANK[e])])
 
 
 ATTACK_WHY = "attack at odds"        # the reason of an attack step: the bot logs its fight at INFO

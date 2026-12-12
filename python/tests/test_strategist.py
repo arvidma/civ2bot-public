@@ -19246,6 +19246,34 @@ class ActiveDefenceTest(unittest.TestCase):
         self.assertEqual(run(False), [])
         self.assertEqual(run(True), ["walk", "strike"])
 
+    def test_a_hidden_unit_under_attackers_only_is_the_defender_of_their_era(self) -> None:
+        """L87 hx2 r2 t115: a Mech. Inf. walked out of Cordoba at "2.0 defenders (Howitzer) odds 0.92" - the hidden unit
+        under the Howitzer priced as a second Howitzer, the only kind of the Mongols seen that run - and lost to the
+        Mech. Inf. under it with no hit point taken off. Where the owner was seen fielding attackers only, the cover is
+        the defender of the era its cities are drawn in (our own best where none is known); a defender of its seen
+        stands as before, and a barbarian band keeps the kinds seen."""
+        from civ2bot.bots.strategist.tactics import covering_defender
+        from civ2bot.world import CityEra
+        mongols = ForeignPower(2, People(2, "Mongols", "Mongol", ""), frozenset({Treaty.WAR}), None)
+        cordoba = City("Cordoba", Position(20, 20), 8, T("Warriors"), 0, 0)
+        top = SightedUnit(U("Howitzer"), Position(24, 20), 2, False, 0, stacked=True)
+        karakorum = KnownCity("Karakorum", Position(40, 20), 2, 9, drawn_era=CityEra.MODERN)
+        ours = [unit(1, "Riflemen", 20, 20)]
+
+        def cover(sighted, known=(), units=ours) -> str | None:
+            b = update(None, world(units=units, cities=[cordoba], sighted=sighted, powers=[mongols], known=known), _FULL)
+            c = covering_defender(b, next(x for x in b.sightings if x.stacked))
+            return c.name if c else None
+        self.assertEqual(cover([top], known=[karakorum]), "Mech. Inf.")
+        mech = [unit(1, "Mech. Inf.", 20, 20)]
+        self.assertEqual(cover([top], units=mech), "Mech. Inf.")                        # no city of theirs known
+        self.assertEqual(cover([top]), "Howitzer")                                      # ... our best is weaker
+        self.assertEqual(cover([top], units=[]), "Howitzer")                             # nothing to measure by
+        musketeers = SightedUnit(U("Musketeers"), Position(30, 30), 2, False, 0)
+        self.assertEqual(cover([top, musketeers], known=[karakorum]), "Howitzer")      # a defender of theirs seen
+        band = replace(top, kind=U("Legion"), owner=BARBARIANS)
+        self.assertEqual(cover([band]), "Legion")
+
     def test_the_switch_is_off_unless_set(self) -> None:
         from civ2bot.bots.strategist.experiments import Experiment, arm_of
         self.assertFalse(arm_of(Experiment.H198, {}))

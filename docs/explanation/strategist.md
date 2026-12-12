@@ -1436,7 +1436,10 @@ dies with the defender that loses (`Garrison.stack`), so the line is our units b
 until it is gone, where its shields - and as much again for the threat (`THREAT_WORTH`) - outweigh the losses
 expected (`LOSS_WORTH`). A guard goes out of its city only for a gain net of what the city risks by it
 (`Standing.sortie_cost`): beaten, its city stands without it - and where it was the last guard and the stack struck
-reaches the city within its moves, the city falls. Another player's units massed beside a city of ours
+reaches the city within its moves, the city falls. A stack whose map shield is doubled holds more than its top unit,
+and the best of them defends: the hidden unit is taken for the owner's best defender seen (`tactics.covering_defender`)
+- where only its attackers have been seen, the stronger of those and the defender of the era its cities are drawn in
+(our own best where none of its cities is known; a barbarian band keeps the kinds seen). Another player's units massed beside a city of ours
 (`MASSED_UNITS` within `MASSED_REACH`) count as a threat whatever its record (`MASSED_HOSTILITY`). A counterstrike breaks no treaty: where the game asks whether its attack may break one (a stack the snapshot still shows at war after a pause), it cancels - the break is the campaign's own strike's to make, on the campaign's worth.
 Behind the lab switch `CIV2BOT_ACTIVE_DEFENCE` (H198, off unless set on) the counterstrike reaches further: a stack
 also counts where its slowest attacker's walk reaches a city of ours within `ARRIVAL_TURNS` turns
