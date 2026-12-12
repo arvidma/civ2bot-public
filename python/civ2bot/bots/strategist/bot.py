@@ -12083,7 +12083,8 @@ class StrategistBot(BotBase[Topic]):
                                         + (f", a walker at war in {r.reach:.0f} turn(s)" if r.reach is not None
                                            and r.reach != float("inf") else "")
                                         + (f", at the front (a people bound by no treaty within "
-                                           f"{EMPTY_WAR_NEAR} tiles) past {r.front:.0f} turn(s) empty"
+                                           f"{EMPTY_WAR_NEAR} tiles: {r.front_rate:.3f} a turn) past {r.front:.0f} "
+                                           f"turn(s) empty"
                                            if r.front is not None and r.front != float("inf") else "")
                                         + (f"; escort #{r.escort}" if r.escort else "; no escort at hand")
                                         + (" - holds for it" if r.waits else ""),
@@ -12093,7 +12094,8 @@ class StrategistBot(BotBase[Topic]):
                           offer=round(r.offer, 1) if r.offer is not None else None, offered=r.offered,
                           took=r.took, took_value=round(r.took_value, 1),
                           reach=(None if r.reach is None else -1 if r.reach == float("inf") else int(r.reach)),
-                          front=(None if r.front is None else -1 if r.front == float("inf") else int(r.front)))
+                          front=(None if r.front is None else -1 if r.front == float("inf") else int(r.front)),
+                          front_rate=round(r.front_rate, 3))
 
     def founding_waits(self, unit: int) -> bool:
         """H111: whether the settler holds short of its site this turn for the escort walking there."""

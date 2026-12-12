@@ -121,7 +121,8 @@ class Experiment(Enum):
                                          # TREATY_GRACE turns, the rest as before (operations.site_reach, reach_loss):
                                          # the settlers' offers, an escort's worth, a settler waiting for its escort;
                                          # rev 2 (L64's add-on): beside it a base hazard for a city left empty within
-                                         # EMPTY_WAR_NEAR of a people bound by no treaty (front_safe)
+                                         # EMPTY_WAR_NEAR of a people bound by no treaty (front_hazard);
+                                         # rev 3 (L70): that hazard falls off with the tiles to the city
     H193 = "CIV2BOT_PAUSE_PROVEN"        # the victory a pause puts off (H67 / H75, campaign.pause_postpones) counts
                                          # nothing where fighting has shown it wins nothing - every campaign on the
                                          # people dropped as a real failure and none running past its proof

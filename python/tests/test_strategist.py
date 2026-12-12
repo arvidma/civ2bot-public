@@ -1511,6 +1511,44 @@ class AllocationTest(unittest.TestCase):
         self.assertEqual(read(peace, players=frozenset({2})).front, TREATY_GRACE)  # a player's: past the grace
         self.assertEqual(reach_loss(read(peace), 0.0, FOUND_OWN_GUARD), 0.0)
 
+    def test_h192_rev3_the_front_hazard_falls_off_with_the_tiles_to_the_enemy_city(self):
+        """H192 rev 3 (L70): the hazard a turn of an empty city at war by the tiles to the nearest enemy city -
+        ~0.075 at 3, ~0.056 at 6, ~0.032 at 8 - read between the points, half the 8-tile rate at EMPTY_WAR_NEAR and
+        none beyond for the AI; a player's city keeps EMPTY_WAR_FLOOR out to EMPTY_WAR_NEAR_PLAYER (cautious). The
+        nearest city decides; reach_loss runs it past EMPTY_WAR_SAFE."""
+        from civ2bot.bots.strategist.operations import (EMPTY_WAR_FLOOR, EMPTY_WAR_NEAR, EMPTY_WAR_NEAR_PLAYER,
+                                                        EMPTY_WAR_SAFE, FOUND_OWN_GUARD, empty_war_rate, reach_loss,
+                                                        site_reach)
+        self.assertAlmostEqual(empty_war_rate(1), 0.075)
+        self.assertAlmostEqual(empty_war_rate(3), 0.075)
+        self.assertAlmostEqual(empty_war_rate(6), 0.056)
+        self.assertAlmostEqual(empty_war_rate(8), 0.032)
+        self.assertAlmostEqual(empty_war_rate(7), 0.044)
+        self.assertAlmostEqual(empty_war_rate(EMPTY_WAR_NEAR), 0.016)
+        self.assertEqual(empty_war_rate(EMPTY_WAR_NEAR + 1), 0.0)
+        self.assertEqual(empty_war_rate(EMPTY_WAR_NEAR + 1, player=True), EMPTY_WAR_FLOOR)
+        self.assertEqual(empty_war_rate(EMPTY_WAR_NEAR_PLAYER + 1, player=True), 0.0)
+        self.assertAlmostEqual(empty_war_rate(3, player=True), 0.075)            # the floor only lifts the far end
+        war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
+        site = Position(32, 20)
+
+        def read(tiles: int, *more: int, players: frozenset[int] = frozenset()):
+            known = [KnownCity(f"T{t}", Position(32 + 2 * t, 20), 2, 3) for t in (tiles, *more)]
+            b = belief(world(powers=[war], known=known))
+            return site_reach(replace(b, players=players) if players else b, site)
+
+        near, far = read(3), read(8)
+        self.assertEqual((near.front, far.front), (EMPTY_WAR_SAFE, EMPTY_WAR_SAFE))
+        self.assertAlmostEqual(near.front_rate, 0.075)
+        self.assertAlmostEqual(far.front_rate, 0.032)
+        self.assertAlmostEqual(read(8, 3).front_rate, 0.075)                       # the nearest decides
+        self.assertGreater(reach_loss(near, 0.0, FOUND_OWN_GUARD), reach_loss(far, 0.0, FOUND_OWN_GUARD))
+        self.assertAlmostEqual(reach_loss(far, 0.0, FOUND_OWN_GUARD),
+                               1.0 - math.exp(-0.032 * (FOUND_OWN_GUARD - EMPTY_WAR_SAFE)))
+        self.assertEqual(read(EMPTY_WAR_NEAR + 1).front, float("inf"))             # the AI's: none beyond
+        played = read(EMPTY_WAR_NEAR + 1, players=frozenset({2}))
+        self.assertEqual((played.front, played.front_rate), (EMPTY_WAR_SAFE, EMPTY_WAR_FLOOR))
+
     def test_h192_on_the_arm_a_settler_holds_for_a_guard_where_a_walker_at_war_comes_first(self):
         """H192 in the allocation: with an enemy Horsemen at war two tiles from the settler's site and no guard to
         come first, the arm founds nowhere a walk of the Horsemen reaches (the settler holds), off founds at today's
@@ -1560,6 +1598,31 @@ class AllocationTest(unittest.TestCase):
         self.assertEqual(bot.guard_reach(at), GUARD_EN_ROUTE)
         bot.standings = {}
         self.assertEqual(bot.guard_reach(at), GUARD_EN_ROUTE)
+
+    def test_a_guard_two_off_counts_only_with_a_way_in_the_zones_allow(self):
+        """The second machine's L67 (H188's premise): a bound guard two tiles off whose tile and every way in lie
+        beside the enemy stack next to the city is held out by the zone of control (refused at half the sites for as
+        long as the stack stood) - it is no guard on its way; two off with a tile between that is beside no enemy, it
+        is (in on time at 7 of 7); one step off it always is (a city is entered whatever the zones)."""
+        from civ2bot.bots.strategist.operations import gets_in, guarded
+        war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
+        stack = [SightedUnit(U("Legion"), Position(21, 19), 2, False, 0)] * 2
+        at = self.rome.position
+        task = Task(TaskKind.GARRISON, at, at)
+
+        def read(x: int, y: int, *ours: Unit):
+            pike = unit(2, "Phalanx", x, y)
+            b = belief(world(units=[pike, *ours], cities=[self.rome], sighted=stack, powers=[war]))
+            self.assertEqual(b.distance(pike.position, at), 2 if (x, y) != (20, 18) else 1)
+            bound = {2: Assignment(2, U("Phalanx"), task, 30.0, 5, Position(20, 26))}
+            return gets_in(b, pike, at), guarded(b, bound, at)
+
+        self.assertEqual(read(22, 18), (False, False))     # beside the stack, every tile between beside it too
+        self.assertEqual(read(18, 22), (True, True))       # two off on the far side
+        self.assertEqual(read(20, 18), (True, True))       # one step: the city is entered whatever the zones
+        self.assertEqual(read(22, 18, unit(3, "Warriors", 20, 18)), (True, True))   # onto a tile of ours: allowed
+        quiet = belief(world(units=[unit(2, "Phalanx", 22, 18)], cities=[self.rome], powers=[war]))
+        self.assertTrue(gets_in(quiet, unit(2, "Phalanx", 22, 18), at))           # no enemy seen: as before
 
     def test_an_attacker_alone_is_no_citys_guard(self):
         # b716 s1: cities held by Artillery (10/1) alone read as guarded - no guard bought or built first; a unit that

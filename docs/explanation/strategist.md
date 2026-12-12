@@ -838,8 +838,11 @@ arithmetic: the first - every city asks for at least one guard, the first place 
 that first place. A campaign takes a city's last guard only where it is worth more than the danger left behind: the
 city's risk empty against its risk held, times what it is worth - seldom, but a defender beside an enemy city emptied
 by the assaults, with no other threat known, may take it. Who guards a city is one question with one answer
-(`guarded`): a guard inside, or one given the garrison and no more than `GUARD_EN_ROUTE` tiles off; a unit inside
-takes its garrison from one still on its way (`IN_PLACE_BONUS`). The realm's **danger**, which decides whether it
+(`guarded`): a guard inside, or one given the garrison and no more than `GUARD_EN_ROUTE` tiles off (one step,
+`GUARD_AT_GATE`, for a city at risk on the evidence) with a way in that the zones of control allow as we see them
+(`gets_in`: from two tiles off, a free tile between that it may step onto - a step from beside a rival's unit to
+beside one is refused, a step into a city never); a unit inside takes its garrison from one still on its way
+(`IN_PLACE_BONUS`). The realm's **danger**, which decides whether it
 goes over to defending, leaves out the powers bound to us by a treaty; the garrisons still count their units a
 little (`Belief.wariness`, from the ledger below).
 
