@@ -46,6 +46,7 @@ if [ "$(sed -n "${desktops}s/^\"Default\"=\"\\(.*\\)\"\$/\\1/p" "$WINEPREFIX/use
 fi
 
 rm -f /tmp/.X0-lock
+install -d -m 1777 /tmp/.X11-unix   # the X server's socket directory: only root may make it, and Xvfb runs as civ
 as_civ Xvfb "$DISPLAY" -screen 0 "$SCREEN_GEOMETRY" -nolisten tcp &
 for _ in $(seq 50); do as_civ xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
 as_civ openbox &

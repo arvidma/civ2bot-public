@@ -103,6 +103,10 @@ RUN echo starting > /tmp/civ2.state
 # 2,000 times a second while the game moves pieces) reads ~/.Xdefaults and ~/.Xdefaults-<host> anew. One resource.
 RUN printf '! a resource, so that Xlib keeps its database\nciv2bot.cached: 1\n' > /home/civ/.Xdefaults \
     && chown civ:civ /home/civ/.Xdefaults
+# openbox's rc.xml on Debian names a menu file that only the package `menu` writes: an empty one, so that openbox
+# starts without a message about it.
+RUN printf '<?xml version="1.0" encoding="UTF-8"?>\n<openbox_menu xmlns="http://openbox.org/3.4/menu"/>\n' \
+        > /var/lib/openbox/debian-menu.xml
 
 # No USER line: the entrypoint copies the game files as root and runs everything else as civ.
 WORKDIR /home/civ
