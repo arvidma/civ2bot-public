@@ -1517,7 +1517,7 @@ class AllocationTest(unittest.TestCase):
         tiles) - none beyond EMPTY_WAR_NEAR; a player's city keeps rev 3's cautious reading and EMPTY_WAR_FLOOR out to
         EMPTY_WAR_NEAR_PLAYER. The barbarians' part, by the game's barbarian activity, is added on every site from
         EMPTY_WAR_SAFE. The nearest city decides; reach_loss runs it past EMPTY_WAR_SAFE."""
-        from civ2bot.bots.strategist.operations import (BARBARIAN_RATE_UNKNOWN, EMPTY_WAR_FLOOR, EMPTY_WAR_NEAR,
+        from civ2bot.bots.strategist.operations import (BARBARIAN_BASE, EMPTY_WAR_FLOOR, EMPTY_WAR_NEAR,
                                                         EMPTY_WAR_NEAR_PLAYER, EMPTY_WAR_SAFE, FOUND_OWN_GUARD,
                                                         TREATY_GRACE, barbarian_rate, empty_war_rate, reach_loss,
                                                         site_reach)
@@ -1536,9 +1536,8 @@ class AllocationTest(unittest.TestCase):
         self.assertAlmostEqual(empty_war_rate(11, player=True), EMPTY_WAR_FLOOR)
         self.assertEqual(empty_war_rate(EMPTY_WAR_NEAR_PLAYER + 1, player=True), 0.0)
         self.assertEqual(barbarian_rate(0), 0.0)                                   # Villages Only: no uprising
-        self.assertAlmostEqual(barbarian_rate(2), 0.025)                           # Restless Tribes, as measured
-        self.assertGreater(barbarian_rate(3), barbarian_rate(2))
-        self.assertEqual(barbarian_rate(None), BARBARIAN_RATE_UNKNOWN)
+        self.assertEqual({barbarian_rate(n) for n in (1, 2, 3)}, {BARBARIAN_BASE})  # rev 5 (L74): flat by level
+        self.assertEqual(barbarian_rate(None), BARBARIAN_BASE)                     # unread: the cautious base
         war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
         peace = replace(war, treaties=frozenset({Treaty.PEACE}))
         site = Position(32, 20)
@@ -1569,6 +1568,30 @@ class AllocationTest(unittest.TestCase):
         self.assertEqual(read(3, power=peace, barbarians=barbarian_rate(0)).front, float("inf"))   # Villages Only
         graced = read(3, power=peace, players=frozenset({2}))
         self.assertEqual(graced.front, TREATY_GRACE)
+
+    def test_h192_rev5_the_barbarian_bands_seen_near_a_site_add_to_its_hazard_on_any_level(self):
+        """H192 rev 5 (L74): bands already on the map matter more than the level - 0.019 a turn empty even under
+        Villages Only. A barbarian attacker the player has seen within BARBARIAN_SEEN_NEAR tiles of the site, on its
+        land, adds BARBARIAN_SEEN_RATE (faded with the sighting's age, a band counted once); none seen, none farther
+        off, and an unarmed barbarian (a Diplomat) add nothing."""
+        from civ2bot.bots.strategist.operations import (BARBARIAN_BASE, BARBARIAN_SEEN_NEAR, BARBARIAN_SEEN_RATE,
+                                                        EMPTY_WAR_SAFE, barbarian_rate, site_reach)
+        site = Position(32, 20)
+
+        def read(*bands: tuple[str, int], level: int = 0):
+            sighted = [SightedUnit(U(kind), Position(32 + 2 * tiles, 20), 0, False, 0) for kind, tiles in bands]
+            return site_reach(belief(world(sighted=sighted)), site, barbarians=barbarian_rate(level))
+
+        none = read()
+        self.assertEqual((none.seen, none.barbarians, none.front), (0.0, 0.0, float("inf")))   # Villages Only
+        near = read(("Legion", 6))
+        self.assertEqual(near.seen, 1.0)
+        self.assertAlmostEqual(near.barbarians, BARBARIAN_SEEN_RATE)
+        self.assertEqual(near.front, EMPTY_WAR_SAFE)
+        self.assertAlmostEqual(read(("Legion", 6), level=2).barbarians, BARBARIAN_BASE + BARBARIAN_SEEN_RATE)
+        self.assertEqual(read(("Legion", 6), ("Archers", 4), ("Horsemen", 2)).seen, 1.0)   # a band counts once
+        self.assertEqual(read(("Legion", BARBARIAN_SEEN_NEAR + 1)).seen, 0.0)              # beyond the reach
+        self.assertEqual(read(("Diplomat", 3)).seen, 0.0)                                  # unarmed
 
     def test_h192_on_the_arm_a_settler_holds_for_a_guard_where_a_walker_at_war_comes_first(self):
         """H192 in the allocation: with an enemy Horsemen at war two tiles from the settler's site and no guard to

@@ -12092,8 +12092,9 @@ class StrategistBot(BotBase[Topic]):
                                         + (f", a walker at war in {r.reach:.0f} turn(s)" if r.reach is not None
                                            and r.reach != float("inf") else "")
                                         + (f", a base hazard (a people bound by no treaty within "
-                                           f"{EMPTY_WAR_NEAR} tiles, the barbarians {r.barbarians:.3f}: "
-                                           f"{r.front_rate:.3f} a turn) past {r.front:.0f} turn(s) empty"
+                                           f"{EMPTY_WAR_NEAR} tiles, the barbarians {r.barbarians:.3f}"
+                                           + (f" with a band seen near ({r.seen:.2f})" if r.seen > 0 else "")
+                                           + f": {r.front_rate:.3f} a turn) past {r.front:.0f} turn(s) empty"
                                            if r.front is not None and r.front != float("inf") else "")
                                         + (f"; escort #{r.escort}" if r.escort else "; no escort at hand")
                                         + (" - holds for it" if r.waits else ""),
@@ -12104,7 +12105,8 @@ class StrategistBot(BotBase[Topic]):
                           took=r.took, took_value=round(r.took_value, 1),
                           reach=(None if r.reach is None else -1 if r.reach == float("inf") else int(r.reach)),
                           front=(None if r.front is None else -1 if r.front == float("inf") else int(r.front)),
-                          front_rate=round(r.front_rate, 3), barbarians=round(r.barbarians, 4))
+                          front_rate=round(r.front_rate, 3), barbarians=round(r.barbarians, 4),
+                          barbarians_seen=round(r.seen, 2))
 
     def founding_waits(self, unit: int) -> bool:
         """H111: whether the settler holds short of its site this turn for the escort walking there."""
@@ -14253,7 +14255,8 @@ class StrategistBot(BotBase[Topic]):
             # the game refuses a unit's purchase in a city reported in disorder as the turn began, calmed this turn or
             # not (COMPLETE2 "CIVIL DISORDER."; VM2's L73; 146 of 157 refusals b041-b067 on a turn with a city
             # reported so): no gold planned on it - its guard is bought in a neighbour and walked in
-            # (`relay_candidates`), and a building it builds stays buyable
+            # (`relay_candidates`), and a building it builds stays buyable (L75: City Walls and wonders too; Communism
+            # refuses the unit as Monarchy does, and a city under Fundamentalism never riots)
             self.log.debug(Topic.BUILD, f"{city.name}: {item} not to be bought - the city was in disorder as the "
                                         f"turn began", city=city.name)
             return None

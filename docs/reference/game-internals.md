@@ -892,8 +892,10 @@ standard rules, normal combat.
   no buy option) for the whole turn, even after entertainers end the disorder in the window: the bit stays set until
   the next turn's change. A Temple is bought on the same turn, calmed or not. A riot begun during the turn (a unit
   taken out under martial law, the luxury rate lowered) leaves the bit clear, and a unit and a Temple are both bought
-  (senior.sav at King, Madrid under Monarchy and Democracy, 32 runs, deterministic). Other improvements and wonders
-  were not tried.
+  (senior.sav at King, Madrid under Monarchy and Democracy, 32 runs, deterministic). Under Communism the rule is the
+  same (a unit refused 8/8, a Temple bought 8/8). Only units are refused: City Walls and a wonder (Lighthouse) are
+  bought in such a city (8/8 each). Under Fundamentalism a city never falls into disorder (sizes 8 and 12 tried), so
+  the bit is never set there.
 - **Units present:** 18 icons, in two offset, overlapping layers (5+5 and 4+4); a click in the middle of the area hits
   the right icon. **Supported units:** 8 icons. Units beyond that cannot be reached from the city screen.
 - **Agents and caravans cost no upkeep.** Under each supported unit the window draws the shields it costs (and the
