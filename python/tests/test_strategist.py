@@ -1504,50 +1504,71 @@ class AllocationTest(unittest.TestCase):
         self.assertEqual(reach_loss(front, 0.0, EMPTY_WAR_SAFE), 0.0)               # an escort soon: nothing
         alone = reach_loss(front, 0.0, FOUND_OWN_GUARD)
         self.assertAlmostEqual(alone, 1.0 - math.exp(-EMPTY_WAR_RATE * (FOUND_OWN_GUARD - EMPTY_WAR_SAFE)))
-        self.assertTrue(0.35 < alone < 0.5)                                         # the lab: about half in 12 turns
+        self.assertTrue(0.2 < alone < 0.35)                                         # the AI's own, the barbarians apart
         self.assertEqual(read(war, replace(town, position=Position(32 + 2 * (EMPTY_WAR_NEAR + 1), 20))).front,
                          float("inf"))                                              # too far off
         self.assertEqual(read(peace).front, float("inf"))                           # the AI under a treaty
         self.assertEqual(read(peace, players=frozenset({2})).front, TREATY_GRACE)  # a player's: past the grace
         self.assertEqual(reach_loss(read(peace), 0.0, FOUND_OWN_GUARD), 0.0)
 
-    def test_h192_rev3_the_front_hazard_falls_off_with_the_tiles_to_the_enemy_city(self):
-        """H192 rev 3 (L70): the hazard a turn of an empty city at war by the tiles to the nearest enemy city -
-        ~0.075 at 3, ~0.056 at 6, ~0.032 at 8 - read between the points, half the 8-tile rate at EMPTY_WAR_NEAR and
-        none beyond for the AI; a player's city keeps EMPTY_WAR_FLOOR out to EMPTY_WAR_NEAR_PLAYER (cautious). The
-        nearest city decides; reach_loss runs it past EMPTY_WAR_SAFE."""
-        from civ2bot.bots.strategist.operations import (EMPTY_WAR_FLOOR, EMPTY_WAR_NEAR, EMPTY_WAR_NEAR_PLAYER,
-                                                        EMPTY_WAR_SAFE, FOUND_OWN_GUARD, empty_war_rate, reach_loss,
+    def test_h192_rev4_the_front_hazard_falls_off_with_the_tiles_and_the_barbarians_apart(self):
+        """H192 rev 4 (L70 corrected, many takers barbarians): the AI's own hazard a turn of an empty city at war by
+        the tiles to the nearest enemy city - ~0.040 at 3, ~0.028 at 6-7, ~0.009 at 8-12 (the 7-8 fall drawn over two
+        tiles) - none beyond EMPTY_WAR_NEAR; a player's city keeps rev 3's cautious reading and EMPTY_WAR_FLOOR out to
+        EMPTY_WAR_NEAR_PLAYER. The barbarians' part, by the game's barbarian activity, is added on every site from
+        EMPTY_WAR_SAFE. The nearest city decides; reach_loss runs it past EMPTY_WAR_SAFE."""
+        from civ2bot.bots.strategist.operations import (BARBARIAN_RATE_UNKNOWN, EMPTY_WAR_FLOOR, EMPTY_WAR_NEAR,
+                                                        EMPTY_WAR_NEAR_PLAYER, EMPTY_WAR_SAFE, FOUND_OWN_GUARD,
+                                                        TREATY_GRACE, barbarian_rate, empty_war_rate, reach_loss,
                                                         site_reach)
-        self.assertAlmostEqual(empty_war_rate(1), 0.075)
-        self.assertAlmostEqual(empty_war_rate(3), 0.075)
-        self.assertAlmostEqual(empty_war_rate(6), 0.056)
-        self.assertAlmostEqual(empty_war_rate(8), 0.032)
-        self.assertAlmostEqual(empty_war_rate(7), 0.044)
-        self.assertAlmostEqual(empty_war_rate(EMPTY_WAR_NEAR), 0.016)
+        self.assertAlmostEqual(empty_war_rate(1), 0.040)
+        self.assertAlmostEqual(empty_war_rate(3), 0.040)
+        self.assertAlmostEqual(empty_war_rate(5), 0.034)
+        self.assertAlmostEqual(empty_war_rate(7), 0.028)
+        self.assertAlmostEqual(empty_war_rate(8), 0.0185)
+        self.assertAlmostEqual(empty_war_rate(10), 0.009)
+        self.assertAlmostEqual(empty_war_rate(EMPTY_WAR_NEAR), 0.009)
         self.assertEqual(empty_war_rate(EMPTY_WAR_NEAR + 1), 0.0)
-        self.assertEqual(empty_war_rate(EMPTY_WAR_NEAR + 1, player=True), EMPTY_WAR_FLOOR)
+        rates = [round(empty_war_rate(t), 6) for t in range(1, EMPTY_WAR_NEAR + 2)]
+        self.assertEqual(rates, sorted(rates, reverse=True))                       # never rises with the distance
+        self.assertAlmostEqual(empty_war_rate(3, player=True), 0.075)              # a player's: rev 3, cautious
+        self.assertAlmostEqual(empty_war_rate(7, player=True), 0.044)
+        self.assertAlmostEqual(empty_war_rate(11, player=True), EMPTY_WAR_FLOOR)
         self.assertEqual(empty_war_rate(EMPTY_WAR_NEAR_PLAYER + 1, player=True), 0.0)
-        self.assertAlmostEqual(empty_war_rate(3, player=True), 0.075)            # the floor only lifts the far end
+        self.assertEqual(barbarian_rate(0), 0.0)                                   # Villages Only: no uprising
+        self.assertAlmostEqual(barbarian_rate(2), 0.025)                           # Restless Tribes, as measured
+        self.assertGreater(barbarian_rate(3), barbarian_rate(2))
+        self.assertEqual(barbarian_rate(None), BARBARIAN_RATE_UNKNOWN)
         war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
+        peace = replace(war, treaties=frozenset({Treaty.PEACE}))
         site = Position(32, 20)
 
-        def read(tiles: int, *more: int, players: frozenset[int] = frozenset()):
+        def read(tiles: int, *more: int, players: frozenset[int] = frozenset(), power: ForeignPower = war,
+                 barbarians: float = 0.0):
             known = [KnownCity(f"T{t}", Position(32 + 2 * t, 20), 2, 3) for t in (tiles, *more)]
-            b = belief(world(powers=[war], known=known))
-            return site_reach(replace(b, players=players) if players else b, site)
+            b = belief(world(powers=[power], known=known))
+            return site_reach(replace(b, players=players) if players else b, site, barbarians=barbarians)
 
-        near, far = read(3), read(8)
+        near, far = read(3), read(10)
         self.assertEqual((near.front, far.front), (EMPTY_WAR_SAFE, EMPTY_WAR_SAFE))
-        self.assertAlmostEqual(near.front_rate, 0.075)
-        self.assertAlmostEqual(far.front_rate, 0.032)
-        self.assertAlmostEqual(read(8, 3).front_rate, 0.075)                       # the nearest decides
+        self.assertAlmostEqual(near.front_rate, 0.040)
+        self.assertAlmostEqual(far.front_rate, 0.009)
+        self.assertAlmostEqual(read(10, 3).front_rate, 0.040)                      # the nearest decides
         self.assertGreater(reach_loss(near, 0.0, FOUND_OWN_GUARD), reach_loss(far, 0.0, FOUND_OWN_GUARD))
-        self.assertAlmostEqual(reach_loss(far, 0.0, FOUND_OWN_GUARD),
-                               1.0 - math.exp(-0.032 * (FOUND_OWN_GUARD - EMPTY_WAR_SAFE)))
         self.assertEqual(read(EMPTY_WAR_NEAR + 1).front, float("inf"))             # the AI's: none beyond
-        played = read(EMPTY_WAR_NEAR + 1, players=frozenset({2}))
+        played = read(EMPTY_WAR_NEAR_PLAYER, players=frozenset({2}))
         self.assertEqual((played.front, played.front_rate), (EMPTY_WAR_SAFE, EMPTY_WAR_FLOOR))
+        # the barbarians: on every site, the far one and the AI's peace alike, added to the front's own
+        barb = barbarian_rate(2)
+        self.assertAlmostEqual(read(3, barbarians=barb).front_rate, 0.040 + barb)
+        quiet = read(EMPTY_WAR_NEAR + 1, barbarians=barb)
+        self.assertEqual((quiet.front, quiet.barbarians), (EMPTY_WAR_SAFE, barb))
+        self.assertAlmostEqual(reach_loss(quiet, 0.0, FOUND_OWN_GUARD),
+                               1.0 - math.exp(-barb * (FOUND_OWN_GUARD - EMPTY_WAR_SAFE)))
+        self.assertAlmostEqual(read(3, power=peace, barbarians=barb).front_rate, barb)
+        self.assertEqual(read(3, power=peace, barbarians=barbarian_rate(0)).front, float("inf"))   # Villages Only
+        graced = read(3, power=peace, players=frozenset({2}))
+        self.assertEqual(graced.front, TREATY_GRACE)
 
     def test_h192_on_the_arm_a_settler_holds_for_a_guard_where_a_walker_at_war_comes_first(self):
         """H192 in the allocation: with an enemy Horsemen at war two tiles from the settler's site and no guard to
@@ -9936,6 +9957,52 @@ class GuardRoomTest(unittest.TestCase):
         self.assertEqual(bot.relay_candidates(w, {near}), [])           # Veii's walk is past the horizon: worth nothing
         bot.relayed[empty] = 103
         self.assertEqual(bot.relay_candidates(w, set()), [])           # bought last turn: on its way
+
+    def test_a_city_in_disorder_as_the_turn_began_is_guarded_from_a_neighbour(self):
+        """VM2's L73: a city the game reported in disorder as our turn began is refused a unit's purchase the whole
+        turn (COMPLETE2), calmed or not - the news of the turn's change is kept to the turn's end, an empty such city
+        is guarded from a neighbour, and a neighbour in that disorder buys no guard for another."""
+        from types import SimpleNamespace
+        from civ2bot.events import CivilDisorder, OrderRestored
+        from civ2bot.bots.strategist import defence
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.production import BuildOption
+        player = SimpleNamespace(world=SimpleNamespace(clock=lambda: Clock(104, -1000)))
+        bot = StrategistBot(player)  # type: ignore[arg-type]
+        bot.knowledge = replace(KNOWLEDGE, units={**KNOWLEDGE.units, U("Phalanx"): _stats("Phalanx", 1, 2, cost=20)})
+        bot.strategy = GrandStrategy(Posture.EXPAND, 0, max_cities=10)
+        empty, near, far = Position(28, 20), Position(29, 21), Position(30, 20)
+        antium = City("Antium", empty, 3, T("Phalanx"), 0, 1)
+        rome = City("Rome", near, 5, T("Warriors"), 0, 5)
+        veii = City("Veii", far, 5, T("Warriors"), 0, 5)
+        w = world(turn=104, units=[unit(7, "Phalanx", 29, 21), unit(8, "Phalanx", 30, 20)], cities=[antium, rome, veii])
+        bot.belief = belief(w)
+        bot.knowledge = replace(bot.belief.knowledge, units=bot.knowledge.units)
+        bot.standings[empty] = defence.Standing("Antium", empty, 0.0, 0.0, 6.0, 6.0, 300.0, 1.0, False)
+        for at in (near, far):
+            bot.build_lists[at] = (0, (BuildOption(T("Phalanx"), None, ""), BuildOption(T("Warriors"), None, "")))
+        mine = w.my_civ
+        self.assertEqual(bot.relay_candidates(w, set()), [])           # no room asked, no disorder: its own purchase
+        bot._note(SimpleNamespace(topic="DISORDER", event=CivilDisorder("DISORDER", Town("Antium", empty, mine))))  # type: ignore[arg-type]
+        self.assertIn(empty, bot.disorder_at_start)
+        [c] = bot.relay_candidates(w, set())
+        self.assertEqual((c.city, c.relay_to), (near, empty))       # the nearer neighbour buys it
+        bot.unhappy.discard(empty)
+        bot.rioting.discard(empty)                                  # calmed by entertainers: still refused this turn
+        self.assertIn(empty, bot.disorder_at_start)
+        bot._note(SimpleNamespace(topic="DISORDER", event=CivilDisorder("DISORDER", Town("Rome", near, mine))))  # type: ignore[arg-type]
+        [c] = bot.relay_candidates(w, set())
+        self.assertEqual(c.city, far)                               # Rome refused a unit's purchase too
+        bot._note(SimpleNamespace(topic="ORDER", event=OrderRestored("ORDER", Town("Rome", near, mine))))  # type: ignore[arg-type]
+        self.assertNotIn(near, bot.disorder_at_start)
+        bot.purposes[empty] = Purpose.DEFEND                        # its own guard: planned where no disorder refuses it
+        self.assertIsNone(bot.purchase_candidate(antium, False))
+        bot.disorder_at_start = set()                               # what on_end_of_turn leaves for the next turn's news
+        self.assertEqual(bot.relay_candidates(w, set()), [])
+        own = bot.purchase_candidate(antium, False)
+        self.assertIsNotNone(own)
+        assert own is not None
+        self.assertEqual(own.item, T("Phalanx"))
 
     def test_a_relay_is_worth_the_risk_less_the_walk(self):
         from civ2bot.bots.strategist import defence

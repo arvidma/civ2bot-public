@@ -556,6 +556,10 @@ bought for a neighbour ("defender for X") is bound to X, not to the city that pa
 in X of its own, worth what it takes off X's risk, as its purchase was priced, and it counts against the guards X
 asks for while it walks there; one built for X is bound to X the same way as it comes out. A city
 without a shield to spare for one more unit's support neither buys nor chooses a unit, except its own first guard.
+A city the game reported in disorder as the turn began is refused a unit's purchase for the whole turn, calmed or not
+(`disorder_at_start`, from the turn's "Civil disorder" news): no gold is planned on its unit, a building it builds
+stays buyable, and where it stands empty at risk its guard is bought in a neighbour and walked in
+(`relay_candidates`), as for an empty city with no shield to spare.
 
 **Citizens** (`citizens.py`): the game's own arrangement favours food and trade, so after a review - and when a city
 has grown or shrunk since its citizens were last put to work - the bot picks

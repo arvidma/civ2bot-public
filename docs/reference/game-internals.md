@@ -887,6 +887,13 @@ standard rules, normal combat.
   fall (senate.sav at 0 % luxuries, Valencia size 5 with one unhappy: a Temple bought for 54 gold on the riot's
   turn; api_test `t_disorder_bought`). This is the tutorial's advice (TUTORIAL.TXT `@DISORDER2`: "you may need to
   Buy the building ... since no production takes place during civil disorder").
+- **A unit is not bought in a city that began the turn in disorder.** With the disorder bit set at the turn's
+  change (`CIVILDISORDER` told), the Buy dialog of a unit is `COMPLETE2` ("Cost to complete ... CIVIL DISORDER.",
+  no buy option) for the whole turn, even after entertainers end the disorder in the window: the bit stays set until
+  the next turn's change. A Temple is bought on the same turn, calmed or not. A riot begun during the turn (a unit
+  taken out under martial law, the luxury rate lowered) leaves the bit clear, and a unit and a Temple are both bought
+  (senior.sav at King, Madrid under Monarchy and Democracy, 32 runs, deterministic). Other improvements and wonders
+  were not tried.
 - **Units present:** 18 icons, in two offset, overlapping layers (5+5 and 4+4); a click in the middle of the area hits
   the right icon. **Supported units:** 8 icons. Units beyond that cannot be reached from the city screen.
 - **Agents and caravans cost no upkeep.** Under each supported unit the window draws the shields it costs (and the

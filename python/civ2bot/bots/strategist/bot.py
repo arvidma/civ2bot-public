@@ -26,7 +26,7 @@ from ...botkit import (HELD_UP_END_TURNS, MAX_ACTIONS_PER_UNIT, STUCK_AFTER, Bot
                        rest_choice, rest_orders)
 from ...client import Civ2Error, QuestionPending
 from ...decisions import Decision
-from ...advisors import Demographic, Measure
+from ...advisors import Demographic, Measure, ScoreItem
 from ...lobby import Difficulty
 from ...events import (AdvanceDiscovered, PlayerRetired, AudienceEnded, Dismissal, AlreadyBuilt, BarbariansSighted, EnemyLanded, Celebration, CelebrationEnded, CityBuilt,
                        CityCaptured, CityDemands, CivilDisorder, Pollution, WithdrawalDemanded,
@@ -81,7 +81,7 @@ from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose
                        settler_tiles, settler_turns, tile_yield, worth_trying)
 from .knowledge import Knowledge, Role, UnitStats
 from .trade import TradeOutlook, choose_goods
-from .operations import (EMPTY_WAR_NEAR, FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
+from .operations import (EMPTY_WAR_NEAR, barbarian_rate, FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
                          TaskKind, WonderHelp, allocate, bare_exposure, guarded, opening, quiet_start, short_exposure)
 from . import mood, rapture
 from .moves import own_way_reason
@@ -1003,7 +1003,7 @@ class StrategistBot(BotBase[Topic]):
                                                "siege_save_read", "dear_size",
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
                                                "steal_read", "level_read", "h182_said", "riots_noted",
-                                               "earmark_needs", "h193_read"}
+                                               "earmark_needs", "h193_read", "disorder_at_start"}
 
     def __init__(self, player: Player, name: str = "strategist"):
         super().__init__(player, name, Topic)
@@ -1089,6 +1089,14 @@ class StrategistBot(BotBase[Topic]):
         self.review_now: set[Position] = set()
         self.unhappy: set[Position] = set()
         self.rioting: set[Position] = set()              # cities the game reported in disorder, not yet calmed
+        # cities the game reported in disorder as our turn began ("Civil disorder in X"), kept to the turn's end
+        # whatever is done meanwhile: such a city is refused a unit's purchase the whole turn, calmed or not
+        # (COMPLETE2 "CIVIL DISORDER."; VM2's L73: 8/8 refused after entertainers calmed it, a Temple 8/8 accepted,
+        # a riot begun in our turn refused nothing). The turn's news only, never the city's flag
+        self.disorder_at_start: set[Position] = set()
+        # the game's barbarian activity (0 Villages Only .. 3 Raging Hordes) as World -> Civilization Score shows it
+        # ("Barbarians: (25 x level - 50)"); None until the page is read (H192 rev 4's barbarian_rate)
+        self.barbarian_level: int | None = None
         self.entertained: set[Position] = set()          # cities calmed with entertainers, to be put back to work
         self.calmed_turn: set[Position] = set()          # cities calmed this turn (govern_cities): looked at again at its end
         self.left_to_rate: set[Position] = set()         # cities whose margin calm left to the luxury rate (secure_peace)
@@ -2366,6 +2374,7 @@ class StrategistBot(BotBase[Topic]):
 
     def on_end_of_turn(self) -> None:
         self.recheck_moods()
+        self.disorder_at_start = set()                     # the next turn's news says afresh which cities riot
         self.watch_hunting()
         self.note_ferry_ships()
         self.plan_record()
@@ -12082,9 +12091,9 @@ class StrategistBot(BotBase[Topic]):
                                         f"{r.loss:.0%} lost"
                                         + (f", a walker at war in {r.reach:.0f} turn(s)" if r.reach is not None
                                            and r.reach != float("inf") else "")
-                                        + (f", at the front (a people bound by no treaty within "
-                                           f"{EMPTY_WAR_NEAR} tiles: {r.front_rate:.3f} a turn) past {r.front:.0f} "
-                                           f"turn(s) empty"
+                                        + (f", a base hazard (a people bound by no treaty within "
+                                           f"{EMPTY_WAR_NEAR} tiles, the barbarians {r.barbarians:.3f}: "
+                                           f"{r.front_rate:.3f} a turn) past {r.front:.0f} turn(s) empty"
                                            if r.front is not None and r.front != float("inf") else "")
                                         + (f"; escort #{r.escort}" if r.escort else "; no escort at hand")
                                         + (" - holds for it" if r.waits else ""),
@@ -12095,7 +12104,7 @@ class StrategistBot(BotBase[Topic]):
                           took=r.took, took_value=round(r.took_value, 1),
                           reach=(None if r.reach is None else -1 if r.reach == float("inf") else int(r.reach)),
                           front=(None if r.front is None else -1 if r.front == float("inf") else int(r.front)),
-                          front_rate=round(r.front_rate, 3))
+                          front_rate=round(r.front_rate, 3), barbarians=round(r.barbarians, 4))
 
     def founding_waits(self, unit: int) -> bool:
         """H111: whether the settler holds short of its site this turn for the escort walking there."""
@@ -13202,6 +13211,7 @@ class StrategistBot(BotBase[Topic]):
                                    arms_prospect=self.arms_prospect(), lift_odds=self.lift_odds(),
                                    found_rate=FOUND_RATE_FIT if self.experiments.plays(Experiment.H190) else FOUND_RATE,
                                    founding_reach=self.experiments.plays(Experiment.H192),
+                                   barbarians=barbarian_rate(self.barbarian_level),
                                    support=self.support,
                                    best_guard=self.best_guard(),
                                    modern=self.modern(),
@@ -13864,6 +13874,8 @@ class StrategistBot(BotBase[Topic]):
         said: list[str] = []
         try:
             score = council.civilization_score()
+            if (barbarians := score.points(ScoreItem.BARBARIANS)) is not None:
+                self.barbarian_level = (barbarians + 50) // 25
             fields |= {"score": score.total, "score_parts": {part.item: part.points for part in score.parts},
                        "wonders_ours": len(score.wonders)}
             said.append(f"score {score.total}")
@@ -14201,7 +14213,7 @@ class StrategistBot(BotBase[Topic]):
         if self.allocation is not None and not purpose_holds(purpose, self.allocation.needs, city.position):
             return None                                # a caravan or an agent with nothing left to do
         if purpose is Purpose.ATTACK and empty and threatened and isinstance(city.building, UnitType) \
-                and st is not None and self.berserk_people is None:
+                and st is not None and self.berserk_people is None and city.position not in self.disorder_at_start:
             # a campaign's attacker in a city nobody holds: its guard is bought in its stead where the risk the city
             # runs while it waits for one is worth more than the attacker had now (a unit for a unit: the box stays).
             # b716 s1 lost 11 cities "empty at risk with no purchase" (Nicopolis, Sirmium, Syracuse ... building
@@ -14237,6 +14249,14 @@ class StrategistBot(BotBase[Topic]):
         if urgency is Urgency.EMERGENCY and purpose is Purpose.DEFEND and isinstance(city.building, UnitType) \
                 and st is not None:
             item, why = self.cheapest_adequate(city, st)
+        if isinstance(item, UnitType) and city.position in self.disorder_at_start:
+            # the game refuses a unit's purchase in a city reported in disorder as the turn began, calmed this turn or
+            # not (COMPLETE2 "CIVIL DISORDER."; VM2's L73; 146 of 157 refusals b041-b067 on a turn with a city
+            # reported so): no gold planned on it - its guard is bought in a neighbour and walked in
+            # (`relay_candidates`), and a building it builds stays buyable
+            self.log.debug(Topic.BUILD, f"{city.name}: {item} not to be bought - the city was in disorder as the "
+                                        f"turn began", city=city.name)
+            return None
         cost = self.knowledge.cost_of(item)
         remaining = cost - city.shields_stored
         if remaining <= 0 or (item == city.building and remaining <= self.turn_shields_at_least(city)):
@@ -14534,24 +14554,31 @@ class StrategistBot(BotBase[Topic]):
         Its gain is the empty city's risk the guard takes off less what is lost while it walks
         (`Standing.relay_worth`), less the neighbour's own build put back by the shields the guard takes from its box.
         The allocator then walks it in as it would any spare guard: the empty city's first place is worth most.
-        `taken`: the cities with a purchase of their own this turn."""
-        if self.belief is None or self.knowledge is None or self.strategy is None or not self.room:
+        A city reported in disorder as the turn began is one too: the game refuses it a unit's purchase this turn
+        (`disorder_at_start`), and it cannot be the neighbour either. `taken`: the cities with a purchase of their
+        own this turn."""
+        targets = dict(self.room)
+        for at in self.disorder_at_start:
+            targets.setdefault(at, 0.0)
+        if self.belief is None or self.knowledge is None or self.strategy is None or not targets:
             return []
         belief, knowledge, turn = self.belief, self.knowledge, world.clock.turn
         discount = self.strategy.weights.discount
         worth_of_gold = max(self.guard_gold_worth, EMERGENCY_GOLD_FLOOR)
         out: list[PurchaseCandidate] = []
         used: set[Position] = set(taken)
-        for at in sorted(self.room, key=lambda p: (-self.room[p], p)):
+        for at in sorted(targets, key=lambda p: (-targets[p], p)):
             st = self.standings.get(at)
-            if st is None or guarded(belief, self.assignments, at, self.guard_reach(at)) or self._released_from(at) is not None \
+            # (a unit of its own given up opens the room for a purchase there - not where the disorder refuses it)
+            if st is None or guarded(belief, self.assignments, at, self.guard_reach(at)) \
+                    or (at not in self.disorder_at_start and self._released_from(at) is not None) \
                     or turn - self.relayed.get(at, -RELAY_TURNS - 1) <= RELAY_TURNS:
                 continue
             land = belief.continent(at)
             best: tuple[float, PurchaseCandidate] | None = None
             for n in world.cities:
                 if n.position == at or n.position in used or belief.continent(n.position) != land \
-                        or n.position in self.unhappy or not self.can_support(n) \
+                        or n.position in self.unhappy or n.position in self.disorder_at_start or not self.can_support(n) \
                         or not guarded(belief, self.assignments, n.position, self.guard_reach(n.position)) \
                         or (n.shields_stored > 0 and not isinstance(n.building, UnitType)):
                     continue
@@ -21038,6 +21065,7 @@ class StrategistBot(BotBase[Topic]):
         elif at is not None and isinstance(e, CivilDisorder):
             self.unhappy.add(at)
             self.rioting.add(at)
+            self.disorder_at_start.add(at)
             self.review_now.add(at)
             if self.belief is not None:
                 self.last_riot_turn = self.belief.turn
@@ -21049,6 +21077,7 @@ class StrategistBot(BotBase[Topic]):
                     self.riot_turns = [t for t in self.riot_turns if self.belief.turn - t <= RIOT_WINDOW] + [self.belief.turn]
         elif at is not None and isinstance(e, OrderRestored):
             self.rioting.discard(at)
+            self.disorder_at_start.discard(at)             # the news of the turn's change: in order as the turn began
         elif at is not None and isinstance(e, Pollution):
             self.review_now.add(at)                        # "Pollution near Rome": its Mass Transit or plant weighed now
         elif isinstance(e, WithdrawalDemanded) and self.belief is not None:

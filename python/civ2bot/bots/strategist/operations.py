@@ -997,6 +997,7 @@ class FoundingRisk:
     front: float | None = None        # H192 rev 2: the turns empty before the front's base hazard runs (inf: no
                                       # city of a people bound by no treaty within EMPTY_WAR_NEAR; read on both arms)
     front_rate: float = 0.0           # H192 rev 3: the front's base hazard a turn there (empty_war_rate; both arms)
+    barbarians: float = 0.0           # H192 rev 4: ... of which the barbarians' (barbarian_rate; both arms)
 
 
 def founding_loss(danger: float, unguarded: float, rate: float = FOUND_RATE) -> float:
@@ -1050,36 +1051,61 @@ TREATY_GRACE = 5                      # turns after founding in which an AI boun
 # cleared): 56 of 90 fell within 12 turns even with no enemy within 5 tiles, on turns 3-12 (mostly 4-7) - half of them
 # to units never seen near the city (a Catapult from beyond 9 tiles, a garrison's sortie) rather than the walker placed.
 # The walk's step covers the attackers seen; beside it an empty city near a people at war bears a base hazard
-EMPTY_WAR_NEAR = 10                   # tiles from a known city of a people bound by no treaty within which a site is
-                                      # at the front (rev 3: the hazard by distance, EMPTY_WAR_BY_DISTANCE, to its end)
+EMPTY_WAR_NEAR = 12                   # tiles from a known city of a people bound by no treaty within which a site is
+                                      # at the front (the hazard by distance, EMPTY_WAR_BY_DISTANCE, to its end)
 EMPTY_WAR_SAFE = 2                    # turns empty after founding before the base hazard runs (the lab's first loss: t3)
-EMPTY_WAR_RATE = 0.075                # the base hazard a turn empty beyond EMPTY_WAR_SAFE at the front's nearest
-                                      # (L70: 0.075 at 3 tiles); the walkers seen are the step
-# H192 rev 3 (the second machine's L70, empty cities at war, 8 reps x 12 turns a site, the near units cleared): the
-# hazard a turn empty over turns 3-12 by the tiles to the nearest enemy city - ~0.075 at 3, ~0.056 at 6, ~0.032 at 8
-# (rev 2's "none beyond 6" was wrong). Read between the points; beyond 8 the 6-8 fall-off carried on to 10 tiles
-# (half the 8-tile rate), none beyond EMPTY_WAR_NEAR for the AI. A player's city (the generic cautious reading: the
-# lab measured the AI) keeps EMPTY_WAR_FLOOR out to EMPTY_WAR_NEAR_PLAYER
-EMPTY_WAR_BY_DISTANCE = ((3, 0.075), (6, 0.056), (8, 0.032), (EMPTY_WAR_NEAR, 0.016))
+EMPTY_WAR_RATE = 0.040                # the AI's base hazard a turn empty beyond EMPTY_WAR_SAFE at the front's nearest
+                                      # (L70 corrected: 0.040 at 3 tiles, the barbarians apart); the walkers seen are the step
+# H192 rev 4 (the second machine's L70 corrected, empty cities at war, 8 reps x 12 turns a site, the near units
+# cleared; its follow-up at 10-12 tiles): many takers were barbarians. The AI civilizations' own hazard a turn empty
+# over turns 3-12, barbarian captures left out, by the tiles to the nearest enemy city - ~0.040 at 3, ~0.028 at 6-7,
+# ~0.007 at 8, ~0.010 at 10-12 (few events). Read between the points: the fall from 7 to 8 drawn over two tiles (the
+# cautious side of the 8-tile reading), flat out to EMPTY_WAR_NEAR, none beyond for the AI
+EMPTY_WAR_BY_DISTANCE = ((3, 0.040), (7, 0.028), (9, 0.009), (EMPTY_WAR_NEAR, 0.009))
+# A player's city (a person or a bot - the generic cautious reading; the lab measured the AI) keeps rev 3's reading,
+# the barbarians' captures counted in: ~0.075 at 3, ~0.056 at 6, ~0.032 at 8, 0.016 at 10, EMPTY_WAR_FLOOR out to
+# EMPTY_WAR_NEAR_PLAYER
+EMPTY_WAR_PLAYER_BY_DISTANCE = ((3, 0.075), (6, 0.056), (8, 0.032), (10, 0.016))
 EMPTY_WAR_FLOOR = 0.016               # a player's city: the least hazard a turn within EMPTY_WAR_NEAR_PLAYER
 EMPTY_WAR_NEAR_PLAYER = 12            # tiles within which a player's city bears the floor (beyond the lab's reach)
+# The barbarians' own part (L70 corrected): ~0.02-0.03 a turn empty at any distance from the enemy's cities, under
+# senior.sav's Restless Tribes (its game record's barbarian level 2). By the game's barbarian activity - shown to
+# every player on World -> Civilization Score as "Barbarians: (25 x level - 50)" - linear in the level: none under
+# Villages Only (no uprising; huts only), the measured 0.025 under Restless Tribes. Before the page is read: the
+# measured rate (cautious against Villages Only, the setting a player cannot have missed choosing)
+BARBARIAN_RATE_BY_LEVEL = (0.0, 0.0125, 0.025, 0.0375)   # Villages Only, Roving Bands, Restless Tribes, Raging Hordes
+BARBARIAN_RATE_UNKNOWN = 0.025
+
+
+def _by_distance(points: tuple[tuple[int, float], ...], tiles: int) -> float:
+    """`points` (tiles, rate) read linearly between them, flat inside the first; 0 beyond the last."""
+    (d0, r0) = points[0]
+    if tiles <= d0:
+        return r0
+    for (d1, r1) in points[1:]:
+        if tiles <= d1:
+            return r0 + (r1 - r0) * (tiles - d0) / (d1 - d0)
+        d0, r0 = d1, r1
+    return 0.0
 
 
 def empty_war_rate(tiles: int, player: bool = False) -> float:
-    """H192 rev 3: the base hazard a turn an empty city bears at `tiles` from the nearest known city of a people bound
-    by no treaty (L70; EMPTY_WAR_BY_DISTANCE read linearly between its points, flat inside the first); 0 beyond
-    EMPTY_WAR_NEAR - for a `player`'s city EMPTY_WAR_FLOOR at least out to EMPTY_WAR_NEAR_PLAYER."""
-    floor = EMPTY_WAR_FLOOR if player and tiles <= EMPTY_WAR_NEAR_PLAYER else 0.0
-    if tiles > EMPTY_WAR_NEAR:
-        return floor
-    (d0, r0) = EMPTY_WAR_BY_DISTANCE[0]
-    if tiles <= d0:
-        return max(floor, r0)
-    for (d1, r1) in EMPTY_WAR_BY_DISTANCE[1:]:
-        if tiles <= d1:
-            return max(floor, r0 + (r1 - r0) * (tiles - d0) / (d1 - d0))
-        d0, r0 = d1, r1
-    return floor
+    """H192 rev 4: the base hazard a turn an empty city bears at `tiles` from the nearest known city of a people bound
+    by no treaty, the barbarians' part apart (`barbarian_rate`): the AI's by L70 corrected (EMPTY_WAR_BY_DISTANCE, 0
+    beyond EMPTY_WAR_NEAR); a `player`'s by the cautious EMPTY_WAR_PLAYER_BY_DISTANCE, EMPTY_WAR_FLOOR at least out
+    to EMPTY_WAR_NEAR_PLAYER."""
+    if not player:
+        return _by_distance(EMPTY_WAR_BY_DISTANCE, tiles) if tiles <= EMPTY_WAR_NEAR else 0.0
+    floor = EMPTY_WAR_FLOOR if tiles <= EMPTY_WAR_NEAR_PLAYER else 0.0
+    return max(floor, _by_distance(EMPTY_WAR_PLAYER_BY_DISTANCE, tiles))
+
+
+def barbarian_rate(level: int | None) -> float:
+    """H192 rev 4: the barbarians' hazard a turn an empty new city bears anywhere, by the game's barbarian activity
+    (0 Villages Only .. 3 Raging Hordes, as World -> Civilization Score shows it); None: not read yet."""
+    if level is None:
+        return BARBARIAN_RATE_UNKNOWN
+    return BARBARIAN_RATE_BY_LEVEL[max(0, min(len(BARBARIAN_RATE_BY_LEVEL) - 1, level))]
 
 @dataclass(frozen=True)
 class SiteReach:
@@ -1091,22 +1117,24 @@ class SiteReach:
     treaty's chance of breaking: Belief._treaty_hostility); `front` (rev 2): the turns empty after which the base
     hazard of a site near a known city of a people bound by no treaty runs (EMPTY_WAR_SAFE; a player's under a treaty
     after TREATY_GRACE, the generic cautious reading; inf: no such city within EMPTY_WAR_NEAR); `front_rate` (rev 3):
-    that hazard a turn by the tiles to the nearest such city (empty_war_rate)."""
+    that hazard a turn by the tiles to the nearest such city (empty_war_rate) - with rev 4 the barbarians' part
+    (`barbarians`, barbarian_rate) added, which runs from EMPTY_WAR_SAFE anywhere."""
     war: float = float("inf")
     free: float = 0.0
     bound: float = 0.0
     front: float = float("inf")
     front_rate: float = 0.0
+    barbarians: float = 0.0
 
     @property
     def danger(self) -> float:
         return self.free + self.bound
 
 
-def site_reach(belief: Belief, site: Position, turns: int = REACH_MEASURED) -> SiteReach:
+def site_reach(belief: Belief, site: Position, turns: int = REACH_MEASURED, barbarians: float = 0.0) -> SiteReach:
     """H192: SiteReach for `site` from what the bot has seen (Belief.walkers_in_reach, Belief.threat_terms). The step
     is the same for a player's units at war as for the AI's (the cautious default); only the AI's treaty grace is
-    the AI's own rule (L64)."""
+    the AI's own rule (L64). `barbarians` (rev 4): the barbarians' hazard a turn (barbarian_rate), on every site."""
     walks = belief.walkers_in_reach(site, turns)
     war = min((float(k) for _, k, bound in walks if not bound), default=float("inf"))
     free = bound_ai = 0.0
@@ -1116,7 +1144,11 @@ def site_reach(belief: Belief, site: Position, turns: int = REACH_MEASURED) -> S
         else:
             free += v
     front, front_rate = front_hazard(belief, site)
-    return SiteReach(war, free, bound_ai, front, front_rate)
+    if barbarians > 0.0:
+        # the barbarians' part runs from EMPTY_WAR_SAFE wherever the site lies; a player's grace (TREATY_GRACE) keeps
+        # its own start only where the barbarians bear nothing
+        front, front_rate = min(front, float(EMPTY_WAR_SAFE)), front_rate + barbarians
+    return SiteReach(war, free, bound_ai, front, front_rate, barbarians)
 
 
 def front_hazard(belief: Belief, site: Position) -> tuple[float, float]:
@@ -1836,13 +1868,14 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              betrayal: "Mapping[int, float] | None" = None,
              arms_for: "frozenset[int] | None" = None, sweep: float = 0.0,
              links: "Mapping[Position, float] | None" = None, found_rate: float = FOUND_RATE,
-             founding_reach: bool = False) -> Allocation:
+             founding_reach: bool = False, barbarians: float = 0.0) -> Allocation:
     """Tasks for every unit except the `reserved` ones (a ferry's), and the needs nobody covers.
 
     `found_rate` (H190, FOUND_RATE_FIT on the arm): the chance a turn, per point of threat, that a new city standing
     empty is taken (H111's founding risk: the settlers' offers, an escort's worth, a settler waiting for its escort).
     `founding_reach` (H192): that risk read by reach instead (`site_reach`, `reach_loss`) - certain where a hostile
-    attacker at war seen lately can walk onto the empty city before its first guard stands in it.
+    attacker at war seen lately can walk onto the empty city before its first guard stands in it; `barbarians` (rev
+    4): the barbarians' hazard a turn on every site (barbarian_rate of the game's barbarian activity).
 
     `arms_prospect` (H75 (c): a next campaign's target is worth beginning, bot.conquest_prospect): an attacker is kept
     between the campaigns where its own option pays its keep (arms_pick, kept_for_option: the odds on its land where
@@ -2555,7 +2588,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     def _reach(site: Position) -> SiteReach:
         r = reaches.get(site)
         if r is None:
-            r = reaches[site] = site_reach(belief, site)
+            r = reaches[site] = site_reach(belief, site, barbarians=barbarians)
         return r
     founding_read: dict[tuple[int, Position], FoundingRisk] = {}
 
@@ -2579,7 +2612,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         if founding_reach:
             r = _reach(site)
             if r.war > eta_s + FOUND_OWN_GUARD and r.danger < FOUND_DANGER and r.front >= FOUND_OWN_GUARD:
-                return FoundingRisk(settler.id, site, danger, 0.0, 0.0, front=r.front, front_rate=r.front_rate)
+                return FoundingRisk(settler.id, site, danger, 0.0, 0.0, front=r.front, front_rate=r.front_rate,
+                                    barbarians=r.barbarians)
             rate = _site_rate(site)
             eta_e, escort = _escort_eta(site)
             gap = max(0.0, eta_e - eta_s) if escort else float(FOUND_OWN_GUARD)
@@ -2587,13 +2621,15 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             return FoundingRisk(settler.id, site, danger, 0.0 if waits else gap,
                                 reach_loss(r, eta_s, 0.0 if waits else gap, rate), escort, waits,
                                 reach_loss(r, eta_s, FOUND_OWN_GUARD, rate), reach=r.war, front=r.front,
-                                front_rate=r.front_rate)
+                                front_rate=r.front_rate, barbarians=r.barbarians)
         # (off the arm the walk is read and said all the same, decided by nothing: the off arm's foundings with a
         # walker at war in reach and their fate calibrate L64's step in bulk)
         war_reach, front, front_rate = _reach(site).war, _reach(site).front, _reach(site).front_rate
+        barb = _reach(site).barbarians
         walked = war_reach <= eta_s + FOUND_OWN_GUARD
         if danger < FOUND_DANGER and not walked:
-            return FoundingRisk(settler.id, site, danger, 0.0, 0.0, front=front, front_rate=front_rate)
+            return FoundingRisk(settler.id, site, danger, 0.0, 0.0, front=front, front_rate=front_rate,
+                                barbarians=barb)
         rate = _site_rate(site)
         eta_e, escort = _escort_eta(site)
         gap = max(0.0, eta_e - eta_s) if escort else float(FOUND_OWN_GUARD)
@@ -2602,7 +2638,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         return FoundingRisk(settler.id, site, danger, 0.0 if waits else gap,
                             founding_loss(danger, 0.0 if waits else gap, rate), escort, waits,
                             founding_loss(danger, FOUND_OWN_GUARD, rate), reach=war_reach, front=front,
-                            front_rate=front_rate)
+                            front_rate=front_rate, barbarians=barb)
 
     for uid, a in previous.items():
         if a.task.kind is TaskKind.SETTLE and a.task.target is not None and uid in by_unit:
