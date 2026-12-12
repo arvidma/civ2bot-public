@@ -1084,8 +1084,15 @@ EMPTY_WAR_NEAR_PLAYER = 12            # tiles within which a player's city bears
 # barbarians or not (the level setting does not say: huts release bands under Villages Only too)
 BARBARIAN_BASE = 0.013                # a turn empty where the level lets bands rise (L74, L82: L1-L3)
 BARBARIAN_VILLAGES = 0.012            # ... under Villages Only once the player has met barbarians (L82: 0.012)
-BARBARIAN_NEAR = 2                    # tiles from the site within which a band seen is a walker at war (the step,
-                                      # REACH_LOSS); farther off it adds nothing beyond the base (L82)
+# Rev 7 (L88 b, 80 reps of a band at exactly d tiles from an empty city, and L82's natural bands re-read by the
+# nearest band): a band takes the empty city on the turn it arrives - at 1 tile the next turn (64/64), at 2 tiles with
+# 1-move units 4 % the next turn and 90 % by the second, with 2-move units (Knights / Crusaders and a Leader) 69/88 the
+# next, at 3 tiles with 1-move units 80 % by the third. Barbarian ships never took one. A lone unit seen 2 tiles off
+# (a Knights or a Legion with no Leader) was a straggler, not the band heading in - L82's seen-only 2-tile bin read
+# 1/31. So a band within BAND_NEAR is the walk's step at its own pace (its slowest land attacker's moves, the Leader
+# apart), a lone attacker only beside the site, a ship never
+BARBARIAN_NEAR = 1                    # tiles within which a lone barbarian attacker (a straggler) is the walk's step
+BAND_NEAR = 3                         # tiles within which a barbarian band seen is the walk's step (L88 b: d = 1-3)
 BARBARIAN_SEEN_NEAR = 12              # tiles within which the bands seen are logged (rev 5's reading, now diagnostic)
 
 
@@ -1117,7 +1124,7 @@ def barbarian_rate(level: int | None, met: bool = True) -> float:
     activity (0 Villages Only .. 3 Raging Hordes, as World -> Civilization Score shows it; None: not read yet) - flat
     wherever bands can rise (L74, L82); under Villages Only BARBARIAN_VILLAGES once the player has `met` barbarians
     (seen a unit of theirs: bands exist on the map), none before. A band seen near is the walk's step (site_reach,
-    BARBARIAN_NEAR)."""
+    barbarian_bands)."""
     if level is not None and level <= 0:
         return BARBARIAN_VILLAGES if met else 0.0
     return BARBARIAN_BASE
@@ -1143,6 +1150,42 @@ def barbarians_seen(belief: Belief, site: Position) -> float:
                 continue
         seen += FORCE_FADE ** max(0, belief.turn - s.seen_turn)
     return min(1.0, seen)
+
+
+def barbarian_bands(belief: Belief, site: Position, fresh: int = 1) -> dict[Sighting, int]:
+    """H192 rev 7: the barbarian land attackers seen within `fresh` turns and BAND_NEAR tiles of `site` that are a
+    band's, each with the band's pace - its slowest land attacker's moves (L88 b: a band takes an empty city on the
+    turn it arrives). Attackers seen within a tile of each other are one group; a group is a band where the map showed
+    a Barbarian Leader with it (a barbarian land unit of no attack, within a tile of it: the barbarians build no
+    settlers, caravans or explorers), two or more attackers, or the doubled shield of a stack on one of them - all of it drawn on the map. A lone attacker with
+    none of these is a straggler (L88 b: the lone Knights or Legion 2 tiles off was not the band heading in)."""
+    attackers: list[tuple[Sighting, int]] = []
+    leaders: list[Position] = []
+    for s in belief.sightings:
+        if (s.owner != BARBARIANS or belief.turn - s.seen_turn > fresh
+                or belief.distance(s.position, site) > BAND_NEAR + 1):
+            continue
+        stats = belief.knowledge.unit(s.kind)
+        if stats is None or stats.domain is not Domain.GROUND:
+            continue
+        if stats.attack == 0:
+            leaders.append(s.position)
+            continue
+        attackers.append((s, max(1, stats.moves)))
+    groups: list[list[tuple[Sighting, int]]] = []
+    for a in attackers:
+        joined = [g for g in groups if any(belief.distance(a[0].position, b[0].position) <= 1 for b in g)]
+        merged = [a] + [m for g in joined for m in g]
+        groups = [g for g in groups if g not in joined] + [merged]
+    out: dict[Sighting, int] = {}
+    for g in groups:
+        band = (len(g) >= 2 or any(s.stacked for s, _ in g)
+                or any(belief.distance(s.position, p) <= 1 for s, _ in g for p in leaders))
+        if not band:
+            continue
+        pace = min(m for _, m in g)
+        out.update({s: pace for s, _ in g if belief.distance(s.position, site) <= BAND_NEAR})
+    return out
 
 
 @dataclass(frozen=True)
@@ -1175,12 +1218,19 @@ def site_reach(belief: Belief, site: Position, turns: int = REACH_MEASURED, barb
     """H192: SiteReach for `site` from what the bot has seen (Belief.walkers_in_reach, Belief.threat_terms). The step
     is the same for a player's units at war as for the AI's (the cautious default); only the AI's treaty grace is
     the AI's own rule (L64). `barbarians` (rev 4): the barbarians' base hazard a turn (barbarian_rate), on every site.
-    Rev 6 (L82): a barbarian band is a walker at war only within BARBARIAN_NEAR tiles of the site - beside an empty
-    city it takes it on its first move; farther off it adds nothing beyond the base, neither the step nor today's
-    threat term."""
+    Rev 6 (L82): a barbarian attacker farther off than it is a walker at war adds nothing beyond the base, neither the
+    step nor today's threat term. Rev 7 (L88 b): a band (barbarian_bands) is a walker within BAND_NEAR tiles at its
+    slowest attacker's pace, a lone attacker only within BARBARIAN_NEAR, a barbarian ship never."""
+    bands = barbarian_bands(belief, site)
+
     def far_band(s: Sighting) -> bool:
-        return s.owner == BARBARIANS and belief.distance(s.position, site) > BARBARIAN_NEAR
-    walks = belief.walkers_in_reach(site, turns)
+        if s.owner != BARBARIANS:
+            return False
+        stats = belief.knowledge.unit(s.kind)
+        if stats is None or stats.domain is not Domain.GROUND:
+            return True
+        return belief.distance(s.position, site) > (BAND_NEAR if s in bands else BARBARIAN_NEAR)
+    walks = belief.walkers_in_reach(site, turns, moves=bands)
     war = min((float(k) for s, k, bound in walks if not bound and not far_band(s)), default=float("inf"))
     free = bound_ai = 0.0
     for s, v in belief.threat_terms(site):

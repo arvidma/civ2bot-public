@@ -639,7 +639,8 @@ class Belief:
         return min((c for p, c in getattr(self, "convoyed", {}).items() if self.distance(p, start) <= CUT_REACH),
                    default=1.0)
 
-    def walkers_in_reach(self, site: Position, turns: int, fresh: int = 1) -> tuple[tuple[Sighting, int, bool], ...]:
+    def walkers_in_reach(self, site: Position, turns: int, fresh: int = 1,
+                         moves: "Mapping[Sighting, int] | None" = None) -> tuple[tuple[Sighting, int, bool], ...]:
         """H192: the hostile ground attackers seen within `fresh` turns that can walk onto `site` within `turns` turns,
         each with the turns its walk takes and whether a treaty binds its owner (`_threat_sources`). The walk is the
         path cost over the land as we know it and its roads (`step_cost`, searched from the site outward in the
@@ -647,7 +648,8 @@ class Belief:
         turns = ceil(cost / moves), at least one, less the turns since the sighting. Our units' zones of control are
         not counted against the walker (cautious: the walk reads no slower than it can be). The second machine's L64:
         at war an empty new city was lost on the turn the nearest attacker's walk reached it, ~ceil(path cost /
-        moves), slower over rough terrain."""
+        moves), slower over rough terrain. `moves` sets a walker's moves a turn below its own (H192 rev 7: a barbarian
+        band walks in at its slowest attacker's pace)."""
         walkers = [(s, st, bound) for s, st, _, bound in self._threat_sources
                    if st.domain is Domain.GROUND and self.turn - s.seen_turn <= fresh]
         if not walkers:
@@ -681,7 +683,8 @@ class Belief:
             walk = cost.get(s.position)
             if walk is None:
                 continue
-            k = max(1, math.ceil(walk / max(1, st.moves) - 1e-9) - (self.turn - s.seen_turn))
+            pace = max(1, min(st.moves, moves.get(s, st.moves)) if moves is not None else st.moves)
+            k = max(1, math.ceil(walk / pace - 1e-9) - (self.turn - s.seen_turn))
             if k <= turns:
                 out.append((s, k, bound))
         return tuple(out)

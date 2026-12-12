@@ -1591,6 +1591,7 @@ class AllocationTest(unittest.TestCase):
         self.assertEqual(beside.war, 1)
         self.assertEqual(reach_loss(beside, 0.0, 1.0), REACH_LOSS)                 # taken on its first move
         self.assertEqual(read(("Legion", BARBARIAN_NEAR)).war, BARBARIAN_NEAR)
+        self.assertEqual(read(("Legion", 2)).war, float("inf"))                    # rev 7: a straggler
         far = read(("Legion", 4))
         self.assertEqual((far.war, far.danger, far.barbarians), (float("inf"), 0.0, 0.0))
         self.assertEqual(reach_loss(far, 0.0, FOUND_OWN_GUARD), 0.0)               # Villages Only, never met
@@ -1600,6 +1601,38 @@ class AllocationTest(unittest.TestCase):
         met = read(("Legion", 6), met=True)
         self.assertGreater(reach_loss(met, 0.0, FOUND_OWN_GUARD), 0.0)             # the Villages Only base
         self.assertEqual(read(("Legion", 6), level=2).barbarians, read(level=2).barbarians)   # nothing for the band
+
+    def test_h192_rev7_a_band_is_the_step_at_its_own_pace_a_straggler_only_beside(self):
+        """H192 rev 7 (L88 b): a band takes an empty city on the turn it arrives - 2 tiles off with 1-move units by
+        its second turn, with 2-move units the next, 3 tiles off with 1-move units by its third; a lone attacker 2
+        tiles off was a straggler, and barbarian ships never took one. A band is two or more attackers within a tile
+        of each other, a stack's doubled shield, or a Leader (a barbarian land unit of no attack) beside it; it walks
+        at its slowest attacker's pace."""
+        from civ2bot.bots.strategist.operations import BAND_NEAR, REACH_LOSS, barbarian_bands, reach_loss, site_reach
+        site = Position(32, 20)
+        war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
+
+        def read(*units: tuple[str, Position] | tuple[str, Position, bool]):
+            sighted = [SightedUnit(U(u[0]), u[1], 0, False, 0, stacked=len(u) > 2 and bool(u[2])) for u in units]
+            b = belief(world(sighted=sighted, powers=[war]))
+            return site_reach(b, site), barbarian_bands(b, site)
+
+        two, two_off = Position(36, 20), Position(35, 21)           # 2 tiles from the site, a tile from each other
+        three, three_off = Position(38, 20), Position(37, 21)       # 3 tiles off
+        lone, bands = read(("Legion", two))
+        self.assertEqual((lone.war, lone.danger, bands), (float("inf"), 0.0, {}))   # a straggler: nothing
+        self.assertEqual(read(("Legion", two), ("Legion", two_off))[0].war, 2)      # 1-move band: its second turn
+        self.assertEqual(read(("Legion", two, True))[0].war, 2)                     # a stack's doubled shield
+        self.assertEqual(read(("Legion", two), ("Diplomat", two_off))[0].war, 2)    # a Leader with it
+        self.assertEqual(read(("Horsemen", two), ("Horsemen", two_off))[0].war, 1)  # 2-move band: the next turn
+        self.assertEqual(read(("Horsemen", two), ("Legion", two_off))[0].war, 2)    # at the slowest's pace
+        band3 = read(("Legion", three), ("Legion", three_off))[0]
+        self.assertEqual(band3.war, BAND_NEAR)
+        self.assertEqual(reach_loss(band3, 0.0, 3.0), REACH_LOSS)                   # empty 3 turns: taken
+        self.assertLess(reach_loss(band3, 0.0, 2.0), REACH_LOSS)                    # guarded by its third: not
+        self.assertEqual(read(("Legion", Position(40, 20)), ("Legion", Position(39, 21)))[0].war, float("inf"))
+        ship = read(("Trireme", Position(34, 20)), ("Trireme", Position(33, 21)))[0]
+        self.assertEqual((ship.war, ship.danger), (float("inf"), 0.0))              # ships never took one
 
     def test_h192_on_the_arm_a_settler_holds_for_a_guard_where_a_walker_at_war_comes_first(self):
         """H192 in the allocation: with an enemy Horsemen at war two tiles from the settler's site and no guard to
