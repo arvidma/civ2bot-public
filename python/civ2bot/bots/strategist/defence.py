@@ -590,6 +590,22 @@ class Standing:
             return 1.0 - float((1.0 - min(1.0, risk)) ** share)
         return max(0.0, falls(self.without(strength).risk_seen()) - falls(self.risk_seen())) * self.at_stake
 
+    def lost_cost(self, strength: float, walks_in: bool = False) -> float:
+        """What the city risks by a defender of this strength that walked out to strike and lost (H198 v7, a walker's
+        lost branch, `line_sortie_cost`): on the evidence's one-turn scale its relief and its won branch are priced
+        on (`risk_seen`, `away_cost`), not the whole risk curve's `gone - now` (`sortie_cost`) - beside a Howitzer
+        stack the curve reads the city near lost already, and losing its last guard cost almost nothing. Its last
+        guard, and the stack can walk in (H143): the city falls but for the chance it fell this turn anyway; else the
+        chance it falls without it against the chance with it, for good (THREAT_HORIZON turns). The second machine's
+        L98, l98hg2r3 t116: "(17,25) Howitzer; Mech. Inf. - taken 31% ... gain 40 (relieves 156)" - the Mech. Inf.
+        walked out of (17,23), its city's last guard, and the city fell the turn after."""
+        if strength <= 0 or self.at_stake <= 0:
+            return 0.0
+        if walks_in and not self.without(strength).guards:
+            share = 1.0 / THREAT_HORIZON
+            return float((1.0 - min(1.0, self.risk_seen())) ** share) * self.at_stake
+        return self.away_cost(strength, THREAT_HORIZON)
+
     def relieved(self, threat: float) -> "Standing":
         """The city with `threat` of its seen pressure gone (`seen_threat`'s share of a stack killed): its pressure,
         evidence and danger less that much, none below 0."""
@@ -760,7 +776,10 @@ def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won
                 # (the second machine's L94, l94hc2r3 t116: two Mech. Inf. at odds 0.99 against a lone Howitzer
                 # were kept home, "Valencia risks 340", "Cordoba risks 451", by the risk of their cities standing
                 # empty beside the very Howitzer they would kill, against a worth of 140 - and Cordoba fell)
-                total += f * ((1.0 - p_win) * st.sortie_cost(s.strength, 0.0, s.wear, s.barracks, s.walks_in)
+                # (v7, L98 hg2r3 t116: the lost branch on the one-turn evidence the won branch and the relief are
+                # priced on - `Standing.lost_cost` - not the whole curve's, which read a city beside a Howitzer stack
+                # near lost already and its last guard's loss near free)
+                total += f * ((1.0 - p_win) * st.lost_cost(s.strength, s.walks_in)
                               + p_win * st.relieved(s.relief).away_cost(s.strength, s.away))
             else:
                 total += f * st.sortie_cost(s.strength, p_win, s.wear, s.barracks, s.walks_in)

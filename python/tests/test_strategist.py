@@ -19381,10 +19381,10 @@ class ActiveDefenceTest(unittest.TestCase):
         self.assertGreater(defence.line_sortie_cost([out], [1.0], [0.95]),
                            3 * defence.line_sortie_cost([inside], [1.0], [0.95]))
         self.assertAlmostEqual(defence.line_sortie_cost([out], [1.0], [0.95]),
-                               0.05 * stand.sortie_cost(4.0, 0.0, 0.1) + 0.95 * stand.away_cost(4.0, 1), places=6)
-        # won, it is out a turn, not for good; the longer out, the more it costs
+                               0.05 * stand.lost_cost(4.0) + 0.95 * stand.away_cost(4.0, 1), places=6)
+        # won, it is out a turn, not for good; the longer out, the more it costs; lost, it is out for good
         self.assertLess(stand.away_cost(4.0, 1), stand.away_cost(4.0, 2))
-        self.assertLess(stand.away_cost(4.0, 3), stand.sortie_cost(4.0, 0.0, 0.1) + 1e-9)
+        self.assertAlmostEqual(stand.away_cost(4.0, 3), stand.lost_cost(4.0))
 
     def test_a_walkers_turn_away_is_priced_without_the_stack_it_kills(self) -> None:
         """The second machine's L94, l94hc2r3 t116: Valencia's lone Mech. Inf. at odds 0.99 against a lone Howitzer
@@ -19455,6 +19455,63 @@ class ActiveDefenceTest(unittest.TestCase):
         # a relief short of the walker's risk past the kill's worth keeps it home still
         line, _, _, home = defence.sortie_line(g, [walker], homed, worth, tactics.LOSS_WORTH, relief=60.0)
         self.assertEqual(home, (7,))
+
+    def test_h198_v7_a_walkers_loss_is_priced_on_the_evidence_of_one_turn(self) -> None:
+        """The second machine's L98 (H198 v6), hg2r3 t116: "(17,25) Howitzer; Mech. Inf. - taken 31% ... gain 40
+        (relieves 156)" - the Mech. Inf. walked out of (17,23), its city's last guard, and the city fell at t117. Its
+        loss was priced on the whole risk curve (`sortie_cost`'s gone - now), which beside the Howitzer read the city
+        near lost already and the walker's loss near free, while the relief and the won branch are priced on the
+        one-turn evidence. v7: the lost branch on that scale too (`Standing.lost_cost`) - the line is not made."""
+        from civ2bot.bots.strategist import strike, tactics
+        from civ2bot.bots.strategist import garrison as garrisons
+        howitzer, mech = _FULL.unit(U("Howitzer")), _FULL.unit(U("Mech. Inf."))
+        assert howitzer is not None and mech is not None
+        # the Howitzer and the Mech. Inf. at a share under it (H200): a walker's odds near L98's
+        g = strike.Garrison((strike.Defender(howitzer), garrisons.covering(mech)), more=-0.28,
+                            terrain=Terrain.GRASSLAND, stack=True)
+        walker = strike.Attacker(7, mech)
+        out = strike.simulate(g, [walker])
+        self.assertTrue(0.2 < out.taken < 0.4)
+        worth, relieves = (howitzer.cost + mech.cost) * (1.0 + tactics.THREAT_WORTH), 156.0
+        home = defence.Standing("Seville", Position(17, 23), 6.0, 0.0, 200.0, 40.0, 300.0, 1.0, False, guards=(6.0,))
+        self.assertGreater(home.risk(), 0.95)                     # the whole curve: near lost already
+        self.assertLess(home.risk_seen(), 0.9)
+        sortie = defence.Sortie(home, 6.0, strike.win_wear(g, walker), walks_in=True, leaves=True, relief=10.0)
+        p = out.taken
+        # the bug: v6's lost branch, gone - now on the curve
+        v6_cost = (1.0 - p) * home.sortie_cost(6.0, 0.0, sortie.wear, False, True) \
+            + p * home.relieved(sortie.relief).away_cost(6.0, 1)
+        self.assertGreater(p * (worth + relieves) - out.lost * tactics.LOSS_WORTH - v6_cost, 0.0)
+        # v7: its last guard lost beside a stack that walks in, the city falls but for this turn's chance it fell
+        self.assertAlmostEqual(home.lost_cost(6.0, walks_in=True),
+                               (1.0 - (1.0 - (1.0 - home.risk_seen()) ** (1.0 / 3.0))) * home.at_stake)
+        self.assertGreater(home.lost_cost(6.0, walks_in=True), 10 * home.sortie_cost(6.0, 0.0, sortie.wear, False, True))
+        line, _, gain, kept = defence.sortie_line(g, [walker], {7: sortie}, worth, tactics.LOSS_WORTH, relief=relieves)
+        self.assertEqual((line, kept, gain), ((), (7,), 0.0))
+        # a city that keeps another guard: lost, it is the chance it falls without it against with it, for good
+        held = replace(home, strength=6.0 + defence.SPARE * 6.0, guards=(6.0, 6.0))
+        self.assertAlmostEqual(held.lost_cost(6.0, walks_in=True), held.away_cost(6.0, 3))
+        self.assertLess(held.lost_cost(6.0, walks_in=True), home.lost_cost(6.0, walks_in=True))
+
+    def test_h198_v7_a_sure_walker_carried_by_relief_still_goes_where_its_city_keeps_a_guard(self) -> None:
+        """L98: 20 lines at taken 0.89 or more were carried by the relief alone (the kill's worth short of its cost);
+        v7 leaves them made where the walker's city keeps another guard."""
+        from civ2bot.bots.strategist import strike, tactics
+        howitzer, mech = _FULL.unit(U("Howitzer")), _FULL.unit(U("Mech. Inf."))
+        assert howitzer is not None and mech is not None
+        g = strike.Garrison((strike.Defender(howitzer),), terrain=Terrain.GRASSLAND, stack=True)
+        walker = strike.Attacker(7, mech)
+        out = strike.simulate(g, [walker])
+        self.assertGreaterEqual(out.taken, 0.89)
+        home = defence.Standing("Valencia", Position(20, 20), 6.0 + defence.SPARE * 6.0, 0.0, 200.0, 40.0, 1200.0,
+                                1.0, False, guards=(6.0, 6.0))
+        homed = {7: defence.Sortie(home, 6.0, strike.win_wear(g, walker), walks_in=True, leaves=True, relief=10.0)}
+        worth = 40.0
+        line, _, _, kept = defence.sortie_line(g, [walker], homed, worth, tactics.LOSS_WORTH)
+        self.assertEqual((line, kept), ((), (7,)))                # the kill alone does not pay its cost
+        line, made, gain, kept = defence.sortie_line(g, [walker], homed, worth, tactics.LOSS_WORTH, relief=100.0)
+        self.assertEqual((line, kept), ((walker,), ()))
+        self.assertLessEqual(gain - made.taken * 100.0, 0.0)      # carried by the relief
 
     def test_the_switch_is_off_unless_set(self) -> None:
         from civ2bot.bots.strategist.experiments import Experiment, arm_of
