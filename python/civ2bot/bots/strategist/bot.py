@@ -9052,17 +9052,25 @@ class StrategistBot(BotBase[Topic]):
             # while Lisbon bought Artillery toward it
             war = 0.0 if self.berserk_people is not None and side is None else c.war
             full = 0.0
+            # the full strike (`full_strikes`, the floor's reading) is the force wanted's, built: k is the yards' ask,
+            # net of the attackers the floor brings (_released_to), and those are not in `force` until they are
+            # tagged - over k alone the reading fell to the bare few tagged, the next turn's floor offered nothing,
+            # the ask came back whole and so did the reading: full 0 on alternate turns (VM2's L90, l85c1 Pompeii
+            # t210-229: "offers 0, tagged 1" every other turn). The side campaigns' refresh reads the same shortfall.
+            k_full = max(k, min(STRIKE_GAIN_SPAN, c.force - len(force)))
             # H58 item 5: at no more than the allocator would offer the one built (operation.build_offer)
             fl = self.floors.get(c.target)
             fresh = fl is not None and fl[0] >= self.belief.turn - 1
             for st in kinds:
                 extra = [strike.Attacker(0, st)] * k        # the k built, k attackers (strike.order)
                 more = strike.chance(g, force + extra, runs=campaign.PLAN_RUNS)
+                whole = more if k_full == k else \
+                    strike.chance(g, force + [strike.Attacker(0, st)] * k_full, runs=campaign.PLAN_RUNS)
                 out[st.kind] = operation.built_gain(base, more, worth, war, k)
                 if fl is not None and fresh:
                     out[st.kind] = operation.build_offer(out[st.kind], fl[2], fl[1],
-                                                         max(0.0, more * worth - war) / max(1, c.force))
-                full = max(full, more * worth - war)
+                                                         max(0.0, whole * worth - war) / max(1, c.force))
+                full = max(full, whole * worth - war)
             spy = self.wall_spy_gain(c, g, force, kinds, k, worth, war) if side is None else None
             if spy is not None:                           # (the slot's campaign: its spies walk with it, operations)
                 out[spy[0]] = spy[1]

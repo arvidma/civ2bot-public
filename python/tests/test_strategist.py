@@ -19785,6 +19785,34 @@ class FollowThroughTest(unittest.TestCase):
         need = bot._net_need(CampaignNeed(target, 4, here, 500.0, force=4))
         self.assertEqual((need.attackers, need.ready_in), (0, fl.ready_in))
 
+    def test_the_slot_full_strike_is_the_force_wanted_while_the_floor_brings_it(self) -> None:
+        """VM2's L90 (l85c1 Pompeii t210-229): the slot campaign's full strike read 0 on alternate turns. The yards'
+        ask is net of the attackers the floor brings (`_released_to`), and those are not tagged yet: over that ask
+        (one) the reading was the strike of the few tagged plus one - nothing - so the next turn's floor offered
+        nothing, the ask came back whole, and so did the reading. The full strike is the force wanted's, built,
+        whatever the ask."""
+        from civ2bot.bots.strategist import strike
+        from civ2bot.bots.strategist.operations import Allocation
+        bot = WarCostTest().bot(set())
+        assert bot.belief is not None
+        bot.buildable = {T("Legion")}
+        here, target = Position(20, 20), Position(26, 20)
+        bot.belief = belief(replace(bot.belief.world, map=land(Terrain.GRASSLAND),
+                                    powers=[ForeignPower(3, VIKINGS, frozenset({Treaty.WAR}), None)]))
+        g = strike.Garrison((strike.Defender(_stats("Warriors", 1, 1, hp=1, cost=10)),) * 2)
+        bot.garrisons = lambda: {target: g}       # type: ignore[method-assign]
+        c = campaign.Campaign("Trondheim", target, 3, here, Position(25, 20), 4, campaign.Stage.GATHER, 90, 95,
+                              value=500.0)
+        bot.campaign = c
+        full = {}
+        for ask in (4, 0):                        # the floor's release takes the ask to 0: the reading stands
+            bot.allocation = Allocation({}, Needs({}, 0, 0, 0, attackers=ask))
+            bot.strike_gain_cache = None
+            bot.strike_gains()
+            full[ask] = bot.full_strikes[target][1]
+        self.assertGreater(full[4], 0.0)
+        self.assertAlmostEqual(full[0], full[4], delta=0.15 * full[4])
+
     def test_an_attacker_built_for_a_campaign_and_broken_up_at_once_is_counted(self) -> None:
         """H58's measure (METRICS `built_retired`): h201a's Cannons bought for Izibia and broken up the turn they came
         out. Counted where the unit came out within three turns and its city's build was an attacker for a campaign
