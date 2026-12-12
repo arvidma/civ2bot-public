@@ -10028,6 +10028,12 @@ class StrategistBot(BotBase[Topic]):
                             ways[u.id] = tactics.counter_walk(belief, u.position, at, whole - 1.0)
                         if ways[u.id] is None:
                             continue
+                        if belief.my_city_at(u.position) is not None and not any(
+                                o.id != u.id and o.position == u.position and (os_ := belief.stats(o)) is not None
+                                and os_.domain is Domain.GROUND and os_.defense > 0 for o in belief.world.units):
+                            # a walker leaves its city whatever its fight brings: never the city's last guard (L87
+                            # hx2 r2 t115: Cordoba's Mech. Inf. walked out one after another and the city fell empty)
+                            continue
                     if (home_st := self.standings.get(u.position)) is not None:
                         # what its city risks by its going out - priced on the line as a whole (defence.sortie_line),
                         # not on its own odds alone
@@ -10038,7 +10044,8 @@ class StrategistBot(BotBase[Topic]):
                             and belief.reach_distance(x, xs, u.position) <= max(1, xs.moves) for xs, x in kinds)
                         homed[u.id] = defence.Sortie(
                             home_st, defence.unit_strength(u, st, home_st.ground, home_st.walls, home_st.horse),
-                            strike.win_wear(g, alone), I.BARRACKS in self.defence_works.get(u.position, ()), walks_in)
+                            strike.win_wear(g, alone), I.BARRACKS in self.defence_works.get(u.position, ()), walks_in,
+                            leaves=belief.distance(u.position, at) != 1)
                     ready[u.id] = (u, st)
                 line, out, gain, home = defence.sortie_line(
                     g, [strike.Attacker(u.id, st, u.veteran, u.damage) for u, st in ready.values()], homed, worth,
@@ -10068,7 +10075,13 @@ class StrategistBot(BotBase[Topic]):
                 u = ready[first.uid][0]
                 used.add(u.id)
                 p_win = strike.simulate(g, [first]).taken
-                if (way := ways.get(u.id)) and not self._counter_walk(u, way, at):
+                if (way := ways.get(u.id)) and (went := homed.get(u.id)) is not None and went.home is not None:
+                    # a walker leaves its city, won or lost (or stopped on its way): the next line, this stack's or
+                    # the next one's, is priced on the city without it - the keep recounted after each strike (L87
+                    # hx2 r2 t115: "kept in #11" by one line, #11 spent by the next, whose sortie was priced on a
+                    # Cordoba still holding the #2 that had walked out and won)
+                    self.standings[went.home.position] = went.home.without(went.strength)
+                if way and not self._counter_walk(u, way, at):
                     self.strike_unpicked[u.id] = belief.turn
                     continue
                 try:

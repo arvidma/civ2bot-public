@@ -692,6 +692,8 @@ class Sortie:
     wear: float = 0.0                   # the share of its hit points a win is expected to cost
     barracks: bool = False
     walks_in: bool = False              # H143: the stack can walk into its city should it lose
+    leaves: bool = False                # H198: it walks out of the city to strike, so the city stands without it
+                                        # won or lost (a unit beside the stack strikes from inside and stays)
 
 
 def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won: "Sequence[float]") -> float:
@@ -709,7 +711,13 @@ def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won
             continue
         st = left.get(s.home.position, s.home)
         if f > 0:
-            total += f * st.sortie_cost(s.strength, min(1.0, w / f), s.wear, s.barracks, s.walks_in)
+            p_win = min(1.0, w / f)
+            if s.leaves:
+                # won, the city stands without it all the same (the stack it killed no longer walks in)
+                total += f * ((1.0 - p_win) * st.sortie_cost(s.strength, 0.0, s.wear, s.barracks, s.walks_in)
+                              + p_win * st.sortie_cost(s.strength, 0.0, s.wear, s.barracks, False))
+            else:
+                total += f * st.sortie_cost(s.strength, p_win, s.wear, s.barracks, s.walks_in)
         left[s.home.position] = st.without(s.strength)
     return total
 

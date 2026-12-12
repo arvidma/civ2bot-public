@@ -19194,7 +19194,8 @@ class ActiveDefenceTest(unittest.TestCase):
 
     def test_the_counterstrike_walks_up_on_the_switch_only(self) -> None:
         """The L83 pilot's t113 in small: the Horsemen in the city two tiles from the stack strikes on the switch (its
-        walk, then the attack), and stands as before off it."""
+        walk, then the attack), and stands as before off it - and never walks out as the city's last guard (L87 hx2
+        r2 t115: Cordoba emptied by its own walkers, and fallen)."""
         from civ2bot.bots.strategist.bot import StrategistBot
         from civ2bot.bots.strategist.experiments import Experiment
         rome = City("Rome", Position(20, 20), 6, T("Warriors"), 0, 0)
@@ -19203,8 +19204,11 @@ class ActiveDefenceTest(unittest.TestCase):
         stack = Position(24, 20)
         raiders = [SightedUnit(U("Warriors"), stack, 2, False, 0)]
 
-        def run(on: bool) -> "list[str]":
-            w = world(units=[armor], cities=[rome], sighted=raiders, powers=[huns])
+        guard = unit(2, "Phalanx", 20, 20)
+
+        def run(on: bool, guarded: bool = True) -> "list[str]":
+            kept = [guard] if guarded else []
+            w = world(units=[armor, *kept], cities=[rome], sighted=raiders, powers=[huns])
             bot = StrategistBot.__new__(StrategistBot)
             bot.belief = belief(w)
             bot.knowledge = KNOWLEDGE
@@ -19225,7 +19229,7 @@ class ActiveDefenceTest(unittest.TestCase):
 
             def refresh() -> Belief:
                 moved = replace(armor, position=where[-1])
-                bot.belief = belief(world(units=[moved], cities=[rome], sighted=raiders if len(done) < 3 else [],
+                bot.belief = belief(world(units=[moved, *kept], cities=[rome], sighted=raiders if len(done) < 3 else [],
                                           powers=[huns]))
                 return bot.belief
 
@@ -19245,6 +19249,7 @@ class ActiveDefenceTest(unittest.TestCase):
 
         self.assertEqual(run(False), [])
         self.assertEqual(run(True), ["walk", "strike"])
+        self.assertEqual(run(True, guarded=False), [])
 
     def test_a_hidden_unit_under_attackers_only_is_the_defender_of_their_era(self) -> None:
         """L87 hx2 r2 t115: a Mech. Inf. walked out of Cordoba at "2.0 defenders (Howitzer) odds 0.92" - the hidden unit
@@ -19273,6 +19278,17 @@ class ActiveDefenceTest(unittest.TestCase):
         self.assertEqual(cover([top, musketeers], known=[karakorum]), "Howitzer")      # a defender of theirs seen
         band = replace(top, kind=U("Legion"), owner=BARBARIANS)
         self.assertEqual(cover([band]), "Legion")
+
+    def test_a_walker_leaves_its_city_won_or_lost(self) -> None:
+        """A unit that walks out to strike leaves its city whatever the fight brings: its sortie is priced as the
+        city without it, won as well as lost (`Sortie.leaves`); one striking from inside keeps it on a win."""
+        stand = defence.Standing("Cordoba", Position(20, 20), 4.0, 0.0, 6.0, 6.0, 100.0, 1.0, False, guards=(4.0, 2.0))
+        inside = defence.Sortie(stand, 4.0, 0.1)
+        out = replace(inside, leaves=True)
+        self.assertGreater(defence.line_sortie_cost([out], [1.0], [0.95]),
+                           3 * defence.line_sortie_cost([inside], [1.0], [0.95]))
+        self.assertAlmostEqual(defence.line_sortie_cost([out], [1.0], [0.95]),
+                               stand.sortie_cost(4.0, 0.0, 0.1), places=6)
 
     def test_the_switch_is_off_unless_set(self) -> None:
         from civ2bot.bots.strategist.experiments import Experiment, arm_of

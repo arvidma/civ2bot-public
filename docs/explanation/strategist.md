@@ -1445,7 +1445,9 @@ Behind the lab switch `CIV2BOT_ACTIVE_DEFENCE` (H198, off unless set on) the cou
 also counts where its slowest attacker's walk reaches a city of ours within `ARRIVAL_TURNS` turns
 (`tactics.stack_arrives`), the line is drawn from every ground unit that can walk beside the stack this turn with a
 whole move left (`tactics.counter_walk`: our own steps, round the zones of control, to a tile with no other enemy
-beside it) - each walks there, then strikes - and the line's odds are the measured combat model's.
+beside it) - each walks there, then strikes - and the line's odds are the measured combat model's. A walker leaves
+its city whatever its fight brings: its sortie is priced as the city without it, won or lost (`Sortie.leaves`), the
+city's standing is recounted as it goes out, and a city's last guard never walks out.
 
 **Cities on the way** (`tactics.cities_on_the_way`, `bot.consider_waypoint`). The cheapest way to the target is
 searched once more with the foreign cities as nodes: a city costs the turns its garrison takes to clear at the
