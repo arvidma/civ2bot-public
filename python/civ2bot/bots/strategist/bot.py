@@ -16660,7 +16660,11 @@ class StrategistBot(BotBase[Topic]):
         rules = self.p.rulebook
         governments = {g for a in self.known or () if (g := rules.enabled_by(a).government) is not None}
         gw = self.government_weights()
-        chosen, worth = government.choose(governments, polity, gw)
+        # (the change wanted on the turns before is kept while another is not plainly more: government.SWITCH_MARGIN)
+        before = self.wanted_government_since
+        aim = before.wanted if before is not None and before.held is polity.now and before.wanted is not polity.now \
+            else None
+        chosen, worth = government.choose(governments, polity, gw, aim)
         self.government_worth = (polity, dict(worth))
         self.read_views(polity.now, worth)
         # (logged when another is wanted, and every GOVERNMENT_LOG_EVERY turns besides: b212 kept a monarchy from
@@ -16688,6 +16692,8 @@ class StrategistBot(BotBase[Topic]):
                                             f"{f' ({polity.replacing} replacing)' if polity.replacing else ''}"
                                             f"{', glut' if polity.glut else ''}"
                                             f"{f', {government.counted_turns(polity, self.government_weights().turns_left):.0f} turns counted' if polity.loss_rate > 0 else ''}){seen}",
+                          aim=aim.value if aim is not None else None,
+                          failing=government.failing(polity),
                           fragility=round(polity.fragility, 3), fall_rate=polity.fall_rate,
                           anarchy_danger=round(danger, 1), fall_charge=round(polity.fragility * polity.fall_rate * danger, 1),
                           trade_bonus=round(polity.trade_bonus, 3),

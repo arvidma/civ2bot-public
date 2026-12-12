@@ -642,10 +642,13 @@ def gain(g: Government, worth: Mapping[Government, float], p: Polity) -> float:
     return both * max(1.0, abs(worth[g]), abs(worth[p.now]))
 
 
-def choose(known: Iterable[Government], p: Polity, w: Weights) -> tuple[Government, Mapping[Government, float]]:
+def choose(known: Iterable[Government], p: Polity, w: Weights,
+           aim: Government | None = None) -> tuple[Government, Mapping[Government, float]]:
     """The government to have: the one worth most a turn, where it is worth the revolution over HORIZON turns (fewer
-    for a realm being taken city by city, `counted_turns`) -
-    the government the realm has otherwise. A realm in anarchy is choosing already: the best, the revolution paid.
+    for a realm being taken city by city, `counted_turns`) and gains more than the readings' noise (SWITCH_MARGIN; no
+    margin from a government that is `failing`) - the government the realm has otherwise. `aim`, the change wanted
+    on the turns before, is kept while the best is not worth more than it by that margin: L66's forced republics
+    wanted Monarchy and Democracy by turns. A realm in anarchy is choosing already: the best, the revolution paid.
     A government taken within SETTLE_TURNS is kept while no danger presses (SETTLE_DANGER): its measures - the
     luxuries its peace takes, the windows read under the last - settle over its first turns, and b241 took a
     democracy at turn 407 and wanted its republic back at 415, b242 a monarchy at 415 and a democracy at 416."""
@@ -658,15 +661,45 @@ def choose(known: Iterable[Government], p: Polity, w: Weights) -> tuple[Governme
     held = p.now in worth and p.now is not Government.ANARCHY
     best = max(worth, key=lambda g: (round(gain(g, worth, p) if held else worth[g], 6),
                                      _trade_factor(g, p.cities, p.trade_bonus), g.value))
-    # ... with no margin over it (H42): the turns from turn to turn are the patience's to sit out (a change wanted
-    # for `patience` turns), a swing back is the churn's cost (CHURN); a margin of 12 % a turn over HORIZON was a bar
-    # above the revolution's cost that no measure asked for (b593's monarchy at t242 against a democracy worth 19 %
-    # more a turn)
+    # ... with no margin over it beyond the readings' noise (H42): the turns from turn to turn are the patience's to
+    # sit out (a change wanted for `patience` turns), a swing back is the churn's cost (CHURN); a margin of 12 % a turn
+    # over HORIZON was a bar above the revolution's cost that no measure asked for (b593's monarchy at t242 against a
+    # democracy worth 19 % more a turn) - SWITCH_MARGIN is the noise alone
+    # ... nor a change for a gain within the readings' noise (SWITCH_MARGIN), unless the government held is failing
+    if aim is not None and aim in worth and aim is not best and aim is not p.now \
+            and worth[best] - worth[aim] <= switch_margin(worth[best], worth[aim]):
+        best = aim                                         # the change wanted before, while the other is not plainly more
     if p.now in worth and p.now is not best \
             and (gain(best, worth, p) * counted_turns(p, w.turns_left) <= revolution_cost(p, w)
-                 or worth[best] < worth[p.now]):
+                 or worth[best] < worth[p.now]
+                 or (p.now is not Government.ANARCHY and not failing(p)
+                     and gain(best, worth, p) <= switch_margin(worth[best], worth[p.now]))):
         return p.now, worth
     return best, worth
+
+
+SWITCH_MARGIN = 0.06                 # the share of the larger worth a change of government must gain a turn (`choose`):
+                                     # the gap between the two governments on top moves 0.7 % of the worth from one
+                                     # turn to the next at the median, 2.6 % at p75 and 6.8 % at p90 (572 line pairs on
+                                     # consecutive turns, b041-b067) - L66 (40 cities, t320-323) flipped between Monarchy
+                                     # and Democracy by 1-15 of ~300 a line, all three forced republics revolted at t324
+                                     # and the one into Democracy lost 8 cities to war weariness at 47 % luxury
+FAILING_FRAGILITY = 0.3              # a democracy's fragility (two riots' fall a turn) at which it is failing: twice the
+                                     # median measured (H42: 0.15)
+
+
+def switch_margin(a: float, b: float) -> float:
+    """The gain a turn within the readings' noise between governments worth `a` and `b` (SWITCH_MARGIN)."""
+    return SWITCH_MARGIN * max(1.0, abs(a), abs(b))
+
+
+def failing(p: Polity) -> bool:
+    """Whether the government held is failing, so that a change from it needs no margin (`choose`): danger pressing
+    (SETTLE_DANGER), cities being taken (`loss_rate`), a senate that overrules the war we wage, or a democracy near its
+    fall (FAILING_FRAGILITY) - a margin is for the noise of the readings, not for a government that is losing the realm."""
+    return p.danger >= SETTLE_DANGER or p.loss_rate > 0.0 \
+        or (p.now in SENATE and p.breaking and p.war > 0.0) \
+        or (p.now is Government.DEMOCRACY and p.fragility >= FAILING_FRAGILITY)
 
 
 def conquest_overruled(p: Polity, w: Weights) -> Polity:

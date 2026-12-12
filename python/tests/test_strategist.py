@@ -5737,11 +5737,57 @@ class GovernmentChoiceTest(unittest.TestCase):
     def test_a_realm_at_peace_wants_the_trade_of_a_republic_and_then_a_democracy(self):
         self.assertIs(self.choose({self.M, self.R}, now=self.M, cities=8, trade=40, shields=30, units=10), self.R)
         # ... a democracy once the republic's corruption, growing with the distance to the palace, passes its flat fifth
-        self.assertIs(self.choose({self.M, self.R, self.D}, now=self.R, cities=20, trade=150, shields=75, units=25,
+        # by more than the readings' noise (SWITCH_MARGIN: at 20 cities the democracy is 5 % more, at 30 11 %)
+        self.assertIs(self.choose({self.M, self.R, self.D}, now=self.R, cities=30, trade=225, shields=112, units=37,
                                   luxury_seen={self.D: 0.0}), self.D)
-        # ... but a realm whose cities riot keeps the republic: a democracy falls to two turns of disorder
         self.assertIs(self.choose({self.M, self.R, self.D}, now=self.R, cities=20, trade=150, shields=75, units=25,
+                                  luxury_seen={self.D: 0.0}), self.R)
+        # ... but a realm whose cities riot keeps the republic: a democracy falls to two turns of disorder
+        self.assertIs(self.choose({self.M, self.R, self.D}, now=self.R, cities=30, trade=225, shields=112, units=37,
                                   luxury_seen={self.D: 0.0}, fragility=1.5), self.R)
+
+    def test_a_change_within_the_readings_noise_is_not_made(self):
+        from civ2bot.bots.strategist import government
+        P, w = government.Polity, Weights()
+        known = {self.M, self.R, self.D}
+        # L66 (40 cities, t320-323): Monarchy and Democracy a few points apart; a gain under SWITCH_MARGIN of the
+        # larger worth is noise and no revolution, a gain above it is one
+        near = P(now=self.R, cities=20, trade=150, shields=75, units=25, luxury_seen={self.D: 0.0})   # type: ignore[arg-type]
+        worth = government.values(known, near, w)
+        gain = worth[self.D] - worth[self.R]
+        self.assertGreater(gain * government.HORIZON, government.revolution_cost(near, w))   # it pays the anarchy
+        self.assertLess(gain, government.switch_margin(worth[self.D], worth[self.R]))       # ... but is noise
+        self.assertIs(government.choose(known, near, w)[0], self.R)
+        # ... the same gain from a government that is failing goes through: danger pressing, cities being taken, a
+        # senate overruling our war, a democracy near its fall
+        for failing in (replace(near, danger=government.SETTLE_DANGER), replace(near, loss_rate=0.02),
+                        replace(near, war=5.0, breaking=True)):
+            self.assertTrue(government.failing(failing))
+        self.assertIs(government.choose(known, replace(near, loss_rate=0.02), w)[0], self.D)
+        self.assertTrue(government.failing(replace(near, now=self.D, fragility=government.FAILING_FRAGILITY)))
+        self.assertFalse(government.failing(replace(near, now=self.D, fragility=0.1)))
+        self.assertFalse(government.failing(replace(near, now=self.M, fragility=1.0)))   # a monarchy does not fall
+        # ... and a realm in anarchy takes the best, the revolution paid
+        self.assertIs(government.choose(known, replace(near, now=Government.ANARCHY), w)[0], self.D)
+
+    def test_the_change_wanted_before_is_kept_while_another_is_not_plainly_more(self):
+        from civ2bot.bots.strategist import government
+        P, w = government.Polity, Weights()
+        known = {self.M, self.R, self.D}
+        # L66's forced republic: Monarchy and Democracy both plainly above it (293, 300 against 270), a few points apart
+        p = P(now=self.R, cities=30, trade=225, shields=112, units=100, luxury_seen={self.D: 0.0})   # type: ignore[arg-type]
+        worth = government.values(known, p, w)
+        self.assertLess(worth[self.D] - worth[self.M], government.switch_margin(worth[self.D], worth[self.M]))
+        self.assertIs(government.choose(known, p, w)[0], self.D)
+        # Monarchy wanted on the turns before stays the aim; a Democracy wanted before stays too
+        self.assertIs(government.choose(known, p, w, aim=self.M)[0], self.M)
+        self.assertIs(government.choose(known, p, w, aim=self.D)[0], self.D)
+        # ... an aim the Democracy is plainly above is given up for it
+        far = replace(p, units=37)
+        self.assertIs(government.choose(known, far, w, aim=self.M)[0], self.D)
+        # an aim that is the government held, or not known, changes nothing
+        self.assertIs(government.choose(known, p, w, aim=self.R)[0], self.D)
+        self.assertIs(government.choose(known, p, w, aim=self.C)[0], self.D)
 
     def test_a_democracy_keeps_itself_for_a_war_under_way_and_gives_itself_up_for_a_dear_war_of_choice(self):
         known = {self.M, self.R, self.D, self.F}
