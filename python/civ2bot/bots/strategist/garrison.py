@@ -19,7 +19,9 @@ Pure.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
+from ...rulebook import Advance, AdvanceKey
 from ...rulebook import ImprovementKey as I
 from ...rulebook import UnitKey
 from ...world import CityEra, KnownCity
@@ -41,6 +43,33 @@ VETERAN_PROMOTED = 0.5               # ... and one that has beaten off an attack
 ERA_RANK = {CityEra.ANCIENT: 0, CityEra.INDUSTRIAL: 1, CityEra.MODERN: 2}
 ERA_DEFENDER = {CityEra.ANCIENT: UnitKey.PIKEMEN, CityEra.INDUSTRIAL: UnitKey.RIFLEMEN, CityEra.MODERN: UnitKey.MECH_INF}
 ERA_LONG = 40                        # turns after our own era moved on that one era behind counts as far behind
+
+
+def implied_era(kind: UnitStats) -> CityEra:
+    """The era the cities of a people fielding this kind are drawn in at the least (civ2.exe 0x56D410: modern with
+    Automobile and Electronics, industrial with Industrialization): its advance and every one under it, as the
+    Civilopedia's tree shows any player. A people seen with Howitzers holds Robotics, so Automobile and Electronics
+    as well - its cover is a Mech. Inf.'s era whatever the map drew its cities in when last seen. The second
+    machine's L91 fixtures (nuclear.sav with units set in by the Cheat menu): Mongols drawn ancient fielding
+    Howitzers, the hidden Mech. Inf. read as Pikemen and the stack as "2.0 defenders (Howitzer)"."""
+    return _advance_era(kind.requires) if kind.requires is not None else CityEra.ANCIENT
+
+
+@lru_cache(maxsize=None)
+def _advance_era(advance: Advance) -> CityEra:
+    held: set[AdvanceKey] = set()
+    todo, seen = [advance], {id(advance)}
+    while todo:
+        a = todo.pop()
+        if a.key is not None:
+            held.add(a.key)
+        for r in a.requires:
+            if id(r) not in seen:
+                seen.add(id(r))
+                todo.append(r)
+    if {AdvanceKey.AUTOMOBILE, AdvanceKey.ELECTRONICS} <= held:
+        return CityEra.MODERN
+    return CityEra.INDUSTRIAL if AdvanceKey.INDUSTRIALIZATION in held else CityEra.ANCIENT
 
 
 @dataclass(frozen=True)

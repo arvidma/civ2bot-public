@@ -1131,6 +1131,10 @@ def alternative_carried(worth: float, fade: float, have: int) -> float:
     return (worth * fade if worth > 0.0 else worth) - UPKEEP * max(1, have)
 
 
+RALLY_FORCE = 3                      # L92: a rally moved for a force of this many on hand or more ...
+RALLY_MARGIN = 2                     # ... to a place this many more of it reach than the one it has
+
+
 def _siege_options(belief: Belief, target: Position) -> list[Position]:
     """The land tiles next to the target a siege may stand on: none a foreign city or unit holds."""
     return [n for n in belief.world.map.adjacent(target)
@@ -1159,17 +1163,24 @@ def siege_tile(belief: Belief, target: Position, staging: Position) -> Position:
 def _most_reach(belief: Belief, force: "Sequence[Unit]", now: Position,
                 options: "Iterable[Position]") -> tuple[Position, int, int]:
     """Of `options` (best first), the one the most of `force` reach under the zones of control as we know them
-    (Belief.zone_reachable, the allocator's `boxed_out`) - `now` kept where half of the force or more reaches it, or
-    none reaches more; with how many reach the tile returned and how many reached `now`."""
+    (Belief.zone_reachable, the allocator's `boxed_out`) - `now` kept where half of the force or more reaches it, the
+    force is under RALLY_FORCE units, or no place is reached by RALLY_MARGIN more and by half of the force at least;
+    with how many reach the tile returned and how many reached `now`. The margins keep a rally from flapping: the
+    second machine's L92 moved one back on a force of one ("1 of 1 reach it") and swung a siege between two tiles
+    six times on forces of 1-9, each move bringing units onto the way of the other."""
     def reach(p: Position) -> int:
         return sum(1 for u in force if belief.zone_reachable(u, p))
+    if len(force) < RALLY_FORCE:
+        return now, 0, 0
     was = reach(now)
-    if not force or 2 * was >= len(force):
+    if 2 * was >= len(force):
         return now, was, was
     best, most = now, was
     for p in options:
         if p != now and (n := reach(p)) > most:
             best, most = p, n
+    if most < was + RALLY_MARGIN or 2 * most < len(force):
+        return now, was, was
     return best, most, was
 
 
@@ -1623,6 +1634,14 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
                 best = None                           # no strike there with anything we have or build: not an option
     if best is not None:
         best = (best[0], best[1], alternative_carried(best[2], fade, have))
+    if timing is not None and timing.strike_now and timing.now > 0.0 and nxt.stage is not Stage.GATHER:
+        # the force goes in this turn (operation.decide: someone beside the city, no later turn clearly better): a
+        # strike in hand is not traded for another city's promise, nor dropped, on the turn it is made - the second
+        # machine's L92b t219 read "strike now: now 446 with 4" for Pompeii and turned the campaign on Malaca the
+        # same turn; Pompeii was never struck
+        if account is not None and best is not None and best[2] > max(0.0, keep) + switch:
+            account.append(f"kept for its strike now ({timing.now:.0f}) over {best[0].name} at {best[2]:.0f}")
+        return replace(nxt, value=keep, war=begins)
     # (a drop throws the walks away as surely as a turn does: against a drop, any city worth more than nothing is
     # the better use of the force in the field - before, a turn had to beat the walks too, and the force went home)
     reaim = best is not None and have > 0 and keep + hold <= 0.0 and best[2] > 0.0

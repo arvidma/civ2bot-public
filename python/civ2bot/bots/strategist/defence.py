@@ -572,6 +572,21 @@ class Standing:
         healing = min(1.0, heal_turns(wear, barracks) / THREAT_HORIZON)
         return ((1.0 - p_win) * max(0.0, gone - now) + p_win * healing * max(0.0, worn_ - now)) * self.at_stake
 
+    def away_cost(self, strength: float, turns: int) -> float:
+        """What the city risks while a defender of this strength stands out of it for `turns` turns and then comes
+        back (H198: a walker that won its counterstrike, `line_sortie_cost`): the chance it falls in those turns
+        without it against the chance with it - the risk spread over THREAT_HORIZON turns, as `wait_loss` - times
+        what is at stake. A quiet city's last guard out for a turn costs it little; one under threat a great deal.
+        The second machine's L91: barred as their cities' last guards, Valencia's and Barcelona's lone Mech. Inf. -
+        the walkers that had killed the Howitzer stack before Cordoba in L87 - stayed home, and Cordoba fell."""
+        if strength <= 0 or self.at_stake <= 0 or turns <= 0:
+            return 0.0
+        share = min(turns, THREAT_HORIZON) / THREAT_HORIZON
+
+        def falls(risk: float) -> float:
+            return 1.0 - float((1.0 - min(1.0, risk)) ** share)
+        return max(0.0, falls(self.without(strength).risk()) - falls(self.risk())) * self.at_stake
+
     def without(self, strength: float) -> "Standing":
         """The city with the defender nearest this strength gone out of it (`sortie_cost`'s pick)."""
         guards = list(self.guards) or [strength]
@@ -693,7 +708,8 @@ class Sortie:
     barracks: bool = False
     walks_in: bool = False              # H143: the stack can walk into its city should it lose
     leaves: bool = False                # H198: it walks out of the city to strike, so the city stands without it
-                                        # won or lost (a unit beside the stack strikes from inside and stays)
+                                        # won or lost (a unit beside the stack strikes from inside and stays) -
+    away: int = 1                       # ... won, for this many turns until it is back (`Standing.away_cost`)
 
 
 def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won: "Sequence[float]") -> float:
@@ -713,9 +729,10 @@ def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won
         if f > 0:
             p_win = min(1.0, w / f)
             if s.leaves:
-                # won, the city stands without it all the same (the stack it killed no longer walks in)
+                # won, the city stands without it until it is back (the stack it killed no longer walks in); lost,
+                # for good
                 total += f * ((1.0 - p_win) * st.sortie_cost(s.strength, 0.0, s.wear, s.barracks, s.walks_in)
-                              + p_win * st.sortie_cost(s.strength, 0.0, s.wear, s.barracks, False))
+                              + p_win * st.away_cost(s.strength, s.away))
             else:
                 total += f * st.sortie_cost(s.strength, p_win, s.wear, s.barracks, s.walks_in)
         left[s.home.position] = st.without(s.strength)

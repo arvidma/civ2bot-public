@@ -10059,7 +10059,7 @@ class StrategistBot(BotBase[Topic]):
                     break
                 ready: dict[int, tuple[Unit, UnitStats]] = {}
                 homed: dict[int, defence.Sortie] = {}
-                last_guards: list[str] = []               # walkers barred as their city's last guard
+                last_guards: set[int] = set()             # walkers that are their city's last guard
                 for u in belief.world.units:
                     st = belief.stats(u)
                     if u.id in used or st is None or st.attack <= 0 or st.domain is not Domain.GROUND \
@@ -10077,18 +10077,15 @@ class StrategistBot(BotBase[Topic]):
                             continue
                         if belief.my_city_at(u.position) is not None and not any(
                                 o.id != u.id and o.position == u.position and (os_ := belief.stats(o)) is not None
-                                and os_.domain is Domain.GROUND and os_.defense > 0 for o in belief.world.units) \
-                                and not any(xs.attack > 0 and xs.domain is Domain.GROUND
-                                            and belief.reach_distance(x, xs, u.position) <= max(1, xs.moves)
-                                            for xs, x in kinds):
-                            # a walker leaves its city whatever its fight brings: not the city's last guard where
-                            # the stack cannot walk into it (L87 hx2 r2 t115: Cordoba's Mech. Inf. walked out one
-                            # after another and the city fell empty); where it can, the city is lost to it either
-                            # way unless it is beaten - the sortie is priced (L89 hx4 r0 t117: the lone Mech. Inf.
-                            # kept home, two Howitzers took Cordoba the turn after; in L87 it walked out at 0.95,
-                            # won and held)
-                            last_guards.append(f"#{u.id} {u.kind}")
-                            continue
+                                and os_.domain is Domain.GROUND and os_.defense > 0 for o in belief.world.units):
+                            # a city's last guard walks out priced like any other (`Sortie.leaves`: lost, its city
+                            # without it for good; won, until it is back - `Standing.away_cost`), so it stays where
+                            # its own city is under threat and the strike does not pay. No bar: L91 kept Valencia's
+                            # and Barcelona's lone Mech. Inf. - L87's walkers that killed the stack - home as last
+                            # guards, and Cordoba fell; L89 hx4 r0 t117 kept Cordoba's own home, and two Howitzers
+                            # took it the turn after. (L87 hx2 r2 t115's Cordoba emptied by its walkers was the keep
+                            # not recounted between strikes, fixed below.)
+                            last_guards.add(u.id)
                     if (home_st := self.standings.get(u.position)) is not None:
                         # what its city risks by its going out - priced on the line as a whole (defence.sortie_line),
                         # not on its own odds alone
@@ -10110,20 +10107,14 @@ class StrategistBot(BotBase[Topic]):
                     hs = homed[uid]
                     alone = strike.Attacker(uid, ready[uid][1], ready[uid][0].veteran, ready[uid][0].damage)
                     p = strike.simulate(g, [alone]).taken
-                    cost = hs.home.sortie_cost(hs.strength, p, hs.wear, hs.barracks, hs.walks_in) if hs.home else 0.0
+                    cost = defence.line_sortie_cost([hs], [1.0], [p])     # as the line priced it, a walker's too
                     kept.append(f"#{uid} {ready[uid][0].kind} (odds {p:.2f}, {hs.home.city if hs.home else '-'} "
-                                f"risks {cost:.0f})")
+                                f"risks {cost:.0f}{', its last guard' if uid in last_guards else ''})")
                 held = f"; kept in {', '.join(kept)}" if kept else ""
-                if last_guards:
-                    held += f"; kept in as the last guard {', '.join(last_guards)}"
                 if not line or gain <= 0:
-                    if not used and not ready and last_guards:
-                        self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at} not made: {g} - every one that could walk up "
-                                                    f"is its city's last guard{held}",
-                                      target=at, last_guards=len(last_guards))
                     if not used and ready:
                         self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at} not made: {g} against {len(ready)} - {out}, worth {worth:.0f}"
-                                      f"{held}")
+                                      f"{held}", target=at, last_guards=len(last_guards & set(home)))
                     break
                 walking = [a.uid for a in line if ways.get(a.uid)]
                 if not used:

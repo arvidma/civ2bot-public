@@ -11,7 +11,11 @@ REQUIRES = {"Code of Laws": ("Alphabet",), "Monarchy": ("Ceremonial Burial", "Co
             "Currency": ("Bronze Working",), "Writing": ("Alphabet",), "Literacy": ("Writing", "Code of Laws"),
             "The Republic": ("Code of Laws", "Literacy"), "Trade": ("Code of Laws", "Writing", ),
             "Philosophy": ("Mysticism", "Medicine"), "Mysticism": ("Ceremonial Burial", "Philosophy"),
-            "Electricity": ("Metallurgy", "Magnetism"), "Railroad": ("Bridge Building",)}
+            "Electricity": ("Metallurgy", "Magnetism"), "Railroad": ("Bridge Building",),
+            # the way to the Howitzer, for the era its advances imply (garrison.implied_era)
+            "Robotics": ("Mobile Warfare", "Computers"), "Mobile Warfare": ("Automobile", "Tactics"),
+            "Computers": ("Mass Production", "Miniaturization"), "Miniaturization": ("Machine Tools", "Electronics"),
+            "Automobile": ("Combustion", "Steel"), "Steel": ("Electricity", "Industrialization")}
 PEOPLES = (("Romans", "Roman", "Caesar"), ("Egyptians", "Egyptian", "Ramesses"), ("Sioux", "Sioux", "Sitting Bull"),
            ("Chinese", "Chinese", "Mao Tse Tung"), ("Mongols", "Mongol", "Genghis Khan"), ("Japanese", "Japanese", "Tokugawa"),
            ("Greeks", "Greek", "Alexander"), ("Zulus", "Zulu", "Shaka"), ("Babylonians", "Babylonian", "Hammurabi"),
@@ -29,7 +33,7 @@ WONDERS = frozenset(k.standard_name for k in ImprovementKey if k.value >= Improv
 #: the advance each unit type needs, where the tests rely on it
 UNIT_REQUIRES = {"Phalanx": "Bronze Working", "Legion": "Iron Working", "Horsemen": "Horseback Riding",
                  "Catapult": "Mathematics", "Explorer": "Seafaring", "Diplomat": "Writing", "Trireme": "Map Making",
-                 "Caravel": "Navigation"}
+                 "Caravel": "Navigation", "Howitzer": "Robotics"}
 
 
 # --- unit types by name: the standard rules' figures --------------------------------------------------------------

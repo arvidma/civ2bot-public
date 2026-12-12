@@ -1243,7 +1243,10 @@ attackers to send) - a cost, never a bar (`BARRED_TURNS` and the old price are n
 siege tile next to the target, ASSAULT from there (`force_for` the force it asks); where fewer than half of its
 force (the attackers it holds and those whose attack the allocation withheld) can reach the staging city or the
 siege tile under the zones of control, the rally moves to the city of ours or the tile beside the target that most
-of them reach (`bot.rally_in_reach`, `campaign.staging_in_reach`, `campaign.siege_in_reach`); attackers get the task from the
+of them reach (`bot.rally_in_reach`, `campaign.staging_in_reach`, `campaign.siege_in_reach`) - only for a force of
+`RALLY_FORCE` or more, to a place `RALLY_MARGIN` more of it reach and half of it at least, so that a rally does not
+swing back and forth; a campaign whose force strikes this turn is neither turned on another city nor dropped that
+turn (`campaign.reconsider`); attackers get the task from the
 allocator like any other, missing attackers become build requests, and a defender escorts the force. A people bound
 to us by a treaty is a target only where breaking the treaty pays (`breach`): a good neighbour as a rule, up to the
 point where an easy war is worth more. A pause we signed is broken only against what it was signed at, fading over a cease-fire's length, and at least what it is worth now by the same reckoning (`bot.word_given`); any other treaty that stands costs its broken word: its worth over war times our own word and the partner's, little where either is already poor (`bot.broken_word`) - and that word is in the price when a people winning a war against us asks for a treaty of ours cancelled or a war on a third as its pause's price: the war it risks with the third, plus the word given them, plus what a pause signed with the third within `FRESH_PAUSE_TURNS` spared (a treaty signed this turn is not in the snapshot yet), plus the peace a betrayal forecloses with them for the rest of the game (the war's price with them times `PEACE_FORECLOSED`, where they make peace with us still), against the pause spared only as far as the asker's own word holds (its `reliability`). A people at peace with us asking the same is refused unpriced. A side taken in a war at one people's price (`sides_taken`) binds for `SIDE_TAKEN_TURNS`: the other side's price against that people is an infinite risk, never paid. Under a republic or a democracy - whose senate overrules an attack on a treaty
@@ -1441,8 +1444,10 @@ expected (`LOSS_WORTH`). A guard goes out of its city only for a gain net of wha
 (`Standing.sortie_cost`): beaten, its city stands without it - and where it was the last guard and the stack struck
 reaches the city within its moves, the city falls. A stack whose map shield is doubled holds more than its top unit,
 and the best of them defends: the hidden unit is taken for the stronger of the owner's best seen and the defender of
-the era its cities are drawn in (`tactics.covering_defender`; where none of its cities is known, our own best if only
-its attackers have been seen; a barbarian band keeps the kinds seen) - one such unit a tile, however
+the era its cities are drawn in or its kinds seen imply, whichever is later (`tactics.covering_defender`,
+`garrison.implied_era`: a people fielding Howitzers holds the advances of the Mech. Inf.'s era; where none of its
+cities is known and its kinds seen say no more than the ancient era, our own best if only its attackers have been
+seen; a barbarian band keeps the kinds seen) - one such unit a tile, however
 many tops a client seat's lagging stack chain shows there. Another player's units massed beside a city of ours
 (`MASSED_UNITS` within `MASSED_REACH`) count as a threat whatever its record (`MASSED_HOSTILITY`). A counterstrike breaks no treaty: where the game asks whether its attack may break one (a stack the snapshot still shows at war after a pause), it cancels - the break is the campaign's own strike's to make, on the campaign's worth.
 Behind the lab switch `CIV2BOT_ACTIVE_DEFENCE` (H198, off unless set on) the counterstrike reaches further: a stack
@@ -1450,10 +1455,10 @@ also counts where its slowest attacker's walk reaches a city of ours within `ARR
 (`tactics.stack_arrives`), the line is drawn from every ground unit that can walk beside the stack this turn with a
 whole move left (`tactics.counter_walk`: our own steps, round the zones of control, to a tile with no other enemy
 beside it) - each walks there, then strikes - and the line's odds are the measured combat model's. A walker leaves
-its city whatever its fight brings: its sortie is priced as the city without it, won or lost (`Sortie.leaves`), the
-city's standing is recounted as it goes out, and a city's last guard walks out only where the stack can walk into
-the city within its moves - there the city falls to it either way unless it is beaten, so that sortie is priced;
-elsewhere the guard stays, and a counterstrike that only last guards could make is logged as not made.
+its city whatever its fight brings: its sortie is priced as the city without it - lost, for good; won, for the turn
+until it is back (`Sortie.leaves`, `Standing.away_cost`) - and the city's standing is recounted as it goes out. A
+city's last guard is priced the same way, never barred: out of a quiet city it goes, out of one under threat of its
+own it stays where the strike does not pay, and the "not made" line names it.
 
 **Cities on the way** (`tactics.cities_on_the_way`, `bot.consider_waypoint`). The cheapest way to the target is
 searched once more with the foreign cities as nodes: a city costs the turns its garrison takes to clear at the

@@ -19,7 +19,7 @@ from ...civilopedia import Side, fight
 from ...kit import Sighting
 from ...units import UnitAction
 from ... import kit
-from ...world import Direction, Improvement, Position, Terrain, Unit, UnitOrders
+from ...world import CityEra, Direction, Improvement, Position, Terrain, Unit, UnitOrders
 from . import air, approach, campaign, intelligence, shelter
 from . import garrison as garrisons
 from . import belief as belief_mod
@@ -704,8 +704,10 @@ def covering_defender(belief: Belief, s: Sighting) -> UnitStats | None:
     point taken off, and Cordoba fell. The era's defender stands beside the kinds seen also where a defender of the
     owner's was seen before (its arsenal keeps the Musketeers of three eras ago): L89 hx2 r1 / hg2 r0 t115 read the
     host's [Mech. Inf., Howitzer(, Howitzer)] as "2.0 defenders (Howitzer)" - a Howitzer's defence value beat the
-    old defenders seen, the era was not asked - and lost at odds 0.95. Barbarians are left to the kinds seen: their
-    bands are raiders, and no city of theirs draws an era."""
+    old defenders seen, the era was not asked - and lost at odds 0.95. The era is also the one the kinds seen imply
+    (`garrison.implied_era`): a people fielding Howitzers holds the advances of the Mech. Inf.'s era whatever its
+    cities were drawn in (L91). Barbarians are left to the kinds seen: their bands are raiders, and no city of theirs
+    draws an era."""
     if not s.stacked:
         return None
     k = belief.knowledge
@@ -717,21 +719,28 @@ def covering_defender(belief: Belief, s: Sighting) -> UnitStats | None:
     ours = [st for u in belief.world.units if ground(st := belief.stats(u), (Role.DEFENDER,)) and st is not None]
     theirs = seen or ours
     if seen and s.owner != belief_mod.BARBARIANS:
-        era = _era_defender(belief, s.owner)
-        if era is not None:
-            theirs = [*seen, era]
-        elif ours and not any(st.role is Role.DEFENDER for st in seen):
-            theirs = [*seen, max(ours, key=lambda st: (st.defense_value, st.cost))]
+        theirs = list(seen)
+        if (era := _era_defender(belief, s.owner, seen)) is not None:
+            theirs.append(era)
+        if ours and not any(c.owner == s.owner for c in belief.world.known_cities) \
+                and not any(st.role is Role.DEFENDER for st in seen):
+            theirs.append(max(ours, key=lambda st: (st.defense_value, st.cost)))
     return max(theirs, key=lambda st: (st.defense_value, st.cost), default=None)
 
 
-def _era_defender(belief: Belief, owner: int) -> UnitStats | None:
-    """The defender of the most advanced era `owner`'s known cities are drawn in (garrison.ERA_DEFENDER - what the map
-    shows every player, civ2.exe 0x56D410); None where none of its cities is known."""
+def _era_defender(belief: Belief, owner: int, seen: "Collection[UnitStats]" = ()) -> UnitStats | None:
+    """The defender of the most advanced era `owner` is known to stand in (garrison.ERA_DEFENDER): the era its known
+    cities are drawn in (what the map shows every player, civ2.exe 0x56D410), or the one its kinds `seen` imply
+    (garrison.implied_era: a Howitzer's advances hold Automobile and Electronics) where that is later; None where
+    neither says more than the ancient era and none of its cities is known. The second machine's L91: in its
+    fixtures the Mongols' cities were drawn ancient while they fielded Howitzers (units set in by the Cheat menu),
+    and 4 of 11 stacks of a Howitzer over a Mech. Inf. read "2.0 defenders (Howitzer)" - the era's Pikemen lost to
+    the Howitzer's defence value."""
     eras = [c.drawn_era for c in belief.world.known_cities if c.owner == owner]
-    if not eras:
+    implied = [garrisons.implied_era(st) for st in seen]
+    if not eras and all(e is CityEra.ANCIENT for e in implied):
         return None
-    return belief.knowledge.unit(garrisons.ERA_DEFENDER[max(eras, key=lambda e: garrisons.ERA_RANK[e])])
+    return belief.knowledge.unit(garrisons.ERA_DEFENDER[max((*eras, *implied), key=lambda e: garrisons.ERA_RANK[e])])
 
 
 ATTACK_WHY = "attack at odds"        # the reason of an attack step: the bot logs its fight at INFO
