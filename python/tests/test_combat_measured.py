@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import random
 import unittest
+from dataclasses import replace
 from fractions import Fraction
 
 from civ2bot import civilopedia as c
@@ -297,6 +298,70 @@ class TheBars(unittest.TestCase):
                 self.assertAlmostEqual(measured, read, delta=0.02)
             self.assertEqual(c.odds_as_set(0.0), 0.0)
             self.assertEqual(c.odds_as_set(1.0), 1.0)
+
+
+class TheArm(unittest.TestCase):
+    """H199 (CIV2BOT_MEASURED_COMBAT): the measured model in every attack decision for the seat's whole run."""
+
+    def test_h199_is_drawn_by_the_match(self) -> None:
+        from civ2bot.bots.strategist.experiments import UNDRAWN, Experiment, arm_of
+        e = Experiment.H199
+        self.assertEqual(e.value, "CIV2BOT_MEASURED_COMBAT")
+        self.assertNotIn(e, UNDRAWN)
+        self.assertFalse(arm_of(e, {e.value: "off"}))
+        self.assertTrue(arm_of(e, {e.value: "on"}))
+        salts = {arm_of(e, {"CIV2BOT_AB_SALT": f"s{i}"}) for i in range(16)}
+        self.assertEqual(salts, {True, False})
+
+    def _bot(self, on: bool) -> "object":
+        from unittest import mock
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.bots.strategist.experiments import Experiment
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.experiments = mock.MagicMock()
+        bot.experiments.plays = lambda e: on and e is Experiment.H199
+        bot.level_read = 4
+        bot.log = mock.MagicMock()
+        return bot
+
+    def test_the_run_weighs_by_the_arms_model_and_puts_the_one_before_back(self) -> None:
+        from unittest import mock
+        from civ2bot.botkit import BotBase
+        for on in (True, False):
+            seen: list[c.CombatModel] = []
+            bot = self._bot(on)
+            with mock.patch.object(BotBase, "play", lambda self, until, timeout=None: seen.append(c.combat_model())):
+                bot.play(10)  # type: ignore[attr-defined]
+            self.assertEqual(seen, [c.CombatModel(measured=on)])
+            self.assertEqual(c.combat_model(), MANUAL)
+
+    def test_the_level_is_set_once_a_turn_and_the_duels_forgotten_where_it_changes(self) -> None:
+        from unittest import mock
+        bot = self._bot(True)
+        with c.combat_model_used(c.CombatModel(measured=True)):
+            with mock.patch.object(defence, "forget_duels") as forget:
+                bot.tune_combat_model()  # type: ignore[attr-defined]
+                self.assertEqual(c.combat_model(), c.CombatModel(measured=True, level=4))
+                self.assertEqual(forget.call_count, 1)
+                bot.tune_combat_model()  # type: ignore[attr-defined]
+                self.assertEqual(forget.call_count, 1)          # unchanged: the cache stands
+        # the manual's model is left alone (the off arm)
+        bot = self._bot(False)
+        bot.tune_combat_model()  # type: ignore[attr-defined]
+        self.assertEqual(c.combat_model(), MANUAL)
+
+    def test_the_calibration_line_tells_a_weaker_attacker_from_a_stronger(self) -> None:
+        """`strike.weaker`: Archers (A3) against a dug-in Phalanx in a city (D2 x1.5 = 3) is no round under even;
+        Horsemen (A2) are; a Legion (A4) against Warriors in the open is stronger. No defender: None."""
+        city = strike.Garrison((strike.Defender(stats(PHALANX)),), terrain=Terrain.GRASSLAND)
+        self.assertFalse(strike.weaker(city, strike.Attacker(1, stats(ARCHERS))))
+        self.assertTrue(strike.weaker(city, strike.Attacker(1, stats(HORSEMEN))))
+        walled = replace(city, walls=1.0)
+        self.assertTrue(strike.weaker(walled, strike.Attacker(1, stats(LEGION))))
+        field = strike.Garrison((strike.Defender(stats(WARRIORS), fortified=False),), terrain=Terrain.GRASSLAND,
+                                stack=True)
+        self.assertFalse(strike.weaker(field, strike.Attacker(1, stats(LEGION))))
+        self.assertIsNone(strike.weaker(strike.Garrison(()), strike.Attacker(1, stats(LEGION))))
 
 
 class TheDefault(unittest.TestCase):

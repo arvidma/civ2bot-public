@@ -1404,7 +1404,12 @@ walls in place of being dug in, the defender sent the one the attacker is least 
 odds (`tactics.ATTACK_FLOOR`, `SIEGE_FLOOR`, `belief.CLEAR_FLOOR`, `air.STRIKE_ODDS`,
 `MISSILE_ODDS`, `shelter.RAID_ODDS`) are set on its readings. The measured model, the rules the combat lab read from
 the game's fights (`docs/reference/game-internals.md`, "Combat, measured"), is `civilopedia`'s for the combat lab
-and any bot that sets it ([Bot API](../bot-api.md)); the Strategist does not.
+and any bot that sets it ([Bot API](../bot-api.md)). The experiment `CIV2BOT_MEASURED_COMBAT` (H199, drawn by
+match) sets it at the game's level for the seat's whole run: every strike, sortie, counterstrike, single attack and
+assault plan, and the enemy's attacks on our cities, are weighed by it, the bars standing as set - they name a
+fight's chance, which the measured model reads lower than the manual's where the attacker is the weaker and higher
+where it is the stronger. The calibration lines (`STRIKE odds ... → won|lost`) carry `weaker` (the attacker's
+strength below the defence it meets) and `measured`.
 
 **When the force strikes** (`operation.py`). Where the garrison can be fought out, the stages turn on value, not on
 shares of the force in place: every turn from now to `HORIZON` (or the last resort's deadline, the rival's landing

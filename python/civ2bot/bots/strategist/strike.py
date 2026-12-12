@@ -159,6 +159,20 @@ def _strengths(a: Attacker, d: _Unit, g: Garrison, walls: bool, coastal: bool, s
     return replace(att, strength=att.strength * tired(a)), replace(dfd, strength=dfd.strength * d.shown)
 
 
+def weaker(g: Garrison, a: Attacker) -> bool | None:
+    """Whether `a` meets the defender the game sends against it (`_defender_for`, at the garrison's likeliest state:
+    walls and the rest where their chance is half or more, a veteran likewise) at a strength below the defence - a
+    round under even, where the manual's A / (A + D) overstates the attacker's chance and the measured model reads
+    it lower (H199's calibration splits by it). None: no defender listed, or a nuclear attack."""
+    if not g.defenders or a.is_nuclear:
+        return None
+    walls, coastal, sam, sdi = g.walls >= 0.5, g.coastal >= 0.5, g.sam >= 0.5, g.sdi >= 0.5
+    inside = [_Unit(d.stats, d.veteran >= 0.5, max(1, d.stats.hit_points * 10 - d.damage), d.fortified, d.shown, j)
+              for j, d in enumerate(g.defenders)]
+    att, dfd = _strengths(a, inside[_defender_for(a, inside, g, walls, coastal, sam, sdi)], g, walls, coastal, sam, sdi)
+    return att.strength < dfd.strength
+
+
 def tired(a: Attacker) -> float:
     """The share of its attack a unit strikes with: a ground unit with less than a whole move left attacks at that
     fraction (Civ2's tired attack - 2/3 of a move after a road's step, 2/3 of the attack); ships and aircraft never

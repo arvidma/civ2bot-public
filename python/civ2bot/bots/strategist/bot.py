@@ -1005,6 +1005,34 @@ class StrategistBot(BotBase[Topic]):
                                                "steal_read", "level_read", "h182_said", "riots_noted",
                                                "earmark_needs", "h193_read", "disorder_at_start"}
 
+    def play(self, until_turn: int, timeout: float | None = None) -> None:
+        """BotBase.play, with fights weighed by the combat model of this seat's arm of H199 for the whole run (the
+        measured one on, the manual's off: `civilopedia.CombatModel`); the level is added at each turn's start
+        (`tune_combat_model`). The model is the process's, so the one before is put back when the run ends."""
+        was = civilopedia.use_combat_model(civilopedia.CombatModel(measured=self.experiments.plays(Experiment.H199)))
+        defence.forget_duels()
+        try:
+            super().play(until_turn, timeout)
+        finally:
+            civilopedia.use_combat_model(was)
+            defence.forget_duels()
+
+    def tune_combat_model(self) -> None:
+        """H199's measured model, once a turn: the level as the game shows it to us (the Game Profile's difficulty,
+        which the player chose) - the barbarians' attack scales with it, and ours doubles at Chieftain. Nothing on the
+        manual's model, which weighs neither. The duels' cache (defence._fall) does not name the model, so it is
+        emptied where the model changes; the model is said once a run."""
+        m = civilopedia.combat_model()
+        if not m.measured:
+            return
+        level = self.game_level()
+        tuned = replace(m, level=level if level >= 0 else None)
+        if tuned != m:
+            civilopedia.use_combat_model(tuned)
+            defence.forget_duels()
+            self.log.info(Topic.STRIKE, f"H199 combat model: measured, level {tuned.level}", level=tuned.level,
+                          measured=True)
+
     def __init__(self, player: Player, name: str = "strategist"):
         super().__init__(player, name, Topic)
         self.experiments = experiments.arms(os.environ)  # the arm of every open experiment this seat plays
@@ -2708,6 +2736,7 @@ class StrategistBot(BotBase[Topic]):
         self.trial_seconds, self.trials = 0.0, 0
         self.this_turn = {}
         self.say_experiments()
+        self.tune_combat_model()
         # a city window or advisor left open (by the game or an interrupted step) blocks the menus and map clicks the
         # plan needs
         self.p.turn.close_city()
@@ -9907,7 +9936,8 @@ class StrategistBot(BotBase[Topic]):
             result = 'won' if any(b.attacker_survived for b in fought) else 'lost' if fought else 'no fight'
             self.log.info(Topic.STRIKE, f"STRIKE odds {p_win:.2f} → {result} (#{u.id} {u.kind}; {g.expected:.1f} "
                                         f"defenders expected)", unit=u.id, kind=u.kind, odds=round(p_win, 3),
-                          result=result, city=c.city, target=c.target, garrison=round(g.expected, 2), spectators=True)
+                          result=result, city=c.city, target=c.target, garrison=round(g.expected, 2),
+                          weaker=strike.weaker(g, first), measured=civilopedia.combat_model().measured, spectators=True)
             self.note("strikes", city=c.city, unit=u.id, kind=u.kind, odds=round(p_win, 3), result=result)
             if fought and g.defenders:
                 count = counted[1] if counted is not None and counted[0] == belief.turn \
@@ -9955,8 +9985,8 @@ class StrategistBot(BotBase[Topic]):
         if not self.experiments.plays(Experiment.H198):
             self._counterstrike(False)
             return
-        # H198 stage A: the line's odds in the measured combat model, for the counterstrike alone (the owner's
-        # decision on the model at large is pending); the duel's cache (defence._fall) is model-blind, so it is
+        # H198 stage A: the line's odds in the measured combat model, for the counterstrike alone (H199 weighs the
+        # whole run so; on both, this is the same model); the duel's cache (defence._fall) is model-blind, so it is
         # emptied on the way in and out
         level = self.game_level()
         defence.forget_duels()
@@ -10186,7 +10216,8 @@ class StrategistBot(BotBase[Topic]):
                               expected=expected.stats.name, expected_damage=expected.damage,
                               expected_veteran=expected.veteran >= 0.5, expected_fortified=bool(expected.fortified),
                               fought=str(shown) if shown else None, stack=len(g.defenders),
-                              damage_taken=took,
+                              damage_taken=took, weaker=strike.weaker(g, first),
+                              measured=civilopedia.combat_model().measured,
                               terrain=t.terrain.name if t else None, shown=round(showed, 2), spectators=True)
                 self.note("strikes", target=at, unit=u.id, kind=u.kind, odds=round(p_win, 3), result=result,
                           counterstrike=True)

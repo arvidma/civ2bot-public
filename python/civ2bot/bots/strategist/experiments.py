@@ -132,6 +132,11 @@ class Experiment(Enum):
                                          # from every ground unit that can walk beside the stack this turn with a
                                          # whole move left (tactics.counter_walk), its odds in the measured
                                          # combat model (bot.counterstrike)
+    H199 = "CIV2BOT_MEASURED_COMBAT"     # every fight weighed by the combat lab's measured model at the game's level
+                                         # (civilopedia.CombatModel(measured=True)) for the whole run, not the
+                                         # manual's A / (A + D): the strikes, sorties, counterstrikes, single attacks
+                                         # and assault plans, and the enemy's attacks on us alike; the bars stand as
+                                         # set - they name a fight's chance (bot.play, bot.tune_combat_model)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
