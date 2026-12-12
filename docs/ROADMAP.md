@@ -71,8 +71,6 @@ minutes before a stuck move is acted on is cautious.
 - **All of UIA as a requirement.** We port the individual fixes we need to our DLL.
 - **Typed views for the city screen's `Map` and `View`.** They are redundant: the surrounding map is the world
   snapshot, and the buildings are the `City Improvements` list.
-- **Simultaneous moves.** It is in the engine (the tutorial text `SIMULTUT`) but offered nowhere in the GUI; the
-  `CIV.INI` key sits among the Internet Gaming Zone lobby's code, and setting it changes nothing.
 
 ## 6. Running matches and watching them
 
@@ -99,6 +97,24 @@ turns by a named copy of the library, the figures compared between copies; and l
 rolls the library out to running matches, keeps their saves and the machine's load, and `tools/harvest.py` groups
 what they ran into. What it still lacks is a view of a match's health that is not the supervisor's
 log.
+
+**6.4 Simultaneous moves.** The game has a mode in which every player moves at once (the tutorial text `SIMULTUT`,
+the labels "Turn Based" and "Simultaneous"). No menu of the game offers it: it is switched on outside the game, with
+Civ2-UI-Additions or with the key `Simultaneous` in `CIV.INI`. With it the bots' moves would run beside a person's own
+instead of before it - four bots take 20-30 seconds a turn between them even while there is nothing to do. Nothing here
+has been run in that mode, and the arena does not switch it on. Before it does so by default the mode is to be
+explored thoroughly and play-tested properly:
+
+- **How it is switched on** in the game's containers: where the game reads the key, whether the host's setting is
+  enough or every player's game needs it, and what a person's own game must have set to join.
+- **What a move is.** The library, the bots and the referee all rest on one civilization moving at a time: the word
+  that our move begins, the game's pass through our cities (`BotBase.await_city_pass`), `Attention`, the referee's
+  stall clock and its rule that a person's move is no stall, the supervisor's rules on a seat's own move.
+- **What a player sees.** By `SIMULTUT` the main map tracks friendly units only in that mode; what the API hands out
+  must stay what the screen shows.
+- **Whole matches**: bots alone, and with a person among them, from the first turn to the closing screens - war
+  between seats, negotiation, a seat lost and rejoined, a match resumed from a save - in `tools/api_test.py` and the
+  match tests, and in long series (`tools/bulk.py`) beside turn-based ones.
 
 ## Before 1.0
 
