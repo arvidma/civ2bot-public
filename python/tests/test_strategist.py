@@ -19279,6 +19279,22 @@ class ActiveDefenceTest(unittest.TestCase):
         band = replace(top, kind=U("Legion"), owner=BARBARIANS)
         self.assertEqual(cover([band]), "Legion")
 
+    def test_a_tile_holds_one_hidden_defender_however_many_tops_it_reads(self) -> None:
+        """L88 l88n1 t114: three Howitzers on the host read "5.0 defenders (Howitzer, Mech. Inf.)" by the client's bot
+        - its lagging stack chain showed several tops on one tile, each with the doubled shield, and a hidden unit was
+        counted under each. One tile, one stack: one hidden defender at most."""
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.world import CityEra
+        mongols = ForeignPower(2, People(2, "Mongols", "Mongol", ""), frozenset({Treaty.WAR}), None)
+        cordoba = City("Cordoba", Position(20, 20), 8, T("Warriors"), 0, 0)
+        tops = [SightedUnit(U("Howitzer"), Position(24, 20), 2, False, 0, stacked=True) for _ in range(3)]
+        karakorum = KnownCity("Karakorum", Position(40, 20), 2, 9, drawn_era=CityEra.MODERN)
+        b = update(None, world(cities=[cordoba], sighted=tops, powers=[mongols], known=[karakorum]), _FULL)
+        here = [x for x in b.sightings if x.position == Position(24, 20)]
+        self.assertEqual(len(here), 3)
+        self.assertEqual([c.name for c in StrategistBot._covering(b, here)], ["Mech. Inf."])
+        self.assertEqual(StrategistBot._covering(b, [replace(here[0], stacked=False)]), [])
+
     def test_a_walker_leaves_its_city_won_or_lost(self) -> None:
         """A unit that walks out to strike leaves its city whatever the fight brings: its sortie is priced as the
         city without it, won as well as lost (`Sortie.leaves`); one striking from inside keeps it on a win."""

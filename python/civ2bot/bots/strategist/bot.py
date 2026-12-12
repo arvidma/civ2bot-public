@@ -9963,8 +9963,9 @@ class StrategistBot(BotBase[Topic]):
                 # with a Bomber in it was planned 17 times in the bulk logs and every attack ended with no fight
                 continue
             t = belief.tile(at)
-            # the map's doubled shield: more stand under the top unit, the likeliest the owner's best defender
-            covered = sum(c.cost for x in seen if (c := tactics.covering_defender(belief, x)) is not None)
+            # the map's doubled shield: more stand under the top unit, the likeliest the owner's best defender - once
+            # a tile (`_covering`)
+            covered = sum(c.cost for c in self._covering(belief, seen))
             worth = (sum(st.cost for st, _ in kinds) + covered) * (1.0 + tactics.THREAT_WORTH)
             worth += self.incite_stake(kinds)            # H166: an agent that could buy a city of ours
             used: set[int] = set()
@@ -9985,8 +9986,7 @@ class StrategistBot(BotBase[Topic]):
                 # after a Paratroopers' fight; b450-b568: 75% of the 351 fought at odds under 0.2 won)
                 on_map = [strike.Defender(st, 1.0 if x.veteran else 0.0, x.damage, x.fortified)
                           for x in here if (st := belief.knowledge.unit(x.kind)) is not None]
-                inside = sorted(on_map + [garrisons.covering(c, beaten_off) for x in here
-                                          if (c := tactics.covering_defender(belief, x)) is not None],
+                inside = sorted(on_map + [garrisons.covering(c, beaten_off) for c in self._covering(belief, here)],
                                 key=lambda d: -d.stats.defense_value)
                 if lost_to is not None:
                     # the fight just lost, read from the defender's health bar: the blows it took against the rounds
@@ -10137,6 +10137,16 @@ class StrategistBot(BotBase[Topic]):
                     break
             if used:
                 done += 1
+
+    @staticmethod
+    def _covering(belief: Belief, here: "Sequence[Sighting]") -> list[UnitStats]:
+        """The hidden defender a stack's tile holds under what the map shows (tactics.covering_defender), one at most:
+        a tile is one stack. A client seat's copy of the stack chain can lag the host's, and several units of one tile
+        then read as tops of their own, each with the doubled shield (the second machine's L88: three Howitzers on the
+        host read "5.0 defenders (Howitzer, Mech. Inf.)" and "7.0" by the client's bot) - a hidden unit counted under
+        each of them over-counts the stack."""
+        covers = [c for x in here if (c := tactics.covering_defender(belief, x)) is not None]
+        return [max(covers, key=lambda st: (st.defense_value, st.cost))] if covers else []
 
     def _counter_walk(self, u: Unit, way: "Sequence[Position]", at: Position) -> bool:
         """H198 stage A: the unit of a counterstrike's line walked step by step along its way (tactics.counter_walk)

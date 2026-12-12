@@ -1439,7 +1439,8 @@ expected (`LOSS_WORTH`). A guard goes out of its city only for a gain net of wha
 reaches the city within its moves, the city falls. A stack whose map shield is doubled holds more than its top unit,
 and the best of them defends: the hidden unit is taken for the owner's best defender seen (`tactics.covering_defender`)
 - where only its attackers have been seen, the stronger of those and the defender of the era its cities are drawn in
-(our own best where none of its cities is known; a barbarian band keeps the kinds seen). Another player's units massed beside a city of ours
+(our own best where none of its cities is known; a barbarian band keeps the kinds seen) - one such unit a tile, however
+many tops a client seat's lagging stack chain shows there. Another player's units massed beside a city of ours
 (`MASSED_UNITS` within `MASSED_REACH`) count as a threat whatever its record (`MASSED_HOSTILITY`). A counterstrike breaks no treaty: where the game asks whether its attack may break one (a stack the snapshot still shows at war after a pause), it cancels - the break is the campaign's own strike's to make, on the campaign's worth.
 Behind the lab switch `CIV2BOT_ACTIVE_DEFENCE` (H198, off unless set on) the counterstrike reaches further: a stack
 also counts where its slowest attacker's walk reaches a city of ours within `ARRIVAL_TURNS` turns
