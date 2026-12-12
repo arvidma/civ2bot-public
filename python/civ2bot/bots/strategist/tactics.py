@@ -695,14 +695,17 @@ def covering_defender(belief: Belief, s: Sighting) -> UnitStats | None:
     (22,50), out of sight that turn, for Riflemen and lost 14 fights at odds 0.87-0.99. None for a lone unit, or where
     no defender of anyone's is known.
 
-    Where the owner was seen fielding attackers only (no kind of its of Role.DEFENDER known), the stronger of its best
-    and the defender its era is drawn in (`_era_defender`: the visible era style of its cities, garrison.ERA_DEFENDER;
-    our own best where none of its cities is known) - as a city's garrison is reckoned (garrison.best_defender): a
+    The stronger of its best seen and the defender its era is drawn in (`_era_defender`: the visible era style of its
+    cities, garrison.ERA_DEFENDER; where none of its cities is known and no kind of its of Role.DEFENDER was seen,
+    our own best) - as a city's garrison is reckoned (garrison.best_defender): a
     people that fields Howitzers covers them with something. The second machine's L87 (hx2 r2 t115): a Mech. Inf.
     walked out of Cordoba at "2.0 defenders (Howitzer) odds 0.92" - the stack's hidden unit priced as a second Howitzer,
     the only kind of theirs seen in that run - against a Mech. Inf. under the Howitzer; the fight was lost with no hit
-    point taken off, and Cordoba fell. Barbarians are left to the kinds seen: their bands are raiders, and no city of
-    theirs draws an era."""
+    point taken off, and Cordoba fell. The era's defender stands beside the kinds seen also where a defender of the
+    owner's was seen before (its arsenal keeps the Musketeers of three eras ago): L89 hx2 r1 / hg2 r0 t115 read the
+    host's [Mech. Inf., Howitzer(, Howitzer)] as "2.0 defenders (Howitzer)" - a Howitzer's defence value beat the
+    old defenders seen, the era was not asked - and lost at odds 0.95. Barbarians are left to the kinds seen: their
+    bands are raiders, and no city of theirs draws an era."""
     if not s.stacked:
         return None
     k = belief.knowledge
@@ -713,11 +716,11 @@ def covering_defender(belief: Belief, s: Sighting) -> UnitStats | None:
     seen = [st for kind in kinds if ground(st := k.unit(kind), (Role.DEFENDER, Role.ATTACKER)) and st is not None]
     ours = [st for u in belief.world.units if ground(st := belief.stats(u), (Role.DEFENDER,)) and st is not None]
     theirs = seen or ours
-    if seen and s.owner != belief_mod.BARBARIANS and not any(st.role is Role.DEFENDER for st in seen):
+    if seen and s.owner != belief_mod.BARBARIANS:
         era = _era_defender(belief, s.owner)
         if era is not None:
             theirs = [*seen, era]
-        elif ours:
+        elif ours and not any(st.role is Role.DEFENDER for st in seen):
             theirs = [*seen, max(ours, key=lambda st: (st.defense_value, st.cost))]
     return max(theirs, key=lambda st: (st.defense_value, st.cost), default=None)
 

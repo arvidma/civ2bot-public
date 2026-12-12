@@ -6855,6 +6855,7 @@ class StrategistBot(BotBase[Topic]):
                                       turned_back=self.turn_back_costs(), claim=claim)
             nxt = self.h99_progress(nxt)                  # H99 proto: a force coming together comes on
             nxt = self.staged_as_reckoned(nxt, kept) if nxt is not None else None   # gathered where its prospect reckons the force from
+            nxt = self.rally_in_reach(nxt) if nxt is not None else None     # L90: on the side the force comes from
             if nxt is not None and nxt.target != c.target:
                 self.log.info(Topic.OPERATION, f"CAMPAIGN turned from {c.city} to {nxt.city}: worth more there than the "
                                                f"walks it throws away ({walks:.0f})")
@@ -8149,6 +8150,7 @@ class StrategistBot(BotBase[Topic]):
                                       turned_back=self.turn_back_costs(), claim=claim)
             read = self.kept_read(op.target)              # the keep's prospect account, for a drop's line
             nxt = self.h99_progress(nxt)                  # H99 proto: a force coming together comes on
+            nxt = self.rally_in_reach(nxt) if nxt is not None else None     # L90: on the side the force comes from
             paused = False
             if nxt is not None and not self.belief.at_war_with(nxt.owner):
                 if self.keep_through_pause(nxt, rec.goal.kind, cid):
@@ -8804,6 +8806,42 @@ class StrategistBot(BotBase[Topic]):
         given = frozenset(uid for uid, a in trial.assignments.items()
                           if a.task.kind is TaskKind.ATTACK and a.task.aim == op.target)
         return self.zones_counted(op, given, last_resort)
+
+    def rally_in_reach(self, op: Campaign) -> Campaign:
+        """A land campaign's rally moved to the side its force can come to under the zones of control: while it
+        gathers, the staging city (campaign.staging_in_reach, the siege chosen again from it); once it marches, the
+        siege tile (campaign.siege_in_reach) - each only where fewer than half of the force reach it and another
+        place is reached by more. The force: the attackers it holds and those whose attack the turn's allocation
+        withheld, on the target's land. The second machine's L90 (l85c1 Pompeii t201-239): staging and siege west of
+        the city, 5-7 of the force east of it, the garrison's zone between - "withheld 5-6 zones", 1 attacking, for
+        38 turns. Not across the sea, not for the last resort or a hold that chose break (they fight through)."""
+        b = self.belief
+        if b is None or op.overseas or self.last_resort is not None or op.target in self.breaking_aims() \
+                or b.distance(op.siege, op.target) > 1:
+            return op
+        land = b.continent(op.target)
+        withheld = dict(self.allocation.withheld_ids).get(op.target, frozenset()) \
+            if self.allocation is not None else frozenset()
+        ids = self.force_of(op.target) | withheld
+        force = [u for u in b.world.units if u.id in ids and b.continent(u.position) == land]
+        if not force:
+            return op
+        if op.stage is Stage.GATHER:
+            staging, reach, was = campaign.staging_in_reach(b, op.target, op.staging, force)
+            if staging == op.staging:
+                return op
+            moved = replace(op, staging=staging, siege=campaign.siege_tile(b, op.target, staging))
+            what, old, new = "staging", op.staging, staging
+        else:
+            siege, reach, was = campaign.siege_in_reach(b, op.target, op.siege, op.staging, force)
+            if siege == op.siege:
+                return op
+            moved = replace(op, siege=siege)
+            what, old, new = "siege", op.siege, siege
+        self.log.info(Topic.OPERATION, f"RALLY {op.city}: the {what} moved {old} -> {new} - {reach} of the force's "
+                                       f"{len(force)} reach it under the zones, {was} reached the old",
+                      city=op.city, what=what, old=old, new=new, reach=reach, was=was, force=len(force))
+        return moved
 
     def zones_counted(self, op: Campaign, given: frozenset[int], last_resort: bool = False) -> frozenset[int]:
         """H173: of the attackers a trial gives a campaign not yet begun, those whose way to its siege tile the zones
@@ -10013,6 +10051,7 @@ class StrategistBot(BotBase[Topic]):
                     break
                 ready: dict[int, tuple[Unit, UnitStats]] = {}
                 homed: dict[int, defence.Sortie] = {}
+                last_guards: list[str] = []               # walkers barred as their city's last guard
                 for u in belief.world.units:
                     st = belief.stats(u)
                     if u.id in used or st is None or st.attack <= 0 or st.domain is not Domain.GROUND \
@@ -10030,9 +10069,17 @@ class StrategistBot(BotBase[Topic]):
                             continue
                         if belief.my_city_at(u.position) is not None and not any(
                                 o.id != u.id and o.position == u.position and (os_ := belief.stats(o)) is not None
-                                and os_.domain is Domain.GROUND and os_.defense > 0 for o in belief.world.units):
-                            # a walker leaves its city whatever its fight brings: never the city's last guard (L87
-                            # hx2 r2 t115: Cordoba's Mech. Inf. walked out one after another and the city fell empty)
+                                and os_.domain is Domain.GROUND and os_.defense > 0 for o in belief.world.units) \
+                                and not any(xs.attack > 0 and xs.domain is Domain.GROUND
+                                            and belief.reach_distance(x, xs, u.position) <= max(1, xs.moves)
+                                            for xs, x in kinds):
+                            # a walker leaves its city whatever its fight brings: not the city's last guard where
+                            # the stack cannot walk into it (L87 hx2 r2 t115: Cordoba's Mech. Inf. walked out one
+                            # after another and the city fell empty); where it can, the city is lost to it either
+                            # way unless it is beaten - the sortie is priced (L89 hx4 r0 t117: the lone Mech. Inf.
+                            # kept home, two Howitzers took Cordoba the turn after; in L87 it walked out at 0.95,
+                            # won and held)
+                            last_guards.append(f"#{u.id} {u.kind}")
                             continue
                     if (home_st := self.standings.get(u.position)) is not None:
                         # what its city risks by its going out - priced on the line as a whole (defence.sortie_line),
@@ -10059,7 +10106,13 @@ class StrategistBot(BotBase[Topic]):
                     kept.append(f"#{uid} {ready[uid][0].kind} (odds {p:.2f}, {hs.home.city if hs.home else '-'} "
                                 f"risks {cost:.0f})")
                 held = f"; kept in {', '.join(kept)}" if kept else ""
+                if last_guards:
+                    held += f"; kept in as the last guard {', '.join(last_guards)}"
                 if not line or gain <= 0:
+                    if not used and not ready and last_guards:
+                        self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at} not made: {g} - every one that could walk up "
+                                                    f"is its city's last guard{held}",
+                                      target=at, last_guards=len(last_guards))
                     if not used and ready:
                         self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at} not made: {g} against {len(ready)} - {out}, worth {worth:.0f}"
                                       f"{held}")

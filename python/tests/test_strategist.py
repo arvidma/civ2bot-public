@@ -5521,6 +5521,32 @@ class CampaignInertiaTest(unittest.TestCase):
         self.assertEqual(off.withheld, ((march.target, "zones", 1),))
         self.assertIsNot(off.assignments[5].task.kind, TaskKind.ATTACK)
 
+    def test_the_rally_moves_to_the_side_the_force_can_reach_under_the_zones(self) -> None:
+        """L90 (l85c1 Pompeii t201-239): staging and siege west of the city, most of the force east of it and the
+        garrison's zone between - "withheld 5-6 zones", 1 attacking, for 38 turns. Where fewer than half the force
+        reach the staging (while it gathers) or the siege (once it marches), the rally moves to the city of ours or
+        the tile beside the target that most of them reach; where half reach it, it stays."""
+        target = Position(30, 20)
+        west, east = City("Rome", Position(24, 20), 3, T(""), 0, 0), City("Veii", Position(36, 20), 3, T(""), 0, 0)
+        force = [unit(5, "Legion", 24, 20), unit(6, "Legion", 36, 20), unit(7, "Legion", 37, 21),
+                 unit(8, "Legion", 38, 20)]
+        b = belief(world(units=force, cities=[west, east], known=[KnownCity("Pompeii", target, 4, 6)],
+                         powers=[ForeignPower(6, People(6, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)]))
+        siege = campaign.siege_tile(b, target, west.position)
+        self.assertLess(siege.x, target.x)                                   # on the staging's side: west
+
+        def east_only(self: Belief, u: Unit, t: Position) -> bool:
+            return (u.position.x < target.x) == (t.x < target.x)        # the garrison's zone between the sides
+        with mock.patch.object(Belief, "zone_reachable", east_only):
+            staging, reach, was = campaign.staging_in_reach(b, target, west.position, force)
+            self.assertEqual((staging, reach, was), (east.position, 3, 1))
+            moved, reach, was = campaign.siege_in_reach(b, target, siege, west.position, force)
+            self.assertGreaterEqual(moved.x, target.x)                       # off the west side
+            self.assertEqual(b.distance(moved, target), 1)
+            self.assertEqual((reach, was), (3, 1))
+            half = force[:2]
+            self.assertEqual(campaign.siege_in_reach(b, target, siege, west.position, half)[0], siege)
+
     def test_a_march_is_held_by_the_walk_it_would_waste_not_by_a_margin(self) -> None:
         """Leaving a march wastes the walk made (walked again on return): each turn of it the strike a turn later and
         a turn's upkeep (operation.turn_cost) - the hold is that cost, not a doubling of the march's worth."""
@@ -19228,18 +19254,19 @@ class ActiveDefenceTest(unittest.TestCase):
     def test_the_counterstrike_walks_up_on_the_switch_only(self) -> None:
         """The L83 pilot's t113 in small: the Horsemen in the city two tiles from the stack strikes on the switch (its
         walk, then the attack), and stands as before off it - and never walks out as the city's last guard (L87 hx2
-        r2 t115: Cordoba emptied by its own walkers, and fallen)."""
+        r2 t115: Cordoba emptied by its own walkers, and fallen) unless the stack can walk into the city: then the
+        sortie is priced (L89 hx4 r0 t117: the guard kept home, the city taken the turn after)."""
         from civ2bot.bots.strategist.bot import StrategistBot
         from civ2bot.bots.strategist.experiments import Experiment
         rome = City("Rome", Position(20, 20), 6, T("Warriors"), 0, 0)
         armor = unit(1, "Horsemen", 20, 20)
         huns = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
         stack = Position(24, 20)
-        raiders = [SightedUnit(U("Warriors"), stack, 2, False, 0)]
-
         guard = unit(2, "Phalanx", 20, 20)
+        said: list[str] = []
 
-        def run(on: bool, guarded: bool = True) -> "list[str]":
+        def run(on: bool, guarded: bool = True, raider: str = "Warriors") -> "list[str]":
+            raiders = [SightedUnit(U(raider), stack, 2, False, 0)]
             kept = [guard] if guarded else []
             w = world(units=[armor, *kept], cities=[rome], sighted=raiders, powers=[huns])
             bot = StrategistBot.__new__(StrategistBot)
@@ -19255,6 +19282,7 @@ class ActiveDefenceTest(unittest.TestCase):
             bot.assignments = {1: Assignment(1, U("Horsemen"), Task(TaskKind.GARRISON, rome.position), 10.0,
                                              w.clock.turn, armor.position)}
             bot.log = mock.MagicMock()
+            bot.log.info = lambda topic, text, **_: said.append(text)
             bot.note = mock.MagicMock()
             where = [armor.position]
             bot._activate_answering = lambda u: mock.MagicMock(unit=replace(armor, position=where[-1]))
@@ -19270,7 +19298,7 @@ class ActiveDefenceTest(unittest.TestCase):
                 to = active.unit.position.step(step.direction, bot.belief.wrap)
                 if to == stack:
                     done.append("strike")
-                    bot.battles.append(Battle(stack, U("Warriors"), True, 0, True))
+                    bot.battles.append(Battle(stack, U(raider), True, 0, True))
                 else:
                     done.append("walk")
                     where.append(to)
@@ -19283,13 +19311,17 @@ class ActiveDefenceTest(unittest.TestCase):
         self.assertEqual(run(False), [])
         self.assertEqual(run(True), ["walk", "strike"])
         self.assertEqual(run(True, guarded=False), [])
+        self.assertTrue(any("last guard #1" in t for t in said))           # said, not silent (L89 hx4)
+        # L89 hx4 r0 t117: a stack that walks into the city the turn after takes it from the last guard either way -
+        # its sortie is priced, not barred
+        self.assertEqual(run(True, guarded=False, raider="Horsemen"), ["walk", "strike"])
 
     def test_a_hidden_unit_under_attackers_only_is_the_defender_of_their_era(self) -> None:
         """L87 hx2 r2 t115: a Mech. Inf. walked out of Cordoba at "2.0 defenders (Howitzer) odds 0.92" - the hidden unit
         under the Howitzer priced as a second Howitzer, the only kind of the Mongols seen that run - and lost to the
         Mech. Inf. under it with no hit point taken off. Where the owner was seen fielding attackers only, the cover is
-        the defender of the era its cities are drawn in (our own best where none is known); a defender of its seen
-        stands as before, and a barbarian band keeps the kinds seen."""
+        the defender of the era its cities are drawn in (our own best where none is known) - also where an older
+        defender of theirs was seen (L89) - and a barbarian band keeps the kinds seen."""
         from civ2bot.bots.strategist.tactics import covering_defender
         from civ2bot.world import CityEra
         mongols = ForeignPower(2, People(2, "Mongols", "Mongol", ""), frozenset({Treaty.WAR}), None)
@@ -19308,7 +19340,9 @@ class ActiveDefenceTest(unittest.TestCase):
         self.assertEqual(cover([top]), "Howitzer")                                      # ... our best is weaker
         self.assertEqual(cover([top], units=[]), "Howitzer")                             # nothing to measure by
         musketeers = SightedUnit(U("Musketeers"), Position(30, 30), 2, False, 0)
-        self.assertEqual(cover([top, musketeers], known=[karakorum]), "Howitzer")      # a defender of theirs seen
+        # L89 hx2 r1 / hg2 r0 t115: an old defender of theirs seen does not stand for the era's
+        self.assertEqual(cover([top, musketeers], known=[karakorum]), "Mech. Inf.")
+        self.assertEqual(cover([top, musketeers]), "Howitzer")                         # no era known: the kinds seen
         band = replace(top, kind=U("Legion"), owner=BARBARIANS)
         self.assertEqual(cover([band]), "Legion")
 

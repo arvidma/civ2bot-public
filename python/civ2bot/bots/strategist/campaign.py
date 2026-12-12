@@ -31,6 +31,7 @@ from .garrison import grown
 from .operation import UPKEEP, stall_fade
 
 if TYPE_CHECKING:
+    from ...world import Unit
     from .operation import Timing
 
 MAX_DISTANCE = 14                    # moves from our nearest city to a target worth a campaign
@@ -1130,23 +1131,71 @@ def alternative_carried(worth: float, fade: float, have: int) -> float:
     return (worth * fade if worth > 0.0 else worth) - UPKEEP * max(1, have)
 
 
+def _siege_options(belief: Belief, target: Position) -> list[Position]:
+    """The land tiles next to the target a siege may stand on: none a foreign city or unit holds."""
+    return [n for n in belief.world.map.adjacent(target)
+            if (t := belief.tile(n)) is not None and t.terrain.is_land and belief.foreign_city_at(n) is None
+            and n not in belief.foreign_occupied]
+
+
+def _siege_score(belief: Belief, p: Position, staging: Position) -> tuple[float, int]:
+    t = belief.tile(p)
+    defence = terrain_defense(t.terrain, t.river) if t is not None else 1.0
+    if t is not None and t.terrain is Terrain.MOUNTAINS:
+        defence *= 0.8                              # slow to reach and to leave
+    return (-defence, belief.distance(p, staging))
+
+
 def siege_tile(belief: Belief, target: Position, staging: Position) -> Position:
     """A land tile next to the target, preferring defensible ground and then the side facing our staging city - and
     none a foreign unit stands on: b208's force was sent to a tile the enemy's Armor held, its Go To refused there
     for twenty-four turns while the assault waited for it."""
-    options = [n for n in belief.world.map.adjacent(target)
-               if (t := belief.tile(n)) is not None and t.terrain.is_land and belief.foreign_city_at(n) is None
-               and n not in belief.foreign_occupied]
+    options = _siege_options(belief, target)
     if not options:
         return target
+    return min(options, key=lambda p: (_siege_score(belief, p, staging), p))
 
-    def score(p: Position) -> tuple[float, int]:
-        t = belief.tile(p)
-        defence = terrain_defense(t.terrain, t.river) if t is not None else 1.0
-        if t is not None and t.terrain is Terrain.MOUNTAINS:
-            defence *= 0.8                              # slow to reach and to leave
-        return (-defence, belief.distance(p, staging))
-    return min(options, key=lambda p: (score(p), p))
+
+def _most_reach(belief: Belief, force: "Sequence[Unit]", now: Position,
+                options: "Iterable[Position]") -> tuple[Position, int, int]:
+    """Of `options` (best first), the one the most of `force` reach under the zones of control as we know them
+    (Belief.zone_reachable, the allocator's `boxed_out`) - `now` kept where half of the force or more reaches it, or
+    none reaches more; with how many reach the tile returned and how many reached `now`."""
+    def reach(p: Position) -> int:
+        return sum(1 for u in force if belief.zone_reachable(u, p))
+    was = reach(now)
+    if not force or 2 * was >= len(force):
+        return now, was, was
+    best, most = now, was
+    for p in options:
+        if p != now and (n := reach(p)) > most:
+            best, most = p, n
+    return best, most, was
+
+
+def siege_in_reach(belief: Belief, target: Position, siege: Position, staging: Position,
+                   force: "Sequence[Unit]") -> tuple[Position, int, int]:
+    """The siege tile moved to the side the force can come to: where fewer than half of `force` (the attackers the
+    campaign holds or wants, on the target's land) can reach `siege` under the zones of control, the tile beside
+    the target that most of them reach (defensible ground and the staging side breaking ties, as siege_tile), when
+    more reach it; with how many reach the tile returned and how many reached the old one. The second machine's L90
+    (l85c1 Pompeii t201-239): the siege and the staging lay west of the city, 5-7 of the force east of it, the
+    city's own garrison's zone between - the gathering was withheld "zones" from all but one for 38 turns while
+    every attacker could reach the city itself."""
+    options = sorted(_siege_options(belief, target), key=lambda q: (_siege_score(belief, q, staging), q))
+    return _most_reach(belief, force, siege, options)
+
+
+def staging_in_reach(belief: Belief, target: Position, staging: Position,
+                     force: "Sequence[Unit]") -> tuple[Position, int, int]:
+    """The staging city moved to the side the force can come to (L90, as siege_in_reach): where fewer than half of
+    `force` can reach `staging` under the zones of control, the city of ours on the target's land within
+    MAX_DISTANCE of it that most of them reach, the nearest to the target first, when more reach it."""
+    land = belief.continent(target)
+    options = sorted((c.position for c in belief.world.cities if belief.continent(c.position) == land
+                      and belief.distance(c.position, target) <= MAX_DISTANCE),
+                     key=lambda q: (belief.distance(q, target), q))
+    return _most_reach(belief, force, staging, options)
 
 
 def walls_expected(belief: Belief, city: KnownCity) -> float:
