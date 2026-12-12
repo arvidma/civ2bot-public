@@ -19312,12 +19312,11 @@ class ActiveDefenceTest(unittest.TestCase):
         self.assertFalse(arm_of(Experiment.H198, {"CIV2BOT_AB_SALT": "x"}))
         self.assertTrue(arm_of(Experiment.H198, {"CIV2BOT_ACTIVE_DEFENCE": "on"}))
 
-    def test_the_pilots_43_percent_is_a_covering_defender_assumed_under_the_howitzer(self) -> None:
-        """L83 pilot t115: a Howitzer at (20,24), on plains, declined "taken 43%" for the Armor out of Cordoba. A
-        Howitzer alone (D2) falls to an Armor (A10) about always, in either combat model and at any wear the line
-        admits (half its hit points); 0.4-0.5 is the odds against the Mongols' best defender assumed under a stacked
-        top unit (tactics.covering_defender: a Mech. Inf., dug in, veteran at VETERAN_UNKNOWN) - the Mech. Inf.
-        declined at (20,24) the turn before."""
+    def test_a_covered_howitzer_on_plains_reads_near_even_where_a_lone_one_falls(self) -> None:
+        """A Howitzer alone (D2) on plains falls to an Armor (A10) about always, in either combat model and at any wear
+        the line admits (half its hit points); with a Mech. Inf. assumed under it (tactics.covering_defender, dug in,
+        veteran at VETERAN_UNKNOWN) the line reads 0.4-0.6. (The L83 pilot's "taken 43%" at t115 was not this case:
+        the second machine's L88 read the tile as Mountains, the Howitzer alone and fortified, the Armor worn.)"""
         from civ2bot.bots.strategist import strike
         from civ2bot.bots.strategist import garrison as garrisons
         from civ2bot.civilopedia import CombatModel, combat_model_used
