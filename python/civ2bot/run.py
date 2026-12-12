@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import FrameType
 from typing import Callable, TextIO
 
 from . import heartbeat, logs
@@ -233,6 +234,23 @@ def finished_turn(folder: Path | None) -> int | None:
         return None
 
 
+class Stopped(SystemExit):
+    """The process was asked to stop - Ctrl-C at the match's terminal, the container's stop: an end, not an error."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(128 + signum)              # the shell's exit code for a process ended by a signal
+        self.signal = signal.Signals(signum)
+
+
+def stop_on_signals() -> None:
+    """Let SIGINT and SIGTERM end the process as `Stopped`: without a traceback (Python's own answer to SIGINT), and
+    at once (as PID 1 in its container the process would otherwise ignore SIGTERM, and be killed when the stop gives up)."""
+    def stop(signum: int, frame: FrameType | None) -> None:
+        raise Stopped(signum)
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m civ2bot.run", description=__doc__.split("\n\n")[0])
     ap.add_argument("--bot", type=Path, default=Path("/bot"), help="the bot package's directory (with bot.toml)")
@@ -337,8 +355,12 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    stop_on_signals()
     try:
         sys.exit(main())
+    except Stopped as e:
+        _log.info(logs.ApiTopic.RUNNER, f"stopped ({e.signal.name})", signal=e.signal.name)
+        raise
     except Exception:
         _log.exception(logs.ApiTopic.RUNNER, "the process ends on an error")     # the log's word, not only the container's
         raise

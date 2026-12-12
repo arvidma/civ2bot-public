@@ -102,8 +102,9 @@ class MountTest(unittest.TestCase):
         self.assertEqual(volume("/a", "/b", relabel=True), ["-v", "/a:/b:z"])
 
     def test_compose_env(self) -> None:
-        self.assertEqual(compose_env(relabel=True), {"CIV2_MOUNT_OPTS": ",z"})
-        self.assertEqual(compose_env(relabel=False), {"CIV2_MOUNT_OPTS": ""})
+        self.assertEqual(compose_env(relabel=True)["CIV2_MOUNT_OPTS"], ",z")
+        self.assertEqual(compose_env(relabel=False)["CIV2_MOUNT_OPTS"], "")
+        self.assertEqual(compose_env(relabel=False)["PODMAN_COMPOSE_WARNING_LOGS"], "false")   # podman's notice, off
 
     def test_selinux_flag(self) -> None:
         with tempfile.TemporaryDirectory() as d:

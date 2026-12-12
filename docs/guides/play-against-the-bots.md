@@ -27,20 +27,20 @@ adds one for you: up to six bots and you. The world, the difficulty and the rest
 The script prints where to watch, and what to do in your game:
 
 ```text
-seat 1: strategist 1.0.0  (...)  data: ...
-seat 2: strategist 1.0.0  (...)  data: ...
-watch: http://localhost:6100/ (all seats)
-your seat: when the referee says it is waiting for you (about a minute from now), in your own Civilization II MGE
-choose Multiplayer Game, Internet Game, Join a Multiplayer Game, give a net name, and the address 127.0.0.1. It
-waits 900 s (docs/guides/play-against-the-bots.md)
+[2026-01-02 13:37:31] INFO [arena.py] seat 1: strategist 1.0.0  (...)  data: ...
+[2026-01-02 13:37:31] INFO [arena.py] seat 2: strategist 1.0.0  (...)  data: ...
+[2026-01-02 13:37:31] INFO [arena.py] watch: http://localhost:6100/ (all seats)
+[2026-01-02 13:37:31] INFO [arena.py] your seat: when the referee says it is waiting for you (about a minute from
+now), in your own Civilization II MGE choose Multiplayer Game, Internet Game, Join a Multiplayer Game, give a net
+name, and the address 127.0.0.1. It waits 900 s (docs/guides/play-against-the-bots.md)
 ```
 
 The referee then sets the game up in the host's menus, lets the bots' seats join, and waits for you in the game's
-lobby. In the match's log (`compose`'s output, or `tools/logs.py follow --match '' --source referee` in another
-terminal) it says so once a minute:
+lobby. In the match's terminal (and in its log: `tools/logs.py follow --match '' --source referee`) it says so once
+a minute:
 
 ```text
-waiting for 1 human player(s) to join the game (840 s more; in the waiting room: ['player1'])
+[2026-01-02 13:38:40] IMPORTANT [referee] referee.humans waiting for 1 human player(s) to join the game (840 s more; in the waiting room: ['player1'])
 ```
 
 It waits 15 minutes (`--human-wait SECONDS`). If you have not come by then it starts the game without you, and you

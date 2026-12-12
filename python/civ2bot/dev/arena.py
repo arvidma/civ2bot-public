@@ -25,12 +25,14 @@ import re
 import shutil
 import socket
 import math
+import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable
 
 from ..botkit import BotError, BotManifest, read_manifest
+from ..logs import CONTROL, Level
 from .host import ROOT, SCREEN
 
 MAX_SEATS = 7                         # the game's network game has seven seats
@@ -980,3 +982,48 @@ class Watch:
             self.suspect_since.clear()
             self.revived_waited_on.clear()
             self.on_it_since.clear()
+
+
+# --- What a match in the foreground writes in the terminal -----------------------------------------------------------
+
+#: the script's own name as a line's source
+ARENA_SOURCE = "arena.py"
+#: compose's own lines (not a container's) as a line's source
+COMPOSE_SOURCE = "compose"
+_COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+# "[game1]   | text" (podman-compose) and "civ2-game1  | text" (docker compose)
+_FROM_SERVICE = re.compile(r"^\[?([A-Za-z0-9][\w.-]*)\]?\s*\| ?(.*)$")
+_CONTAINER_ID = re.compile(r"^[0-9a-f]{64}$")
+_LEVELS = "|".join(level.name for level in Level)
+_RECORD = re.compile(rf"^\d\d:\d\d:\d\d ({_LEVELS})\s+(.*)$")          # logs.Record.as_text
+_CLOCKED = re.compile(r"^\d\d:\d\d:\d\d (.*)$")                         # vncgrid's lines
+_ENTRYPOINT = re.compile(r"^\[entrypoint\] (.*)$")                        # the game image's entrypoint
+
+
+def terminal_line(level: str, source: str, text: str, now: float | None = None) -> str:
+    """A line of the match's terminal: "[2026-01-02 13:37:31] INFO [arena.py] the text". Control characters are shown
+    as escapes: a bot's output must not drive the reader's terminal."""
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
+    return CONTROL.sub(lambda m: m.group().encode("unicode_escape").decode(), f"[{stamp}] {level} [{source}] {text}")
+
+
+def compose_line(raw: str, now: float | None = None) -> str | None:
+    """A line of `compose up`'s output as a line of the match's terminal, or None for one that says nothing (an empty
+    line, the id of a container made).
+
+    The source is the service the line came from. A log record keeps its level; the game image's entrypoint and the
+    grid say what they do (INFO). Anything else a container writes is not a message of ours - a traceback, a
+    program's complaint - and is shown as a WARNING, whole. A line of compose's own is INFO."""
+    line = _COLOUR.sub("", raw).rstrip()
+    if not line or _CONTAINER_ID.match(line):
+        return None
+    if (from_service := _FROM_SERVICE.match(line)) is None:
+        return terminal_line(Level.INFO.name, COMPOSE_SOURCE, line, now)
+    source, text = from_service.group(1), from_service.group(2).rstrip()
+    if not text:
+        return None
+    if (record := _RECORD.match(text)) is not None:
+        return terminal_line(record.group(1), source, record.group(2), now)
+    if (said := _ENTRYPOINT.match(text) or _CLOCKED.match(text)) is not None:
+        return terminal_line(Level.INFO.name, source, said.group(1), now)
+    return terminal_line(Level.WARNING.name, source, text, now)

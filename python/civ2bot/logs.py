@@ -340,16 +340,16 @@ def _key(k: object) -> str:
 # --- the process's sinks and context -----------------------------------------------------------------------------
 
 class TextSink:
-    """Records at `level` and above to a text stream (stderr outside a match)."""
+    """Records at `level` and above to a text stream (stderr outside a match). `brief`: the text without the fields."""
 
-    def __init__(self, stream: TextIO, level: Level) -> None:
-        self.stream, self.level = stream, level
+    def __init__(self, stream: TextIO, level: Level, brief: bool = False) -> None:
+        self.stream, self.level, self.brief = stream, level, brief
         self._lock = threading.Lock()
 
     def write(self, record: Record) -> None:
         if record.level >= self.level:
             with self._lock:
-                self.stream.write(record.as_text() + "\n")
+                self.stream.write(record.as_text(with_data=not self.brief) + "\n")
                 self.stream.flush()
 
     def declare(self, declaration: Declaration) -> None:

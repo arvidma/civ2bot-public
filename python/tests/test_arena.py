@@ -742,3 +742,46 @@ class JudgeTest(unittest.TestCase):
         self.fine = SeatView(3, "", (572, 2, 3), idle_ms=0, quiet_ms=1000, bot_running=True, heartbeat_age=1.0)
         gone = SeatView(6, "", None, bot_running=False, rejoin="no bot", bot_done_at=570)
         self.assertEqual([(v.seat, v.rule, v.cure) for v in self.look(1, gone)], [(6, "no bot", Cure.START_BOT)])
+
+
+class TerminalLineTest(unittest.TestCase):
+    """What `arena.py start` writes in the terminal: every line with its time, level and source."""
+    NOW = 1767357451.0
+
+    def said(self, raw: str) -> str | None:
+        line = arena.compose_line(raw, self.NOW)
+        return None if line is None else line.split("] ", 1)[1]       # without the stamp (the test's time zone)
+
+    def test_the_stamp_is_the_date_and_the_time(self) -> None:
+        self.assertRegex(arena.terminal_line("INFO", "arena.py", "watch", self.NOW),
+                         r"^\[2026-01-0\d \d\d:\d\d:31\] INFO \[arena\.py\] watch$")
+
+    def test_a_log_record_keeps_its_level(self) -> None:
+        raw = '\x1b[1;34m[referee]    |\x1b[0m 14:49:19 WARNING   referee.setup t3 another world  attempt=2\n'
+        self.assertEqual(self.said(raw), "WARNING [referee] referee.setup t3 another world  attempt=2")
+
+    def test_the_entrypoint_and_the_grid_inform(self) -> None:
+        self.assertEqual(self.said("[game1]      | [entrypoint] Starting civ2.exe (wine-11.16)\n"),
+                         "INFO [game1] Starting civ2.exe (wine-11.16)")
+        self.assertEqual(self.said("[vncgrid]    | 14:49:19 noVNC on :6080\n"), "INFO [vncgrid] noVNC on :6080")
+
+    def test_docker_composes_prefix(self) -> None:
+        self.assertEqual(self.said("civ2-game1  | [entrypoint] Starting civ2.exe\n"), "INFO [civ2-game1] Starting civ2.exe")
+
+    def test_anything_else_from_a_container_is_a_warning(self) -> None:
+        self.assertEqual(self.said("[bot2]       | Traceback (most recent call last):\n"),
+                         "WARNING [bot2] Traceback (most recent call last):")
+        self.assertEqual(self.said('[bot2]       |   File "<frozen runpy>", line 203\n'),
+                         'WARNING [bot2]   File "<frozen runpy>", line 203')
+
+    def test_lines_that_say_nothing_are_left_out(self) -> None:
+        self.assertIsNone(self.said("\n"))
+        self.assertIsNone(self.said("2a2fcc067483d5e48cdf53e2a665140c6fd59c878e6777d41b454116f21e2253\n"))
+        self.assertIsNone(self.said("[game1]      | \n"))
+
+    def test_a_line_of_composes_own(self) -> None:
+        self.assertEqual(self.said("Error: no such container\n"), "INFO [compose] Error: no such container")
+
+    def test_a_bots_output_does_not_drive_the_terminal(self) -> None:
+        self.assertEqual(self.said("[bot1] | \x1b]0;title\x07 hello\x1b[2J\n"),
+                         "WARNING [bot1] \\x1b]0;title\\x07 hello\\x1b[2J")

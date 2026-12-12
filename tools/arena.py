@@ -67,9 +67,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "python"))
 
 from civ2bot.dev.arena import (DEFAULT_PORT_BASE, GAME_PORT, HUMAN_WAIT, LIBRARY_IN_IMAGE, LOCALHOST,   # noqa: E402
-                               MAX_SEATS, Arena, ArenaError, Human, MatchSettings, choose_arena, compose_spec,
+                               MAX_SEATS, ARENA_SOURCE, Arena, ArenaError, Human, MatchSettings, choose_arena, compose_spec,
                                prepare_data, seats, seats_for_people, token_names)
 from civ2bot.dev.host import check_game_dir, compose_env, volume   # noqa: E402  (our code, stdlib only)
+from civ2bot.dev.arena import compose_line, terminal_line   # noqa: E402
 from civ2bot.dev.arena import HEARTBEAT_QUIET, OWN_MOVES_FILE, STATUS_TOKEN, Cure, Look, SeatView, SupervisorTopic, Watch, free_port   # noqa: E402
 from civ2bot.dev import logserver, logstore   # noqa: E402
 from civ2bot import logs   # noqa: E402
@@ -917,15 +918,16 @@ def main() -> int:
         return 2
     check_game_dir(ROOT / "resources/civ2mpg")
     if not (ROOT / "native/out/wsock32.dll").exists():
-        print("building the DLL (native/out/wsock32.dll) ...")
+        say("building the DLL (native/out/wsock32.dll)")
         subprocess.check_call([engine, "compose", "-f", str(ROOT / "docker/compose.yaml"), "--profile", "build",
                                "run", "--rm", "build"], env=env)
     if arena.compose_file.exists():                      # a stopped match of this name goes first: its data is reused
         keep_saves(engine, arena)
-        subprocess.call(compose + ["down"], env=env)
+        say("removing the containers of the last match named so")
+        quietly(compose + ["down"], env)
     archived = logstore.archive(logstore.match_name(arena.name))     # the last match of this name: its log set aside
     if archived is not None:
-        print(f"the log of the last match named so: {archived.relative_to(ROOT)}")
+        say(f"the log of the last match named so: {archived.relative_to(ROOT)}")
     arena.log_dir.mkdir(parents=True, exist_ok=True)   # the scoreboard's mount: there before the log server makes it
     try:
         prepare_data(match)
@@ -934,29 +936,33 @@ def main() -> int:
         return 2
     arena.compose_file.write_text(json.dumps(spec, indent=2) + "\n")
     for seat in match:
-        print(f"seat {seat.index}: {seat.manifest.name} {seat.manifest.version}  ({seat.bot})  data: {seat.data}"
-              + (f"  library: {seat.library}" if seat.library else ""))
-    print(f"watch: http://localhost:{arena.grid_port}/ (all seats)" + (f"  match: {arena.name}" if arena.name else ""))
+        say(f"seat {seat.index}: {seat.manifest.name} {seat.manifest.version}  ({seat.bot})  data: {seat.data}"
+            + (f"  library: {seat.library}" if seat.library else ""))
+    say(f"watch: http://localhost:{arena.grid_port}/ (all seats)" + (f"  match: {arena.name}" if arena.name else ""))
     if settings.human is Human.NATIVE:
-        print(f"your seat: when the referee says it is waiting for you (about a minute from now), in your own "
-              f"Civilization II MGE choose Multiplayer Game, Internet Game, Join a Multiplayer Game, give a net name, "
-              f"and the address {LOCALHOST}. It waits {settings.human_wait:.0f} s "
-              "(docs/guides/play-against-the-bots.md)")
+        say(f"your seat: when the referee says it is waiting for you (about a minute from now), in your own "
+            f"Civilization II MGE choose Multiplayer Game, Internet Game, Join a Multiplayer Game, give a net name, "
+            f"and the address {LOCALHOST}. It waits {settings.human_wait:.0f} s "
+            "(docs/guides/play-against-the-bots.md)")
     elif settings.human is Human.BROWSER:
-        print(f"your seat: http://localhost:{arena.novnc_port(instances)}/vnc.html - when the referee says it is "
-              "waiting for you (about a minute from now), choose Multiplayer Game, Network Game, TCP/IP, Join a "
-              f"Multiplayer Game, give a net name and pick the game. It waits {settings.human_wait:.0f} s "
-              "(docs/guides/play-against-the-bots.md)")
+        say(f"your seat: http://localhost:{arena.novnc_port(instances)}/vnc.html - when the referee says it is "
+            "waiting for you (about a minute from now), choose Multiplayer Game, Network Game, TCP/IP, Join a "
+            f"Multiplayer Game, give a net name and pick the game. It waits {settings.human_wait:.0f} s "
+            "(docs/guides/play-against-the-bots.md)")
     # The images are built once each, one service per image, before anything comes up: `up --build` builds every
     # service's image on its own and in parallel, and six builds of the same civ2-botbox at once raced in the layer
     # store ("Error: committing container for step ...", b065's start).
     one_each = [f"game{match[0].index}", f"bot{match[0].index}", "vncgrid"] + (["scoreboard"] if args.scoreboard else [])
-    if subprocess.call(compose + ["build", *one_each], env=env):
+    say("building the images (a few seconds when nothing has changed; the first time, many minutes)")
+    began = time.monotonic()
+    if quietly(compose + ["build", *one_each], env):
+        say("the images could not be built: the build's output is above", logs.Level.ERROR)
         return 1
+    say(f"the images are built ({time.monotonic() - began:.0f} s); starting the containers")
     if save is not None:
         # The game directories live in the containers: the games come up first and get the file, then the rest
         games = [f"game{seat.index}" for seat in match]
-        if subprocess.call(compose + ["up", "-d", "--remove-orphans", *games], env=env):
+        if quietly(compose + ["up", "-d", "--remove-orphans", *games], env):
             return 1
         for game in games:
             # The container's start makes the directory: on a loaded machine the first copy came too early, the start
@@ -969,9 +975,70 @@ def main() -> int:
             if subprocess.call([engine, "cp", str(save), f"{container}:{GAME_DIR}/{save.name}"]):
                 print(f"error: {save.name} could not be put in {container}: the match is not started", file=sys.stderr)
                 return 1
-        print(f"{save.name} → {', '.join(games)}")
-    return subprocess.call(compose + ["up", "--remove-orphans"] + (["-d"] if args.detach else []), env=env)
+        say(f"{save.name} → {', '.join(games)}")
+    if args.detach:
+        if code := quietly(compose + ["up", "--remove-orphans", "-d"], env):
+            return code
+        say(f"the match runs in the background; its log: tools/logs.py follow --match {arena.name or ''!r}")
+        return 0
+    return up_until_stopped(compose, env, arena)
+
+
+def say(text: str, level: logs.Level = logs.Level.INFO) -> None:
+    """A line of the script's own in the terminal of a match that is starting or running."""
+    print(terminal_line(level.name, ARENA_SOURCE, text), file=sys.stderr if level >= logs.Level.ERROR else sys.stdout,
+          flush=True)
+
+
+def quietly(command: list[str], env: dict[str, str]) -> int:
+    """Run a command whose output matters only when it fails: shown then, whole."""
+    done = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, errors="replace")
+    if done.returncode:
+        sys.stderr.write(done.stdout)
+    return done.returncode
+
+
+def up_until_stopped(compose: list[str], env: dict[str, str], arena: Arena) -> int:
+    """The match in the foreground, its output in this terminal, until it ends or Ctrl-C stops it.
+
+    Compose runs in a session of its own, so the terminal's Ctrl-C reaches this script alone, which then stops the
+    containers with `compose stop` and waits for the output to end. Left to the terminal, the SIGINT went to every
+    process at once: the compose provider began a teardown of its own, each container's attach passed the signal
+    on into the container, and this script was gone before any of them had finished (their output then came after
+    the prompt, with errors about a terminal no longer theirs to read)."""
+    # compose's output is read here and written a line at a time in the terminal's form (compose_line);
+    # PYTHONUNBUFFERED: podman-compose is Python, and would hold lines back from a pipe
+    up = subprocess.Popen(compose + ["up", "--remove-orphans"], env=dict(env, PYTHONUNBUFFERED="1"),
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          errors="replace", start_new_session=True)
+    assert up.stdout is not None
+
+    def relay() -> int:
+        for raw in up.stdout or ():
+            if (line := compose_line(raw)) is not None:
+                print(line, flush=True)
+        return up.wait()
+
+    try:
+        return relay()
+    except KeyboardInterrupt:
+        pass
+    print()                                # the terminal's own "^C" has no line end
+    say("stopping the match (Ctrl-C again: without waiting for it)")
+    try:
+        quietly(compose + ["stop"], env)
+        relay()
+    except KeyboardInterrupt:
+        up.terminate()
+        return 130
+    named = f" --game-name {arena.name}" if arena.name else ""
+    say(f"the match is stopped; `tools/arena.py down{named}` removes its containers and keeps its saves")
+    return 130
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:              # Ctrl-C in any other command (supervise, a build): an end, not an error
+        sys.exit(130)

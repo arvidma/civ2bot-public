@@ -97,7 +97,8 @@ If a port is taken, `start` says so; give the match others with `--port-base 620
 
 ## 4. Shut down
 
-Press ++ctrl+c++ in the terminal (or start with `-d` to run in the background), then remove the containers:
+Press ++ctrl+c++ in the terminal (or start with `-d` to run in the background): the script stops the match's
+containers and says when they have stopped. Then remove them:
 
 ```sh
 tools/arena.py down
