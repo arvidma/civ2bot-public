@@ -9454,8 +9454,28 @@ class PeaceTest(unittest.TestCase):
         vikings = People(3, "Vikings", "Viking", "Gunnhild")
         took = SimpleNamespace(topic="CITYCAPTURE2",
                                event=CityCaptured("CITYCAPTURE2", Town("Calcutta"), EGYPTIANS, vikings, None))
-        bot._note(took)  # type: ignore[arg-type]
+        with mock.patch.object(bot, "_ours", return_value=False):
+            bot._note(took)  # type: ignore[arg-type]
         self.assertEqual(bot.took_from_us, {})
+        self.assertEqual(bot._menace(EGYPTIANS), 0.0)
+
+    def test_a_city_taken_between_others_is_no_loss_of_ours_though_one_of_ours_bears_its_name(self):
+        """b049 s1 t461: the Zulus took the Indians' Naples (the Spies' report, CITYCAPTURE2); the notice's town was
+        found by its name among ours - our Naples - and read as a loss of ours: a war believed at peace."""
+        from types import SimpleNamespace
+        from civ2bot.events import CityCaptured
+        bot, _, _ = self.bot([])
+        egypt = ForeignPower(2, EGYPTIANS, frozenset({Treaty.PEACE}), None)
+        bot.belief = replace(bot.belief, world=replace(bot.belief.world, powers=(egypt,)))
+        vikings = People(3, "Vikings", "Viking", "Gunnhild")
+        rome = bot.belief.world.cities[0]
+        took = SimpleNamespace(topic="CITYCAPTURE2", event=CityCaptured(
+            "CITYCAPTURE2", Town(rome.name, rome.position, bot.belief.world.my_civ), EGYPTIANS, vikings, None))
+        us = People(1, "Romans", "Roman", "")
+        with mock.patch.object(bot, "_ours", side_effect=lambda p: p == us):
+            bot._note(took)  # type: ignore[arg-type]
+        self.assertEqual(bot.took_from_us, {})
+        self.assertFalse(bot.belief.at_war_with(2))
         self.assertEqual(bot._menace(EGYPTIANS), 0.0)
 
     def test_an_audience_asked_at_peace_is_a_wager_against_the_war_it_may_bring(self):

@@ -21086,9 +21086,14 @@ class StrategistBot(BotBase[Topic]):
                           instigator=str(e.instigator))
         elif isinstance(e, CityCaptured):
             self.triggered = True
-            # ours when the turn began, or the notice names no former owner (the game says "our city" by leaving it out)
+            # ours when the turn began, or the notice names no former owner (the game says "our city" by leaving it out).
+            # A former owner named that is not us (the Spies' report, CITYCAPTURE2) says it was another's, whatever
+            # city of ours bears the name: b049 s1 t461 read the Zulus' capture of the Indians' Naples as our Naples
+            # lost (the notice's town found by its name among ours) - a war believed at peace
             lost = (self.belief.world.city_at(e.city.position) if e.city.position is not None
                     else self.belief.world.city(e.city.name)) if self.belief is not None else None
+            if e.former_owner is not None and not self._ours(e.former_owner):
+                lost = None
             ours = lost is not None or e.former_owner is None
             if e.captor == BARBARIANS:
                 pass                                       # no power to hold it against
