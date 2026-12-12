@@ -109,24 +109,6 @@ class Experiment(Enum):
                                          # (operations.FOUND_RATE_FIT, a fifth of FOUND_RATE): the settlers' offers
                                          # at a site under threat, an escort's worth, a settler waiting for its escort;
                                          # for the threat the game's AI brings only - a player's keeps FOUND_RATE
-    H191 = "CIV2BOT_WAR_TREASURY"        # the rates review while guards in danger lack gold: the shortfall made up
-                                         # over the turns the danger comes in (broker.danger_rate), not RATES_LOOK,
-                                         # and that gold set against science at its present value - a beaker had when
-                                         # its advance comes (broker.science_present_share; bot.rates_score); rev 2
-                                         # (L65): a guard whose danger strikes before the taxes' gold can buy it
-                                         # (TAX_LAG) is asked over RATES_LOOK, as off
-    H192 = "CIV2BOT_FOUNDING_REACH"      # the founding hazard by reach (the second machine's L64): a new city is lost
-                                         # for certain where a hostile attacker at war seen lately walks onto it before
-                                         # its first guard stands in it, the AI's units under a treaty only past
-                                         # TREATY_GRACE turns, the rest as before (operations.site_reach, reach_loss):
-                                         # the settlers' offers, an escort's worth, a settler waiting for its escort;
-                                         # rev 2 (L64's add-on): beside it a base hazard for a city left empty within
-                                         # EMPTY_WAR_NEAR of a people bound by no treaty (front_hazard);
-                                         # rev 3 (L70): that hazard falls off with the tiles to the city
-    H193 = "CIV2BOT_PAUSE_PROVEN"        # the victory a pause puts off (H67 / H75, campaign.pause_postpones) counts
-                                         # nothing where fighting has shown it wins nothing - every campaign on the
-                                         # people dropped as a real failure and none running past its proof
-                                         # (fight_on_shown 0): a war the realm cannot win is signed off
     H198 = "CIV2BOT_ACTIVE_DEFENCE"      # stage A, labs only (never drawn): the counterstrike weighs enemy stacks by
                                          # their turns to a city of ours (tactics.ARRIVAL_TURNS) and draws its line
                                          # from every ground unit that can walk beside the stack this turn with a
@@ -221,6 +203,10 @@ class Experiment(Enum):
 # site, Warriors to Archers at King and Emperor: every city lost on the first enemy turn, a size-1 city taken empty -
 # the hazard is a step by reach, certain when an attacker can reach the empty city this turn, not a rate per point
 # of threat; the arm's lower rate priced that case further from the truth)
+# Concluded (round 4, pass 192): H191 (the war treasury) retired - no fewer cities lost at war on its seats, at
+# King or Prince; H192 (the founding hazard by reach) reverted - the off arm's empty front foundings were lost in 1 %
+# where its base hazard priced a fifth and more, and its step never acted in bulk; H193 (a pause's victory counts
+# nothing where fighting has shown nothing) folded in - no difference in cities lost, signed where a war is shown lost
 # H198 is a lab switch (stage A of the active defence, the second machine's fixed scenarios first): off unless set on,
 # never a bulk arm before its labs
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",

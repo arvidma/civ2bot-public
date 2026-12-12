@@ -1436,8 +1436,7 @@ class AllocationTest(unittest.TestCase):
         """H192 (the second machine's L64): at war an empty new city is lost on the turn the nearest attacker's walk
         reaches it - certain where it comes before the first guard, nothing of the step where the guard comes first;
         under a treaty the AI took none in the first TREATY_GRACE turns; a player's units get no such grace."""
-        from civ2bot.bots.strategist.operations import (FOUND_OWN_GUARD, REACH_LOSS, TREATY_GRACE, reach_loss,
-                                                        reach_waits, site_reach)
+        from civ2bot.bots.strategist.operations import (FOUND_OWN_GUARD, TREATY_GRACE, site_reach)
         war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
         peace = replace(war, treaties=frozenset({Treaty.PEACE}))
         site = Position(32, 20)
@@ -1453,33 +1452,23 @@ class AllocationTest(unittest.TestCase):
         # adjacent Warriors at war: reached on the first enemy turn - certain with no guard, nothing with one at once
         adjacent = read("Warriors", 30)
         self.assertEqual(adjacent.war, 1)
-        self.assertEqual(reach_loss(adjacent, 0.0, FOUND_OWN_GUARD), REACH_LOSS)
-        self.assertEqual(reach_loss(adjacent, 0.0, 1.0), REACH_LOSS)
-        self.assertEqual(reach_loss(adjacent, 0.0, 0.0), 0.0)
         # Horsemen 4 tiles off: two moves a turn, the walk two turns; a 1-move unit over hills, two moves a tile
         self.assertEqual(read("Horsemen", 24).war, 2)
         self.assertEqual(read("Warriors", 26, wmap=land(Terrain.HILLS)).war, 6)
         # Warriors 4 tiles off, the escort one turn behind the settler: the guard first, nothing of the step
         far = read("Warriors", 24)
         self.assertEqual(far.war, 4)
-        self.assertLess(reach_loss(far, 0.0, 1.0), 0.1)
-        self.assertEqual(reach_loss(far, 0.0, FOUND_OWN_GUARD), REACH_LOSS)
         # ... and a settler three turns from the site: the walker is there before the guard's one turn ends
-        self.assertEqual(reach_loss(far, 3.0, 1.0), REACH_LOSS)
         # an escort one turn behind: holding for it beats a certain loss
-        self.assertTrue(reach_waits(adjacent, 0.0, 1.0, 0.95))
         # a sighting three turns old is no walker (fogged: today's term)
         self.assertEqual(read("Warriors", 30, seen=7).war, float("inf"))
         # peace with the AI, a Legion beside the site: nothing for TREATY_GRACE turns, today's term after
         calm = read("Legion", 30, peace)
         self.assertEqual(calm.war, float("inf"))
         self.assertGreater(calm.bound, 0.0)
-        self.assertEqual(reach_loss(calm, 0.0, TREATY_GRACE), 0.0)
-        self.assertGreater(reach_loss(calm, 0.0, FOUND_OWN_GUARD), 0.0)
         # a player's Legion at peace: no grace (the cautious default), and at war the same step as the AI's
         played = read("Legion", 30, peace, players=frozenset({2}))
         self.assertEqual(played.bound, 0.0)
-        self.assertGreater(reach_loss(played, 0.0, TREATY_GRACE), 0.0)
         self.assertEqual(read("Warriors", 30, players=frozenset({2})).war, 1)
 
     def test_h192_rev2_an_empty_city_at_the_front_bears_a_base_hazard(self):
@@ -1488,7 +1477,7 @@ class AllocationTest(unittest.TestCase):
         people bound by no treaty bears EMPTY_WAR_RATE a turn empty past EMPTY_WAR_SAFE; none from the AI under a
         treaty; a player's under a treaty past TREATY_GRACE (generic, cautious)."""
         from civ2bot.bots.strategist.operations import (EMPTY_WAR_NEAR, EMPTY_WAR_RATE, EMPTY_WAR_SAFE, FOUND_OWN_GUARD,
-                                                        TREATY_GRACE, reach_loss, site_reach)
+                                                        TREATY_GRACE, site_reach)
         war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
         peace = replace(war, treaties=frozenset({Treaty.PEACE}))
         site = Position(32, 20)
@@ -1501,26 +1490,21 @@ class AllocationTest(unittest.TestCase):
         front = read(war)
         self.assertEqual(front.war, float("inf"))
         self.assertEqual(front.front, EMPTY_WAR_SAFE)
-        self.assertEqual(reach_loss(front, 0.0, EMPTY_WAR_SAFE), 0.0)               # an escort soon: nothing
-        alone = reach_loss(front, 0.0, FOUND_OWN_GUARD)
-        self.assertAlmostEqual(alone, 1.0 - math.exp(-EMPTY_WAR_RATE * (FOUND_OWN_GUARD - EMPTY_WAR_SAFE)))
-        self.assertTrue(0.2 < alone < 0.35)                                         # the AI's own, the barbarians apart
         self.assertEqual(read(war, replace(town, position=Position(32 + 2 * (EMPTY_WAR_NEAR + 1), 20))).front,
                          float("inf"))                                              # too far off
         self.assertEqual(read(peace).front, float("inf"))                           # the AI under a treaty
         self.assertEqual(read(peace, players=frozenset({2})).front, TREATY_GRACE)  # a player's: past the grace
-        self.assertEqual(reach_loss(read(peace), 0.0, FOUND_OWN_GUARD), 0.0)
 
     def test_h192_rev4_the_front_hazard_falls_off_with_the_tiles_and_the_barbarians_apart(self):
         """H192 rev 4 (L70 corrected, many takers barbarians): the AI's own hazard a turn of an empty city at war by
         the tiles to the nearest enemy city - ~0.040 at 3, ~0.028 at 6-7, ~0.009 at 8-12 (the 7-8 fall drawn over two
         tiles) - none beyond EMPTY_WAR_NEAR; a player's city keeps rev 3's cautious reading and EMPTY_WAR_FLOOR out to
         EMPTY_WAR_NEAR_PLAYER. The barbarians' part, by the game's barbarian activity, is added on every site from
-        EMPTY_WAR_SAFE. The nearest city decides; reach_loss runs it past EMPTY_WAR_SAFE."""
+        EMPTY_WAR_SAFE. The nearest city decides."""
         from civ2bot.bots.strategist.operations import (BARBARIAN_BASE, BARBARIAN_VILLAGES, EMPTY_WAR_FLOOR,
                                                         EMPTY_WAR_NEAR,
                                                         EMPTY_WAR_NEAR_PLAYER, EMPTY_WAR_SAFE, FOUND_OWN_GUARD,
-                                                        TREATY_GRACE, barbarian_rate, empty_war_rate, reach_loss,
+                                                        TREATY_GRACE, barbarian_rate, empty_war_rate,
                                                         site_reach)
         self.assertAlmostEqual(empty_war_rate(1), 0.040)
         self.assertAlmostEqual(empty_war_rate(3), 0.040)
@@ -1555,7 +1539,6 @@ class AllocationTest(unittest.TestCase):
         self.assertAlmostEqual(near.front_rate, 0.040)
         self.assertAlmostEqual(far.front_rate, 0.009)
         self.assertAlmostEqual(read(10, 3).front_rate, 0.040)                      # the nearest decides
-        self.assertGreater(reach_loss(near, 0.0, FOUND_OWN_GUARD), reach_loss(far, 0.0, FOUND_OWN_GUARD))
         self.assertEqual(read(EMPTY_WAR_NEAR + 1).front, float("inf"))             # the AI's: none beyond
         played = read(EMPTY_WAR_NEAR_PLAYER, players=frozenset({2}))
         self.assertEqual((played.front, played.front_rate), (EMPTY_WAR_SAFE, EMPTY_WAR_FLOOR))
@@ -1564,8 +1547,6 @@ class AllocationTest(unittest.TestCase):
         self.assertAlmostEqual(read(3, barbarians=barb).front_rate, 0.040 + barb)
         quiet = read(EMPTY_WAR_NEAR + 1, barbarians=barb)
         self.assertEqual((quiet.front, quiet.barbarians), (EMPTY_WAR_SAFE, barb))
-        self.assertAlmostEqual(reach_loss(quiet, 0.0, FOUND_OWN_GUARD),
-                               1.0 - math.exp(-barb * (FOUND_OWN_GUARD - EMPTY_WAR_SAFE)))
         self.assertAlmostEqual(read(3, power=peace, barbarians=barb).front_rate, barb)
         self.assertEqual(read(3, power=peace, barbarians=barbarian_rate(0, False)).front, float("inf"))
         graced = read(3, power=peace, players=frozenset({2}))
@@ -1574,11 +1555,11 @@ class AllocationTest(unittest.TestCase):
     def test_h192_rev6_a_barbarian_band_is_a_walker_only_close_in(self):
         """H192 rev 6 (L82): a band beside an empty city takes it on its first move every time, at 2-4 tiles about 1
         in 30 over 12 turns, at 7-12 tiles nothing beyond the base. A barbarian attacker within BARBARIAN_NEAR tiles
-        is the walk's step (REACH_LOSS); farther off it adds nothing - neither the step nor the threat term - and the
+        is the walk's step; farther off it adds nothing - neither the step nor the threat term - and the
         bands seen within BARBARIAN_SEEN_NEAR are logged (`seen`) at no price. An AI's walker 4 tiles off keeps its
         step (L64)."""
         from civ2bot.bots.strategist.operations import (BARBARIAN_NEAR, BARBARIAN_SEEN_NEAR, FOUND_OWN_GUARD,
-                                                        REACH_LOSS, barbarian_rate, reach_loss, site_reach)
+                                                        barbarian_rate, site_reach)
         site = Position(32, 20)
 
         def read(*bands: tuple[str, int], owner: int = 0, level: int = 0, met: bool = False):
@@ -1589,17 +1570,14 @@ class AllocationTest(unittest.TestCase):
 
         beside = read(("Legion", 1))
         self.assertEqual(beside.war, 1)
-        self.assertEqual(reach_loss(beside, 0.0, 1.0), REACH_LOSS)                 # taken on its first move
         self.assertEqual(read(("Legion", BARBARIAN_NEAR)).war, BARBARIAN_NEAR)
         self.assertEqual(read(("Legion", 2)).war, float("inf"))                    # rev 7: a straggler
         far = read(("Legion", 4))
         self.assertEqual((far.war, far.danger, far.barbarians), (float("inf"), 0.0, 0.0))
-        self.assertEqual(reach_loss(far, 0.0, FOUND_OWN_GUARD), 0.0)               # Villages Only, never met
         self.assertEqual(far.seen, 1.0)                                            # ... but logged
         self.assertEqual(read(("Legion", BARBARIAN_SEEN_NEAR + 1)).seen, 0.0)
         self.assertEqual(read(("Legion", 4), owner=2).war, 4)                      # the AI's walker: L64's step
         met = read(("Legion", 6), met=True)
-        self.assertGreater(reach_loss(met, 0.0, FOUND_OWN_GUARD), 0.0)             # the Villages Only base
         self.assertEqual(read(("Legion", 6), level=2).barbarians, read(level=2).barbarians)   # nothing for the band
 
     def test_h192_rev7_a_band_is_the_step_at_its_own_pace_a_straggler_only_beside(self):
@@ -1608,7 +1586,7 @@ class AllocationTest(unittest.TestCase):
         tiles off was a straggler, and barbarian ships never took one. A band is two or more attackers within a tile
         of each other, a stack's doubled shield, or a Leader (a barbarian land unit of no attack) beside it; it walks
         at its slowest attacker's pace."""
-        from civ2bot.bots.strategist.operations import BAND_NEAR, REACH_LOSS, barbarian_bands, reach_loss, site_reach
+        from civ2bot.bots.strategist.operations import BAND_NEAR, barbarian_bands, site_reach
         site = Position(32, 20)
         war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
 
@@ -1628,37 +1606,27 @@ class AllocationTest(unittest.TestCase):
         self.assertEqual(read(("Horsemen", two), ("Legion", two_off))[0].war, 2)    # at the slowest's pace
         band3 = read(("Legion", three), ("Legion", three_off))[0]
         self.assertEqual(band3.war, BAND_NEAR)
-        self.assertEqual(reach_loss(band3, 0.0, 3.0), REACH_LOSS)                   # empty 3 turns: taken
-        self.assertLess(reach_loss(band3, 0.0, 2.0), REACH_LOSS)                    # guarded by its third: not
         self.assertEqual(read(("Legion", Position(40, 20)), ("Legion", Position(39, 21)))[0].war, float("inf"))
         ship = read(("Trireme", Position(34, 20)), ("Trireme", Position(33, 21)))[0]
         self.assertEqual((ship.war, ship.danger), (float("inf"), 0.0))              # ships never took one
 
-    def test_h192_on_the_arm_a_settler_holds_for_a_guard_where_a_walker_at_war_comes_first(self):
-        """H192 in the allocation: with an enemy Horsemen at war two tiles from the settler's site and no guard to
-        come first, the arm founds nowhere a walk of the Horsemen reaches (the settler holds), off founds at today's
-        rate; with a spare guard at hand, the holding settler's best site is offered to it as an escort's walk."""
-        from civ2bot.bots.strategist.experiments import Experiment, arms
+    def test_the_founding_reads_the_walk_and_decides_by_the_threat(self):
+        """H192 (the founding hazard by reach) was reverted: the off arm's empty front foundings were lost in 1 % within
+        12 turns (208 foundings, 2 lost) where its base hazard priced a fifth and more, and its step never acted in
+        bulk. With an enemy Horsemen at war two tiles from the settler's site, the settler founds at the threat's
+        rate; the walk is still read and said on the founding-risk line."""
         settler = unit(2, "Settlers", 24, 20)
         site = Position(24, 18)
         war = ForeignPower(2, People(2, "Huns", "Hun", ""), frozenset({Treaty.WAR}), None)
         raiders = [SightedUnit(U("Horsemen"), Position(26, 16), 2, False, 0)]
         previous = {2: Assignment(2, U("Settlers"), Task(TaskKind.SETTLE, site), 50.0, 5, Position(20, 20))}
         w = world(units=[settler], cities=[self.rome], sighted=raiders, powers=[war])
-        on = allocate(belief(w), self.strategy, previous, founding_reach=True)
-        off = allocate(belief(w), self.strategy, previous)
-        self.assertIsNot(on.assignments[2].task.kind, TaskKind.SETTLE)
-        self.assertIs(off.assignments[2].task.kind, TaskKind.SETTLE)
-        self.assertTrue(all(r.loss < 1.0 for r in off.founding))
-        self.assertTrue(any(r.reach is not None and r.reach < 6 for r in off.founding))   # read and said off too
-        guards = [unit(5, "Phalanx", 20, 20, UnitOrders.FORTIFIED), unit(6, "Phalanx", 20, 20, UnitOrders.FORTIFIED)]
-        held = {2: Assignment(2, U("Settlers"), Task(TaskKind.HOLD, settler.position), 5.0, 9, settler.position)}
-        guarded_w = world(units=[settler, *guards], cities=[self.rome], sighted=raiders, powers=[war])
-        walk = allocate(belief(guarded_w), self.strategy, held, founding_reach=True)
-        self.assertTrue(any(a.task.kind is TaskKind.PICKET and a.task.city is None
-                            for a in walk.assignments.values()))
-        self.assertTrue(arms({"CIV2BOT_FOUNDING_REACH": "on"}).plays(Experiment.H192))
-        self.assertFalse(arms({"CIV2BOT_FOUNDING_REACH": "off"}).plays(Experiment.H192))
+        got = allocate(belief(w), self.strategy, previous)
+        self.assertIs(got.assignments[2].task.kind, TaskKind.SETTLE)
+        self.assertTrue(all(r.loss < 1.0 for r in got.founding))
+        self.assertTrue(any(r.reach is not None and r.reach < 6 for r in got.founding))   # read and said
+        with self.assertRaises(TypeError):
+            allocate(belief(w), self.strategy, previous, founding_reach=True)  # type: ignore[call-arg]
 
     def test_a_city_at_risk_counts_its_guard_only_at_the_gate(self):
         """H188 (bk1211w1 Eburacum t270-274: its Riflemen bound two tiles off for four turns and the city fell empty):
@@ -4915,63 +4883,26 @@ class BuyTest(unittest.TestCase):
 
         self.assertLess(score(1, 34.9), score(11, 23.5) * 0.99)                    # 30/70 against 50/50 (beakers net)
 
-    def test_h191_the_danger_asks_its_gold_by_the_turn_it_strikes(self) -> None:
-        """H191: the guards in danger's shortfall is made up by the turn each danger can strike - the most, over the
-        turns ahead, of what the guards due by then lack beyond the treasury, spread over those turns."""
-        from civ2bot.bots.strategist.broker import danger_rate, earmarked_needs, science_present_share
-        self.assertEqual(danger_rate([], 58), 0.0)
-        self.assertAlmostEqual(danger_rate([(1, 405)], 58), 347.0)               # b055 s1 t374, the attackers beside
-        self.assertAlmostEqual(danger_rate([(3, 405)], 58), 347 / 3)
-        self.assertAlmostEqual(danger_rate([(1, 100), (3, 300)], 58), 114.0)     # 42 at once; 342 within 3 turns
-        self.assertAlmostEqual(danger_rate([(1, 200), (3, 60)], 58), 142.0)      # the soonest asks the most
-        self.assertEqual(danger_rate([(2, 40)], 58), 0.0)                        # the treasury pays it already
-        near = replace(self.build(1, Purpose.DEFEND, Urgency.EMERGENCY, value=10, price=52), gain=253.0)
-        far = replace(self.build(3, Purpose.DEFEND, Urgency.EMERGENCY, value=10, price=80), gain=200.0)
-        cheap = replace(self.build(4, Purpose.DEFEND, Urgency.EMERGENCY, value=10, price=120), gain=26.0)
-        eta = {near.city: 1, far.city: 3}
-        self.assertEqual(earmarked_needs([far, near, cheap], [], 0.93, lambda at: eta.get(at, 0)), ((1, 52), (3, 80)))
-        self.assertEqual(earmarked_needs([far, near], [near], 0.93, lambda at: 0), ((1, 80),))   # at least a turn
-        self.assertAlmostEqual(science_present_share(0.9, 15.0), 0.9 ** 7.5)
-        self.assertEqual(science_present_share(0.9, 0.0), 1.0)                    # the pace unknown
-
-    def test_h191_b055_t374_the_war_treasury(self) -> None:
-        """b055 s1 t374, a democracy at war, five cities lost t374-377: "guards in danger lack 347 gold" (405
-        earmarked, treasury 58, reserve 104), a science point 5.28 beakers at 1.50, a gold 1.177, the earmark 0.958;
-        the review kept 20/40 (net 29, 350.6) over 60/0 (net 254, 123.9). Off the arm the logged scores come out
-        again; on it (DEFEND's discount 0.9, a discovery every 15 turns) the danger at hand (one turn) takes 60/0, and
-        one three turns off 40/20."""
+    def test_b055_t374_the_rates_review_spreads_a_shortfall_over_its_look(self) -> None:
+        """b055 s1 t374, a democracy at war: "guards in danger lack 347 gold" (405 earmarked, treasury 58, reserve
+        104), a science point 5.28 beakers at 1.50, a gold 1.177, the earmark 0.958; the review kept 20/40 (net 29,
+        350.6) over 60/0 (net 254, 123.9). The shortfall is made up over RATES_LOOK turns at the guards' gain per
+        gold - H191 (asking it by the turn its danger strikes, science at its present value) was retired: over its
+        bulk seats it lost no fewer cities at war."""
+        import inspect
         from civ2bot.bots.strategist.bot import rates_score
-        from civ2bot.bots.strategist.broker import danger_rate, science_present_share
+        from civ2bot.bots.strategist import broker
         options = [(20, 40, 29, 350.6), (30, 30, 89, 320.2), (40, 20, 138, 260.1), (50, 10, 201, 195.3),
                    (60, 0, 254, 123.9)]
-
-        def best(danger: "tuple[float, float] | None") -> tuple[int, int]:
-            scored = [(rates_score(net, 5.28 * science * 1.5, 1.177, 58, 405, 0.958, 10.0 * 104, danger), (t, science))
-                      for t, science, net, _ in options]
-            return max(scored)[1]
-
+        scored = []
         for t, science, net, logged in options:
-            self.assertAlmostEqual(rates_score(net, 5.28 * science * 1.5, 1.177, 58, 405, 0.958, 1040.0), logged,
-                                   delta=0.5)
-        share = science_present_share(0.9, 15.0)
-        self.assertEqual(best(None), (20, 40))
-        self.assertEqual(best((danger_rate([(1, 405)], 58), share)), (60, 0))
-        self.assertEqual(best((danger_rate([(3, 405)], 58), share)), (40, 20))
-        self.assertEqual(best((danger_rate([(1, 405)], 58), 1.0)), (20, 40))     # the horizon alone does not flip it
-        # rev 2 (L65): a danger at hand strikes before the taxes' guard can stand - asked over RATES_LOOK, as off
-        self.assertEqual(best((danger_rate([(1, 405)], 58, 10), share)), (20, 40))
-
-    def test_h191_rev2_the_taxes_cannot_buy_a_guard_before_a_danger_at_hand(self) -> None:
-        """H191 rev 2 (the second machine's L65): the rates set this turn bring their gold at the start of the next and
-        a guard bought then stands the turn after - a danger striking within TAX_LAG turns is asked over the review's
-        look (the turns after, should the city stand), one further off by its turns as before."""
-        from civ2bot.bots.strategist.broker import TAX_LAG, danger_rate
-        self.assertEqual(TAX_LAG, 2)
-        self.assertAlmostEqual(danger_rate([(1, 44)], 10, 10), 3.4)              # b064 s3 t517: was 34 a turn
-        self.assertAlmostEqual(danger_rate([(2, 25)], 10, 10), 1.5)              # b065 s2 t102: was 7.5
-        self.assertAlmostEqual(danger_rate([(3, 405)], 58, 10), 347 / 3)         # in time: as before
-        self.assertAlmostEqual(danger_rate([(1, 100), (3, 300)], 58, 10), 242 / 3) # the far one within its 3 turns
-        self.assertAlmostEqual(danger_rate([(1, 405)], 58), 347.0)               # without a look: rev 1
+            got = rates_score(net, 5.28 * science * 1.5, 1.177, 58, 405, 0.958, 1040.0)
+            self.assertAlmostEqual(got, logged, delta=0.5)
+            scored.append((got, (t, science)))
+        self.assertEqual(max(scored)[1], (20, 40))
+        self.assertNotIn("danger", inspect.signature(rates_score).parameters)
+        for gone in ("danger_rate", "earmarked_needs", "science_present_share", "TAX_LAG"):
+            self.assertFalse(hasattr(broker, gone), gone)
 
     def test_a_shortfall_coming_or_going_reviews_the_rates_early(self) -> None:
         """b839 s2 t128-138: the shortfall arose between routine reviews and waited for the next. Its coming calls a
@@ -8190,40 +8121,34 @@ class FightOnTest(unittest.TestCase):
         self.assertAlmostEqual(got[True][4], 400.0)                            # ... and the victory put off counts
         self.assertTrue(worth_signing(*got[False], 0.0))
 
-    def test_h193_the_victory_a_pause_puts_off_counts_nothing_where_fighting_has_shown_nothing(self) -> None:
+    def test_the_victory_a_pause_puts_off_counts_nothing_where_fighting_has_shown_nothing(self) -> None:
         """b059: the Greeks' cease-fire refused ~13 times at "fighting on wins 6.8k-17.9k" - all of it the victory a
-        pause puts off - while every campaign on them had failed ("fight on shown ... 0"). On the arm the postponed
-        victory counts nothing where fight_on_shown reads 0, as before where it reads no proof (None) or a campaign's
-        ev; off, as before throughout. The line's postponed field reads the term before the arm on both."""
+        pause puts off - while every campaign on them had failed ("fight on shown ... 0"). The postponed victory
+        counts nothing where fight_on_shown reads 0, the whole of it where it reads no proof (None) or a campaign's
+        ev (H193, folded in). The line's postponed field reads the term before it."""
         from civ2bot.bots.strategist import campaign as campaign_mod
-        from civ2bot.bots.strategist import experiments
         from civ2bot.bots.strategist.bot import StrategistBot
-        from civ2bot.bots.strategist.experiments import Experiment
         greeks = ForeignPower(5, People(5, "Greeks", "Greek", ""), frozenset({Treaty.WAR}), None)
         rome = City("Rome", Position(20, 20), 8, T("Legion"), 0, 0)
         kish = KnownCity("Kish", Position(26, 20), 5, 5)
         got = {}
-        for arm in ("on", "off"):
-            bot = StrategistBot(None)  # type: ignore[arg-type]
-            bot.experiments = experiments.arms({Experiment.H193.value: arm})
-            bot.strategy = GrandStrategy(Posture.DEFEND, 0)
-            bot.belief = belief(world(cities=[rome], powers=[greeks], known=[kish], turn=100))
-            for shown in (0.0, None, 250.0):
-                with mock.patch.object(bot, "_pause_terms", return_value=(1.0, 0.5, 300.0, 0.0, 0.0)), \
-                        mock.patch.object(bot, "_losing", return_value=False), \
-                        mock.patch.object(bot, "conquest_priced", return_value=True), \
-                        mock.patch.object(bot, "front_hold", return_value=1.0), \
-                        mock.patch.object(bot, "victory_shares", return_value={}), \
-                        mock.patch.object(bot, "fight_on_shown", return_value=shown), \
-                        mock.patch.object(campaign_mod, "pause_postpones", return_value=5000.0):
-                    got[(arm, shown)] = bot._pause_reckoning(greeks.people)[4]
-                    self.assertAlmostEqual(bot.postponed_read(5) or 0.0, 5000.0)   # the line's field, both arms
-            self.assertIsNone(bot.postponed_read(6))
-        self.assertAlmostEqual(got[("on", 0.0)], 0.0)              # every campaign failed: nothing put off
-        self.assertAlmostEqual(got[("off", 0.0)], 5000.0)          # ... off: the whole victory, as before
-        for shown in (None, 250.0):                                # no proof yet, or a campaign showing gains: as before
-            self.assertAlmostEqual(got[("on", shown)], 5000.0)
-            self.assertAlmostEqual(got[("off", shown)], 5000.0)
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.strategy = GrandStrategy(Posture.DEFEND, 0)
+        bot.belief = belief(world(cities=[rome], powers=[greeks], known=[kish], turn=100))
+        for shown in (0.0, None, 250.0):
+            with mock.patch.object(bot, "_pause_terms", return_value=(1.0, 0.5, 300.0, 0.0, 0.0)), \
+                    mock.patch.object(bot, "_losing", return_value=False), \
+                    mock.patch.object(bot, "conquest_priced", return_value=True), \
+                    mock.patch.object(bot, "front_hold", return_value=1.0), \
+                    mock.patch.object(bot, "victory_shares", return_value={}), \
+                    mock.patch.object(bot, "fight_on_shown", return_value=shown), \
+                    mock.patch.object(campaign_mod, "pause_postpones", return_value=5000.0):
+                got[shown] = bot._pause_reckoning(greeks.people)[4]
+                self.assertAlmostEqual(bot.postponed_read(5) or 0.0, 5000.0)   # the line's field
+        self.assertIsNone(bot.postponed_read(6))
+        self.assertAlmostEqual(got[0.0], 0.0)                      # every campaign failed: nothing put off
+        for shown in (None, 250.0):                                # no proof yet, or a campaign showing gains
+            self.assertAlmostEqual(got[shown], 5000.0)
 
     def test_fighting_on_wins_only_what_every_front_lets_us_hold(self) -> None:
         """b999 s1 (nine cities) refused the Mongols' cease-fire at "fighting on wins 10725" and lost every city: a
