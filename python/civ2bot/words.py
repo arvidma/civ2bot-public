@@ -681,6 +681,7 @@ class Phrase(StrEnum):
     OFFER_MILITARY_UNIT = 'offer military unit'
     OFFER_MONEY = 'offer money'
     ONLY_IF_YOU_GIVE_US = 'only if you give us'
+    OUR_OFFER_TRANSMITTED = 'Our offer has been transmitted'
     PASSWORD = 'Password'
     PAY = 'Pay '
     PLAYER = 'Player '

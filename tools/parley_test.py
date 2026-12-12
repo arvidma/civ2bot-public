@@ -118,6 +118,10 @@ def main() -> int:
     talk = romans.diplomacy.parley_choose(asked, Treaty.CEASE_FIRE)
     assert marked(talk, Treaty.CEASE_FIRE), talk
     talk = romans.diplomacy.parley_press(talk, ParleyButton.TRANSMIT)
+    # our offer sent, the page waits on their answer without naming them ("Our offer has been transmitted. We await
+    # a reply."): the Strategist, its offer made this turn, waits - it does not end the negotiation
+    print(f"after Transmit: status {talk.status!r}, message {talk.message!r}")
+    assert talk.waiting and next_move(talk, hostile=False, done=True) is None, talk
     offer = until(lambda: (t := aztecs.diplomacy.parley()) and "Accept Offer" in t.actions and t)
     assert offer.message and offer.offer.kind is OfferKind.TREATY and offer.offer.treaty is Treaty.CEASE_FIRE, offer
     assert next_move(offer, hostile=False, done=False) == Move("press", ParleyButton.ACCEPT), offer

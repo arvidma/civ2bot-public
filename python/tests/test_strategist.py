@@ -7876,6 +7876,16 @@ class NegotiationTest(unittest.TestCase):
         self.assertIsNone(next_move(self.talk(status=("Waiting for Roman offer...",), choices=(),
                                               actions=("End Negotiations",)), False, False))
 
+    def test_our_offer_sent_it_waits_for_the_answer(self):
+        """Once our offer is transmitted the page reads "Our offer has been transmitted. We await a reply." and names
+        no one: the offer made this turn (`done`) does not end the negotiation, it waits for the answer (a person
+        took longer than the one second the Strategist gave them before End Negotiations)."""
+        sent = self.talk(status=("Our offer has been transmitted. We await a reply. The offer is echoed below.",),
+                         choices=(), actions=("End Negotiations",))
+        self.assertTrue(sent.waiting)
+        self.assertIsNone(next_move(sent, False, True))
+        self.assertEqual(next_move(sent, False, True, patient=False), Move("press", ParleyButton.END))
+
     def test_waiting_too_long_ends_the_negotiation(self):
         waiting = self.talk(status=("Waiting for German offer...",), choices=(), actions=("End Negotiations",))
         self.assertEqual(next_move(waiting, False, False, patient=False), Move("press", ParleyButton.END))
