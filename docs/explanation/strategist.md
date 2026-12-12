@@ -1382,7 +1382,8 @@ killed this turn, growing by
 `REINFORCE` a turn ahead; veterans where an agent saw barracks or an attack was beaten off; the walls the map draws
 and the fortress, SAM battery and SDI an agent saw. The sequence of attacks is then fought out `RUNS` times on a
 fixed seed (the same plan, the same answer): each attacker meets the defender the game would choose against it, the
-battle round by round as the game fights it, the winner keeping its damage - the library's rule of a battle
+battle round by round as the game fights it, the winner keeping its damage and a defender that beats an attack off
+becoming a veteran for the next about half the time (`strike.PROMOTED`, the game's rate) - the library's rule of a battle
 (`civilopedia.strengths`, `best_defender`, `fight_out`), which every odds the bot reads go through: aircraft pass the
 walls but meet the SAM battery, ships the coastal fortress at firepower one, Pikemen hold against horse; a missile is
 spent, a nuclear weapon kills all but behind an SDI; a land unit with less than a whole move left strikes tired, at

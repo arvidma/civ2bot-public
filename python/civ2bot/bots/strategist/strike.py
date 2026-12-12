@@ -33,6 +33,9 @@ from .knowledge import UnitStats
 
 RUNS = 300                           # simulated assaults per estimate
 SEED = 2370                          # ... on a fixed seed: the same plan, the same answer
+PROMOTED = 271 / 578                 # the chance a unit that wins a fight becomes a veteran (game-internals: 271 of 578
+                                     # winning land units without Sun Tzu's War Academy) - a defender that beats an
+                                     # attack off too, in the middle of the turn: the next attacker meets it x1.5
 NUCLEAR_ATTACK = 99                  # the attack of a nuclear weapon in the rules (Nuclear Msl.)
 LOSS_WORTH = 1.0                     # what a shield of ours lost in an assault is worth against a shield of theirs
 TAKE_WORTH = 1.0                     # the city's share of its own worth in the marginal value of an attack
@@ -246,6 +249,11 @@ def simulate(g: Garrison, attacks: Sequence[Attacker], runs: int = RUNS, seed: i
                         survivors.add(i)
                 else:
                     inside[k].hp = d_hp
+                    if not inside[k].veteran and rng.random() < PROMOTED:
+                        # the second machine's L76: a line of Cannon against a Mech. Inf. dug in on hills lost 6.75
+                        # a stack where the line read without promotions lost ~3.8 - each attack beaten off may
+                        # leave a veteran for the next
+                        inside[k].veteran = True
                     lost_here += a.stats.cost
             if not inside:
                 empty_at = i + 1

@@ -15168,17 +15168,34 @@ class StrikeTest(unittest.TestCase):
                  strike.Attacker(3, self.bomber), strike.Attacker(4, self.cannon, damage=5),
                  strike.Attacker(5, knights, moves=2 / 3), strike.Attacker(6, self.cannon)]
         self.assertEqual(strike.simulate(g, mixed),
-                         strike.Outcome(0.0033333333333333335, 0.8566666666666667, 243.06666666666666,
-                                        2.486666666666667))
+                         strike.Outcome(0.0, 0.56, 268.0, 2.8666666666666667))
         self.assertEqual(strike.simulate(replace(g, stack=True, more=-0.3), mixed[:3]),
-                         strike.Outcome(0.7133333333333334, 1.9433333333333334, 113.33333333333333,
-                                        0.8066666666666666))
+                         strike.Outcome(0.6566666666666666, 1.7466666666666666, 120.13333333333334,
+                                        0.9566666666666667))
         copies = [strike.Attacker(0, self.cannon)] * 7
         with mock.patch.object(strike, "_strengths", wraps=strike._strengths) as weighed:
             self.assertEqual(strike.simulate(g, copies, runs=120),
-                             strike.Outcome(0.15833333333333333, 1.225, 224.0, 2.158333333333333))
+                             strike.Outcome(0.05, 0.8166666666666667, 244.66666666666666, 2.533333333333333))
         # 120 runs of up to 7 attacks on up to 4 defenders: far fewer battles weighed than fought
         self.assertLess(weighed.call_count, 400)
+
+    def test_a_defender_that_beats_an_attack_off_may_be_promoted_for_the_next(self):
+        """The game promotes a unit that wins a fight to veteran about half the time (271 of 578), a defender that
+        beats an attack off too, in the middle of the turn (game-internals). The second machine's L76: a line of
+        Cannon against a green Mech. Inf. dug in on hills lost 6.75 a stack; read without promotions the line lost
+        ~3.8. With them the line loses more, and a defender already a veteran is not promoted again."""
+        strike = self.strike
+        mech = _stats("Mech. Inf.", 6, 6, hp=3, cost=50)
+        hills = strike.Garrison((strike.Defender(mech, fortified=True),), terrain=Terrain.HILLS, stack=True)
+        line = self.force(*[self.cannon] * 8)
+        with mock.patch.object(strike, "PROMOTED", 0.0):
+            green = strike.simulate(hills, line)
+        promoted = strike.simulate(hills, line)
+        self.assertGreater(promoted.lost, green.lost * 1.15)
+        veteran = replace(hills, defenders=(strike.Defender(mech, veteran=1.0, fortified=True),))
+        with mock.patch.object(strike, "PROMOTED", 0.0):
+            already = strike.simulate(veteran, line)
+        self.assertEqual(strike.simulate(veteran, line), already)
 
     def test_a_ground_unit_with_less_than_a_move_strikes_tired(self):
         """Civ2 scales the attack of a land unit with less than a whole move left by that fraction (2/3 of a move
