@@ -992,7 +992,7 @@ class StrategistBot(BotBase[Topic]):
     # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
     # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said", "peace_inputs", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
@@ -16744,6 +16744,8 @@ class StrategistBot(BotBase[Topic]):
                           # (H197: the cities whose fresh moods the guess reads, of the realm's - a guess on a few
                           # windows sets the rate by the cities read alone)
                           guess_cities=len(self.guess_fresh) if polity.luxury_guess else 0,
+                          guess_plans={g.value: list(v) for g, v in self.guess_plans.items()}
+                          if polity.luxury_guess else {},
                           cities=len(self.belief.world.cities),
                           net_forecast={g.value: round(n) for g in worth
                                         if (n := government.net_forecast(g, polity)) is not None},
@@ -16862,6 +16864,7 @@ class StrategistBot(BotBase[Topic]):
         self.guess_home_cost: dict[Government, float] = {}  # the tasks given up for the units brought home
         self.guess_out_covered = 0
         self.guess_fresh: frozenset[Position] = frozenset()   # the cities whose moods the guess reads (H136)
+        self.guess_plans: dict[Government, tuple[int, int]] = {}   # H197: each guess's entertainers, cities short
         if self.belief is None or self.strategy is None or now is None \
                 or now in (Government.ANARCHY, Government.FUNDAMENTALISM):
             return {}
@@ -16918,7 +16921,11 @@ class StrategistBot(BotBase[Topic]):
                                    ratio, min(m.workers, weary * max(0, in_field[m.at] - free))) for m in fresh]
             trade = realm_trade * ratio
             penalty = trade * self.strategy.weights.trade * UNMET_UNDER_DEMOCRACY if g is Government.DEMOCRACY else 0.0
-            rate = mood.shares_under(moods, trade, self.strategy.weights, penalty)[0]
+            peace = mood.plan_peace(moods, trade, self.strategy.weights, 0, unmet_penalty=penalty)
+            rate = peace.rate / 100                      # (mood.shares_under's rate)
+            # (H197: the entertainers and the cities short even so the guess's plan leaves at that rate, logged - a
+            # republic's guess read 0 where the same realm's democracy read 0.39-0.59)
+            self.guess_plans[g] = (peace.entertainers_added, len(peace.unmet))
             home = sum(afield[at] for at in fresh_at) - sum(kept_out[at] for at in fresh_at)
             if weary and home > 0:
                 self.guess_home_cost[g] = home_worth

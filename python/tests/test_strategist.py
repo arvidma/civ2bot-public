@@ -7036,8 +7036,10 @@ class UnitsHomeTest(unittest.TestCase):
         from civ2bot.bots.strategist.bot import units_kept_out
         kept, given = units_kept_out({Position(1, 1): [0.5, 9.0], Position(2, 2): [0.1]}, [Position(1, 1)], 2.5)
         self.assertEqual((kept[Position(1, 1)], round(given, 2)), (1, 0.5))       # the city not fresh: not read
-        _, bot, _ = self.guesses()
+        out, bot, _ = self.guesses()
         self.assertAlmostEqual(bot.guess_home_cost[Government.REPUBLIC], 0.5)       # the Warriors' task given up
+        # (H197: each guess's plan beside its rate - entertainers, cities short even so - for the log)
+        self.assertEqual(set(bot.guess_plans), set(out))
         self.assertAlmostEqual(bot.guess_home_cost[Government.DEMOCRACY], 0.5)
         p = government.Polity(Government.MONARCHY, 1, 20.0, 10.0, 2)
         w = Weights()
