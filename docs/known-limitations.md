@@ -119,3 +119,14 @@ known.
   images are published.
 - **The game files are yours to supply:** Civilization II: Multiplayer Gold Edition 5.4.0f (Patch 3) only. Other
   versions are refused.
+
+## Left out on purpose
+
+- **A standalone client without a game instance** (it would mean mapping the network protocol, several hundred
+  hours). A real game instance per player gives everything needed.
+- **A rules engine of our own for predicting outcomes.** `evaluate()` asks the game itself instead.
+- **All of Civilization II UI Additions as a requirement.** The project ports the individual fixes it needs to its DLL.
+- **Typed views for the city screen's `Map` and `View`.** They are redundant: the surrounding map is the world
+  snapshot, and the buildings are the `City Improvements` list.
+- **Simultaneous moves.** They are in the engine (the tutorial text `SIMULTUT`) but offered nowhere in the GUI; the
+  `CIV.INI` key sits among the Internet Gaming Zone lobby's code, and setting it changes nothing.
