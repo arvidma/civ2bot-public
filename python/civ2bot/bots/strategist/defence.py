@@ -47,6 +47,7 @@ from ...civilopedia import (CITY_WALLS, COASTAL_FORTRESS, HORSE_MOVES, SAM_BATTE
                             attack_odds, is_mounted)
 from ... import civilopedia
 from ...rulebook import Ability, Domain, ImprovementKey
+from ...kit import Sighting
 from ...world import City, Position, Unit, UnitOrders
 from .belief import PARADROP_REACH, THREAT_HORIZON, Belief, RAID_FADE
 from . import strike
@@ -354,6 +355,9 @@ class Standing:
                                      # not the neighbours' latent pressure short of war; None: all of it (`threat`)
     duel_danger: bool = False        # H120's arm: a city's danger on the evidence is the greater of the risk curve's
                                      # and the duel's fall on the threat (`danger_seen`, `under_attack`)
+    walls_ignored: bool = False      # H195's arm: the strongest attacker the city may meet is one shown by a power at
+                                     # war with us that City Walls do not stop (the Howitzer, civilopedia.walls_stop):
+                                     # the duel against it counts the guards without the walls (`fall`)
 
     @property
     def threat(self) -> float:
@@ -426,12 +430,18 @@ class Standing:
         firepower), so off the arm a Howitzer seen stood for a sixth of an assault and the stronger the attacker
         shown, the less likely the fall; on the arm the assaults are counted in the attacker's own units.
         `evidence`: another evidence than the city's (H107: the threat alone, `danger`). The same question is asked
-        many times a turn (the broker prices every guard candidate for every city): `_fall` keeps the answers."""
+        many times a turn (the broker prices every guard candidate for every city): `_fall` keeps the answers.
+        H195 (`walls_ignored`): against the strongest attacker, where it ignores City Walls, the strengths (each
+        counted with the walls) are counted without them."""
         a = self.attacker if attacker is None else attacker
         e = self.evidence if evidence is None else evidence
         assaults = ASSAULTS_PER_ATTACKER * COVER * e * self.attacker_scale / a if a > 0 else 0.0
         if assaults <= 0:
             return 0.0
+        if attacker is None and self.walls and self.walls_ignored:
+            # H195: the strongest attacker walks through the walls every guard's strength is counted with (L69: a
+            # Howitzer won 87.5 % green against walled, fortified Mech. Inf.)
+            strengths = tuple(g / WALLS for g in strengths)
         return _fall(a, assaults, tuple(sorted(strengths, reverse=True)))
 
     def duel_worth(self, strength: float) -> float:
@@ -1159,7 +1169,8 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
               era_attack: float = 0.0, threat: float = 1.0, works_duel: bool = False,
               counter_duel: bool = False,
               ship: "tuple[Position, float] | None" = None, era_scale: float = 0.0,
-              duel_build: bool = False, duel_danger: bool = False) -> dict[Position, Standing]:
+              duel_build: bool = False, duel_danger: bool = False,
+              front_units: bool = False) -> dict[Position, Standing]:
     """The defence picture for every city of ours, by the city's tile. `walls`: the cities with City Walls.
     `treaties`: whether units of powers under a treaty with us count (a little: the garrisons are sized with them,
     since a treaty can be broken). `alarms`: pressure the game has warned of without our seeing it - "Barbarian
@@ -1182,11 +1193,17 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
     counted in the strongest attacker's units (`Standing.attacker_scale`: the one seen's, else this).
     `duel_build` (H107's arm): a further guard asked for and built at the better of the curve's and the duel's worth
     (`Standing.further_worth`). `duel_danger` (H120's arm): a city's danger is the greater of the curve's and the
-    duel's (`Standing.danger_seen`, `Standing.under_attack`)."""
+    duel's (`Standing.danger_seen`, `Standing.under_attack`). `front_units` (H195's arm): where the strongest
+    attacker shown is a power's at war with us (`front_attacker`), the duel counts its assaults in its own units (hit
+    points x firepower, `Standing.attacker_scale`) and, if City Walls do not stop it, the guards without the walls
+    (`Standing.walls_ignored`) - b061 read Rome "risk 6-7 %" against veteran Howitzers the turns before it fell."""
     cities = belief.world.cities
     seen_attack, seen_open, seen_scale = strongest_attacker_of(belief, treaties)
     attacker = max(ERA_ATTACK_SHARE * era_attack, seen_attack)
     scale = 1.0 if era_scale <= 0.0 else seen_scale if seen_attack >= attacker > 0 else era_scale
+    walls_ignored = False
+    if front_units and seen_attack >= attacker > 0 and (front := front_attacker(belief, treaties)) is not None:
+        scale, walls_ignored = max(scale, front[0]), front[1]
     # the attacker's defence in the open is known where the strongest attacker the cities meet is one seen
     attacker_open = seen_open if seen_attack >= attacker > 0 else 0.0
     walled, aloft, at_sea = (tuple(strongest_attacker(belief, treaties, stops)
@@ -1243,7 +1260,7 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
                                    tuple(guards[c.position]), walled, aloft,
                                    at_sea if belief.is_coastal(c.position) else 0.0, works_share,
                                    attacker_open, counter_duel, horse[c.position], carried, scale, duel_build,
-                                   max(0.0, seen - latent_pressure), duel_danger)
+                                   max(0.0, seen - latent_pressure), duel_danger, walls_ignored)
     return out
 
 
@@ -1299,7 +1316,31 @@ def strongest_attacker_of(belief: Belief, treaties: bool = True,
     """The same (`strongest_attacker`), with that attacker's defence in the open (veterans counted, no ground or
     fortification): what a counter-attack of ours meets where its stack stands (H39) - and its hit points x
     firepower, what its attack value is over its bare attack (H85; 1 where none is seen)."""
-    out, open_defence, scale = 0.0, 0.0, 1.0
+    best = _strongest_shown(belief, treaties, kind)
+    if best is None:
+        return 0.0, 0.0, 1.0
+    _, stats, value = best
+    vet = value / stats.attack_value
+    return value, stats.defense_value * vet, float(max(1, stats.hit_points * stats.firepower))
+
+
+def front_attacker(belief: Belief, treaties: bool = True) -> "tuple[float, bool] | None":
+    """H195: where the strongest attacker shown (`strongest_attacker_of`) is of a power at war with us, its hit
+    points x firepower and whether it walks through City Walls (not `civilopedia.walls_stop`: the Howitzer); None
+    where none is shown or its owner is not at war with us - the arm acts at war only (H85, which scaled every
+    attacker, bought guards at peace and was reverted)."""
+    best = _strongest_shown(belief, treaties)
+    if best is None or not belief.at_war_with(best[0].owner):
+        return None
+    stats = best[1]
+    return float(max(1, stats.hit_points * stats.firepower)), not civilopedia.walls_stop(stats)
+
+
+def _strongest_shown(belief: Belief, treaties: bool = True, kind: "Callable[[UnitStats], bool] | None" = None
+                     ) -> "tuple[Sighting, UnitStats, float] | None":
+    """The sighting of the strongest attacker shown (`strongest_attacker_of`), its kind and its attack value with
+    its veterancy; None where none is."""
+    best: "tuple[Sighting, UnitStats, float] | None" = None
     for s in belief.sightings:
         if belief.turn - s.seen_turn > ATTACKER_MEMORY or belief.hostility(s.owner) <= 0.0 \
                 or (not treaties and belief.under_treaty(s.owner)):
@@ -1308,11 +1349,10 @@ def strongest_attacker_of(belief: Belief, treaties: bool = True,
         if stats is None or stats.attack == 0 or stats.role in (Role.SETTLER, Role.TRADER, Role.DIPLOMAT) \
                 or (kind is None and stats.role is Role.SHIP) or (kind is not None and not kind(stats)):
             continue
-        vet = VETERAN if s.veteran else 1.0
-        if stats.attack_value * vet > out:
-            out, open_defence = stats.attack_value * vet, stats.defense_value * vet
-            scale = float(max(1, stats.hit_points * stats.firepower))
-    return out, open_defence, scale
+        value = stats.attack_value * (VETERAN if s.veteran else 1.0)
+        if value > (best[2] if best is not None else 0.0):
+            best = (s, stats, value)
+    return best
 
 
 def starved_away(size: int, stored: int, surplus: int | None, hungry: bool) -> bool:

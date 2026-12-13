@@ -127,6 +127,10 @@ class Experiment(Enum):
                                          # campaigns of the kind that ended unstruck x the median one consumed, times
                                          # DROP_TOLL (ledger.begin_cost) - not DROP_TOLL x the force x an attacker's
                                          # price, and the slot's begin at war held to it too
+    H195 = "CIV2BOT_FRONT_UNITS"         # where the strongest attacker shown is a power's at war with us, the cities'
+                                         # fall (defence.Standing.fall) counts its assaults in its own units (hit
+                                         # points x firepower) and, against one City Walls do not stop (the
+                                         # Howitzer), the guards without the walls (defence.standings front_units)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

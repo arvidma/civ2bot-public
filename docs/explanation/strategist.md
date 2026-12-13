@@ -527,7 +527,9 @@ assaults of the strongest attacker the city may meet - the strongest a hostile p
 game fights (`civilopedia.attack_odds`) against the best defender left, `ASSAULTS_PER_ATTACKER` assaults for each
 attacker's worth of evidence, so a strong guard outlasts several assaults and a Warriors in the age of Cannon none
 (the evidence is bare attack and the attacker its attack value, times hit points and firepower, so a Howitzer
-seen stands for a sixth of an assault);
+seen stands for a sixth of an assault; the experiment `CIV2BOT_FRONT_UNITS` (H195, drawn by match) counts the
+assaults in the attacker's own units where that attacker is a power's at war with us, and against one City Walls do
+not stop - the Howitzer - counts the guards without their walls: `defence.front_attacker`, `Standing.walls_ignored`);
 and a guard's attack is worth what it may win back, `COUNTER_SHARE` of the stake at risk by its attack against that
 attacker (`counter_worth`) - its odds against that attacker's
 defence in the open, where its stack dies with it, times what one attacker's worth of assaults fewer takes off the

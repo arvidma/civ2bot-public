@@ -4257,6 +4257,26 @@ class AdequateGuardTest(unittest.TestCase):
                            knowledge=mock.Mock(unit=lambda k: stats))
         self.assertEqual(defence.strongest_attacker_of(belief), (72.0, 12.0, 6.0))
 
+    def test_h195_the_front_read_in_the_attackers_own_units(self) -> None:
+        """H195: a Howitzer of a power at war - its assaults in its own units and the walls not counted against it
+        (L69: walls do not stop it); the same Howitzer of a power at peace, or the arm off, reads as before."""
+        def city(ignored: bool, scale: float) -> defence.Standing:
+            return defence.Standing("Rome", Position(20, 20), 54.0, 0.0, 2.5, 1.5, 300.0, 1.0, True,
+                                    attacker=72.0, guards=(54.0,), attacker_scale=scale, walls_ignored=ignored)
+        self.assertGreater(city(True, 1.0).fall((54.0,)), city(False, 1.0).fall((54.0,)))
+        self.assertGreater(city(True, 6.0).fall((54.0,)), city(True, 1.0).fall((54.0,)))
+        # a work's duel names its own attacker: the walls stand there as before
+        self.assertEqual(city(True, 1.0).fall((54.0,), attacker=30.0), city(False, 1.0).fall((54.0,), attacker=30.0))
+        stats = replace(guard_kind("Howitzer", 12, 2, 3, 70), firepower=2, abilities=frozenset({Ability.IGNORES_WALLS}))
+        seen = mock.Mock(seen_turn=10, owner=3, kind=stats.kind, veteran=False)
+
+        def belief(war: bool) -> mock.Mock:
+            return mock.Mock(turn=12, sightings=[seen], hostility=lambda o: 1.0, under_treaty=lambda o: False,
+                             at_war_with=lambda o: war, knowledge=mock.Mock(unit=lambda k: stats))
+        self.assertEqual(defence.front_attacker(belief(True)), (6.0, True))
+        self.assertIsNone(defence.front_attacker(belief(False)))
+        self.assertEqual(defence.strongest_attacker_of(belief(True)), (72.0, 12.0, 6.0))
+
     def test_riflemen_beside_mech_inf_are_replaced_under_a_threat_only(self) -> None:
         """Against Armor about, a Mech. Inf. is the remedy - urgent, the threat pays for it; in a quiet city with
         nothing to keep (no upkeep) nothing is."""

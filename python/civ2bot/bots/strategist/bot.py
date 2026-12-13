@@ -2829,8 +2829,15 @@ class StrategistBot(BotBase[Topic]):
                                            alarms=self.alarms(world.clock.turn),
                                            weakness=self.weakness, means=self.enemy_means(), era_attack=self.our_attack(),
                                            threat=self.threat, works_duel=True, counter_duel=True,
-                                           ship=self.ship_at_stake(), duel_build=True, duel_danger=True)
+                                           ship=self.ship_at_stake(), duel_build=True, duel_danger=True,
+                                           front_units=self.experiments.plays(Experiment.H195))
         self.standings_bare = self.standings
+        if self.experiments.plays(Experiment.H195) and (front := defence.front_attacker(self.belief)) is not None:
+            # H195 acted: said once a turn, so the arm's reading can tell the turns it bore on
+            walled = sum(1 for st in self.standings.values() if st.walls and st.walls_ignored)
+            self.log.info(Topic.DEFENCE, f"defence: the front read in the attacker's units (x{front[0]:.0f}"
+                          f"{', walls not counted' if front[1] else ''}; {walled} walled cities)",
+                          experiment="H195", scale=front[0], walls_ignored=front[1], walled=walled)
         self.room = self.room_wanted()
         carrier = next((st for st in self.standings.values() if st.ship > 0), None)
         if carrier is not None:
