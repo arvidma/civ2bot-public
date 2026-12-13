@@ -4258,22 +4258,50 @@ class AdequateGuardTest(unittest.TestCase):
         self.assertEqual(defence.strongest_attacker_of(belief), (72.0, 12.0, 6.0))
 
     def test_h195_the_front_read_in_the_attackers_own_units(self) -> None:
-        """H195: a Howitzer of a power at war - its assaults in its own units and the walls not counted against it
-        (L69: walls do not stop it); the same Howitzer of a power at peace, or the arm off, reads as before."""
-        def city(ignored: bool, scale: float) -> defence.Standing:
-            return defence.Standing("Rome", Position(20, 20), 54.0, 0.0, 2.5, 1.5, 300.0, 1.0, True,
-                                    attacker=72.0, guards=(54.0,), attacker_scale=scale, walls_ignored=ignored)
-        self.assertGreater(city(True, 1.0).fall((54.0,)), city(False, 1.0).fall((54.0,)))
-        self.assertGreater(city(True, 6.0).fall((54.0,)), city(True, 1.0).fall((54.0,)))
-        # a work's duel names its own attacker: the walls stand there as before
-        self.assertEqual(city(True, 1.0).fall((54.0,), attacker=30.0), city(False, 1.0).fall((54.0,), attacker=30.0))
+        """H195 rev 2: a Howitzer of a power at war - the duel fought in its own terms (hit points, firepower,
+        veterancy, a won fight's wear), the walls not counted against it (L69), the game's AI pressing on only at
+        good odds; the same Howitzer of a power at peace, or the arm off, reads as before. L104's cells: a green
+        Howitzer never empties a city of two (0/6), a veteran does (4/6); as many Howitzers as guards or more take
+        it."""
+        ai = defence.Front(3, 2, 2, True, defence.AI_PRESS_RATIO)
+
+        def city(front: "defence.Front | None", n: int, howitzers: int, veteran: bool) -> defence.Standing:
+            a = 72.0 * (1.5 if veteran else 1.0)
+            # the evidence of `howitzers` seen: bare attack each (Belief.attack_strength), over COVER
+            e = howitzers * a / (6.0 * defence.COVER)
+            return defence.Standing("Rome", Position(20, 20), 54.0, 0.0, e, e, 300.0, 1.0, True, attacker=a,
+                                    guards=(96.0,) * n, attacker_scale=6.0, front=front)
+
+        def fall(n: int, howitzers: int, veteran: bool, front: "defence.Front | None" = ai) -> float:
+            st = city(front, n, howitzers, veteran)
+            return st.fall(st.guards)
+        self.assertLess(fall(2, 1, False), 0.05)                                  # N2H1 green: 0/6
+        self.assertGreater(fall(2, 1, True), 0.25)                                # N2H1 veteran: 4/6
+        self.assertGreater(fall(2, 1, True), fall(2, 1, False) + 0.25)
+        self.assertLess(fall(3, 2, False), 0.05)                                  # N3H2 green: 0/6
+        self.assertGreater(fall(3, 2, True), 0.25)                                # N3H2 veteran: 4/6
+        for n, h in ((1, 2), (1, 3), (2, 3)):                                     # H > N: 1.00 measured
+            for vet in (False, True):
+                self.assertGreater(fall(n, h, vet), 0.85, (n, h, vet))
+        self.assertGreater(fall(2, 2, False), 0.5)                                # H = N
+        # a player's Howitzer presses on whatever its odds: the cautious prior
+        self.assertGreater(fall(2, 1, False, defence.Front(3, 2, 2, True, 0.0)), fall(2, 1, False) + 0.2)
+        # off the arm: as before (the walls counted, the evidence in bare attack - b061's 6-7 %)
+        off = replace(city(None, 2, 2, True), attacker_scale=1.0)
+        self.assertLess(off.fall(off.guards), 0.3)
+        # a work's duel names its own attacker: as before
+        on = city(ai, 2, 1, False)
+        self.assertEqual(on.fall(on.guards, attacker=30.0), replace(on, front=None).fall(on.guards, attacker=30.0))
         stats = replace(guard_kind("Howitzer", 12, 2, 3, 70), firepower=2, abilities=frozenset({Ability.IGNORES_WALLS}))
         seen = mock.Mock(seen_turn=10, owner=3, kind=stats.kind, veteran=False)
 
-        def belief(war: bool) -> mock.Mock:
+        def belief(war: bool, ruler: Opponent = Opponent.AI) -> mock.Mock:
             return mock.Mock(turn=12, sightings=[seen], hostility=lambda o: 1.0, under_treaty=lambda o: False,
-                             at_war_with=lambda o: war, knowledge=mock.Mock(unit=lambda k: stats))
-        self.assertEqual(defence.front_attacker(belief(True)), (6.0, True))
+                             at_war_with=lambda o: war, knowledge=mock.Mock(unit=lambda k: stats),
+                             ruler=lambda o: ruler)
+        self.assertEqual(defence.front_attacker(belief(True)), defence.Front(3, 2, stats.moves, True,
+                                                                             defence.AI_PRESS_RATIO))
+        self.assertEqual(defence.front_attacker(belief(True, Opponent.PLAYER)).press, 0.0)  # type: ignore[union-attr]
         self.assertIsNone(defence.front_attacker(belief(False)))
         self.assertEqual(defence.strongest_attacker_of(belief(True)), (72.0, 12.0, 6.0))
 

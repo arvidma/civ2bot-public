@@ -50,6 +50,7 @@ from ...rulebook import Ability, Domain, ImprovementKey
 from ...kit import Sighting
 from ...world import City, Position, Unit, UnitOrders
 from .belief import PARADROP_REACH, THREAT_HORIZON, Belief, RAID_FADE
+from .opponents import Opponent
 from . import strike
 from .knowledge import Role, UnitStats
 from .value import Weights
@@ -115,6 +116,14 @@ ERA_ATTACK_SHARE = 0.75              # what the attacker a city expects is, wher
 ATTACKER_MEMORY = 30                 # turns a hostile attacker seen stands for what its people may send
 ASSAULTS_PER_ATTACKER = 3.0          # assaults each attacker's worth of evidence stands for in the duel (fall): the
                                      # threat looks THREAT_HORIZON turns ahead, and a stack strikes every turn of it
+FRONT_FIGHTS = 3                     # H195 rev 2: the most fights one attacker of the front makes on a city in a turn
+                                     # (its moves; a Howitzer 2)
+AI_PRESS_RATIO = 3.0                 # H195 rev 2: the game's AI makes a further fight with an attacker that has won
+                                     # one only where its attack value left (attack x hit points left x firepower)
+                                     # is this many times the next defender's - L104: a green Howitzer (2.3-2.7x
+                                     # a fortified Mech. Inf.) emptied a city of two 0/6 times, a veteran
+                                     # (3.4-4x) 4/6; a player's attacker is taken to press on always (cautious)
+MAX_FRONT_ATTACKERS = 12             # H195 rev 2: the attackers of the front counted in one turn's duel (`_front_fall`)
 CITY_HEAL = 1.0 / 3.0                # the share of its hit points a unit regains a turn in a city without a Barracks (Civ2
                                      # rules: a third in a city, all of it with the Barracks of its kind)
 COUNTER_SHARE = 0.25                 # the share of the stake at risk a guard's attack may win back (counter_worth)
@@ -320,6 +329,19 @@ def heal_turns(wear: float, barracks: bool) -> int:
 
 
 @dataclass(frozen=True)
+class Front:
+    """H195: how the strongest attacker shown, of a power at war with us, fights a city (`front_attacker`) - the
+    duel (`Standing.fall`) counted in its own terms rather than in attack values."""
+    hit_points: int                  # Civilopedia hit points (10 combat hit points each)
+    firepower: int
+    fights: int                      # the most fights one makes on the city in a turn (its moves, FRONT_FIGHTS)
+    walls_ignored: bool              # City Walls do not stop it (the Howitzer): the guards are counted without them
+    press: float                     # a further fight after a won one only where its attack value left is this many
+                                     # times the defender's (AI_PRESS_RATIO for the game's AI; 0, every fight it
+                                     # can make, for a player)
+
+
+@dataclass(frozen=True)
 class Standing:
     """A city's defence: what bears on it, what stands there, and what is lost if it falls."""
     city: str                        # the city's name, for the log
@@ -355,9 +377,13 @@ class Standing:
                                      # not the neighbours' latent pressure short of war; None: all of it (`threat`)
     duel_danger: bool = False        # H120's arm: a city's danger on the evidence is the greater of the risk curve's
                                      # and the duel's fall on the threat (`danger_seen`, `under_attack`)
-    walls_ignored: bool = False      # H195's arm: the strongest attacker the city may meet is one shown by a power at
-                                     # war with us that City Walls do not stop (the Howitzer, civilopedia.walls_stop):
-                                     # the duel against it counts the guards without the walls (`fall`)
+    front: Front | None = None       # H195's arm: the strongest attacker the city may meet is one shown by a power at
+                                     # war with us - the duel against it is fought in its own terms (`fall`)
+
+    @property
+    def walls_ignored(self) -> bool:
+        """H195: the strongest attacker the city may meet is of the front and City Walls do not stop it."""
+        return self.front is not None and self.front.walls_ignored
 
     @property
     def threat(self) -> float:
@@ -431,17 +457,28 @@ class Standing:
         shown, the less likely the fall; on the arm the assaults are counted in the attacker's own units.
         `evidence`: another evidence than the city's (H107: the threat alone, `danger`). The same question is asked
         many times a turn (the broker prices every guard candidate for every city): `_fall` keeps the answers.
-        H195 (`walls_ignored`): against the strongest attacker, where it ignores City Walls, the strengths (each
-        counted with the walls) are counted without them."""
+        H195 (`front`): against the strongest attacker, where it is of a power at war with us, the duel is fought
+        in its own terms (`_front_fall`): the attackers the evidence stands for, each making up to its fights of the
+        turn at its own hit points, firepower and veterancy, a won fight's wear carried into the next and a lost
+        one's into the defender, and the game's AI pressing on only at good odds (`Front.press`); where City Walls
+        do not stop it, the guards (each counted with the walls) without them. L104: assaults counted as hit points
+        x firepower over the horizon read a green Howitzer like a veteran and over-read every city it was
+        outnumbered at (0.78 read, 0.22 measured)."""
         a = self.attacker if attacker is None else attacker
         e = self.evidence if evidence is None else evidence
+        if attacker is None and self.front is not None and a > 0:
+            front = self.front
+            if self.walls and front.walls_ignored:
+                strengths = tuple(g / WALLS for g in strengths)
+            attackers = COVER * e * self.attacker_scale / a
+            if attackers <= 0:
+                return 0.0
+            return _front_fall(a / max(1, front.hit_points * front.firepower), front.hit_points, front.firepower,
+                               front.fights, front.press, min(float(MAX_FRONT_ATTACKERS), attackers),
+                               tuple(sorted(strengths, reverse=True)))
         assaults = ASSAULTS_PER_ATTACKER * COVER * e * self.attacker_scale / a if a > 0 else 0.0
         if assaults <= 0:
             return 0.0
-        if attacker is None and self.walls and self.walls_ignored:
-            # H195: the strongest attacker walks through the walls every guard's strength is counted with (L69: a
-            # Howitzer won 87.5 % green against walled, fortified Mech. Inf.)
-            strengths = tuple(g / WALLS for g in strengths)
         return _fall(a, assaults, tuple(sorted(strengths, reverse=True)))
 
     def duel_worth(self, strength: float) -> float:
@@ -745,10 +782,74 @@ def _fall(a: float, assaults: float, strengths: tuple[float, ...]) -> float:
     return min(1.0, out)
 
 
+def _front_fall(attack: float, hit_points: int, firepower: int, fights: int, press: float, attackers: float,
+                strengths: tuple[float, ...]) -> float:
+    """H195 (`Standing.fall` against the front): the chance the city falls in a turn to `attackers` of the front (the
+    whole ones, the fraction a chance of one more), each of `attack` a round (veterancy counted), `hit_points` and
+    `firepower`, against the defenders `strengths` (defence values, the strongest first). The guards' kinds are not
+    in the standing: each is counted with the attacker's hit points and firepower one - a Mech. Inf. against a
+    Howitzer exactly."""
+    whole = int(attackers)
+    more = attackers - whole
+    out = _front_fall_whole(attack, hit_points, firepower, fights, press, whole, strengths)
+    if more > 1e-9:
+        out += more * (_front_fall_whole(attack, hit_points, firepower, fights, press, whole + 1, strengths) - out)
+    return min(1.0, max(0.0, out))
+
+
+@functools.lru_cache(maxsize=4096)
+def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: int, press: float, attackers: int,
+                      strengths: tuple[float, ...]) -> float:
+    """`_front_fall` for a whole number of attackers. One attacker after another; each fights the defender the game
+    sends (the strongest left, as worn), and after a win makes a further fight (up to `fights`) at the hit points it
+    has left where its attack value left is `press` times the defender's or more; a defender that wins keeps its
+    wear. The city falls once no defender is left."""
+    if attackers <= 0:
+        return 0.0
+    if not strengths:
+        return 1.0                                     # an empty city falls to the first that comes
+    # a round a Civilopedia hit point (DUEL_HIT_POINTS' coarseness): fought in combat hit points (30 rounds for a
+    # Howitzer) the green Howitzer won 0.97-1.00 against a fortified Mech. Inf., where L69 measured 0.875
+    a_rounds = hit_points                              # the rounds the attacker can lose (each defender firepower 1)
+    d_rounds = -(-hit_points // max(1, firepower))     # the rounds a fresh defender can lose
+    # a state: the defenders left, each (strength, rounds it can still lose), the strongest by worn worth first
+    start = tuple(sorted(((g / max(1, hit_points), d_rounds) for g in strengths), key=lambda d: d[0] * d[1],
+                         reverse=True))
+    dist: dict[tuple[tuple[float, int], ...], float] = {start: 1.0}
+    for _ in range(attackers):
+        after: dict[tuple[tuple[float, int], ...], float] = {}
+        for state, weight in dist.items():
+            chain: dict[tuple[tuple[tuple[float, int], ...], int], float] = {(state, a_rounds): weight}
+            for fight in range(fights):
+                nxt: dict[tuple[tuple[tuple[float, int], ...], int], float] = {}
+                for (left, hp), w in chain.items():
+                    if not left or hp <= 0 or (fight > 0 and attack * hp * firepower
+                                               < press * left[0][0] * min(a_rounds, left[0][1] * firepower)):
+                        nxt[(left, 0)] = nxt.get((left, 0), 0.0) + w
+                        continue
+                    strength, rounds = left[0]
+                    p = round(civilopedia.round_chance(attack, strength), 6)
+                    q = 1.0 - p
+                    for k in range(hp):                # won, k rounds lost on the way
+                        x = math.comb(rounds - 1 + k, k) * p ** rounds * q ** k
+                        nxt[(left[1:], hp - k)] = nxt.get((left[1:], hp - k), 0.0) + w * x
+                    for k in range(rounds):            # lost: the defender k rounds the worse
+                        x = math.comb(hp - 1 + k, k) * q ** hp * p ** k
+                        worn = tuple(sorted(((strength, rounds - k), *left[1:]), key=lambda d: d[0] * d[1],
+                                            reverse=True))
+                        nxt[(worn, 0)] = nxt.get((worn, 0), 0.0) + w * x
+                chain = nxt
+            for (left, _hp), w in chain.items():
+                after[left] = after.get(left, 0.0) + w
+        dist = after
+    return dist.get((), 0.0)
+
+
 def forget_duels() -> None:
     """Empties the duel's cache (`_fall`): its odds are the combat model's in use, and the key does not name the
     model - H198's counterstrike weighs in the measured model while the rest of the turn weighs in the manual's."""
     _fall.cache_clear()
+    _front_fall_whole.cache_clear()
 
 
 @dataclass(frozen=True)
@@ -1194,16 +1295,15 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
     `duel_build` (H107's arm): a further guard asked for and built at the better of the curve's and the duel's worth
     (`Standing.further_worth`). `duel_danger` (H120's arm): a city's danger is the greater of the curve's and the
     duel's (`Standing.danger_seen`, `Standing.under_attack`). `front_units` (H195's arm): where the strongest
-    attacker shown is a power's at war with us (`front_attacker`), the duel counts its assaults in its own units (hit
-    points x firepower, `Standing.attacker_scale`) and, if City Walls do not stop it, the guards without the walls
-    (`Standing.walls_ignored`) - b061 read Rome "risk 6-7 %" against veteran Howitzers the turns before it fell."""
+    attacker shown is a power's at war with us (`front_attacker`), the duel is fought in its own terms
+    (`Standing.front`, `_front_fall`) and, if City Walls do not stop it, the guards without the walls - b061 read Rome "risk 6-7 %" against veteran Howitzers the turns before it fell."""
     cities = belief.world.cities
     seen_attack, seen_open, seen_scale = strongest_attacker_of(belief, treaties)
     attacker = max(ERA_ATTACK_SHARE * era_attack, seen_attack)
     scale = 1.0 if era_scale <= 0.0 else seen_scale if seen_attack >= attacker > 0 else era_scale
-    walls_ignored = False
+    front: Front | None = None
     if front_units and seen_attack >= attacker > 0 and (front := front_attacker(belief, treaties)) is not None:
-        scale, walls_ignored = max(scale, front[0]), front[1]
+        scale = max(scale, float(max(1, front.hit_points * front.firepower)))
     # the attacker's defence in the open is known where the strongest attacker the cities meet is one seen
     attacker_open = seen_open if seen_attack >= attacker > 0 else 0.0
     walled, aloft, at_sea = (tuple(strongest_attacker(belief, treaties, stops)
@@ -1260,7 +1360,7 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
                                    tuple(guards[c.position]), walled, aloft,
                                    at_sea if belief.is_coastal(c.position) else 0.0, works_share,
                                    attacker_open, counter_duel, horse[c.position], carried, scale, duel_build,
-                                   max(0.0, seen - latent_pressure), duel_danger, walls_ignored)
+                                   max(0.0, seen - latent_pressure), duel_danger, front)
     return out
 
 
@@ -1324,16 +1424,19 @@ def strongest_attacker_of(belief: Belief, treaties: bool = True,
     return value, stats.defense_value * vet, float(max(1, stats.hit_points * stats.firepower))
 
 
-def front_attacker(belief: Belief, treaties: bool = True) -> "tuple[float, bool] | None":
-    """H195: where the strongest attacker shown (`strongest_attacker_of`) is of a power at war with us, its hit
-    points x firepower and whether it walks through City Walls (not `civilopedia.walls_stop`: the Howitzer); None
-    where none is shown or its owner is not at war with us - the arm acts at war only (H85, which scaled every
-    attacker, bought guards at peace and was reverted)."""
+def front_attacker(belief: Belief, treaties: bool = True) -> "Front | None":
+    """H195: where the strongest attacker shown (`strongest_attacker_of`) is of a power at war with us, how it fights
+    a city (`Front`): its hit points, firepower and moves, whether it walks through City Walls (not
+    `civilopedia.walls_stop`: the Howitzer), and how far it presses on after a won fight - the game's AI only at
+    AI_PRESS_RATIO, a player always (the cautious prior); None where none is shown or its owner is not at war with
+    us - the arm acts at war only (H85, which scaled every attacker, bought guards at peace and was reverted)."""
     best = _strongest_shown(belief, treaties)
     if best is None or not belief.at_war_with(best[0].owner):
         return None
     stats = best[1]
-    return float(max(1, stats.hit_points * stats.firepower)), not civilopedia.walls_stop(stats)
+    return Front(stats.hit_points, stats.firepower, min(FRONT_FIGHTS, max(1, stats.moves)),
+                 not civilopedia.walls_stop(stats),
+                 AI_PRESS_RATIO if belief.ruler(best[0].owner) is Opponent.AI else 0.0)
 
 
 def _strongest_shown(belief: Belief, treaties: bool = True, kind: "Callable[[UnitStats], bool] | None" = None

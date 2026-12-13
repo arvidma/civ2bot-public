@@ -128,9 +128,11 @@ class Experiment(Enum):
                                          # DROP_TOLL (ledger.begin_cost) - not DROP_TOLL x the force x an attacker's
                                          # price, and the slot's begin at war held to it too
     H195 = "CIV2BOT_FRONT_UNITS"         # where the strongest attacker shown is a power's at war with us, the cities'
-                                         # fall (defence.Standing.fall) counts its assaults in its own units (hit
-                                         # points x firepower) and, against one City Walls do not stop (the
-                                         # Howitzer), the guards without the walls (defence.standings front_units)
+                                         # fall (defence.Standing.fall) is fought in its own terms - each attacker
+                                         # up to its moves' fights a turn at its hit points, firepower and
+                                         # veterancy, wear carried, the AI pressing on at AI_PRESS_RATIO (rev 2,
+                                         # L104) - and, against one City Walls do not stop (the Howitzer), the
+                                         # guards without the walls (defence.standings front_units)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

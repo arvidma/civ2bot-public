@@ -2835,9 +2835,12 @@ class StrategistBot(BotBase[Topic]):
         if self.experiments.plays(Experiment.H195) and (front := defence.front_attacker(self.belief)) is not None:
             # H195 acted: said once a turn, so the arm's reading can tell the turns it bore on
             walled = sum(1 for st in self.standings.values() if st.walls and st.walls_ignored)
-            self.log.info(Topic.DEFENCE, f"defence: the front read in the attacker's units (x{front[0]:.0f}"
-                          f"{', walls not counted' if front[1] else ''}; {walled} walled cities)",
-                          experiment="H195", scale=front[0], walls_ignored=front[1], walled=walled)
+            self.log.info(Topic.DEFENCE, f"defence: the front read in the attacker's units ({front.hit_points} hp,"
+                          f" firepower {front.firepower}, {front.fights} fight(s) a turn, presses on at"
+                          f" {front.press:.1f}{', walls not counted' if front.walls_ignored else ''};"
+                          f" {walled} walled cities)",
+                          experiment="H195", scale=float(front.hit_points * front.firepower),
+                          walls_ignored=front.walls_ignored, walled=walled, fights=front.fights, press=front.press)
         self.room = self.room_wanted()
         carrier = next((st for st in self.standings.values() if st.ship > 0), None)
         if carrier is not None:
