@@ -1479,6 +1479,25 @@ does not pay, and the "not made" line names it. What the kill takes off the near
 the stack dies, beside the stack's worth (`defence.sortie_line`'s `relief`), and the made and not-made lines log it.
 The walker's turn away is priced on its city relieved, never the relief itself, so nothing is counted twice.
 
+**The active-defence pool** (stage B of the same switch, `pool.py`, `bot.read_pool`). Our cities are grouped into
+clusters by reach: the city whose pool unit (the ground attacker we can build with the most attack and moves a
+shield, `pool.fill_score`) reaches the most worth within `ARRIVAL_TURNS` over the known roads and railways is a
+hub, the cities it reaches its cluster, and so on with the rest (`pool.clusters`: every city within reach of its
+hub, no chain). A cluster's pool is every ground attacker of ours whose own walk reaches one of its cities in time,
+whatever its task. A cost function sets how many it wants: each city's worth (its stake, the shields of its
+buildings and of the land works around it, `PRODUCTION_TURNS` of its production) against the threat - the raids
+expected a turn (the barbarians' rate, the hazard of a neighbour bound by no treaty), each taking the city at its
+guards' duel against `RAID_ATTACKERS` of the strongest attacker it may meet and otherwise wrecking
+`RAID_WORKS_SHARE` of its works, over `POOL_HORIZON`; and the chance a turn the city falls on the evidence, over
+`SEEN_HORIZON`. The k-th unit takes `CATCH` of the loss the units before it leave (the seen loss shared over the
+stacks seen in reach), and is wanted while that relief exceeds its shields and its upkeep over `POOL_HORIZON`
+(`pool.wanted`): a poor, safe cluster wants none, a rich one at peace one against the barbarians, a rich,
+threatened one several. The wanted units are places at the hub the allocator offers our ground attackers
+(`POOL_SLOT`, each the k-th unit's relief: a claim a campaign must outbid), and a short pool is a build in the
+cluster's city with the most production, at the next unit's relief less its upkeep (`Needs.pool`,
+`Purpose.POOL`), priced like any build. One `POOL` line a cluster a turn (DEFENCE): its cities, worth, threat,
+stacks, wanted, have, places and offer.
+
 **Cities on the way** (`tactics.cities_on_the_way`, `bot.consider_waypoint`). The cheapest way to the target is
 searched once more with the foreign cities as nodes: a city costs the turns its garrison takes to clear at the
 odds behind its walls, and a people we are not at war with the war besides (`THIRD_PARTY_TURNS`); a treaty

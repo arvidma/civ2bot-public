@@ -83,7 +83,8 @@ from .knowledge import Knowledge, Role, UnitStats
 from .trade import TradeOutlook, choose_goods
 from .operations import (EMPTY_WAR_NEAR, barbarian_rate, FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
                          TaskKind, WonderHelp, allocate, bare_exposure, guarded, opening, quiet_start, short_exposure)
-from . import mood, rapture
+from . import mood, pool, rapture
+from .pool import PoolOffer
 from .moves import own_way_reason
 from .mood import MARGIN_AT_PEACE, RIOT_COST, STEP_LUXURIES, CalmPrices, CalmRemedy, CityMood, Peace, calm_empties, \
     luxury_step_cost, plan_peace, programme_relief, unseen_at_cut, work_relief
@@ -997,7 +998,7 @@ class StrategistBot(BotBase[Topic]):
                                                "siege_save_read", "dear_size",
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
                                                "steal_read", "level_read", "h182_said", "riots_noted",
-                                               "h193_read", "disorder_at_start"}
+                                               "h193_read", "disorder_at_start", "pool_readings", "pool_kind"}
 
     def play(self, until_turn: int, timeout: float | None = None) -> None:
         """BotBase.play, with fights weighed by the combat model of this seat's arm of H199 for the whole run (the
@@ -2963,6 +2964,8 @@ class StrategistBot(BotBase[Topic]):
         sizes = {c.position: c.size for c in world.cities}
         for at in [at for at, (size, _) in self.arranged.items() if sizes.get(at) != size]:
             del self.arranged[at]
+        # H198 stage B: the clusters' pools, read before the allocation claims their places and the yards fill them
+        self.pool_readings = self.read_pool() if self.experiments.plays(Experiment.H198) else ()
         self._reallocate(passes=2)
         self._note_pockets()
         self.log_land_work()
@@ -13524,6 +13527,7 @@ class StrategistBot(BotBase[Topic]):
                                    best_guard=self.best_guard(),
                                    modern=self.modern(),
                                    reserve=reserve_places(self.standings, self.threat),
+                                   pool=self.pool_places(),
                                    guard_room=self.room, bound=self.bound_guards(), finding=self.finding(),
                                    search_floor=self.search_floor(),
                                    search=self.rival_search(), ferried=legs,
@@ -13716,6 +13720,9 @@ class StrategistBot(BotBase[Topic]):
                 self.allocation.needs, buyers=1,
                 buy={c.position: heads[0][1] for c in self.belief.world.cities
                      if self.belief.continent(c.position) in self.belief.my_continents}))
+        if (offers := self.pool_offers()):
+            # H198 stage B: the short pools' builds, each in its cluster's fill city (pool.read)
+            self.allocation = replace(self.allocation, needs=replace(self.allocation.needs, pool=offers))
         if self.colonists_wanted > self.allocation.needs.settlers:
             self.allocation = replace(self.allocation, needs=replace(self.allocation.needs, settlers=self.colonists_wanted))
         sent = [a for a in self.assignments.values() if a.task.kind is TaskKind.INTERCEPT]
@@ -13740,6 +13747,109 @@ class StrategistBot(BotBase[Topic]):
                     self.log.info(Topic.DEFENCE, f"reserve: {a.unit_kind} #{uid} to {self._name_at(a.task.city)} (worth "
                                                  f"{a.value:.0f} against the campaign's {old.value:.0f})",
                                   unit=uid, city=a.task.city, worth=round(a.value), campaign_worth=round(old.value))
+
+    def read_pool(self) -> tuple[pool.Reading, ...]:
+        """H198 stage B (`CIV2BOT_ACTIVE_DEFENCE`): each cluster of our cities' active-defence pool this turn
+        (pool.py). The cluster: the cities a unit of the kind the pool builds (pool.fill_score over the ground
+        attackers we can build) reaches from its hub within tactics.ARRIVAL_TURNS over the known roads and railways
+        (`Belief.travel`, the reach the counterstrike weighs a stack by: tactics.stack_arrives). Each city: its stake
+        (the standings'), its works - the buildings the city window lists and the land works around it the map shows
+        - and its production; the raids expected (the barbarians' rate, the hazard of a neighbour bound by no treaty:
+        operations.front_hazard), its guards' duel against a raid, and its fall on the evidence a turn. Its pool: our
+        ground attackers whose own walk reaches one of its cities within ARRIVAL_TURNS, whatever their task (the pool
+        is not locked), each counted in the cluster it reaches first. One POOL line a cluster."""
+        b, w = self.belief, self.strategy.weights if self.strategy is not None else None
+        if b is None or w is None or not b.world.cities:
+            return ()
+        knowledge = b.knowledge
+        kinds = [st for n in self.buildable if isinstance(n, UnitType) and (st := knowledge.unit(n)) is not None
+                 and st.role is Role.ATTACKER and st.domain is Domain.GROUND and st.attack > 0]
+        if not kinds:
+            return ()
+        kind = max(kinds, key=lambda st: (pool.fill_score(st.attack_value, st.moves, st.cost), -st.cost))
+        ours = [(u, st) for u in b.world.units if (st := b.stats(u)) is not None and st.role is Role.ATTACKER
+                and st.domain is Domain.GROUND and st.attack > 0]
+        longest = max([kind.moves] + [st.moves for _, st in ours]) * tactics.ARRIVAL_TURNS + 1e-6
+        ways = {c.position: b.travel(c.position, longest) for c in b.world.cities}
+        limit = kind.moves * tactics.ARRIVAL_TURNS + 1e-6
+        reaches = {at: frozenset(c.position for c in b.world.cities if way.get(c.position, math.inf) <= limit)
+                   for at, way in ways.items()}
+        works = self.works_shields()
+        barbarians = barbarian_rate(self.barbarian_level, self.barbarians_met)
+        cities = []
+        for c in b.world.cities:
+            st_ = self.standings.get(c.position)
+            if st_ is None:
+                continue
+            land = sum(1 for p in b.world.map.city_radius(c.position) if (t := b.tile(p)) is not None
+                       for i in t.improvements if i in pool.LAND_WORKS)
+            held = works.get(c.position, 0.0) + pool.LAND_WORK_SHIELDS * land
+            cities.append(pool.PoolCity(c.position, st_.at_stake + held + pool.PRODUCTION_TURNS * c.shields_per_turn,
+                                        held, barbarians + operations.front_hazard(b, c.position)[1],
+                                        pool.raid_fall(st_), pool.per_turn(st_.risk_seen(), THREAT_HORIZON)))
+        groups = pool.clusters(cities, reaches)
+        # the hostile stacks seen this turn that reach a cluster's city within ARRIVAL_TURNS, at their slowest's moves
+        stacks: dict[Position, int] = {}
+        for s in b.sightings:
+            if s.seen_turn != b.turn or not b.at_war_with(s.owner) or (xs := knowledge.unit(s.kind)) is None \
+                    or xs.attack <= 0 or xs.domain is not Domain.GROUND:
+                continue
+            stacks[s.position] = min(stacks.get(s.position, xs.moves), xs.moves)
+        arrive = [frozenset(p for p in b.travel(at, m * tactics.ARRIVAL_TURNS + 1e-6) if p in ways)
+                  for at, m in stacks.items() if m > 0]
+        groups = tuple(replace(g, stacks=sum(1 for a in arrive if any(p in a for p in g.positions))) for g in groups)
+        # our attackers, each in the first cluster (by its hub's order) one of whose cities it reaches in time
+        have: dict[Position, list[int]] = {g.hub: [] for g in groups}
+        for u, st in ours:
+            reach = st.moves * tactics.ARRIVAL_TURNS + 1e-6
+            g = next((g for g in groups if any(ways[p].get(u.position, math.inf) <= reach for p in g.positions)), None)
+            if g is not None:
+                have[g.hub].append(u.id)
+        production = {c.position: c.shields_per_turn for c in b.world.cities}
+        upkeep, left = self.unit_upkeep(), w.turns_left
+        readings = tuple(pool.read(g, have[g.hub], kind.cost, upkeep, w.discount, production, left) for g in groups)
+        self.pool_kind = kind.kind
+        for r in readings:
+            g = r.cluster
+            self.log.info(Topic.DEFENCE, f"POOL {self._name_at(g.hub)}: {len(g.cities)} cities, worth {g.worth:.0f}, "
+                                         f"threat {g.quiet_loss:.1f} quiet + {g.seen_loss:.1f} seen a turn "
+                                         f"({g.stacks} stacks), wanted {r.wanted}, have {len(r.have)}"
+                          + (f", offer {kind.name} in {self._name_at(r.offer)} at {r.offer_worth:.0f}"
+                             if r.offer is not None else ""),
+                          hub=g.hub, cities=list(g.positions), worth=round(g.worth), quiet=round(g.quiet_loss, 2),
+                          seen=round(g.seen_loss, 2), stacks=g.stacks, wanted=r.wanted, have=len(r.have),
+                          places=[round(v) for v in r.places], offer=r.offer, kind=kind.name,
+                          offer_worth=round(r.offer_worth) if r.offer is not None else None)
+        return readings
+
+    def works_shields(self) -> dict[Position, float]:
+        """H198 stage B: the shields of the buildings each city of ours holds, wonders apart - what its city window
+        lists (the view's city records, as `_read_palace` reads the Palace); none where the game is not at hand."""
+        game = getattr(self, "p", None)
+        if self.knowledge is None or getattr(game, "view", None) is None:
+            return {}
+        try:
+            mine = self.p.view.my_cities()
+        except Civ2Error:
+            return {}
+        out: dict[Position, float] = {}
+        for c in mine:
+            out[Position(c.x, c.y)] = float(sum(
+                cost for i, cost in self.knowledge.improvement_cost.items() if i not in self.knowledge.wonders
+                and 0 <= i.id // 8 < len(c.improvements) and c.improvements[i.id // 8] >> (i.id % 8) & 1))
+        return out
+
+    def pool_places(self) -> dict[Position, tuple[float, ...]]:
+        """H198 stage B: the allocator's pool places, each cluster's at its hub (pool.Reading.places)."""
+        return {r.cluster.hub: r.places for r in getattr(self, "pool_readings", ()) if r.places}
+
+    def pool_offers(self) -> dict[Position, PoolOffer]:
+        """H198 stage B: the builds the short pools offer (Needs.pool), each in its cluster's fill city."""
+        kind = getattr(self, "pool_kind", None)
+        if kind is None:
+            return {}
+        return {r.offer: PoolOffer(r.cluster.hub, kind, r.offer_worth) for r in getattr(self, "pool_readings", ())
+                if r.offer is not None and r.offer_worth > 0.0}
 
     def h99_build_timing(self) -> None:
         """H99 proto (rev 3, principle (g): time builds so that arrivals converge): the broker charges an attacker
@@ -14919,7 +15029,7 @@ class StrategistBot(BotBase[Topic]):
         if purpose is Purpose.DEFEND:
             return (stats is not None and stats.role in (Role.DEFENDER, Role.ATTACKER)) or \
                 (work_key(city.building) in DEFENCE_WORKS and self.belief is not None and bool(self.belief.defenders_at(city.position)))
-        if purpose is Purpose.ATTACK:
+        if purpose in (Purpose.ATTACK, Purpose.POOL):
             return stats is not None and stats.role is Role.ATTACKER
         if purpose is Purpose.CARRY:
             return stats is not None and stats.role is Role.SHIP and stats.hold > 0

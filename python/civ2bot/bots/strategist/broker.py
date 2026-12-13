@@ -92,6 +92,7 @@ class Purpose(Enum):
     AIR_STRIKE = "bomber for the war"
     AIR_DEFENCE = "fighter against enemy aircraft"
     SABOTEUR = "spy to go in for the walls of the campaign's city"   # H148 (strike_gain of a Spy)
+    POOL = "attacker for the cluster's pool"   # H198 stage B (Needs.pool, pool.read)
     IMPROVEMENT = "improvement"
 
 
@@ -387,6 +388,11 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
             # (a worker is fed by its home city for as long as it works: over the forecast's horizon)
             worth *= kept * fed_share(yields, city.food_stored, eats, HORIZON, freed)
             out.append(BuildChoice(worker.kind, worth, worker.cost, Purpose.IMPROVE_LAND))
+    # H198 stage B: the attacker for the cluster's pool where it is short, in the city the pool reading chose - at
+    # the next unit's relief less its upkeep; its shields are the build's cost (pool.read)
+    if (offer := needs.pool.get(city.position)) is not None and offer.kind in units and offer.worth > 0.0:
+        out.append(BuildChoice(offer.kind, offer.worth, units[offer.kind].cost, Purpose.POOL,
+                               f"at {offer.hub}", offer.hub))
     # attackers for a campaign, from cities on the staging city's continent
     gains = {n: g for n, g in needs.strike_gain.items() if g > 0 and n in units}
     if needs.attackers > 0 and needs.staging is not None and gains:
@@ -1630,6 +1636,8 @@ def purpose_holds(purpose: Purpose, needs: Needs, city: Position) -> bool:
         return needs.bombers > 0
     if purpose is Purpose.ESCORT:
         return needs.escorts > 0
+    if purpose is Purpose.POOL:
+        return city in needs.pool
     return True
 
 
@@ -1662,6 +1670,8 @@ def still_needed(building: Buildable, knowledge: Knowledge, needs: Needs, city: 
         if needs.attackers > 0 and adds(needs.strike_gain) \
                 or any(cn.attackers > 0 and adds(cn.strike_gain) for cn in needs.campaigns):
             return True
+    if role is Role.ATTACKER and city in needs.pool:
+        return True                                   # H198 stage B: the cluster's pool is short
     if role is Role.AIR:
         return needs.bombers > 0 or needs.fighters > 0
     if role in (Role.DEFENDER, Role.ATTACKER):

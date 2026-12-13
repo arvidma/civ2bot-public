@@ -31,6 +31,7 @@ from . import defence
 from .defence import Post, Standing
 from .settlement import SettlementPlan
 from .value import Weights, annuity, citizen_worth, regrow_worth
+from .pool import PoolOffer
 from . import trade
 from .trade import TradeOutlook, Route, demand_chance, estimated_trade
 
@@ -194,6 +195,7 @@ SAFE_STAND_REACH = 3                 # tiles from the siege within which a city 
 HOME_SLOT = 1000                     # garrison places beyond a city's guards for units called home (one each)
 BOUND_SLOT = 2000                    # a city's place for the guard bought for it in a neighbour (one each)
 WALL_DIPLOMAT_SLOT = 3000            # H179 rev 4: a campaign's escort places for Diplomats going in for its walls
+POOL_SLOT = 900                      # H198 stage B: a cluster's pool places at its hub (pool.Reading.places), POOL_SLOT + k
 RESERVE_SLOT = HOME_SLOT - 1         # H27: a threatened city's place for an attacker drawn home (reserve_places), one a city
 RESERVE_RISK = 0.15                  # the risk on the evidence (Standing.risk_seen) from which a city under threat calls one
 RESERVE_SHARE = 1.0                  # ... worth its counter-attack (Standing.counter_worth) times the threat, no more: the
@@ -637,6 +639,8 @@ class Needs:
                                       # its offer there (`overseas_frontiers`) ...
     stranded_scouts: frozenset[int] = frozenset()   # ... and the units standing by on a land with no frontier left
                                       # that a lift there would serve better (bot.transport_missions: "explore")
+    pool: "Mapping[Position, PoolOffer]" = field(default_factory=dict)   # H198 stage B: city of ours → the pool
+                                      # unit it builds for its cluster's short pool (pool.read), at its worth
 
 
 @dataclass(frozen=True)
@@ -1929,6 +1933,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              withheld_before: "Mapping[Position, frozenset[int]] | None" = None,
              others: "Sequence[tuple[Campaign, Mapping[int, float] | None]]" = (),
              best_guard: float = 0.0, reserve: "Mapping[Position, float] | None" = None,
+             pool: "Mapping[Position, Sequence[float]] | None" = None,
              modern: "defence.Modern | None" = None,
              spied: "Mapping[Position, float] | None" = None,
              guard_room: "Mapping[Position, float] | None" = None,
@@ -2017,6 +2022,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     counter-attack (Standing.counter_worth) is multiplied by - a cost term against the campaigns' offers as they
     stand, so an offensive loses only the attackers whose worth at home beats their share of its strike. The Prince
     seats' attackers were away in conquests (22, 13 tagged) while rolling fronts took the cities behind them.
+
+    `pool` (H198 stage B, pool.read): each cluster's hub with its pool places, the k-th worth the k-th unit's relief
+    - offered to our ground attackers as places at the hub (POOL_SLOT + k), a claim a campaign must outbid.
 
     `search` (under bloodlust, campaign.rival_search): the peoples to be conquered whose cities are unseen - a ship
     offered the search (`finding`) sails for the frontier campaign.search_target picks (the most unknown within a few
@@ -2905,6 +2913,13 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 for n_more, worth in enumerate(law[places:]):
                     if worth > 0.0:
                         offer(u, Task(TaskKind.GARRISON, c.position, c.position, places + n_more),
+                              worth * w.discount ** eta - moving - (sheltered_exposure if c.position != u.position else 0.0))
+                if role is Role.ATTACKER and stats is not None and stats.domain is Domain.GROUND and pool \
+                        and c.position in pool:
+                    # H198 stage B: the cluster's pool places at its hub, the k-th worth what the k-th unit takes
+                    # off the cluster's losses (pool.relief) - a claim of its own a campaign must outbid
+                    for k, worth in enumerate(pool[c.position]):
+                        offer(u, Task(TaskKind.GARRISON, c.position, c.position, POOL_SLOT + k),
                               worth * w.discount ** eta - moving - (sheltered_exposure if c.position != u.position else 0.0))
                 if role is Role.ATTACKER and stats is not None and reserve and c.position in reserve:
                     attack = stats.attack_value * (defence.VETERAN if u.veteran else 1.0)

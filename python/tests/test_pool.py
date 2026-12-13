@@ -1,0 +1,152 @@
+"""H198 stage B: the active-defence pool's cost function, its clusters by reach and its fill offer (pool.py)."""
+from __future__ import annotations
+
+import unittest
+from unittest import mock
+
+from civ2bot.bots.strategist import broker, defence, pool
+from civ2bot.bots.strategist.broker import Purpose
+from civ2bot.bots.strategist.operations import Needs
+from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+from civ2bot.world import City, Position
+from tests.rules_fixture import T, U
+from tests.test_strategist import KNOWLEDGE, belief, unit, world
+
+DISCOUNT = 0.95
+
+
+def city(x: int, worth: float, works: float, hazard: float = 0.013, raid_fall: float = 0.1,
+         fall_seen: float = 0.0) -> pool.PoolCity:
+    return pool.PoolCity(Position(x, 20), worth, works, hazard, raid_fall, fall_seen)
+
+
+class CostFunctionTest(unittest.TestCase):
+    """The k-th pool unit is wanted while its relief exceeds its shields and upkeep."""
+
+    def test_a_poor_safe_cluster_wants_none(self) -> None:
+        poor = pool.Cluster(Position(20, 20), (city(20, 400, 60), city(24, 350, 40)))
+        self.assertEqual(pool.wanted(poor, 30, 1.0, DISCOUNT), 0)             # not even a cheap one
+        self.assertLess(pool.relief(poor, 1, DISCOUNT), pool.unit_price(30, 1.0, DISCOUNT))
+
+    def test_a_rich_cluster_at_peace_keeps_one_against_the_barbarians(self) -> None:
+        # four grown cities with costly works, nothing seen, the barbarians' base rate alone
+        rich = pool.Cluster(Position(20, 20), tuple(city(20 + 4 * i, 1500, 700, raid_fall=0.15) for i in range(4)))
+        self.assertEqual(rich.seen_loss, 0.0)
+        self.assertEqual(pool.wanted(rich, 80, 1.0, DISCOUNT), 1)
+
+    def test_a_rich_threatened_cluster_wants_more_than_one(self) -> None:
+        rich = pool.Cluster(Position(20, 20), tuple(city(20 + 4 * i, 1500, 700, 0.03, 0.3, 0.1) for i in range(4)),
+                            stacks=2)
+        self.assertGreaterEqual(pool.wanted(rich, 80, 1.0, DISCOUNT), 2)
+        self.assertLessEqual(pool.wanted(rich, 1, 0.0, DISCOUNT), pool.MAX_POOL)
+
+    def test_the_relief_falls_with_each_unit_and_is_shared_over_the_stacks(self) -> None:
+        c = pool.Cluster(Position(20, 20), (city(20, 1000, 300, fall_seen=0.1),), stacks=2)
+        r = [pool.relief(c, k, DISCOUNT) for k in range(1, 5)]
+        self.assertEqual(r, sorted(r, reverse=True))
+        one = pool.Cluster(c.hub, c.cities, stacks=1)
+        # two stacks: the second unit meets the second stack (a first striker's share), not what the first missed
+        self.assertGreater(pool.relief(c, 2, DISCOUNT), pool.relief(one, 2, DISCOUNT))
+
+    def test_a_raid_takes_the_city_at_the_guards_duel(self) -> None:
+        bare = defence.Standing("Rome", Position(20, 20), 0.0, 0.0, 1.0, 0.0, 300.0, 1.0, False)
+        self.assertEqual(pool.raid_fall(bare), pool.RAID_FALL_UNKNOWN)          # no attacker known
+        weak = defence.Standing("Rome", Position(20, 20), 1.0, 0.0, 1.0, 0.0, 300.0, 1.0, False, attacker=4.0,
+                                guards=(1.0,))
+        strong = defence.Standing("Rome", Position(20, 20), 12.0, 0.0, 1.0, 0.0, 300.0, 1.0, False, attacker=4.0,
+                                  guards=(6.0, 6.0))
+        self.assertGreater(pool.raid_fall(weak), pool.raid_fall(strong))
+
+
+class ClustersTest(unittest.TestCase):
+    """Our cities grouped by reach: every city of a cluster within reach of its hub."""
+
+    def test_a_hub_is_the_city_that_reaches_the_most_worth(self) -> None:
+        a, b, c, d = (city(x, w, 0.0) for x, w in ((20, 100), (24, 500), (28, 100), (60, 600)))
+        reaches = {a.position: frozenset({a.position, b.position}),
+                   b.position: frozenset({a.position, b.position, c.position}),
+                   c.position: frozenset({b.position, c.position}),
+                   d.position: frozenset({d.position})}
+        out = pool.clusters((a, b, c, d), reaches)
+        self.assertEqual([(g.hub, g.positions) for g in out],
+                         [(b.position, (a.position, b.position, c.position)), (d.position, (d.position,))])
+
+    def test_no_chain_beyond_the_hubs_reach(self) -> None:
+        # a - b - c in a line, each reaching only its neighbours: single linkage would make one cluster of three
+        a, b, c = city(20, 100, 0.0), city(24, 100, 0.0), city(28, 300, 0.0)
+        reaches = {a.position: frozenset({a.position, b.position}),
+                   b.position: frozenset({a.position, b.position, c.position}) - {c.position},
+                   c.position: frozenset({b.position, c.position})}
+        out = pool.clusters((a, b, c), reaches)
+        self.assertEqual([g.positions for g in out], [(b.position, c.position), (a.position,)])
+
+    def test_the_bot_groups_by_turns_to_arrival_and_counts_any_attacker_in_reach(self) -> None:
+        from civ2bot.bots.strategist.bot import StrategistBot
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.strategy = GrandStrategy(Posture.DEFEND, 0)
+        bot.log = mock.MagicMock()
+        rome, veii, antium = Position(20, 20), Position(28, 20), Position(60, 20)
+        cities = [City("Rome", rome, 8, T("Warriors"), 0, 0, 10), City("Veii", veii, 4, T("Warriors"), 0, 0, 3),
+                  City("Antium", antium, 4, T("Warriors"), 0, 0, 3)]
+        near, far = unit(1, "Horsemen", 24, 20), unit(2, "Horsemen", 80, 20)
+        bot.belief = belief(world(units=[near, far], cities=cities))
+        bot.buildable = {T("Horsemen"), T("Warriors")}
+        bot.standings = {c.position: defence.Standing(c.name, c.position, 1.0, 0.0, 1.0, 0.0, 300.0, 1.0, False)
+                         for c in cities}
+        readings = bot.read_pool()
+        groups = {r.cluster.hub: r for r in readings}
+        # Horsemen (2 moves) reach 4 grassland tiles in 2 turns: Rome and Veii (4 tiles) one cluster, Antium alone
+        self.assertEqual(sorted(r.cluster.positions for r in readings), [(rome, veii), (antium,)])
+        self.assertEqual(groups[rome].have, (1,))                              # the Horsemen 2 tiles from Rome
+        self.assertEqual(groups[antium].have, ())                              # the far one reaches nothing
+        self.assertEqual(len(bot.log.info.call_args_list), 2)                  # one POOL line a cluster
+
+    def test_a_citys_works_are_the_buildings_its_window_lists(self) -> None:
+        from types import SimpleNamespace
+        from civ2bot.bots.strategist.bot import StrategistBot
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        costs = {i.name: (i, c) for i, c in KNOWLEDGE.improvement_cost.items()}
+        temple, library = costs["Temple"][0], costs["Library"][0]
+        bits = bytearray(8)
+        for i in (temple, library):
+            bits[i.id // 8] |= 1 << (i.id % 8)
+        bot.p = SimpleNamespace(view=SimpleNamespace(  # type: ignore[assignment]
+            my_cities=lambda: [SimpleNamespace(x=20, y=20, improvements=bytes(bits))]))
+        self.assertEqual(bot.works_shields(), {Position(20, 20): float(costs["Temple"][1] + costs["Library"][1])})
+
+
+class FillOfferTest(unittest.TestCase):
+    """A short pool is a build offer in its cluster's city with the most production, priced like any build."""
+
+    def test_a_short_pool_offers_a_build_in_its_best_placed_city(self) -> None:
+        rich = pool.Cluster(Position(20, 20), tuple(city(20 + 4 * i, 1500, 700, raid_fall=0.15) for i in range(4)))
+        production = {Position(20, 20): 5, Position(24, 20): 12, Position(28, 20): 7}
+        r = pool.read(rich, (), 80, 1.0, DISCOUNT, production)
+        self.assertEqual((r.wanted, r.short, r.offer), (1, 1, Position(24, 20)))
+        self.assertAlmostEqual(r.offer_worth, pool.relief(rich, 1, DISCOUNT) - pool.keep(1.0, DISCOUNT))
+        self.assertGreater(r.offer_worth, 80)                                  # worth more than its shields
+        full = pool.read(rich, (7,), 80, 1.0, DISCOUNT, production)
+        self.assertIsNone(full.offer)                                          # one in reach, whatever its task
+        self.assertEqual(len(full.places), 1)
+
+    def test_the_broker_prices_the_offer_as_a_build(self) -> None:
+        from civ2bot.bots.strategist.broker import _unit_candidates
+        rome = City("Rome", Position(20, 20), 8, T("Warriors"), 0, 0, 10)
+        b = belief(world(cities=[rome]))
+        armor = KNOWLEDGE.unit(U("Horsemen"))
+        assert armor is not None
+        units = {armor.kind: armor}
+        needs = Needs({}, 0, 0, 0, pool={rome.position: pool.PoolOffer(Position(24, 20), armor.kind, 150.0)})
+        out = [c for c in _unit_candidates(rome, b, GrandStrategy(Posture.DEFEND, 0), needs, units)
+               if c.purpose is Purpose.POOL]
+        self.assertEqual([(c.item, c.value, c.cost, c.city) for c in out],
+                         [(armor.kind, 150.0, armor.cost, Position(24, 20))])
+        self.assertTrue(broker.purpose_holds(Purpose.POOL, needs, rome.position))
+        self.assertFalse(broker.purpose_holds(Purpose.POOL, Needs({}, 0, 0, 0), rome.position))
+        self.assertTrue(broker.still_needed(armor.kind, KNOWLEDGE, needs, rome.position))
+
+
+if __name__ == "__main__":
+    unittest.main()

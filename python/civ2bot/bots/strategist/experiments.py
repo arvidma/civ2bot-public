@@ -113,7 +113,11 @@ class Experiment(Enum):
                                          # their turns to a city of ours (tactics.ARRIVAL_TURNS) and draws its line
                                          # from every ground unit that can walk beside the stack this turn with a
                                          # whole move left (tactics.counter_walk), its odds in the measured
-                                         # combat model (bot.counterstrike)
+                                         # combat model (bot.counterstrike); stage B: each cluster of our
+                                         # cities keeps the mobile attackers a cost function wants - its
+                                         # worth against the threat, seen and expected (barbarians at peace
+                                         # too), each unit's relief against its shields and upkeep - claimed at
+                                         # its hub and built where short (pool.py, bot.read_pool)
     H199 = "CIV2BOT_MEASURED_COMBAT"     # every fight weighed by the combat lab's measured model at the game's level
                                          # (civilopedia.CombatModel(measured=True)) for the whole run, not the
                                          # manual's A / (A + D): the strikes, sorties, counterstrikes, single attacks
