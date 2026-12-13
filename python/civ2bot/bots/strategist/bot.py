@@ -10076,6 +10076,7 @@ class StrategistBot(BotBase[Topic]):
             stacks[at] = [x for x in belief.sightings if x.position == at and x.seen_turn == belief.turn]
         self.log_counter_reach(stacks)
         ways: dict[int, tuple[Position, ...] | None] = {}          # H198: each unit's walk to the stack in hand
+        alarm_at: dict[Position, float] | None = None              # v8: the alarms, read for the first walker
         done = 0
         # a unit the game no longer had up after its strike (`spent`: its moves ran out) is not picked for the next
         # stack - the turn's snapshot still shows its moves (b013 s7 t229 / t244: Musketeers #471 won at (83,91) and
@@ -10188,12 +10189,18 @@ class StrategistBot(BotBase[Topic]):
                             xs.attack > 0 and xs.domain is Domain.GROUND
                             and belief.reach_distance(x, xs, u.position) <= max(1, xs.moves) for xs, x in kinds)
                         leaves = belief.distance(u.position, at) != 1
+                        if leaves and alarm_at is None:
+                            alarm_at = self.alarms(belief.turn)
                         homed[u.id] = defence.Sortie(
                             home_st, defence.unit_strength(u, st, home_st.ground, home_st.walls, home_st.horse),
                             strike.win_wear(g, alone), I.BARRACKS in self.defence_works.get(u.position, ()), walks_in,
                             leaves=leaves,
                             # won, the stack is dead: its own threat is out of the city's turns without it
-                            relief=defence.seen_threat(belief, u.position, at=at) if leaves else 0.0)
+                            relief=defence.seen_threat(belief, u.position, at=at) if leaves else 0.0,
+                            # v8 (L101): its turn away priced on what can be at the city's gate in that turn
+                            stays=defence.one_turn_evidence(belief, u.position, at, threat=self.threat,
+                                                            alarm=(alarm_at or {}).get(u.position, 0.0))
+                            if leaves else None)
                     ready[u.id] = (u, st)
                 line, out, gain, home = defence.sortie_line(
                     g, [strike.Attacker(u.id, st, u.veteran, u.damage) for u, st in ready.values()], homed, worth,

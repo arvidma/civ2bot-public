@@ -148,6 +148,8 @@ THREAT_CAP = 2.0                     # ... and the most the scale multiplies the
                                      # within NEIGHBOUR_REACH of a war asked for two guards or more, 42 % against 19 %)
 THREAT_FRONT_REACH = 3               # H37: the moves from a city at war within which the threat multiplies its war
                                      # pressure - the front; farther in, the cities are sized as in a quiet realm
+ONE_TURN_REACH = 3                   # H198 v8: the moves from a city at war within which its units are at ours the
+                                     # turn after (a modern ground unit's moves; `one_turn_evidence`)
 
 
 @dataclass(frozen=True)
@@ -752,6 +754,8 @@ class Sortie:
     away: int = 1                       # ... won, for this many turns until it is back (`Standing.away_cost`)
     relief: float = 0.0                 # the struck stack's own share of the city's pressure (`seen_threat`): won,
                                         # the stack is dead, and the turns away are priced on the city without it
+    stays: float | None = None          # H198 v8: won, the evidence left on the city for its turn without it
+                                        # (`one_turn_evidence`); None, the city's evidence less `relief`
 
 
 def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won: "Sequence[float]") -> float:
@@ -779,8 +783,11 @@ def line_sortie_cost(sorties: "Sequence[Sortie]", fought: "Sequence[float]", won
                 # (v7, L98 hg2r3 t116: the lost branch on the one-turn evidence the won branch and the relief are
                 # priced on - `Standing.lost_cost` - not the whole curve's, which read a city beside a Howitzer stack
                 # near lost already and its last guard's loss near free)
+                # (v8, L101: the won branch's turn away on the evidence of that turn - `Sortie.stays` - never less
+                # relieved than by the stack's own share)
+                eased = s.relief if s.stays is None else max(s.relief, st.evidence - s.stays)
                 total += f * ((1.0 - p_win) * st.lost_cost(s.strength, s.walks_in)
-                              + p_win * st.relieved(s.relief).away_cost(s.strength, s.away))
+                              + p_win * st.relieved(eased).away_cost(s.strength, s.away))
             else:
                 total += f * st.sortie_cost(s.strength, p_win, s.wear, s.barracks, s.walks_in)
         left[s.home.position] = st.without(s.strength)
@@ -1105,17 +1112,18 @@ def war_pressure(belief: Belief, position: Position, ignore: "Position | None" =
 
 
 def war_pressure_parts(belief: Belief, position: Position, ignore: "Position | None" = None, weakness: float = 0.0,
-                       latent: bool = True, threat: float = 1.0) -> tuple[float, float]:
+                       latent: bool = True, threat: float = 1.0, reach: int = NEIGHBOUR_REACH) -> tuple[float, float]:
     """`war_pressure` in its two parts: what the powers at war with us (and those that took a city of ours of late)
     put on the city, and the latent pressure of the neighbours short of war (0 with `latent` False). The first is
-    evidence of a threat; the second a standing guess - H107's duel counts the first alone (`Standing.danger`)."""
+    evidence of a threat; the second a standing guess - H107's duel counts the first alone (`Standing.danger`).
+    `reach`: the moves within which a city (or a blow) counts."""
     out, heaviest = 0.0, 0.0
     at_war: dict[int, float] = {}                       # what each power at war puts here from its cities
     for k in belief.world.known_cities:
         if k.owner == belief.my_civ or k.position == ignore:
             continue
         d = belief.distance(k.position, position)
-        if d > NEIGHBOUR_REACH:
+        if d > reach:
             continue
         front = threat if d <= THREAT_FRONT_REACH else 1.0     # H37: the threat weighs on the front alone
         if belief.at_war_with(k.owner):
@@ -1136,7 +1144,7 @@ def war_pressure_parts(belief: Belief, position: Position, ignore: "Position | N
         if owner == belief.my_civ or not belief.at_war_with(owner):
             continue
         d = belief.distance(tile, position)
-        if d > NEIGHBOUR_REACH:
+        if d > reach:
             continue
         front = threat if d <= THREAT_FRONT_REACH else 1.0
         struck = AT_WAR * front * NEIGHBOUR_DECAY ** d * RAID_FADE ** max(0, belief.turn - turn)
@@ -1239,22 +1247,43 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
     return out
 
 
-def seen_threat(belief: Belief, position: Position, treaties: bool = True, at: Position | None = None) -> float:
+def seen_threat(belief: Belief, position: Position, treaties: bool = True, at: Position | None = None,
+                within: int | None = None) -> float:
     """What the foreign units remembered bring to bear on our city at `position` (`standings`' seen pressure), each
     raider's strength shared between the cities it could reach by the moves to each (a drop within its reach is one:
     Belief.reach_distance). `at`: only the units seen on that tile - a stack's own share of the city's pressure, what
-    killing it takes off (`Standing.relieved`)."""
+    killing it takes off (`Standing.relieved`). `within`: only the units that reach the city within that many turns
+    (weighed as on the whole horizon) - what bears on a city left for a turn (`one_turn_evidence`)."""
     cities = belief.world.cities
     seen = 0.0
     for sighting, force in belief.threat_terms(position, treaties=treaties):
         if at is not None and sighting.position != at:
             continue
         stats = belief.knowledge.unit(sighting.kind)
+        if within is not None:
+            moves = max(1, stats.moves if stats is not None else 1)
+            gap = max(0, belief.reach_distance(sighting, stats, position) - moves * (belief.turn - sighting.seen_turn))
+            if gap > moves * within:
+                continue
         weights_by_city = {o.position: SHARE_DECAY ** belief.reach_distance(sighting, stats, o.position)
                            for o in cities}
         total = sum(weights_by_city.values())
         seen += force * (weights_by_city[position] / total if total > 0 and position in weights_by_city else 1.0)
     return seen
+
+
+def one_turn_evidence(belief: Belief, position: Position, at: Position, threat: float = 1.0,
+                      alarm: float = 0.0) -> float:
+    """H198 v8: the evidence that bears on our city at `position` for the one turn a walker that killed the stack at
+    `at` stands out of it (`Sortie.stays`): the units seen that reach it within a turn, the stack's own left out
+    (`seen_threat` within 1), the powers at war by their cities and blows within ONE_TURN_REACH (`war_pressure_parts`),
+    and the city's `alarm`. Not the whole horizon's: a city left empty for one enemy move falls only to what can be at
+    its gate in that move, as a player sees it - the second machine's L101: last guards at odds 0.86-1.00 against a
+    lone Howitzer beside us were kept home, "Valencia risks 240, its last guard", by the three turns' evidence of a
+    city empty for one, and the stack took another city."""
+    near = seen_threat(belief, position, within=1) - seen_threat(belief, position, at=at, within=1)
+    return max(0.0, near) + war_pressure_parts(belief, position, latent=False, threat=threat,
+                                               reach=ONE_TURN_REACH)[0] + alarm
 
 
 def strongest_attacker(belief: Belief, treaties: bool = True,

@@ -19281,7 +19281,8 @@ class ActiveDefenceTest(unittest.TestCase):
         city risks without it (`Standing.away_cost` won, `sortie_cost` lost), never barred: out of a quiet city it
         goes - the second machine's l91hx2r0 t114, Valencia's and Barcelona's lone Mech. Inf. barred as last guards
         while the Howitzers stood before Cordoba, which fell (in L87 they had walked up and killed the stack) - and
-        out of a city under threat of its own it stays, said in the 'not made' line."""
+        out of a city under threat of its own it stays, said in the 'not made' line - a threat that can be at its gate
+        the turn it stands out (H198 v8, `defence.one_turn_evidence`: here an enemy city beside it)."""
         from civ2bot.bots.strategist.bot import StrategistBot
         from civ2bot.bots.strategist.experiments import Experiment
         rome = City("Rome", Position(20, 20), 6, T("Warriors"), 0, 0)
@@ -19292,10 +19293,12 @@ class ActiveDefenceTest(unittest.TestCase):
         said: list[str] = []
 
         def run(on: bool, guarded: bool = True, raider: str = "Warriors",
-                home: "defence.Standing | None" = None) -> "list[str]":
+                home: "defence.Standing | None" = None, beset: bool = False) -> "list[str]":
             raiders = [SightedUnit(U(raider), stack, 2, False, 0)]
             kept = [guard] if guarded else []
-            w = world(units=[armor, *kept], cities=[rome], sighted=raiders, powers=[huns])
+            # beset: a Hun city two tiles off - what can be at the gate the turn the guard is out (H198 v8)
+            near = [KnownCity("Hunnia", Position(16, 20), 2, 6)] if beset else []
+            w = world(units=[armor, *kept], cities=[rome], sighted=raiders, powers=[huns], known=near)
             bot = StrategistBot.__new__(StrategistBot)
             bot.belief = belief(w)
             bot.knowledge = KNOWLEDGE
@@ -19308,6 +19311,7 @@ class ActiveDefenceTest(unittest.TestCase):
             bot.experiments = mock.MagicMock()
             bot.experiments.plays = lambda e: on and e is Experiment.H198
             bot.level_read = 3
+            bot.threat, bot.raid_turns, bot.landings = 1.0, [], {}
             bot.assignments = {1: Assignment(1, U("Horsemen"), Task(TaskKind.GARRISON, rome.position), 10.0,
                                              w.clock.turn, armor.position)}
             bot.log = mock.MagicMock()
@@ -19320,7 +19324,7 @@ class ActiveDefenceTest(unittest.TestCase):
             def refresh() -> Belief:
                 moved = replace(armor, position=where[-1])
                 bot.belief = belief(world(units=[moved, *kept], cities=[rome], sighted=raiders if len(done) < 3 else [],
-                                          powers=[huns]))
+                                          powers=[huns], known=near))
                 return bot.belief
 
             def carry_out(active, step, a) -> bool:
@@ -19343,7 +19347,7 @@ class ActiveDefenceTest(unittest.TestCase):
         threatened = replace(quiet, pressure=6.0, evidence=6.0, at_stake=300.0)
         self.assertEqual(run(True, guarded=False, home=quiet), ["walk", "strike"])           # l91hx2r0 t114
         said.clear()
-        self.assertEqual(run(True, guarded=False, home=threatened), [])
+        self.assertEqual(run(True, guarded=False, home=threatened, beset=True), [])
         self.assertTrue(any("not made" in t and "its last guard" in t for t in said))       # said, not silent
         # L89 hx4 r0 t117: a stack that walks into the city takes it from the last guard either way - priced, not barred
         self.assertEqual(run(True, guarded=False, raider="Horsemen", home=quiet), ["walk", "strike"])
@@ -19541,6 +19545,99 @@ class ActiveDefenceTest(unittest.TestCase):
         line, made, gain, kept = defence.sortie_line(g, [walker], homed, worth, tactics.LOSS_WORTH, relief=100.0)
         self.assertEqual((line, kept), ((walker,), ()))
         self.assertLessEqual(gain - made.taken * 100.0, 0.0)      # carried by the relief
+
+    def test_h198_v8_a_sure_last_guard_against_a_lone_howitzer_goes(self) -> None:
+        """The second machine's L101 (H198 v7), hc2r2 t118: "(21,23) Howitzer ... kept #24 Armor (odds 1.00, Valencia
+        risks 240, its last guard)", and Cordoba fell at t119; hx2r7 t117: "(19,23) Howitzer kept #7 (1.00, Barcelona
+        risks 262, its last guard), #11 (1.00, Cordoba risks 387)", and Toledo fell. At odds 1.00 the lost branch
+        weighs nothing (1 - odds): the risk was the won branch's one turn away, priced on the whole horizon's
+        evidence of a city left empty. v8: on the evidence of that turn (`Sortie.stays`, `one_turn_evidence`)."""
+        from civ2bot.bots.strategist import strike, tactics
+        armor, howitzer, mech = _FULL.unit(U("Armor")), _FULL.unit(U("Howitzer")), _FULL.unit(U("Mech. Inf."))
+        assert armor is not None and howitzer is not None and mech is not None
+        g = strike.Garrison((strike.Defender(howitzer),), terrain=Terrain.GRASSLAND, stack=True)
+        worth = howitzer.cost * (1.0 + tactics.THREAT_WORTH)
+        relief = 3.0                                      # the stack's own share of the city's evidence
+
+        def city(name: str, risks: float, walker: strike.Attacker, stays: float | None) -> defence.Sortie:
+            stand = defence.Standing(name, Position(20, 20), 5.0, 0.0, defence.UNSEEN + 6.0, 6.0, 600.0, 1.0, False,
+                                     guards=(5.0,))
+            sortie = defence.Sortie(stand, 5.0, strike.win_wear(g, walker), walks_in=True, leaves=True, relief=relief)
+            out = strike.simulate(g, [walker])
+            scaled = replace(stand, at_stake=stand.at_stake * risks / defence.line_sortie_cost([sortie], out.fought,
+                                                                                             out.won))
+            return replace(sortie, home=scaled, stays=stays)
+
+        a24 = strike.Attacker(24, armor)
+        self.assertGreater(strike.simulate(g, [a24]).taken, 0.99)
+        v7 = city("Valencia", 240.0, a24, None)
+        self.assertAlmostEqual(defence.line_sortie_cost([v7], [1.0], [strike.simulate(g, [a24]).taken]), 240.0, places=3)
+        # the lost branch is weighed by 1 - odds, and the won branch carries no part of it
+        self.assertLess((1.0 - strike.simulate(g, [a24]).taken) * v7.home.lost_cost(5.0, True), 5.0)  # type: ignore
+        for relieves in (45.0, 100.0):
+            line, _, _, kept = defence.sortie_line(g, [a24], {24: v7}, worth, tactics.LOSS_WORTH, relief=relieves)
+            self.assertEqual((line, kept), ((), (24,)))                    # the bug: kept home
+            # v8: nothing else can be at Valencia's gate the turn it stands empty - the line goes
+            line, _, gain, kept = defence.sortie_line(g, [a24], {24: replace(v7, stays=0.3)}, worth,
+                                                      tactics.LOSS_WORTH, relief=relieves)
+            self.assertEqual((line, kept), ((a24,), ()))
+            self.assertGreater(gain, 0.0)
+        # a stack of its own within a turn of the city keeps it home still
+        line, _, _, kept = defence.sortie_line(g, [a24], {24: replace(v7, stays=v7.home.evidence - relief)}, worth,
+                                               tactics.LOSS_WORTH, relief=100.0)            # type: ignore
+        self.assertEqual(kept, (24,))
+        # never priced dearer than v7: `stays` above the evidence less the stack's share eases no less than `relief`
+        self.assertAlmostEqual(defence.line_sortie_cost([replace(v7, stays=99.0)], [1.0], [1.0]),
+                               defence.line_sortie_cost([v7], [1.0], [1.0]))
+        # hx2r7 t117: two last guards of two cities at odds 1.00 - one of them goes
+        m7, m11 = strike.Attacker(7, mech), strike.Attacker(11, mech)
+        homed = {7: city("Barcelona", 262.0, m7, None), 11: replace(city("Cordoba", 387.0, m11, None),
+                                                                    home=replace(city("Cordoba", 387.0, m11, None).home,
+                                                                                 position=Position(30, 20)))}
+        line, _, _, kept = defence.sortie_line(g, [m7, m11], homed, worth, tactics.LOSS_WORTH, relief=100.0)
+        self.assertEqual(line, ())
+        homed = {uid: replace(s, stays=0.3) for uid, s in homed.items()}
+        line, made, _, kept = defence.sortie_line(g, [m7, m11], homed, worth, tactics.LOSS_WORTH, relief=100.0)
+        self.assertEqual(len(line), 1)
+        self.assertGreater(made.taken, 0.85)
+
+    def test_h198_v8_keeps_v7s_low_odds_line_unmade(self) -> None:
+        """v8 eases the won branch only: L98 hg2r3 t116's walker at taken 0.31 out of its city's last guard beside a
+        stack that walks in (`test_h198_v7_a_walkers_loss_is_priced_on_the_evidence_of_one_turn`) stays home even with
+        nothing else near its city the turn after."""
+        from civ2bot.bots.strategist import strike, tactics
+        from civ2bot.bots.strategist import garrison as garrisons
+        howitzer, mech = _FULL.unit(U("Howitzer")), _FULL.unit(U("Mech. Inf."))
+        assert howitzer is not None and mech is not None
+        g = strike.Garrison((strike.Defender(howitzer), garrisons.covering(mech)), more=-0.28,
+                            terrain=Terrain.GRASSLAND, stack=True)
+        walker = strike.Attacker(7, mech)
+        worth = (howitzer.cost + mech.cost) * (1.0 + tactics.THREAT_WORTH)
+        home = defence.Standing("Seville", Position(17, 23), 6.0, 0.0, 200.0, 40.0, 300.0, 1.0, False, guards=(6.0,))
+        sortie = defence.Sortie(home, 6.0, strike.win_wear(g, walker), walks_in=True, leaves=True, relief=10.0,
+                                stays=0.0)
+        line, _, gain, kept = defence.sortie_line(g, [walker], {7: sortie}, worth, tactics.LOSS_WORTH, relief=156.0)
+        self.assertEqual((line, kept, gain), ((), (7,), 0.0))
+
+    def test_h198_v8_one_turn_evidence(self) -> None:
+        """What bears on a city for the turn its walker is out: the units that can be at its gate in that turn, the
+        stack struck left out (it is dead, won) - an Armor seven tiles off is three turns' evidence, not one's."""
+        mongols = ForeignPower(2, People(2, "Mongols", "Mongol", ""), frozenset({Treaty.WAR}), None)
+        valencia = City("Valencia", Position(20, 20), 10, T("Warriors"), 0, 0)
+        at = Position(22, 20)
+        b = update(None, world(units=[unit(1, "Armor", 20, 20)], cities=[valencia],
+                               sighted=[SightedUnit(U("Howitzer"), at, 2, False, 0),
+                                        SightedUnit(U("Armor"), Position(6, 20), 2, False, 0)], powers=[mongols]),
+                   _FULL)
+        self.assertGreater(defence.seen_threat(b, valencia.position), defence.seen_threat(b, valencia.position, at=at))
+        self.assertEqual(defence.one_turn_evidence(b, valencia.position, at), 0.0)
+        self.assertGreater(defence.one_turn_evidence(b, valencia.position, Position(0, 0)), 0.0)   # the Howitzer's
+        self.assertGreater(defence.one_turn_evidence(b, valencia.position, at, alarm=1.5), 1.4)
+        near = update(None, world(units=[unit(1, "Armor", 20, 20)], cities=[valencia],
+                                  sighted=[SightedUnit(U("Howitzer"), at, 2, False, 0),
+                                           SightedUnit(U("Armor"), Position(14, 20), 2, False, 0)], powers=[mongols]),
+                      _FULL)
+        self.assertGreater(defence.one_turn_evidence(near, valencia.position, at), 0.0)
 
     def test_the_switch_is_off_unless_set(self) -> None:
         from civ2bot.bots.strategist.experiments import Experiment, arm_of
