@@ -2965,8 +2965,9 @@ class StrategistBot(BotBase[Topic]):
         sizes = {c.position: c.size for c in world.cities}
         for at in [at for at, (size, _) in self.arranged.items() if sizes.get(at) != size]:
             del self.arranged[at]
-        # H198 stage B: the clusters' pools, read before the allocation claims their places and the yards fill them
-        self.pool_readings = self.read_pool() if self.experiments.plays(Experiment.H198) else ()
+        # H202 (H198's stage B): the clusters' pools, read before the allocation claims their places and the yards fill
+        # them
+        self.pool_readings = self.read_pool() if self.experiments.plays(Experiment.H202) else ()
         self._reallocate(passes=2)
         self._note_pockets()
         self.log_land_work()
@@ -10049,9 +10050,13 @@ class StrategistBot(BotBase[Topic]):
         if not self.experiments.plays(Experiment.H198):
             self._counterstrike(False)
             return
-        # H198 stage A: the line's odds in the measured combat model, for the counterstrike alone (the whole run is
-        # weighed so since H199 was folded in: the same model); the duel's cache (defence._fall) is model-blind, so it is
-        # emptied on the way in and out
+        # H198 stage A: the line's odds in the measured combat model. The whole run is weighed so since H199 was folded
+        # in (`play`, the level by `tune_combat_model`): then nothing to switch, and the duels' cache is kept
+        if civilopedia.combat_model().measured:
+            self._counterstrike(True)
+            return
+        # (outside `play` - a test, a bot driven by hand - for the counterstrike alone; the duel's cache
+        # (defence._fall) is model-blind, so it is emptied on the way in and out)
         level = self.game_level()
         defence.forget_duels()
         try:
@@ -10136,8 +10141,9 @@ class StrategistBot(BotBase[Topic]):
                 covers = [garrisons.covering(c, beaten_off) for c in self._covering(belief, here)]
                 # H200: an AI's hidden unit at the chance it is the cover named, listed last - the one the garrison's
                 # `more` below nought leaves out in the rest of the runs (strike.simulate)
+                # (H198's arm carries it: its labs, L103, measured stage A with the share)
                 share = garrisons.cover_share(belief, here[0].owner, covers[0].stats) \
-                    if covers and self.experiments.plays(Experiment.H200) else 1.0
+                    if covers and (active_defence or self.experiments.plays(Experiment.H200)) else 1.0
                 if share < 1.0:
                     inside = sorted(on_map, key=lambda d: -d.stats.defense_value) + covers
                 else:
@@ -13762,7 +13768,7 @@ class StrategistBot(BotBase[Topic]):
                                   unit=uid, city=a.task.city, worth=round(a.value), campaign_worth=round(old.value))
 
     def read_pool(self) -> tuple[pool.Reading, ...]:
-        """H198 stage B (`CIV2BOT_ACTIVE_DEFENCE`): each cluster of our cities' active-defence pool this turn
+        """H198 stage B (H202, `CIV2BOT_ACTIVE_POOL`): each cluster of our cities' active-defence pool this turn
         (pool.py). The cluster: the cities a unit of the kind the pool builds (pool.fill_score over the ground
         attackers we can build) reaches from its hub within tactics.ARRIVAL_TURNS over the known roads and railways
         (`Belief.travel`, the reach the counterstrike weighs a stack by: tactics.stack_arrives). Each city: its stake
@@ -13874,9 +13880,10 @@ class StrategistBot(BotBase[Topic]):
                 and 0 <= i.id // 8 < len(c.improvements) and c.improvements[i.id // 8] >> (i.id % 8) & 1))
         return out
 
-    def pool_places(self) -> dict[Position, tuple[float, ...]]:
-        """H198 stage B: the allocator's pool places, each cluster's at its hub (pool.Reading.places)."""
-        return {r.cluster.hub: r.places for r in getattr(self, "pool_readings", ()) if r.places}
+    def pool_places(self) -> dict[Position, pool.Places]:
+        """H198 stage B: the allocator's pool places, each cluster's at its hub (pool.Reading.places), and whether a
+        stack seen backs them (pool.Reading.backed)."""
+        return {r.cluster.hub: pool.Places(r.places, r.backed) for r in getattr(self, "pool_readings", ()) if r.places}
 
     def pool_offers(self) -> dict[Position, PoolOffer]:
         """H198 stage B: the builds the short pools offer (Needs.pool), each in its cluster's fill city."""

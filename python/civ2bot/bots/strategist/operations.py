@@ -31,7 +31,7 @@ from . import defence
 from .defence import Post, Standing
 from .settlement import SettlementPlan
 from .value import Weights, annuity, citizen_worth, regrow_worth
-from .pool import PoolOffer
+from .pool import Places, PoolOffer
 from . import trade
 from .trade import TradeOutlook, Route, demand_chance, estimated_trade
 
@@ -1933,7 +1933,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              withheld_before: "Mapping[Position, frozenset[int]] | None" = None,
              others: "Sequence[tuple[Campaign, Mapping[int, float] | None]]" = (),
              best_guard: float = 0.0, reserve: "Mapping[Position, float] | None" = None,
-             pool: "Mapping[Position, Sequence[float]] | None" = None,
+             pool: "Mapping[Position, Places] | None" = None,
              modern: "defence.Modern | None" = None,
              spied: "Mapping[Position, float] | None" = None,
              guard_room: "Mapping[Position, float] | None" = None,
@@ -2024,7 +2024,10 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     seats' attackers were away in conquests (22, 13 tagged) while rolling fronts took the cities behind them.
 
     `pool` (H198 stage B, pool.read): each cluster's hub with its pool places, the k-th worth the k-th unit's relief
-    - offered to our ground attackers as places at the hub (POOL_SLOT + k), a claim a campaign must outbid.
+    - offered to our ground attackers as places at the hub (POOL_SLOT + k). Backed by a stack seen in reach, a place
+    is a claim a campaign must outbid; valued by the quiet threat alone it is offered only to a unit no campaign counts
+    on (neither enlisted nor given a share of a strike) - the owner's option (b): it yields to the campaigns, and the
+    stack seen re-claims the unit when it comes.
 
     `search` (under bloodlust, campaign.rival_search): the peoples to be conquered whose cities are unseen - a ship
     offered the search (`finding`) sails for the frontier campaign.search_target picks (the most unknown within a few
@@ -2752,6 +2755,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                     offer(u, Task(TaskKind.HOLD, port, port, leg=PORT_HOLD), HOLD_WORTH * w.discount ** _eta(belief, u, port))
         prev = previous.get(u.id)
         enlisted = prev is not None and prev.task.kind in (TaskKind.ATTACK, TaskKind.ESCORT)
+        # ... or counted on by a campaign this turn (its share of a strike): a pool place on the quiet threat alone
+        # yields to it (H198 stage B)
+        campaigned = enlisted or any(sh.get(u.id, 0.0) > 0.0 for sh in shares_of.values())
         # A city's last guard leaves it for a campaign only where the campaign is worth more than the danger it leaves
         # behind: the risk of losing the city empty against the risk with it there, times what the city is worth
         # (Lagash's Pikemen left it to escort a campaign, and the city fell to the first raiders - but a defender
@@ -2915,10 +2921,11 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                         offer(u, Task(TaskKind.GARRISON, c.position, c.position, places + n_more),
                               worth * w.discount ** eta - moving - (sheltered_exposure if c.position != u.position else 0.0))
                 if role is Role.ATTACKER and stats is not None and stats.domain is Domain.GROUND and pool \
-                        and c.position in pool:
+                        and c.position in pool and (pool[c.position].backed or not campaigned):
                     # H198 stage B: the cluster's pool places at its hub, the k-th worth what the k-th unit takes
-                    # off the cluster's losses (pool.relief) - a claim of its own a campaign must outbid
-                    for k, worth in enumerate(pool[c.position]):
+                    # off the cluster's losses (pool.relief) - backed by a stack seen, a claim of its own a campaign
+                    # must outbid; on the quiet threat alone, only for a unit no campaign counts on
+                    for k, worth in enumerate(pool[c.position].worths):
                         offer(u, Task(TaskKind.GARRISON, c.position, c.position, POOL_SLOT + k),
                               worth * w.discount ** eta - moving - (sheltered_exposure if c.position != u.position else 0.0))
                 if role is Role.ATTACKER and stats is not None and reserve and c.position in reserve:

@@ -1465,12 +1465,12 @@ the era its cities are drawn in or its kinds seen imply, whichever is later (`ta
 `garrison.implied_era`: a people fielding Howitzers holds the advances of the Mech. Inf.'s era; where none of its
 cities is known and its kinds seen say no more than the ancient era, our own best if only its attackers have been
 seen; a barbarian band keeps the kinds seen) - one such unit a tile, however
-many tops a client seat's lagging stack chain shows there. The experiment `CIV2BOT_COVER_SHARE` (H200, drawn by
-match) weighs an AI's hidden unit at the chance it is that defender (`garrison.cover_share`: `COVER_SHARE_AI`,
+many tops a client seat's lagging stack chain shows there. The experiment `CIV2BOT_COVER_SHARE` (H200, off
+unless set on; on with `CIV2BOT_ACTIVE_DEFENCE`) weighs an AI's hidden unit at the chance it is that defender (`garrison.cover_share`: `COVER_SHARE_AI`,
 `COVER_SHARE_AI_MODERN` for a cover as strong as the Mech. Inf.), in the other runs a unit no stronger than the top;
 a player's stack keeps its cover for certain. Another player's units massed beside a city of ours
 (`MASSED_UNITS` within `MASSED_REACH`) count as a threat whatever its record (`MASSED_HOSTILITY`). A counterstrike breaks no treaty: where the game asks whether its attack may break one (a stack the snapshot still shows at war after a pause), it cancels - the break is the campaign's own strike's to make, on the campaign's worth.
-Behind the lab switch `CIV2BOT_ACTIVE_DEFENCE` (H198, off unless set on) the counterstrike reaches further: a stack
+Behind the experiment `CIV2BOT_ACTIVE_DEFENCE` (H198, drawn by match) the counterstrike reaches further: a stack
 also counts where its slowest attacker's walk reaches a city of ours within `ARRIVAL_TURNS` turns
 (`tactics.stack_arrives`), the line is drawn from every ground unit that can walk beside the stack this turn with a
 whole move left (`tactics.counter_walk`: our own steps, round the zones of control, to a tile with no other enemy
@@ -1485,7 +1485,8 @@ does not pay, and the "not made" line names it. What the kill takes off the near
 the stack dies, beside the stack's worth (`defence.sortie_line`'s `relief`), and the made and not-made lines log it.
 The walker's turn away is priced on its city relieved, never the relief itself, so nothing is counted twice.
 
-**The active-defence pool** (stage B of the same switch, `pool.py`, `bot.read_pool`). Our cities are grouped into
+**The active-defence pool** (stage B of the active defence, behind the lab switch `CIV2BOT_ACTIVE_POOL` - H202, off
+unless set on - `pool.py`, `bot.read_pool`). Our cities are grouped into
 clusters by reach: the city whose pool unit (the ground attacker we can build with the most attack and moves a
 shield, `pool.fill_score`) reaches the most worth within `ARRIVAL_TURNS` over the known roads and railways is a
 hub, the cities it reaches its cluster, and so on with the rest (`pool.clusters`: every city within reach of its
@@ -1494,14 +1495,18 @@ whatever its task. A cost function sets how many it wants: each city's worth (it
 buildings and of the land works around it, `PRODUCTION_TURNS` of its production) against the threat - the raids
 expected a turn (the barbarians' rate, the hazard of a neighbour bound by no treaty), each taking the city at its
 guards' duel against `RAID_ATTACKERS` of the raiders' strongest attacker, an assault each (the barbarians' strongest
-kind shown, scaled by the level, for their raids; the strongest shown by the neighbours bound by no treaty, at least
-the era's share of our own best, for theirs: `pool.raid_attackers`, `pool.raid_mix`) and otherwise wrecking
+kind shown, scaled by the level, for their raids; for theirs the strongest of the neighbours bound by no
+treaty, each at the strongest attacker it showed, or the era's share of our own best where it showed none:
+`pool.raid_attackers`, `pool.raid_mix`) and otherwise wrecking
 `RAID_WORKS_SHARE` of its works, over `POOL_HORIZON`; and the chance a turn the city falls on the evidence, over
 `SEEN_HORIZON`. The k-th unit takes `CATCH` of the loss the units before it leave (the seen loss shared over the
 stacks seen in reach), and is wanted while that relief exceeds its shields and its upkeep over `POOL_HORIZON`
 (`pool.wanted`): a poor, safe cluster wants none, a rich one at peace one against the barbarians, a rich,
 threatened one several. The wanted units are places at the hub the allocator offers our ground attackers
-(`POOL_SLOT`, each the k-th unit's relief: a claim a campaign must outbid), and a short pool is a build in the
+(`POOL_SLOT`, each the k-th unit's relief). Where a hostile stack seen reaches the cluster in time, the places are a
+claim a campaign must outbid; valued by the quiet threat alone, they are offered only to an attacker no campaign
+counts on (neither enlisted nor given a share of a strike), so they yield to the campaigns - and the first stack
+seen re-claims the unit. A short pool is a build in the
 cluster's city with the most production, at the next unit's relief less its upkeep (`Needs.pool`,
 `Purpose.POOL`), priced like any build. A city whose build is decided before the broker weighs any offer - a yard
 of the spaceship plan, a city keeping a wonder for the shields in it (`bot.builds_held`) - is passed over for the

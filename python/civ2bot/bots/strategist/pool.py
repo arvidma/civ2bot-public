@@ -80,16 +80,21 @@ def raid_attackers(belief: Belief, era_attack: float) -> tuple[float, float]:
     fortified Mech. Inf. read 0.69-0.997 to fall to it): the barbarians' - the strongest kind of theirs shown within
     defence.ATTACKER_MEMORY, its attack scaled by the level as the game scales it (civilopedia.attack_multiple), 0
     where none is shown - and the neighbours' that operations.front_hazard counts (bound by no treaty, or a player
-    under one short of an alliance): the strongest they showed, at least ERA_ATTACK_SHARE of our own best (the
-    standings' reckoning where none is seen). Parity: only the units the player saw, and the level it chose."""
+    under one short of an alliance): the strongest of them, each at the strongest attacker it showed, or ERA_ATTACK_SHARE
+    of our own best (the standings' reckoning) where it has shown none (pass 205, L111 (a): Japan, 21 advances against
+    our 98, showed Legions at most and raided none of ~2000 city-turns - our own era's floor fought its raids as
+    0.75 of our Howitzer). Parity: only the units the player saw, and the level it chose."""
     barbarian = _strongest_shown(belief, owner=lambda civ: civ == BARBARIANS)
     barbarians = 0.0 if barbarian is None else \
         barbarian[2] * civilopedia.attack_multiple(civilopedia.Side.BARBARIAN, civilopedia.Side.OURS)
 
     def unbound(civ: int) -> bool:
         return civ != BARBARIANS and (not belief.under_treaty(civ) or belief.ruler(civ) is Opponent.PLAYER)
-    neighbour = _strongest_shown(belief, owner=unbound)
-    neighbours = max(ERA_ATTACK_SHARE * era_attack, 0.0 if neighbour is None else neighbour[2])
+    neighbours = 0.0
+    for civ in sorted({p.civ for p in belief.world.powers} - {BARBARIANS, belief.world.my_civ}):
+        if unbound(civ):
+            shown = _strongest_shown(belief, owner=frozenset({civ}).__contains__)
+            neighbours = max(neighbours, ERA_ATTACK_SHARE * era_attack if shown is None else shown[2])
     return barbarians, neighbours
 
 
@@ -226,6 +231,20 @@ class Reading:
     @property
     def short(self) -> int:
         return max(0, self.wanted - len(self.have))
+
+    @property
+    def backed(self) -> bool:
+        """Whether a hostile stack seen within reach backs the places (the owner's option (b), 2026-12-13): backed,
+        they claim any attacker at their full worth; valued by the quiet threat alone, they yield to the campaigns -
+        only a unit no campaign counts on is claimed (operations.allocate) - until a stack seen re-claims them."""
+        return self.cluster.stacks > 0
+
+
+@dataclass(frozen=True)
+class Places:
+    """A cluster's pool places as the allocator offers them at its hub (Reading.places, Reading.backed)."""
+    worths: tuple[float, ...]        # the k-th place's worth, k = 1 .. wanted
+    backed: bool                     # a stack seen backs them: claimed at their worth from a campaign too
 
 
 def fill_city(cluster: Cluster, production: Mapping[Position, int],

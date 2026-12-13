@@ -109,15 +109,19 @@ class Experiment(Enum):
                                          # (operations.FOUND_RATE_FIT, a fifth of FOUND_RATE): the settlers' offers
                                          # at a site under threat, an escort's worth, a settler waiting for its escort;
                                          # for the threat the game's AI brings only - a player's keeps FOUND_RATE
-    H198 = "CIV2BOT_ACTIVE_DEFENCE"      # stage A, labs only (never drawn): the counterstrike weighs enemy stacks by
-                                         # their turns to a city of ours (tactics.ARRIVAL_TURNS) and draws its line
-                                         # from every ground unit that can walk beside the stack this turn with a
-                                         # whole move left (tactics.counter_walk), its odds in the measured
-                                         # combat model (bot.counterstrike); stage B: each cluster of our
-                                         # cities keeps the mobile attackers a cost function wants - its
-                                         # worth against the threat, seen and expected (barbarians at peace
-                                         # too), each unit's relief against its shields and upkeep - claimed at
-                                         # its hub and built where short (pool.py, bot.read_pool)
+    H198 = "CIV2BOT_ACTIVE_DEFENCE"      # stage A of the active defence: the counterstrike weighs enemy stacks by their
+                                         # turns to a city of ours (tactics.ARRIVAL_TURNS) and draws its line from
+                                         # every ground unit that can walk beside the stack this turn with a whole
+                                         # move left (tactics.counter_walk), its odds in the measured combat model,
+                                         # the relief of the cities it threatens in the line's gain, a walker's turn
+                                         # away priced on one turn's evidence (bot.counterstrike), and an AI stack's
+                                         # hidden unit at its share (H200's garrison.cover_share)
+    H202 = "CIV2BOT_ACTIVE_POOL"         # stage B of the active defence: each cluster of our cities keeps the mobile
+                                         # attackers a cost function wants - its worth against the threat, seen and
+                                         # expected (barbarians at peace too), each unit's relief against its shields
+                                         # and upkeep - claimed at its hub and built where short (pool.py,
+                                         # bot.read_pool); a place no stack seen backs claims only a unit no
+                                         # campaign counts on (operations.allocate)
     H200 = "CIV2BOT_COVER_SHARE"         # the hidden unit under the top of an AI stack in the open (the map's doubled
                                          # shield) in the counterstrike's line at the chance it is the owner's best
                                          # defender (garrison.cover_share), not for certain; a player's as before
@@ -221,11 +225,11 @@ class Experiment(Enum):
 # King or Prince; H192 (the founding hazard by reach) reverted - the off arm's empty front foundings were lost in 1 %
 # where its base hazard priced a fifth and more, and its step never acted in bulk; H193 (a pause's victory counts
 # nothing where fighting has shown nothing) folded in - no difference in cities lost, signed where a war is shown lost
-# H198 is a lab switch (stage A of the active defence, the second machine's fixed scenarios first): off unless set on,
-# never a bulk arm before its labs
+# H198 (stage A of the active defence) is drawn by match since its labs (the second machine's L103: the tracked city
+# lost 6 / 144 against v6's 20) - with H200's share, which those labs measured it with
+# H202 (stage B, the pool) is a lab switch: off unless set on, never a bulk arm before its labs
 # H200 (an AI stack's hidden unit at its share in the counterstrike) retired off as a bulk arm: two save pairs saw no
-# effect on cities lost, its covered fights are a few a match (1 and 3 in 104 turns) - its share is H198's, set on
-# with it in the second machine's labs
+# effect on cities lost, its covered fights are a few a match (1 and 3 in 104 turns) - its share is H198's, on with it
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
@@ -238,7 +242,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H177: "on", Experiment.H166: "off",
                                      Experiment.H182: "off", Experiment.H184: "on",
                                      Experiment.H185: "on", Experiment.H179: "off", Experiment.H183: "off",
-                                     Experiment.H187: "on", Experiment.H190: "off", Experiment.H198: "off",
+                                     Experiment.H187: "on", Experiment.H190: "off", Experiment.H202: "off",
                                      Experiment.H200: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 

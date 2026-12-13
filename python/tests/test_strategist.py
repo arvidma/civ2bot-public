@@ -4227,6 +4227,27 @@ class ThreatTest(unittest.TestCase):
         self.assertEqual((home.kind, home.city, home.slot), (TaskKind.GARRISON, rome.position, RESERVE_SLOT))
         self.assertIs(task(2.0, 100.0).kind, TaskKind.ATTACK)         # ... unless its share of the strike beats it
 
+    def test_a_quiet_pool_place_yields_to_a_campaign_and_a_stack_seen_calls_the_unit_home(self) -> None:
+        """H198 stage B, the owner's option (b): a pool place valued by the quiet threat alone claims only an attacker
+        no campaign counts on; backed by a stack seen, it claims the campaign's attacker too, at the same worth."""
+        from civ2bot.bots.strategist import pool
+        from civ2bot.bots.strategist.operations import POOL_SLOT
+        b, rome, enemy = self._realm((unit(5, "Legion", 24, 20),))
+        march = campaign.Campaign(enemy.name, enemy.position, 7, rome.position, Position(38, 20), 4,
+                                  campaign.Stage.GATHER, 1, 1, 400.0)
+        strategy = GrandStrategy(Posture.CONQUER, 0)
+        st = defence.standings(b, frozenset(), strategy.weights, means=self.MEANS, era_attack=4.0)
+
+        def task(backed: bool, share: float | None) -> Task:
+            return allocate(b, strategy, {}, campaign=march if share is not None else None,
+                            attack_shares={5: share} if share is not None else None, standings=st,
+                            pool={rome.position: pool.Places((300.0,), backed)}).assignments[5].task
+        self.assertIs(task(False, 15.0).kind, TaskKind.ATTACK)        # quiet: the place yields to the campaign
+        home = task(True, 15.0)                                       # a stack seen: the same place calls it home
+        self.assertEqual((home.kind, home.city, home.slot), (TaskKind.GARRISON, rome.position, POOL_SLOT))
+        idle = task(False, None)                                      # quiet, and no campaign counts on it: claimed
+        self.assertEqual((idle.kind, idle.city, idle.slot), (TaskKind.GARRISON, rome.position, POOL_SLOT))
+
 
 
 def guard_kind(name: str, attack: int, defense: int, hit_points: int, cost: int) -> UnitStats:
@@ -19773,11 +19794,14 @@ class ActiveDefenceTest(unittest.TestCase):
                       _FULL)
         self.assertGreater(defence.one_turn_evidence(near, valencia.position, at), 0.0)
 
-    def test_the_switch_is_off_unless_set(self) -> None:
+    def test_stage_a_is_drawn_and_the_pool_is_off_unless_set(self) -> None:
         from civ2bot.bots.strategist.experiments import Experiment, arm_of
-        self.assertFalse(arm_of(Experiment.H198, {}))
-        self.assertFalse(arm_of(Experiment.H198, {"CIV2BOT_AB_SALT": "x"}))
-        self.assertTrue(arm_of(Experiment.H198, {"CIV2BOT_ACTIVE_DEFENCE": "on"}))
+        self.assertTrue(arm_of(Experiment.H198, {}))                  # written: on without a salt
+        drawn = {arm_of(Experiment.H198, {"CIV2BOT_AB_SALT": str(n)}) for n in range(20)}
+        self.assertEqual(drawn, {True, False})                        # drawn by match
+        self.assertFalse(arm_of(Experiment.H202, {}))                 # the pool (stage B): a lab switch
+        self.assertFalse(arm_of(Experiment.H202, {"CIV2BOT_AB_SALT": "x"}))
+        self.assertTrue(arm_of(Experiment.H202, {"CIV2BOT_ACTIVE_POOL": "on"}))
 
     def test_a_covered_howitzer_on_plains_reads_near_even_where_a_lone_one_falls(self) -> None:
         """A Howitzer alone (D2) on plains falls to an Armor (A10) about always, in either combat model and at any wear

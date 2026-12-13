@@ -43,6 +43,14 @@ class CostFunctionTest(unittest.TestCase):
         self.assertGreaterEqual(pool.wanted(rich, 80, 1.0, DISCOUNT), 2)
         self.assertLessEqual(pool.wanted(rich, 1, 0.0, DISCOUNT), pool.MAX_POOL)
 
+    def test_only_a_stack_seen_backs_the_places(self) -> None:
+        # the owner's option (b): the quiet threat alone (here a rich cluster at peace) yields to the campaigns
+        rich = pool.Cluster(Position(20, 20), tuple(city(20 + 4 * i, 1500, 700, raid_fall=0.15) for i in range(4)))
+        quiet = pool.read(rich, (), 80, 1.0, DISCOUNT, {})
+        seen = pool.read(replace(rich, stacks=1), (), 80, 1.0, DISCOUNT, {})
+        self.assertTrue(quiet.places and not quiet.backed)
+        self.assertTrue(seen.backed)
+
     def test_the_relief_falls_with_each_unit_and_is_shared_over_the_stacks(self) -> None:
         c = pool.Cluster(Position(20, 20), (city(20, 1000, 300, fall_seen=0.1),), stacks=2)
         r = [pool.relief(c, k, DISCOUNT) for k in range(1, 5)]
@@ -82,14 +90,19 @@ class CostFunctionTest(unittest.TestCase):
         seen = [mock.Mock(seen_turn=10, owner=0, kind=legion.kind, veteran=False),
                 mock.Mock(seen_turn=10, owner=3, kind=howitzer.kind, veteran=False)]
 
-        def b(bound: bool, ruler: Opponent = Opponent.AI) -> mock.Mock:
+        def b(bound: bool, ruler: Opponent = Opponent.AI, met: tuple[int, ...] = (3,)) -> mock.Mock:
             return mock.Mock(turn=12, sightings=seen, hostility=lambda o: 1.0 if o == 0 or not bound else 0.2,
                              under_treaty=lambda o: o != 0 and bound, ruler=lambda o: ruler,
-                             knowledge=mock.Mock(unit=lambda k: kinds[k]))
+                             knowledge=mock.Mock(unit=lambda k: kinds[k]),
+                             world=mock.Mock(my_civ=1, powers=[mock.Mock(civ=c) for c in (0, 1) + met]))
         self.assertEqual(pool.raid_attackers(b(True), 0.0), (legion.attack_value, 0.0))
-        self.assertEqual(pool.raid_attackers(b(True), 40.0), (legion.attack_value, defence.ERA_ATTACK_SHARE * 40.0))
+        self.assertEqual(pool.raid_attackers(b(True), 40.0), (legion.attack_value, 0.0))      # bound: no raider
         self.assertEqual(pool.raid_attackers(b(False), 0.0), (legion.attack_value, howitzer.attack_value))
         self.assertEqual(pool.raid_attackers(b(True, Opponent.PLAYER), 0.0)[1], howitzer.attack_value)
+        # an unbound neighbour is fought as what it showed, not our own era's share (L111 (a): Japan's Legions
+        # against our Howitzers); one that showed nothing at that share
+        self.assertEqual(pool.raid_attackers(b(False), 200.0)[1], howitzer.attack_value)
+        self.assertEqual(pool.raid_attackers(b(False, met=(3, 4)), 200.0)[1], defence.ERA_ATTACK_SHARE * 200.0)
 
 
 class ClustersTest(unittest.TestCase):
