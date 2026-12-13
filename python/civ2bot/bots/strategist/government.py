@@ -204,6 +204,9 @@ class Polity:
                                      # count city by city) - a republic's first in each makes no one unhappy
     out_unguessed: tuple[int, ...] = ()  # H136: ... those of the cities whose moods `luxury_guess` does not read
     first_out_free: bool = False     # H136: a republic's first unit in the field of a city is reckoned free of discontent
+    burst_gain: float = 0.0          # H201: what a burst of celebration would grow in the realm's cities, in shield
+                                     # equivalents (rapture.burst_gain at RAPTURE_LUXURY over the cities that stand to
+                                     # grow, their moods as read): a senate's growth (`terms`); 0 off the arm
     loss_rate: float = 0.0           # the share of the realm's cities taken from us a turn of late (bot.polity; famines
                                      # left out): the turns of a new government count for the realm left to enjoy them
                                      # each government the realm had before, with what was read under it of the
@@ -466,11 +469,13 @@ class Terms:
     senate: float                    # a senate's war: a war of our own on a treaty partner lost, cease-fires forced
     fall: float                      # a democracy's fall
     way_back: float                  # a second anarchy to leave a government that cuts the science in a space race
+    growth: float = 0.0              # H201: a senate's celebration growth - one burst's citizens over HORIZON
 
     @property
     def worth(self) -> float:
         """The worth a turn (`value`): the same sums in the same order."""
-        return self.made + self.shields - ((((self.units + self.out) + self.senate) + self.fall) + self.way_back)
+        return self.made + self.shields + self.growth \
+            - ((((self.units + self.out) + self.senate) + self.fall) + self.way_back)
 
 
 def value(g: Government, p: Polity, w: Weights) -> float:
@@ -508,7 +513,22 @@ def terms(g: Government, p: Polity, w: Weights) -> Terms:
     fall = p.fragility * p.fall_rate * (ANARCHY_TURNS * (made + shields) + anarchy_danger(p, w)) \
         if g is Government.DEMOCRACY else 0.0
     back = way_back(p, w) if p.race_open and rules.science < 1.0 and g is not p.now else 0.0
-    return Terms(made, shields, units, out, senate, fall, back)
+    return Terms(made, shields, units, out, senate, fall, back, growth(g, p, w, trade))
+
+
+def growth(g: Government, p: Polity, w: Weights, trade: float) -> float:
+    """H201: what a government whose celebrations grow the cities (a senate's: the rules' `rapture_growth`) brings a
+    turn by them - one burst's citizens (`p.burst_gain`, read over the realm's cities that stand to grow) less the
+    luxuries it takes beyond those its peace pays anyway under it (rapture.burst_cost at the guess's peace rate,
+    `_rates`), over HORIZON: one burst counted, the later ones gated by the aqueducts (b069 s1 under Democracy: ~60
+    citizens beyond the monarchy's trend in its first burst, ~7 in its second). Not in the worth before H201, so a
+    monarchy of 45 cities stood 64-148 a turn above a republic whose first burst would have grown ~60 citizens."""
+    if p.burst_gain <= 0.0 or not GOVERNMENT_RULES[g].rapture_growth:
+        return 0.0
+    from .rapture import RAPTURE_LUXURY, burst_cost
+    rate, tax = _rates(g, p, trade)
+    paid = round(100 * max(0.0, 1.0 - rate - tax))
+    return max(0.0, p.burst_gain - burst_cost(trade, w, RAPTURE_LUXURY, paid)) / HORIZON
 
 
 def units_out_cost(g: Government, p: Polity) -> float:

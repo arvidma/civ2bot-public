@@ -17149,7 +17149,7 @@ class StrategistBot(BotBase[Topic]):
                                  for g in worth if g is not Government.ANARCHY},
                           kept={g.value: government.kept_units(g, polity, gw) for g in worth
                                 if g is not Government.ANARCHY},
-                          units=len(polity.worth))
+                          units=len(polity.worth), burst_gain=round(polity.burst_gain, 1))
         return chosen
 
     def read_views(self, now: Government, worth: Mapping[Government, float]) -> None:
@@ -17458,12 +17458,27 @@ class StrategistBot(BotBase[Topic]):
             race_open=not self.launched and not self._bloodlust(),
             idle=self.treasury / max(1, self.purchase_reserve(self.treasury, cities)),
             revolutions=sum(1 for t in self.revolution_turns if turn - t <= government.CHURN_TURNS),
-            loss_rate=self.loss_rate(cities))
+            loss_rate=self.loss_rate(cities),
+            burst_gain=self.burst_gain_now() if self.experiments.plays(Experiment.H201) else 0.0)
         if self.senate_forecloses():
             # under bloodlust the conquest is the only way to the win: a senate that overrules its wars or forces
             # their cease-fires forecloses the victory (government.conquest_overruled)
             p = government.conquest_overruled(p, self.government_weights())
         return p
+
+    def burst_gain_now(self) -> float:
+        """H201: what a burst of celebration would grow in our cities as they stand (rapture.burst_gain at
+        RAPTURE_LUXURY, the cities that stand to grow, their moods as read) - the growth a senate's worth counts
+        (government.growth), whatever the government now."""
+        if self.belief is None or self.strategy is None:
+            return 0.0
+        if self.size_caps is None:
+            rules = self.p.rulebook
+            self.size_caps = (rules.aqueduct_size, rules.sewer_size)
+        moods = {at: m for at, (_, m) in mood.current(self.moods, self.belief.turn, self.government_turn,
+                                                      MOOD_FRESH).items()}
+        return rapture.burst_gain(rapture.growers(self.belief.world.cities, *self.size_caps), *self.size_caps,
+                                  self.government_weights(), moods)
 
     def loss_rate(self, cities: int) -> float:
         """The share of the realm's cities taken from us a turn over the last LOSS_RATE_TURNS (`lost_turns`: famines

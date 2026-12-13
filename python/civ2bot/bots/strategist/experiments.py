@@ -133,6 +133,10 @@ class Experiment(Enum):
                                          # the AI pressing on with AI_PRESS_HP of its hit points left (rev 3,
                                          # L104, L105) - and, against one City Walls do not stop (the Howitzer), the
                                          # guards without the walls (defence.standings front_units)
+    H201 = "CIV2BOT_BURST_GROWTH"        # a senate's worth (government.terms) counts its celebration growth: one
+                                         # burst's citizens over the realm's cities that stand to grow
+                                         # (rapture.burst_gain) less the luxuries beyond its peace's, over HORIZON
+                                         # (government.growth, bot.burst_gain_now)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

@@ -5812,6 +5812,34 @@ class GovernmentChoiceTest(unittest.TestCase):
         from civ2bot.bots.strategist import government
         return government.choose(known, government.Polity(**polity), Weights())[0]   # type: ignore[arg-type]
 
+    def test_a_senate_s_celebration_growth_counts_in_its_worth(self):
+        """H201: a senate's worth counts one burst's citizens (`burst_gain`) over HORIZON, less the luxuries beyond
+        those its peace pays anyway - b069 s1 t300's monarchy of 45 cities, its republic's peace at 60 % luxury."""
+        from civ2bot.bots.strategist import government, rapture
+        realm = dict(now=self.M, cities=45, trade=137.0, shields=207.0, units=144,
+                     luxury_guess={self.R: 0.6, self.M: 0.0})
+        w = Weights()
+        plain = government.Polity(**realm)   # type: ignore[arg-type]
+        grows = government.Polity(**realm, burst_gain=6000.0)   # type: ignore[arg-type]
+        self.assertEqual(government.terms(self.R, plain, w).growth, 0.0)            # off the arm: nothing
+        self.assertEqual(government.terms(self.M, grows, w).growth, 0.0)            # a monarchy's celebrations grow none
+        # the peace pays 60 %, above the burst's 40 %: the burst costs nothing beyond it
+        self.assertAlmostEqual(government.terms(self.R, grows, w).growth, 6000.0 / government.HORIZON)
+        self.assertAlmostEqual(government.value(self.R, grows, w) - government.value(self.R, plain, w),
+                               6000.0 / government.HORIZON)
+        # a peace at no luxury: the burst's 40 % of the republic's trade for its turns is charged
+        cheap = government.Polity(**{**realm, "luxury_guess": {self.R: 0.0}}, burst_gain=6000.0)   # type: ignore[arg-type]
+        trade = government._trade_under(self.R, cheap)
+        self.assertAlmostEqual(government.terms(self.R, cheap, w).growth,
+                               (6000.0 - rapture.burst_cost(trade, w, rapture.RAPTURE_LUXURY, 0)) / government.HORIZON)
+        self.assertLess(government.terms(self.R, cheap, w).growth, government.terms(self.R, grows, w).growth)
+
+    def test_a_senate_s_growth_can_carry_the_choice(self):
+        """H201: the monarchy a realm keeps while the republic's growth is not counted gives way where it is."""
+        realm = dict(now=self.M, cities=45, trade=300.0, shields=250.0, units=60, luxury_guess={self.R: 0.4, self.M: 0.0})
+        self.assertIs(self.choose({self.M, self.R}, **realm), self.M)
+        self.assertIs(self.choose({self.M, self.R}, **realm, burst_gain=40000.0), self.R)
+
     def test_fundamentalism_s_tithes_are_its_cities_calming_works(self):
         from civ2bot.bots.strategist import government
         # the rules' figures: a Temple two (four with the Oracle), a Colosseum three (four with Electronics), a
