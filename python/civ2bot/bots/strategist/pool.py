@@ -76,7 +76,7 @@ def raid_fall(st: "Standing", attacker: float | None = None) -> float:
                                                                          * ASSAULTS_PER_ATTACKER))
 
 
-def raid_attackers(belief: Belief, era_attack: float) -> tuple[float, float]:
+def raid_attackers(belief: Belief, era_attack: float, floor: bool = True) -> tuple[float, float]:
     """The attack of the strongest attacker each kind of raider the quiet threat counts may bring (pass 204, L109: a
     barbarian raid had been fought as the strongest attacker any power showed - a peace partner's Howitzers - so two
     fortified Mech. Inf. read 0.69-0.997 to fall to it): the barbarians' - the strongest kind of theirs shown within
@@ -84,8 +84,9 @@ def raid_attackers(belief: Belief, era_attack: float) -> tuple[float, float]:
     where none is shown - and the neighbours' that operations.front_hazard counts (bound by no treaty, or a player
     under one short of an alliance): the strongest of them, each at the strongest attacker it showed, or `era_floor`
     where it has shown none (pass 205, L111 (a): Japan, 21 advances against our 98, showed Legions at most and raided
-    none of ~2000 city-turns - our own era's floor fought its raids as 0.75 of our Howitzer). Parity: only the units the
-    player saw, the eras the map draws, and the level it chose."""
+    none of ~2000 city-turns - our own era's floor fought its raids as 0.75 of our Howitzer). `floor` False: the share
+    of our own best alone, `era_floor`'s cap not applied (the bulk's shadow reading, bot.say_raid_floor). Parity: only
+    the units the player saw, the eras the map draws, and the level it chose."""
     barbarian = shown_attack(belief, BARBARIANS)
     barbarians = 0.0 if barbarian is None else \
         barbarian * civilopedia.attack_multiple(civilopedia.Side.BARBARIAN, civilopedia.Side.OURS)
@@ -96,7 +97,8 @@ def raid_attackers(belief: Belief, era_attack: float) -> tuple[float, float]:
     for civ in sorted({p.civ for p in belief.world.powers} - {BARBARIANS, belief.world.my_civ}):
         if unbound(civ):
             shown = shown_attack(belief, civ)
-            neighbours = max(neighbours, era_floor(belief, civ, era_attack) if shown is None else shown)
+            unseen = era_floor(belief, civ, era_attack) if floor else ERA_ATTACK_SHARE * era_attack
+            neighbours = max(neighbours, unseen if shown is None else shown)
     return barbarians, neighbours
 
 

@@ -144,6 +144,9 @@ class CostFunctionTest(unittest.TestCase):
                          min(defence.ERA_ATTACK_SHARE * 200.0, howitzer.attack_value))
         self.assertEqual(pool.raid_attackers(b(False, met=(4,), known=(drawn[CityEra.ANCIENT],)), 8.0)[1],
                          defence.ERA_ATTACK_SHARE * 8.0)           # never above our own era's share
+        # pass 216: without the floor (the bulk's read-only line) the share alone, whatever era the map draws
+        self.assertEqual(pool.raid_attackers(b(False, met=(4,), known=(drawn[CityEra.ANCIENT],)), 200.0,
+                                             floor=False)[1], defence.ERA_ATTACK_SHARE * 200.0)
 
 
 class ClustersTest(unittest.TestCase):
@@ -194,6 +197,13 @@ class ClustersTest(unittest.TestCase):
         self.assertEqual(len(kw["hazards"]), 2)
         self.assertEqual(kw["city_worths"], [round(c.worth) for c in groups[rome].cluster.cities])
         self.assertTrue(all(0.0 <= f <= 1.0 for f in kw["raid_falls"]))
+        # pass 216: the arm off, the bulk's read-only raid-floor line on the same belief - one line, nothing decided
+        bot.log.info.reset_mock()
+        bot.say_raid_floor()
+        self.assertEqual(len(bot.log.info.call_args_list), 1)
+        kw = bot.log.info.call_args.kwargs
+        self.assertEqual(kw["cities"], 3)
+        self.assertLessEqual(kw["floored"], kw["bare"])
 
     def test_a_citys_works_are_the_buildings_its_window_lists(self) -> None:
         from types import SimpleNamespace

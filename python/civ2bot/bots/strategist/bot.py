@@ -105,6 +105,7 @@ POCKET_BARS_LOGGED = 8               # foreign tiles named in the line about a p
 BOXED_HOLD_TURNS = 5                 # turns a unit boxed in by a zone of control holds on its task before it gets another
 STEPWISE_TURNS = 5                   # turns a unit steps along its own way to a target the game's Go To finds no path to
 STEPS_AT_ONCE = 8                    # steps of our own way sent in one plan (the game stops it when the moves are spent)
+RAID_FLOOR_EVERY = 10                # turns between H202's read-only raid-floor lines in a match with the arm off
 REVIEW_EVERY = 8                     # turns between routine reviews of a city's build
 H184_SCOUT_SHIELDS = 2               # H184: a lone capital making this many shields a turn or fewer builds its first
                                      # Settlers before the opening's scout (bot._settlers_before_scout)
@@ -2977,6 +2978,8 @@ class StrategistBot(BotBase[Topic]):
         # H202 (H198's stage B): the clusters' pools, read before the allocation claims their places and the yards fill
         # them
         self.pool_readings = self.read_pool() if self.experiments.plays(Experiment.H202) else ()
+        if not self.experiments.plays(Experiment.H202) and world.clock.turn % RAID_FLOOR_EVERY == 0:
+            self.say_raid_floor()
         self._reallocate(passes=2)
         self._note_pockets()
         self.log_land_work()
@@ -13885,6 +13888,26 @@ class StrategistBot(BotBase[Topic]):
                     self.log.info(Topic.DEFENCE, f"reserve: {a.unit_kind} #{uid} to {self._name_at(a.task.city)} (worth "
                                                  f"{a.value:.0f} against the campaign's {old.value:.0f})",
                                   unit=uid, city=a.task.city, worth=round(a.value), campaign_worth=round(old.value))
+
+    def say_raid_floor(self) -> None:
+        """H202's shadow in the bulk (the arm is labs only, so no POOL line is ever written there - pass 216): what
+        `pool.era_floor` would change - the neighbours' raider with the floor and without it, the unbound neighbours
+        that have shown no attacker, and our cities a neighbour's raid weighs on at all (operations.front_hazard).
+        Read only, every RAID_FLOOR_EVERY turns; nothing is decided by it."""
+        b = self.belief
+        if b is None or not b.world.cities:
+            return
+        era = self.our_attack()
+        _, floored = pool.raid_attackers(b, era)
+        _, bare = pool.raid_attackers(b, era, floor=False)
+        unseen = [civ for civ in sorted({p.civ for p in b.world.powers} - {BARBARIANS_CIV, b.world.my_civ})
+                  if (not b.under_treaty(civ) or b.ruler(civ) is Opponent.PLAYER) and pool.shown_attack(b, civ) is None]
+        exposed = sum(1 for c in b.world.cities if operations.front_hazard(b, c.position)[1] > 0.0)
+        self.log.info(Topic.DEFENCE, f"H202 raid floor (arm off, read only): the neighbours' raider {floored:.1f} with "
+                                     f"the era floor, {bare:.1f} without; {len(unseen)} unbound neighbour(s) shown no "
+                                     f"attacker; {exposed} of {len(b.world.cities)} cities on a front",
+                      floored=round(floored, 1), bare=round(bare, 1), unseen=unseen, exposed=exposed,
+                      cities=len(b.world.cities), era_attack=round(era, 1))
 
     def read_pool(self) -> tuple[pool.Reading, ...]:
         """H198 stage B (H202, `CIV2BOT_ACTIVE_POOL`): each cluster of our cities' active-defence pool this turn
