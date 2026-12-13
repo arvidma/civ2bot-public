@@ -30,6 +30,7 @@ from typing import Mapping, Sequence
 from ... import civilopedia
 from ...rulebook import UnitType
 from ...world import Improvement, Position
+from . import garrison
 from .belief import BARBARIANS, Belief
 from .defence import ASSAULTS_PER_ATTACKER, ATTACKER_MEMORY, COVER, ERA_ATTACK_SHARE, VETERAN, Standing, _strongest_shown
 from .knowledge import Role
@@ -81,10 +82,10 @@ def raid_attackers(belief: Belief, era_attack: float) -> tuple[float, float]:
     fortified Mech. Inf. read 0.69-0.997 to fall to it): the barbarians' - the strongest kind of theirs shown within
     defence.ATTACKER_MEMORY, its attack scaled by the level as the game scales it (civilopedia.attack_multiple), 0
     where none is shown - and the neighbours' that operations.front_hazard counts (bound by no treaty, or a player
-    under one short of an alliance): the strongest of them, each at the strongest attacker it showed, or ERA_ATTACK_SHARE
-    of our own best (the standings' reckoning) where it has shown none (pass 205, L111 (a): Japan, 21 advances against
-    our 98, showed Legions at most and raided none of ~2000 city-turns - our own era's floor fought its raids as
-    0.75 of our Howitzer). Parity: only the units the player saw, and the level it chose."""
+    under one short of an alliance): the strongest of them, each at the strongest attacker it showed, or `era_floor`
+    where it has shown none (pass 205, L111 (a): Japan, 21 advances against our 98, showed Legions at most and raided
+    none of ~2000 city-turns - our own era's floor fought its raids as 0.75 of our Howitzer). Parity: only the units the
+    player saw, the eras the map draws, and the level it chose."""
     barbarian = shown_attack(belief, BARBARIANS)
     barbarians = 0.0 if barbarian is None else \
         barbarian * civilopedia.attack_multiple(civilopedia.Side.BARBARIAN, civilopedia.Side.OURS)
@@ -95,8 +96,22 @@ def raid_attackers(belief: Belief, era_attack: float) -> tuple[float, float]:
     for civ in sorted({p.civ for p in belief.world.powers} - {BARBARIANS, belief.world.my_civ}):
         if unbound(civ):
             shown = shown_attack(belief, civ)
-            neighbours = max(neighbours, ERA_ATTACK_SHARE * era_attack if shown is None else shown)
+            neighbours = max(neighbours, era_floor(belief, civ, era_attack) if shown is None else shown)
     return barbarians, neighbours
+
+
+def era_floor(belief: Belief, civ: int, era_attack: float) -> float:
+    """What a neighbour that has shown no attacker is presumed to raid with: ERA_ATTACK_SHARE of our own best, but no
+    more than the strongest attacker of the era its cities are drawn in (garrison.ERA_ATTACKER; the map draws every
+    known city's era, civ2.exe 0x56D410) - the visible era style, not our own (pass 207, L116: a neighbour at war that
+    had shown nothing read three quarters of our own best attacker, our era rather than its). The share alone where
+    none of its cities is known."""
+    share = ERA_ATTACK_SHARE * era_attack
+    eras = [k.drawn_era for k in belief.world.known_cities if k.owner == civ]
+    if not eras:
+        return share
+    kind = belief.knowledge.unit(garrison.ERA_ATTACKER[max(eras, key=lambda e: garrison.ERA_RANK[e])])
+    return share if kind is None else min(share, kind.attack_value)
 
 
 def shown_attack(belief: Belief, civ: int) -> float | None:

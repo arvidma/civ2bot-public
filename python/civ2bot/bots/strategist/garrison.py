@@ -43,6 +43,10 @@ VETERAN_PROMOTED = 0.5               # ... and one that has beaten off an attack
 # behind ours - the best its era's advances commonly field: the race of arms has not reached it
 ERA_RANK = {CityEra.ANCIENT: 0, CityEra.INDUSTRIAL: 1, CityEra.MODERN: 2}
 ERA_DEFENDER = {CityEra.ANCIENT: UnitKey.PIKEMEN, CityEra.INDUSTRIAL: UnitKey.RIFLEMEN, CityEra.MODERN: UnitKey.MECH_INF}
+# the strongest attacker an era's advances field (the cautious reading of an unseen raider, pool.raid_attackers):
+# the Cannon before Industrialization, Artillery before Automobile and Electronics both, then the Howitzer
+ERA_ATTACKER = {CityEra.ANCIENT: UnitKey.CANNON, CityEra.INDUSTRIAL: UnitKey.ARTILLERY,
+                CityEra.MODERN: UnitKey.HOWITZER}
 ERA_LONG = 40                        # turns after our own era moved on that one era behind counts as far behind
 
 

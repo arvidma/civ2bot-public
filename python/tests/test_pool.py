@@ -9,8 +9,8 @@ from civ2bot.bots.strategist import broker, defence, pool
 from civ2bot.bots.strategist.broker import Purpose
 from civ2bot.bots.strategist.operations import Needs
 from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
-from civ2bot.rulebook import ImprovementKey
-from civ2bot.world import City, Position
+from civ2bot.rulebook import ImprovementKey, UnitKey
+from civ2bot.world import City, CityEra, Position
 from tests.rules_fixture import T, U
 from civ2bot.bots.strategist.opponents import Opponent
 from tests.test_strategist import KNOWLEDGE, belief, guard_kind, unit, world
@@ -93,12 +93,14 @@ class CostFunctionTest(unittest.TestCase):
         def b(bound: bool, ruler: Opponent = Opponent.AI, met: tuple[int, ...] = (3,),
               arsenal: dict[int, dict[object, int]] | None = None, turn: int = 12,
               sightings: list[mock.Mock] | None = None,
-              veterans: dict[int, dict[object, int]] | None = None) -> mock.Mock:
+              veterans: dict[int, dict[object, int]] | None = None,
+              known: tuple[mock.Mock, ...] = ()) -> mock.Mock:
             return mock.Mock(turn=turn, sightings=seen if sightings is None else sightings,
                              arsenal=arsenal or {}, veterans=veterans or {}, hostility=lambda o: 1.0 if o == 0 or not bound else 0.2,
                              under_treaty=lambda o: o != 0 and bound, ruler=lambda o: ruler,
                              knowledge=mock.Mock(unit=lambda k: kinds[k]),
-                             world=mock.Mock(my_civ=1, powers=[mock.Mock(civ=c) for c in (0, 1) + met]))
+                             world=mock.Mock(my_civ=1, powers=[mock.Mock(civ=c) for c in (0, 1) + met],
+                                             known_cities=list(known)))
         self.assertEqual(pool.raid_attackers(b(True), 0.0), (legion.attack_value, 0.0))
         self.assertEqual(pool.raid_attackers(b(True), 40.0), (legion.attack_value, 0.0))      # bound: no raider
         self.assertEqual(pool.raid_attackers(b(False), 0.0), (legion.attack_value, howitzer.attack_value))
@@ -127,6 +129,21 @@ class CostFunctionTest(unittest.TestCase):
                                                veterans={3: {howitzer.kind: 10}}), 200.0)[1], howitzer.attack_value)
         self.assertEqual(pool.raid_attackers(b(False, arsenal={3: {howitzer.kind: 10}}, sightings=[], turn=late),
                                              200.0)[1], defence.ERA_ATTACK_SHARE * 200.0)
+        # pass 207 (H202): one that has shown nothing is read by the era its cities are drawn in, at the most - the
+        # visible era style, not ours: drawn ancient, a Cannon; modern, our own era's share; no city known, the share
+        cannon = guard_kind("Cannon", 8, 1, 2, 40)
+        artillery = replace(guard_kind("Artillery", 10, 1, 2, 50), firepower=2)
+        kinds.update({UnitKey.CANNON: cannon, UnitKey.ARTILLERY: artillery, UnitKey.HOWITZER: howitzer})
+        drawn = {e: mock.Mock(owner=4, drawn_era=e) for e in CityEra}
+        self.assertEqual(pool.raid_attackers(b(False, met=(4,), known=(drawn[CityEra.ANCIENT],)), 200.0)[1],
+                         cannon.attack_value)
+        self.assertEqual(pool.raid_attackers(b(False, met=(4,), known=(drawn[CityEra.ANCIENT],
+                                                                          drawn[CityEra.INDUSTRIAL])), 200.0)[1],
+                         artillery.attack_value)
+        self.assertEqual(pool.raid_attackers(b(False, met=(4,), known=(drawn[CityEra.MODERN],)), 200.0)[1],
+                         min(defence.ERA_ATTACK_SHARE * 200.0, howitzer.attack_value))
+        self.assertEqual(pool.raid_attackers(b(False, met=(4,), known=(drawn[CityEra.ANCIENT],)), 8.0)[1],
+                         defence.ERA_ATTACK_SHARE * 8.0)           # never above our own era's share
 
 
 class ClustersTest(unittest.TestCase):
