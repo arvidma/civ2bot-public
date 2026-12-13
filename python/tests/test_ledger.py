@@ -93,6 +93,20 @@ class BeginRecordTest(unittest.TestCase):
         self.assertAlmostEqual(r.median_spend, 200.0)
         self.assertAlmostEqual(r.expected, 150.0)
 
+    def test_a_median_of_few_unstruck_is_not_read(self) -> None:
+        """Pass 200 (t200p002b): one unstruck conquest of three, at a spend of 0, read the hurdle 0 - the median
+        stands only over HISTORY_LEAST non-strikers; before that the share times the begin's own guess."""
+        h = (ledger.Closed("conquest", True, 500.0), ledger.Closed("conquest", True, 400.0),
+             ledger.Closed("conquest", False, 0.0))
+        r = ledger.begin_cost(h, "conquest")
+        assert r is not None
+        self.assertEqual(r.unstruck, 1)
+        self.assertAlmostEqual(r.expected_or(300.0), 100.0)
+        h = tuple(ledger.Closed("conquest", False, s) for s in (0.0, 0.0, 60.0))
+        r = ledger.begin_cost(h, "conquest")
+        assert r is not None
+        self.assertAlmostEqual(r.expected_or(300.0), 0.0)               # three that spent nothing: the record holds
+
     def test_every_one_struck_costs_nothing(self) -> None:
         h = tuple(ledger.Closed("conquest", True, 500.0) for _ in range(4))
         r = ledger.begin_cost(h, "conquest")

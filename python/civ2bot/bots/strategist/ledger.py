@@ -131,10 +131,17 @@ class BeginCost:
     ended: int                           # the campaigns of the kind in the record
     unstruck_share: float
     median_spend: float                  # over the non-strikers (0 where every one struck)
+    unstruck: int = 0                    # the non-strikers the median is read over
 
     @property
     def expected(self) -> float:
         return self.unstruck_share * self.median_spend
+
+    def expected_or(self, guess: float) -> float:
+        """`expected`, the median spend standing only once HISTORY_LEAST non-strikers have ended - before that the
+        unstruck share times `guess`, what the begin's own force would cost: pass 200, t200p002b's record of one
+        unstruck conquest that had spent nothing let every begin through at a hurdle of 0."""
+        return self.unstruck_share * (self.median_spend if self.unstruck >= HISTORY_LEAST else guess)
 
 
 def begin_cost(history: "tuple[Closed, ...]", kind: str) -> BeginCost | None:
@@ -147,7 +154,7 @@ def begin_cost(history: "tuple[Closed, ...]", kind: str) -> BeginCost | None:
     if unstruck:
         n = len(unstruck)
         median = unstruck[n // 2] if n % 2 else (unstruck[n // 2 - 1] + unstruck[n // 2]) / 2
-    return BeginCost(len(same), len(unstruck) / len(same), median)
+    return BeginCost(len(same), len(unstruck) / len(same), median, len(unstruck))
 
 
 class Fate(Enum):

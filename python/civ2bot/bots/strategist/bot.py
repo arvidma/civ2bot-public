@@ -6816,7 +6816,7 @@ class StrategistBot(BotBase[Topic]):
         if not self.experiments.plays(Experiment.H194):
             return guess
         record = ledger.begin_cost(self.begin_history, self.begin_kind(op).value)
-        return guess if record is None else campaign.DROP_TOLL * record.expected
+        return guess if record is None else campaign.DROP_TOLL * record.expected_or(guess / campaign.DROP_TOLL)
 
     def say_begin_record(self, op: Campaign, worth: float, refused: bool) -> None:
         """H194's line at a begin weighed against its record (both arms): the record, the guess and the arm."""
@@ -6824,11 +6824,11 @@ class StrategistBot(BotBase[Topic]):
         record = ledger.begin_cost(self.begin_history, kind.value)
         guess = campaign.drop_waste(op.force, self._attacker_price())
         arm = "on" if self.experiments.plays(Experiment.H194) else "off"
-        measured = campaign.DROP_TOLL * record.expected if record is not None else None
+        measured = campaign.DROP_TOLL * record.expected_or(guess / campaign.DROP_TOLL) if record is not None else None
         self.log.info(Topic.OPERATION,
                       f"H194 begin {op.city} ({kind.value}): worth {worth:.0f}, guess {guess:.0f}, "
                       + (f"record {measured:.0f} ({record.unstruck_share:.2f} of {record.ended} unstruck, median "
-                         f"{record.median_spend:.0f})" if record is not None and measured is not None
+                         f"{record.median_spend:.0f} of {record.unstruck})" if record is not None and measured is not None
                          else "record short")
                       + f"{' - not begun' if refused else ''} (arm {arm})",
                       target=op.target, kind=kind.value, worth=round(worth), guess=round(guess),
