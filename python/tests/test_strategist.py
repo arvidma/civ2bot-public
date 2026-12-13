@@ -4338,6 +4338,31 @@ class AdequateGuardTest(unittest.TestCase):
         self.assertIsNone(defence.front_attacker(belief(False)))
         self.assertEqual(defence.strongest_attacker_of(belief(True)), (72.0, 12.0, 6.0))
 
+    def test_h195_rev4_the_ai_fights_a_share_of_its_one_move_attackers(self) -> None:
+        """H195 rev 4 (L107): the game's AI fought 0.5-0.7 of its Artillery beside walled Valladolid a phase, and the
+        phase emptied none of the cells rev 3 read up to 0.92 - each one-move attacker of the AI fights with
+        AI_ONE_MOVE_SHARE; a two-move one (the Howitzer, L104 / L105) and a player's all."""
+        musketeers = (3 * 2 * 1.5 * 1.5 * 3,)                  # fortified behind walls on a river, in Artillery terms
+        rev3 = defence._front_fall(15.0, 2, 2, 1, defence.AI_PRESS_HP, 2.0, musketeers)
+        rev4 = defence._front_fall(15.0, 2, 2, 1, defence.AI_PRESS_HP, 2.0, musketeers, defence.AI_ONE_MOVE_SHARE)
+        self.assertGreater(rev3, 0.9)
+        self.assertLess(rev4, 0.75)
+        # the binomial number of the two that fight: none (no fall), one, both
+        one = defence._front_fall(15.0, 2, 2, 1, defence.AI_PRESS_HP, 1.0, musketeers)
+        s = defence.AI_ONE_MOVE_SHARE
+        self.assertAlmostEqual(rev4, 2 * s * (1 - s) * one + s * s * rev3, places=6)
+        artillery = replace(guard_kind("Artillery", 10, 1, 2, 50), firepower=2, moves=1)
+        howitzer = replace(guard_kind("Howitzer", 12, 2, 3, 70), firepower=2, moves=2)
+
+        def front(stats: UnitStats, ruler: Opponent = Opponent.AI) -> "defence.Front | None":
+            seen = mock.Mock(seen_turn=10, owner=3, kind=stats.kind, veteran=False)
+            return defence.front_attacker(mock.Mock(turn=12, sightings=[seen], hostility=lambda o: 1.0,
+                                                    under_treaty=lambda o: False, at_war_with=lambda o: True,
+                                                    knowledge=mock.Mock(unit=lambda k: stats), ruler=lambda o: ruler))
+        self.assertEqual(front(artillery).share, defence.AI_ONE_MOVE_SHARE)  # type: ignore[union-attr]
+        self.assertEqual(front(artillery, Opponent.PLAYER).share, 1.0)       # type: ignore[union-attr]
+        self.assertEqual(front(howitzer).share, 1.0)                         # type: ignore[union-attr]
+
     def test_riflemen_beside_mech_inf_are_replaced_under_a_threat_only(self) -> None:
         """Against Armor about, a Mech. Inf. is the remedy - urgent, the threat pays for it; in a quiet city with
         nothing to keep (no upkeep) nothing is."""

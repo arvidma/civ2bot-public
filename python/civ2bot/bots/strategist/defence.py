@@ -123,6 +123,13 @@ AI_PRESS_HP = 2.0 / 3.0              # H195 rev 3: the game's AI makes a further
                                      # next - L105: every Howitzer that won with 20 of 30 left or more fought again
                                      # (13/13, on hills x2 and a river alike), none with 19 or less (0/53); a
                                      # player's attacker is taken to press on always (cautious)
+AI_ONE_MOVE_SHARE = 0.6              # H195 rev 4: the share of the game's AI's one-move attackers beside a city that
+                                     # fight it in a turn - L107: Artillery beside walled Valladolid fought 0.5 a unit
+                                     # at two adjacent, 0.7 at three, and the phase emptied none of the 0/96 walled
+                                     # reps with H <= 2 or N >= 2 rev 3 read up to 0.92 (captures came within three
+                                     # phases); two-move attackers fought every one (L104, L105). The fall the front
+                                     # reads is the next phase's: every consumer (sortie, counterstrike, guards
+                                     # wanted) acts again before the phase after it
 FRONT_ROUNDS = 10                    # H195 rev 3: the rounds a Civilopedia hit point lasts in the front's duel (the
                                      # game's combat hit points; `_front_fall_whole`)
 FRONT_PRUNE = 1e-6                   # H195 rev 3: a turn's states of the front's duel less likely than this are dropped
@@ -342,6 +349,8 @@ class Front:
     walls_ignored: bool              # City Walls do not stop it (the Howitzer): the guards are counted without them
     press: float                     # a further fight after a won one only with this share of its hit points left
                                      # (AI_PRESS_HP for the game's AI; 0, every fight it can make, for a player)
+    share: float = 1.0               # H195 rev 4: the chance each attacker fights at all in the turn (AI_ONE_MOVE_SHARE
+                                     # for the game's AI's one-move attackers; 1 for the rest and for a player)
 
 
 @dataclass(frozen=True)
@@ -478,7 +487,7 @@ class Standing:
                 return 0.0
             return _front_fall(a / max(1, front.hit_points * front.firepower), front.hit_points, front.firepower,
                                front.fights, front.press, min(float(MAX_FRONT_ATTACKERS), attackers),
-                               tuple(sorted(strengths, reverse=True)))
+                               tuple(sorted(strengths, reverse=True)), front.share)
         assaults = ASSAULTS_PER_ATTACKER * COVER * e * self.attacker_scale / a if a > 0 else 0.0
         if assaults <= 0:
             return 0.0
@@ -786,17 +795,25 @@ def _fall(a: float, assaults: float, strengths: tuple[float, ...]) -> float:
 
 
 def _front_fall(attack: float, hit_points: int, firepower: int, fights: int, press: float, attackers: float,
-                strengths: tuple[float, ...]) -> float:
+                strengths: tuple[float, ...], share: float = 1.0) -> float:
     """H195 (`Standing.fall` against the front): the chance the city falls in a turn to `attackers` of the front (the
     whole ones, the fraction a chance of one more), each of `attack` a round (veterancy counted), `hit_points` and
     `firepower`, against the defenders `strengths` (defence values, the strongest first). The guards' kinds are not
     in the standing: each is counted with the attacker's hit points and firepower one - a Mech. Inf. against a
-    Howitzer exactly."""
+    Howitzer exactly. Rev 4: each attacker fights in the turn with the chance `share` (Front.share), so of n come
+    the binomial number."""
     whole = int(attackers)
     more = attackers - whole
-    out = _front_fall_whole(attack, hit_points, firepower, fights, press, whole, strengths)
+
+    def fights_of(n: int) -> float:
+        if share >= 1.0:
+            return _front_fall_whole(attack, hit_points, firepower, fights, press, n, strengths)
+        return sum(math.comb(n, k) * share ** k * (1.0 - share) ** (n - k)
+                   * _front_fall_whole(attack, hit_points, firepower, fights, press, k, strengths)
+                   for k in range(1, n + 1))
+    out = fights_of(whole)
     if more > 1e-9:
-        out += more * (_front_fall_whole(attack, hit_points, firepower, fights, press, whole + 1, strengths) - out)
+        out += more * (fights_of(whole + 1) - out)
     return min(1.0, max(0.0, out))
 
 
@@ -1453,15 +1470,17 @@ def front_attacker(belief: Belief, treaties: bool = True) -> "Front | None":
     """H195: where the strongest attacker shown (`strongest_attacker_of`) is of a power at war with us, how it fights
     a city (`Front`): its hit points, firepower and moves, whether it walks through City Walls (not
     `civilopedia.walls_stop`: the Howitzer), and how far it presses on after a won fight - the game's AI only at
-    AI_PRESS_HP, a player always (the cautious prior); None where none is shown or its owner is not at war with
+    AI_PRESS_HP, a player always (the cautious prior), and, rev 4, how many of the game's AI's one-move attackers
+    fight in the turn (AI_ONE_MOVE_SHARE; a player's all); None where none is shown or its owner is not at war with
     us - the arm acts at war only (H85, which scaled every attacker, bought guards at peace and was reverted)."""
     best = _strongest_shown(belief, treaties)
     if best is None or not belief.at_war_with(best[0].owner):
         return None
     stats = best[1]
+    ai = belief.ruler(best[0].owner) is Opponent.AI
     return Front(stats.hit_points, stats.firepower, min(FRONT_FIGHTS, max(1, stats.moves)),
-                 not civilopedia.walls_stop(stats),
-                 AI_PRESS_HP if belief.ruler(best[0].owner) is Opponent.AI else 0.0)
+                 not civilopedia.walls_stop(stats), AI_PRESS_HP if ai else 0.0,
+                 AI_ONE_MOVE_SHARE if ai and stats.moves <= 1 else 1.0)
 
 
 def _strongest_shown(belief: Belief, treaties: bool = True, kind: "Callable[[UnitStats], bool] | None" = None,

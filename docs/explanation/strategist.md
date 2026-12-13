@@ -535,7 +535,9 @@ duel in the attacker's own terms where that attacker is a power's at war with us
 for, each making up to its moves' fights in a turn at its own combat hit points, firepower and veterancy, every
 round by the game's draw (`civilopedia.draw_chance`), a won fight's wear carried into the next and a lost one's into
 the defender, the game's AI pressing on after a win only with `AI_PRESS_HP` of its hit points left (a player's
-attacker always) - and against one City Walls do not
+attacker always) and fighting with each of its one-move attackers beside the city at `AI_ONE_MOVE_SHARE` in a turn
+(a player's all of them): the fall it reads is the next enemy phase's, since every decision that weighs it acts
+again before the phase after - and against one City Walls do not
 stop, the Howitzer, counts the guards without their walls: `defence.front_attacker`, `defence.Front`, `_front_fall`);
 and a guard's attack is worth what it may win back, `COUNTER_SHARE` of the stake at risk by its attack against that
 attacker (`counter_worth`) - its odds against that attacker's
@@ -1491,7 +1493,9 @@ hub, no chain). A cluster's pool is every ground attacker of ours whose own walk
 whatever its task. A cost function sets how many it wants: each city's worth (its stake, the shields of its
 buildings and of the land works around it, `PRODUCTION_TURNS` of its production) against the threat - the raids
 expected a turn (the barbarians' rate, the hazard of a neighbour bound by no treaty), each taking the city at its
-guards' duel against `RAID_ATTACKERS` of the strongest attacker it may meet and otherwise wrecking
+guards' duel against `RAID_ATTACKERS` of the raiders' strongest attacker, an assault each (the barbarians' strongest
+kind shown, scaled by the level, for their raids; the strongest shown by the neighbours bound by no treaty, at least
+the era's share of our own best, for theirs: `pool.raid_attackers`, `pool.raid_mix`) and otherwise wrecking
 `RAID_WORKS_SHARE` of its works, over `POOL_HORIZON`; and the chance a turn the city falls on the evidence, over
 `SEEN_HORIZON`. The k-th unit takes `CATCH` of the loss the units before it leave (the seen loss shared over the
 stacks seen in reach), and is wanted while that relief exceeds its shields and its upkeep over `POOL_HORIZON`
