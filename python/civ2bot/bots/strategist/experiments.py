@@ -233,6 +233,9 @@ class Experiment(Enum):
 # H202 (stage B, the pool) is a lab switch: off unless set on, never a bulk arm before its labs
 # H200 (an AI stack's hidden unit at its share in the counterstrike) retired off as a bulk arm: two save pairs saw no
 # effect on cities lost, its covered fights are a few a match (1 and 3 in 104 turns) - its share is H198's, on with it
+# H203 (a lone holder pays its gate beyond its own place) paused off in bulk (pass 208): the second machine's L117 saw it
+# hold a city's last guard against garrison moves only, while the same guard still left as an escort and the city
+# fell empty (5 of 6 runs lost the city on the arm, 1 of 6 off)
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
@@ -246,7 +249,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H182: "off", Experiment.H184: "on",
                                      Experiment.H185: "on", Experiment.H179: "off", Experiment.H183: "off",
                                      Experiment.H187: "on", Experiment.H190: "off", Experiment.H202: "off",
-                                     Experiment.H200: "off"}
+                                     Experiment.H200: "off", Experiment.H203: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 
