@@ -43,7 +43,7 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, Mapping, Sequence
 
-from ...civilopedia import (CITY_WALLS, COASTAL_FORTRESS, HORSE_MOVES, SAM_BATTERY, TERRAIN_DEFENSE, VS_HORSE, Fighter,
+from ...civilopedia import (CITY_WALLS, COASTAL_FORTRESS, HORSE_MOVES, SAM_BATTERY, VS_HORSE, Fighter,
                             attack_odds, is_mounted)
 from ... import civilopedia
 from ...rulebook import Ability, Domain, ImprovementKey
@@ -196,7 +196,7 @@ def posts(belief: Belief, weights: Weights, limit: int) -> tuple[Post, ...]:
             here = belief.threat(p)
             if here <= 0:
                 continue                                   # nothing comes this way
-            defence = TERRAIN_DEFENSE.get(t.terrain, 1.0) * (1.25 if t.river else 1.0)
+            defence = civilopedia.terrain_defense(t.terrain, t.river)
             behind = sum(1 for n in belief.world.map.adjacent(p) if n in worked) / SIDES
             value = here * defence * _narrowness(belief, p) * (1.0 + behind) * weights.security
             if value >= MIN_VALUE and (best is None or value > best.value):
@@ -1165,7 +1165,8 @@ def threat_scale(level: float) -> float:
 
 
 def ground(belief: Belief, position: Position) -> float:
-    """A defender's ground at `position`: its terrain's defence, a river's quarter more."""
+    """A defender's ground at `position`: its terrain's defence and its river's, as the combat model in use reads
+    them (`civilopedia.terrain_defense`: a river x1.5 by the manual, +0.5 on the terrain's factor as measured)."""
     return _ground(belief, position)
 
 
@@ -1173,7 +1174,7 @@ def _ground(belief: Belief, position: Position) -> float:
     t = belief.tile(position)
     if t is None:
         return 1.0
-    return TERRAIN_DEFENSE.get(t.terrain, 1.0) * (1.25 if t.river else 1.0)
+    return civilopedia.terrain_defense(t.terrain, t.river)
 
 
 def defender_strengths(belief: Belief, city: City, walls: bool, horse: float = 0.0) -> list[float]:

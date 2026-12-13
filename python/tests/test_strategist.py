@@ -791,6 +791,23 @@ class ImprovementTest(unittest.TestCase):
 
 
 class DefenceTest(unittest.TestCase):
+    def test_a_river_counts_as_the_combat_model_reads_it(self) -> None:
+        """L105 (Valladolid, grassland on a river): the ground read x1.25 where the game gives a river +0.5 on the
+        terrain's factor (game-internals) and the manual x1.5 - both 1.5 on flat land; hills with a river 2.5
+        measured, 3.0 by the manual."""
+        m = land()
+        at, hill = Position(10, 10), Position(12, 10)
+        tiles = dict(m.tiles)
+        tiles[at] = replace(tiles[at], river=True)
+        tiles[hill] = MapTile(hill, Terrain.HILLS, True, frozenset())
+        b = belief(world(wmap=replace(m, tiles=tiles)))
+        self.assertAlmostEqual(defence.ground(b, at), 1.5)
+        self.assertAlmostEqual(defence.ground(b, Position(14, 10)), 1.0)
+        self.assertAlmostEqual(defence.ground(b, hill), 3.0)
+        with civilopedia.combat_model_used(civilopedia.CombatModel(measured=True, level=3)):
+            self.assertAlmostEqual(defence.ground(b, at), 1.5)
+            self.assertAlmostEqual(defence.ground(b, hill), 2.5)
+
     def hilly(self) -> WorldMap:
         """Grassland with a ridge of hills at x = 18 and ocean either side of it, save one gap at (18, 20)."""
         m = land()
