@@ -92,9 +92,10 @@ class CostFunctionTest(unittest.TestCase):
 
         def b(bound: bool, ruler: Opponent = Opponent.AI, met: tuple[int, ...] = (3,),
               arsenal: dict[int, dict[object, int]] | None = None, turn: int = 12,
-              sightings: list[mock.Mock] | None = None) -> mock.Mock:
+              sightings: list[mock.Mock] | None = None,
+              veterans: dict[int, dict[object, int]] | None = None) -> mock.Mock:
             return mock.Mock(turn=turn, sightings=seen if sightings is None else sightings,
-                             arsenal=arsenal or {}, hostility=lambda o: 1.0 if o == 0 or not bound else 0.2,
+                             arsenal=arsenal or {}, veterans=veterans or {}, hostility=lambda o: 1.0 if o == 0 or not bound else 0.2,
                              under_treaty=lambda o: o != 0 and bound, ruler=lambda o: ruler,
                              knowledge=mock.Mock(unit=lambda k: kinds[k]),
                              world=mock.Mock(my_civ=1, powers=[mock.Mock(civ=c) for c in (0, 1) + met]))
@@ -113,7 +114,17 @@ class CostFunctionTest(unittest.TestCase):
         self.assertEqual(pool.raid_attackers(b(False, arsenal=gone, sightings=legion_only), 200.0)[1],
                          howitzer.attack_value)
         self.assertEqual(pool.raid_attackers(b(False, arsenal=gone, sightings=[]), 200.0)[1], howitzer.attack_value)
+        # L116 ar3 t134: a veteran of the kind seen within the memory keeps the kind's veterancy when a green one of
+        # it is all in view - the highest seen, not the latest sighting
+        green = [mock.Mock(seen_turn=12, owner=3, kind=howitzer.kind, veteran=False)]
+        vet = howitzer.attack_value * defence.VETERAN
+        self.assertEqual(pool.raid_attackers(b(False, arsenal={3: {howitzer.kind: 12}}, sightings=green,
+                                               veterans={3: {howitzer.kind: 10}}), 200.0)[1], vet)
+        self.assertEqual(pool.raid_attackers(b(False, arsenal={3: {howitzer.kind: 12}}, sightings=green), 200.0)[1],
+                         howitzer.attack_value)
         late = 10 + defence.ATTACKER_MEMORY + 1
+        self.assertEqual(pool.raid_attackers(b(False, arsenal={3: {howitzer.kind: late}}, sightings=[], turn=late,
+                                               veterans={3: {howitzer.kind: 10}}), 200.0)[1], howitzer.attack_value)
         self.assertEqual(pool.raid_attackers(b(False, arsenal={3: {howitzer.kind: 10}}, sightings=[], turn=late),
                                              200.0)[1], defence.ERA_ATTACK_SHARE * 200.0)
 

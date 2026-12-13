@@ -683,6 +683,10 @@ class Allocation:
     # H167: (city, the slots its guards fill by strength, its slots, the guards asked by that count) for each city
     # whose guards fill fewer slots by strength than by head - read on both arms, asked where `slots_by_strength`
     weak_slots: tuple[tuple[Position, float, int, int], ...] = field(default=())
+    # H203: (city, unit, its own first place's worth, its city's loss at the gate) for each city's lone holder whose
+    # gate's loss is more than its own place offers it - read on both arms, charged on a move to another city's place
+    # where `lone_gate`
+    lone_gates: tuple[tuple[Position, int, float, float], ...] = field(default=())
 
 
 def switches_held(previous: Mapping[int, Assignment], out: Mapping[int, Assignment],
@@ -1925,6 +1929,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              attack_shares: "Mapping[int, float] | None" = None, last_resort: bool = False,
              breaking: frozenset[Position] = frozenset(), idle_net: bool = False, wall_agents: bool = False,
              slots_by_strength: bool = False, riot_halves: bool = False, zones_counted: bool = False,
+             lone_gate: bool = False,
              named_prices: "Mapping[Position, float] | None" = None,
              circuits: "Mapping[Position, tuple[Position, float]] | None" = None, honest_looks: bool = True,
              dear_looks: "Mapping[Position, float] | None" = None,
@@ -2489,7 +2494,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     fighters_in = Counter(u.position for u in units
                           if u.position in city_tiles and belief.role(u) in (Role.DEFENDER, Role.ATTACKER))
     # ... and the cities somebody holds (holds_city): the others stand at their gate's loss (`gate_loss`)
-    held_gates = frozenset(u.position for u in belief.world.units if u.position in city_tiles and holds_city(belief, u))
+    holders_in = Counter(u.position for u in belief.world.units if u.position in city_tiles and holds_city(belief, u))
+    held_gates = frozenset(holders_in)
+    lone_gates: dict[Position, tuple[int, float, float]] = {}   # H203 (Allocation.lone_gates)
 
     # The peoples whose cities we have seen but never met. Contact comes of standing next to their city or units,
     # nothing less: a trireme that sailed past four peoples' cities left the Egyptians knowing nobody but the one
@@ -2867,12 +2874,30 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             # the first place's floor by the guard's age: a guard of its day above an old one, whatever its role
             age_floor = first_place_floor(stats.defense_value, best_guard, modern is not None) \
                 if stats is not None and not stats.is_siege and holder else FIRST_GUARD_WORTH
+            # H203: the one who holds its city alone leaves it for a place in another city only for more than its
+            # city loses at the gate beyond what its own place offers it. Its own place is priced on the curve, the
+            # neighbours' support counted, while the empty city it would walk to stands at its gate's loss - so a
+            # city's lone guard left for any emptier gate, and the next city's guard walked in behind it (the second
+            # machine's L115: 47 of 65 cities left empty had their last guard gone "garrison for" another city -
+            # Valencia's Pikemen to Toledo, Barcelona's to Valencia, Barcelona empty six turns). H94 charged the whole leave cost
+            # on top of the own place given up, so the move had to beat both (gate_A + own against gate_B).
+            lone_charge = 0.0
+            if holder and stats is not None and u.position in city_tiles and holders_in[u.position] == 1 \
+                    and (home_st := stands.get(u.position)) is not None:
+                own_added = defence.strength_of(stats, home_st.ground, home_st.walls, u.veteran, home_st.horse) \
+                    * (0.5 if role is Role.ATTACKER else 1.0)
+                own_place = max(home_st.bare().worth_of(own_added), FIRST_GUARD_WORTH, age_floor)
+                own_gate = home_st.gate_loss(own_added)
+                if own_gate > own_place:
+                    lone_gates[u.position] = (u.id, own_place, own_gate)
+                    if lone_gate:
+                        lone_charge = own_gate - own_place
             for c in belief.world.cities:
                 st = stands.get(c.position)
                 if st is None or not _reachable(belief, u, c.position):
                     continue
                 eta = _eta(belief, u, c.position)
-                moving = bound_cost if c.position != u.position else 0.0
+                moving = max(bound_cost, lone_charge) if c.position != u.position else 0.0
                 # what this very unit would add there, and what that is worth on top of the guards ahead of it in
                 # the queue: moving a unit is an investment like any other, valued by the risk it takes away
                 added = defence.strength_of(stats, st.ground, st.walls, u.veteran, st.horse) * (0.5 if role is Role.ATTACKER else 1.0)
@@ -3897,4 +3922,5 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                       tuple((p, why, len(ids)) for p, c in sorted(withheld.items()) for why, ids in sorted(c.items())),
                       tuple(nets),
                       tuple((p, frozenset().union(*c.values())) for p, c in sorted(withheld.items())),
-                      tuple(weak_slots))
+                      tuple(weak_slots),
+                      tuple((p, uid, before, gate) for p, (uid, before, gate) in sorted(lone_gates.items())))

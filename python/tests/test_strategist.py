@@ -18980,6 +18980,46 @@ class WaryDefenceTest(unittest.TestCase):
         self.assertEqual(sorted(a.task.kind.value for a in out.assignments.values()),
                          [TaskKind.GARRISON.value, TaskKind.PICKET.value])
 
+    def _lone_guard(self, support: bool) -> "tuple[Belief, GrandStrategy, dict[Position, defence.Standing]]":
+        """H203's three cities at war: Valencia held by one Phalanx (#1), Cordoba empty and worth three times its
+        stake, and (with `support`) Barcelona behind Valencia with three Phalanxes - Valencia's support."""
+        va, co, ba = Position(20, 20), Position(26, 20), Position(16, 20)
+        cities = [City("Valencia", va, 8, T("Warriors"), 0, 0), City("Cordoba", co, 8, T("Warriors"), 0, 0),
+                  City("Barcelona", ba, 8, T("Warriors"), 0, 0)]
+        war = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
+        units = [unit(1, "Phalanx", 20, 20, UnitOrders.FORTIFIED)]
+        if support:
+            units += [unit(i, "Phalanx", 16, 20, UnitOrders.FORTIFIED) for i in (2, 3, 4)]
+        b = belief(world(units=units, cities=cities, known=[KnownCity("Veii", Position(30, 20), 2, 6)],
+                         powers=[war], wmap=land(), turn=200))
+        strategy = GrandStrategy(Posture.DEFEND, 0)
+        st = defence.standings(b, frozenset(), strategy.weights)
+        return b, strategy, {**st, co: replace(st[co], at_stake=st[co].at_stake * 3)}
+
+    def test_h203_a_lone_guard_leaves_its_city_for_another_only_beyond_its_gate(self) -> None:
+        """The second machine's L115 (fx-P1, 6 runs): 47 of 65 cities left empty had their last guard gone "garrison
+        for" another city, the next city's guard walking in behind it - Valencia's Pikemen to Toledo, Barcelona's to
+        Valencia, Barcelona empty six turns at risk 0.16-0.40. The lone guard's own place was priced on the curve with
+        the neighbours' support counted, the empty city's at its gate's loss with none. Off the arm Valencia's guard
+        walks to Cordoba and a Barcelona guard walks into Valencia behind it; on the arm a Barcelona guard goes to
+        Cordoba and Valencia never stands empty. Read on both arms (Allocation.lone_gates)."""
+        va, co, ba = Position(20, 20), Position(26, 20), Position(16, 20)
+        b, strategy, st = self._lone_guard(support=True)
+        self.assertGreater(st[va].gate_loss(st[va].ground), st[va].bare().worth_of(st[va].ground))
+        off = allocate(b, strategy, {}, standings=st)
+        self.assertEqual(off.assignments[1].task.city, co)
+        self.assertIn(va, {a.task.city for u, a in off.assignments.items() if u != 1})
+        on = allocate(b, strategy, {}, standings=st, lone_gate=True)
+        self.assertEqual(on.assignments[1].task, Task(TaskKind.GARRISON, va, va, 0))
+        self.assertIn(co, {a.task.city for u, a in on.assignments.items() if u in (2, 3, 4)})
+        self.assertEqual([(p, uid) for p, uid, _, _ in off.lone_gates], [(va, 1)])
+        self.assertEqual(off.lone_gates, on.lone_gates)
+        # alone, with no support behind it, the guard's gate is its own place: it still goes where more is lost
+        b, strategy, st = self._lone_guard(support=False)
+        alone = allocate(b, strategy, {}, standings=st, lone_gate=True)
+        self.assertEqual(alone.assignments[1].task.city, co)
+        self.assertEqual(alone.lone_gates, ())
+
     def test_a_guard_bought_for_its_city_leaves_it_only_for_more_than_the_city_loses(self) -> None:
         """b716 s1: 12 Mech. Inf. bought in 7 cities that fell all the same - the gold bought the city's risk down,
         not a unit for the realm's pool. A guard bound to the city that paid for it goes out to a post only where the

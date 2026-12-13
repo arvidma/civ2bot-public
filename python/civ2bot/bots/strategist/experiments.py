@@ -141,6 +141,9 @@ class Experiment(Enum):
                                          # burst's citizens over the realm's cities that stand to grow
                                          # (rapture.burst_gain) less the luxuries beyond its peace's, over HORIZON
                                          # (government.growth, bot.burst_gain_now)
+    H203 = "CIV2BOT_LONE_GATE"           # a city's lone holder leaves it for a place in another city only for more
+                                         # than its city loses at the gate (Standing.gate_loss) beyond what its own
+                                         # place offers it - charged on the move (operations.allocate)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

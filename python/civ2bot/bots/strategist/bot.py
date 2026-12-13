@@ -990,7 +990,7 @@ class StrategistBot(BotBase[Topic]):
     NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
-                                               "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
+                                               "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "h203_said",
                                                "h172_said", "build_turns", "riot_errands_read", "h173_said", "dear",
                                                "riot_now", "democracy_want", "units_alone", "dear_looks",
                                                "siege_sent", "siege_read", "siege_planned",
@@ -1040,6 +1040,7 @@ class StrategistBot(BotBase[Topic]):
         self.h153_said = -1                              # ... the turn it was said (say_next_war_keep)
         self.h149_said = -1                              # H149: the turn the netting was said (say_idle_netted)
         self.h167_said = -1                              # H167: the turn the weak slots were said (say_weak_slots)
+        self.h203_said = -1                              # H203: the turn the lone holders were said (say_lone_gates)
         self.h155_said = -1                              # H155: the turn the lift was said (say_lift)
         self.h158_said = -1                              # H158: the turn the eras were said (say_eras)
         self.h172_said = -1                              # H172: the turn the threats were said (threat_turns)
@@ -12386,6 +12387,7 @@ class StrategistBot(BotBase[Topic]):
         self.say_knee()
         self.say_idle_netted()
         self.say_weak_slots()
+        self.say_lone_gates()
         self.say_next_war_keep()
         self.say_stranded()
         self.say_arms_by_option()
@@ -12512,6 +12514,30 @@ class StrategistBot(BotBase[Topic]):
             self.log.info(Topic.OPERATION, f"H167 slots {city}: its guards fill {filled:.1f} of {slots} slot(s) by "
                                            f"strength - {asked} more asked by that count (arm {'on' if on else 'off'})",
                           city=city, filled=round(filled, 2), slots=slots, asked=asked, arm="on" if on else "off")
+
+    def say_lone_gates(self) -> None:
+        """Once a turn, H203 on both arms: how many cities are held by one guard whose city loses more at its gate
+        than the guard's own place offers it (Allocation.lone_gates), and those of them whose guard left it - charged
+        the difference on a move to another city's place on the arm, not off. The reading: how often a lone holder
+        leaves for another city's garrison, and the "LD left empty" lines behind it."""
+        b, a = self.belief, self.allocation
+        if b is None or a is None or not a.lone_gates or self.h203_said == b.turn:
+            return
+        self.h203_said = b.turn
+        on = self.experiments.plays(Experiment.H203)
+        left: list[str] = []
+        for at, uid, own, gate in a.lone_gates:
+            got = a.assignments.get(uid)
+            task = got.task if got is not None else None
+            if task is not None and task.kind is TaskKind.GARRISON and task.city == at:
+                continue
+            went = "no task" if task is None else f"{task.kind.value} for {self._label(task.city)}" \
+                if task.city is not None else task.kind.value
+            left.append(f"#{uid} of {self._label(at)} (own {own:.0f}, gate {gate:.0f}) {went}")
+        self.log.info(Topic.DEFENCE, f"H203 lone guards: {len(a.lone_gates)} held alone below their gate, "
+                                     f"{len(left)} left" + (": " + "; ".join(left) if left else "")
+                      + f" (arm {'on' if on else 'off'})",
+                      held=len(a.lone_gates), left=len(left), arm="on" if on else "off")
 
     def say_idle_netted(self) -> None:
         """Once a turn, H149 on both arms: each campaign whose ask of the yards the attackers standing idle on its
@@ -13530,6 +13556,7 @@ class StrategistBot(BotBase[Topic]):
                                    last_resort=last_resort or self.last_resort is not None,
                                    breaking=self.breaking_aims(), idle_net=self.experiments.plays(Experiment.H149),
                                    slots_by_strength=self.experiments.plays(Experiment.H167),
+                                   lone_gate=self.experiments.plays(Experiment.H203),
                                    riot_halves=self.keeps_dear(),
                                    zones_counted=self.experiments.plays(Experiment.H173),
                                    named_prices=self.named_prices(),
@@ -13751,10 +13778,24 @@ class StrategistBot(BotBase[Topic]):
             self.log.info(Topic.DEFENCE, f"intercept: {len(sent)} attacker(s) at {len(at)} stack(s): " + ", ".join(
                 f"{p} near {self._name_at(c)} ({n})" for (p, c), n in sorted(at.items(), key=lambda kv: (-kv[1], str(kv[0])))),
                           attackers=len(sent), stacks=len(at))
+
+        def pooled(t: Task) -> bool:
+            return t.kind is TaskKind.GARRISON and t.city is not None and POOL_SLOT <= t.slot < POOL_SLOT + pool.MAX_POOL
         for uid, a in self.assignments.items():
             old = previous.get(uid)
             if old is not None and old.unit_kind != a.unit_kind:
                 old = None                                 # the game gave a dead unit's number to a new one
+            if pooled(a.task) and a.task.city is not None \
+                    and (old is None or not pooled(old.task) or old.task.city != a.task.city):
+                # H202 (only its pool offers these places): an attacker takes a place at a cluster's hub - from what
+                # task, and at what worth (the second machine's L114 found no line to tell a pool unit by). Told on
+                # the slot, not the goal: a unit already garrisoned at the hub keeps the same goal (Task.same_goal
+                # leaves the slot out), and the second machine's L116 read no place taken in 12 runs
+                self.log.info(Topic.DEFENCE, f"POOL place: {a.unit_kind} #{uid} at {self._name_at(a.task.city)} "
+                                             f"place {a.task.slot - POOL_SLOT + 1} (worth {a.value:.0f}; was "
+                                             f"{self._task_text(old.task) if old else 'new'})",
+                              unit=uid, city=a.task.city, place=a.task.slot - POOL_SLOT, worth=round(a.value),
+                              was=old.task.kind.value if old else "new")
             if old is None or not old.task.same_goal(a.task):
                 if old is None or old.task.kind is not TaskKind.EXPLORE or a.task.kind is not TaskKind.EXPLORE:
                     self.log.debug(Topic.UNITS, f"#{uid} {a.unit_kind}: {self._task_text(old.task) if old else 'new'} → "
@@ -13766,15 +13807,6 @@ class StrategistBot(BotBase[Topic]):
                     self.log.info(Topic.DEFENCE, f"reserve: {a.unit_kind} #{uid} to {self._name_at(a.task.city)} (worth "
                                                  f"{a.value:.0f} against the campaign's {old.value:.0f})",
                                   unit=uid, city=a.task.city, worth=round(a.value), campaign_worth=round(old.value))
-                if a.task.kind is TaskKind.GARRISON and a.task.city is not None \
-                        and POOL_SLOT <= a.task.slot < POOL_SLOT + pool.MAX_POOL:
-                    # H202 (only its pool offers these places): an attacker takes a place at a cluster's hub - from what
-                    # task, and at what worth (the second machine's L114 found no line to tell a pool unit by)
-                    self.log.info(Topic.DEFENCE, f"POOL place: {a.unit_kind} #{uid} at {self._name_at(a.task.city)} "
-                                                 f"place {a.task.slot - POOL_SLOT + 1} (worth {a.value:.0f}; was "
-                                                 f"{self._task_text(old.task) if old else 'new'})",
-                                  unit=uid, city=a.task.city, place=a.task.slot - POOL_SLOT, worth=round(a.value),
-                                  was=old.task.kind.value if old else "new")
 
     def read_pool(self) -> tuple[pool.Reading, ...]:
         """H198 stage B (H202, `CIV2BOT_ACTIVE_POOL`): each cluster of our cities' active-defence pool this turn

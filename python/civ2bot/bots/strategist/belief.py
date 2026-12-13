@@ -224,6 +224,9 @@ class Belief:
     # power → kind of unit → the last turn one was seen in its hands, for ARSENAL_MEMORY turns (`update`): what a people
     # fields outlives the sighting of one unit (garrison.best_defender)
     arsenal: "Mapping[int, Mapping[UnitType, int]]" = field(repr=False, default_factory=dict)
+    # ... and the last turn a veteran of the kind was seen in its hands (the unit's info shows it), for as long: a
+    # people's raider is the strongest it showed, its veterancy kept with the kind (pool.shown_attack)
+    veterans: "Mapping[int, Mapping[UnitType, int]]" = field(repr=False, default_factory=dict)
     # the powers a player rules - a person or a bot at the table, as the chat window lists them (bot.know_players); the
     # rest are the game's AI. What a tactic expects of a people is its ruler's kind's (opponents.FIGURES)
     players: frozenset[int] = frozenset()
@@ -1657,8 +1660,10 @@ def update(previous: Belief | None, world: World, knowledge: Knowledge,
     # the zones felt this turn hold while the turn's picture is read again (the unseen unit is still there)
     felt = previous.felt_zones if previous is not None and previous.turn == turn else frozenset()
     arsenal = remember_arsenal(getattr(previous, "arsenal", {}) if previous is not None else {}, sightings, turn)
+    veterans = remember_arsenal(getattr(previous, "veterans", {}) if previous is not None else {},
+                                (s for s in sightings if s.veteran), turn)
     return Belief(turn, world.my_civ, world, knowledge, sightings, continents, seas, facts, drawn_defence, seen,
-                  truces=truces, felt_zones=felt, arsenal=arsenal, assault_shrinks=assault_shrinks)
+                  truces=truces, felt_zones=felt, arsenal=arsenal, veterans=veterans, assault_shrinks=assault_shrinks)
 
 
 def remember_arsenal(previous: "Mapping[int, Mapping[UnitType, int]]", sightings: Iterable[Sighting],

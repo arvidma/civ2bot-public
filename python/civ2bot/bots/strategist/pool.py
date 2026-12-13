@@ -31,7 +31,7 @@ from ... import civilopedia
 from ...rulebook import UnitType
 from ...world import Improvement, Position
 from .belief import BARBARIANS, Belief
-from .defence import ASSAULTS_PER_ATTACKER, ATTACKER_MEMORY, COVER, ERA_ATTACK_SHARE, Standing, _strongest_shown
+from .defence import ASSAULTS_PER_ATTACKER, ATTACKER_MEMORY, COVER, ERA_ATTACK_SHARE, VETERAN, Standing, _strongest_shown
 from .knowledge import Role
 from .opponents import Opponent
 from .value import annuity
@@ -102,19 +102,24 @@ def raid_attackers(belief: Belief, era_attack: float) -> tuple[float, float]:
 def shown_attack(belief: Belief, civ: int) -> float | None:
     """The attack of the strongest attacker `civ` has shown within defence.ATTACKER_MEMORY turns: in sight or
     remembered on the map (`_strongest_shown`, veterans counted), or a kind of its arsenal (Belief.arsenal, the last
-    turn each kind was seen in its hands) - a unit killed or gone out of sight is still what its people field (pass
+    turn each kind was seen in its hands; a veteran's where one was seen within the memory, Belief.veterans) - a unit
+    killed or gone out of sight is still what its people field (pass
     206, L114: the neighbour's raider fell to 3 when its Howitzer stack died and back to the era's floor once nothing
     was in view). None where it has shown none. Parity: what the player saw, and remembers."""
     seen = _strongest_shown(belief, owner=frozenset({civ}).__contains__)
     best = seen[2] if seen is not None else None
+    veterans = belief.veterans.get(civ, {})
     for kind, turn in belief.arsenal.get(civ, {}).items():
         if belief.turn - turn > ATTACKER_MEMORY:
             continue
         stats = belief.knowledge.unit(kind)
         if stats is None or stats.attack == 0 or stats.role in (Role.SETTLER, Role.TRADER, Role.DIPLOMAT, Role.SHIP):
             continue
-        if best is None or stats.attack_value > best:
-            best = stats.attack_value
+        # a kind a veteran of which was seen within the memory is what the people fields at its best, whichever of
+        # them is in view now (L116 ar3 t134: the raider fell from 9 to 6 when a green Catapult replaced a veteran's)
+        value = stats.attack_value * (VETERAN if belief.turn - veterans.get(kind, -10**9) <= ATTACKER_MEMORY else 1.0)
+        if best is None or value > best:
+            best = value
     return best
 
 

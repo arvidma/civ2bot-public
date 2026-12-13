@@ -874,7 +874,12 @@ against the risk with the guard inside, times the stake); its own city's post is
 holds the city from inside. Where several guards of a city go out the same turn, the one that turns out the last to go
 is charged the city standing bare against it alone inside (`Standing.gate_loss`) and its offer comes back at that value
 in the allocation's order. Another city's garrison charges it nothing: a last guard
-walks to a neighbour's empty gate at no cost (charging it there too leaves more cities fallen empty). A city nobody holds is held from its gate first: any guard
+walks to a neighbour's empty gate at no cost (charging it there too leaves more cities fallen empty). Under the
+experiment `CIV2BOT_LONE_GATE` (H203, drawn by match) a city's lone holder pays, on a move to another city's place,
+what its city loses at its gate beyond what its own place offers it - its own place is priced on the curve with the
+neighbours' support counted, the empty city's at its gate - so it leaves only for a city that loses more empty, and a
+guard with company behind it goes instead; the DEFENCE line "H203 lone guards" counts such holders once a turn and names
+those that left, on both arms. A city nobody holds is held from its gate first: any guard
 that could hold it is offered its first place at that same loss (`Standing.gate_loss`) - a guard bought there appears
 only after the other peoples have moved - and the post in front of it at no more than that, less the loss, so the
 gate is taken before the post. The settlement plan values a site's own tile with a defence term weighted by how exposed the place is
@@ -1496,7 +1501,8 @@ buildings and of the land works around it, `PRODUCTION_TURNS` of its production)
 expected a turn (the barbarians' rate, the hazard of a neighbour bound by no treaty), each taking the city at its
 guards' duel against `RAID_ATTACKERS` of the raiders' strongest attacker, an assault each (the barbarians' strongest
 kind shown, scaled by the level, for their raids; for theirs the strongest of the neighbours bound by no
-treaty, each at the strongest attacker it showed, or the era's share of our own best where it showed none:
+treaty, each at the strongest attacker it showed - a kind at a veteran's attack where a veteran of it was seen
+within the memory, whichever of them is in view - or the era's share of our own best where it showed none:
 `pool.raid_attackers`, `pool.raid_mix`) and otherwise wrecking
 `RAID_WORKS_SHARE` of its works, over `POOL_HORIZON`; and the chance a turn the city falls on the evidence, over
 `SEEN_HORIZON`. The k-th unit takes `CATCH` of the loss the units before it leave (the seen loss shared over the
