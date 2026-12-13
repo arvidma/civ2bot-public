@@ -144,7 +144,8 @@ class Experiment(Enum):
     H203 = "CIV2BOT_LONE_GATE"           # a city's lone holder leaves it, on any move and enlisted or not, only for
                                          # more than its city loses at the gate (Standing.gate_loss, certain where an
                                          # enemy seen can walk in) beyond what its own place offers it - charged on
-                                         # the move (operations.allocate; rev 2)
+                                         # the move (operations.allocate; rev 2); rev 3: the turn its city buys its
+                                         # own guard, the gate priced with that guard (bot.coming_guards)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

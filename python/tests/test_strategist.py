@@ -19108,6 +19108,45 @@ class WaryDefenceTest(unittest.TestCase):
         self.assertEqual(alone.assignments[1].task.city, co)
         self.assertEqual(alone.lone_gates, ())
 
+    def test_h203_rev3_a_lone_holder_keeps_its_city_the_turn_its_guard_is_bought(self) -> None:
+        """The second machine's L119 nr2 (t121): Salamanca's one Pikemen left "garrison for Toledo" (own 140, gate
+        236) the turn the city bought a Mech. Inf., a guerrilla uprising beside it; the bought guard appears only the
+        turn after, and the barbarians took the empty city at t122. The allocation runs before the purchases, which
+        it never counts as present. On the arm the turn's own guard bought (`coming`) prices the holder's gate at the
+        risk with both: Valencia's Phalanx keeps its city against an empty Cordoba worth 2.4 times its stake where a
+        guard three times as strong is coming, and still goes with none coming, off the arm, or for a weak one."""
+        va, co = Position(20, 20), Position(26, 20)
+        b, strategy, st = self._lone_guard(support=False)
+        st = {**st, co: replace(st[co], at_stake=st[co].at_stake / 3 * 2.4)}
+        here = st[va]
+        held = defence.strength_of(KNOWLEDGE.unit(U("Phalanx")), here.ground, here.walls, horse=here.horse)
+        self.assertGreater(here.coming_gate_loss(held, 3 * held), here.gate_loss(held))
+        self.assertEqual(here.coming_gate_loss(0.0, 3 * held), 0.0)
+
+        def goes_to(coming: "dict[Position, float] | None", on: bool = True) -> Position | None:
+            return allocate(b, strategy, {}, standings=st, lone_gate=on, coming=coming).assignments[1].task.city
+        self.assertEqual(goes_to(None), co)
+        self.assertEqual(goes_to({va: 3 * held}), va)
+        self.assertEqual(goes_to({va: 3 * held}, on=False), co)
+        self.assertEqual(goes_to({va: held}), co)
+        self.assertEqual(goes_to({co: 3 * held}), co)            # a guard coming elsewhere holds nobody here
+
+    def test_h203_rev3_the_guards_coming_are_the_turns_own_purchases_for_their_city(self) -> None:
+        """bot.coming_guards: a guard bought this turn for the city that bought it, at its defence there; not one
+        bought a turn earlier (it stands in the city now), nor one bought for a neighbour, nor off the arm."""
+        from civ2bot.bots.strategist import experiments
+        from civ2bot.bots.strategist.bot import StrategistBot
+        va, co, ba = Position(20, 20), Position(26, 20), Position(16, 20)
+        b, _, st = self._lone_guard(support=False)
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.belief, bot.knowledge, bot.standings = b, b.knowledge, st
+        bot.guards_bought = {va: (T("Phalanx"), 200, va), co: (T("Phalanx"), 199, co), ba: (T("Phalanx"), 200, va)}
+        bot.experiments = experiments.arms({experiments.Experiment.H203.value: "on"})
+        held = defence.strength_of(KNOWLEDGE.unit(U("Phalanx")), st[va].ground, st[va].walls, horse=st[va].horse)
+        self.assertEqual(bot.coming_guards(), {va: held})
+        bot.experiments = experiments.arms({experiments.Experiment.H203.value: "off"})
+        self.assertEqual(bot.coming_guards(), {})
+
     def test_a_guard_bought_for_its_city_leaves_it_only_for_more_than_the_city_loses(self) -> None:
         """b716 s1: 12 Mech. Inf. bought in 7 cities that fell all the same - the gold bought the city's risk down,
         not a unit for the realm's pool. A guard bound to the city that paid for it goes out to a post only where the

@@ -590,6 +590,16 @@ class Standing:
             return 0.0
         return replace(self, strength=held, guards=(held,)).leave_loss(held, walks_in)
 
+    def coming_gate_loss(self, held: float, coming: float, walks_in: bool = False) -> float:
+        """H203 rev 3: what the city loses if its one guard of `held` points walks out the turn a guard of `coming`
+        points is bought for it: the risk of the city standing empty against the risk with both - the bought guard
+        appears the turn after, so the city is empty through the enemy's moves without the one there now, and held by
+        the two from then on with it."""
+        if held <= 0:
+            return 0.0
+        bare = 1.0 if walks_in else replace(self, strength=0.0, support=0.0, guards=()).risk()
+        return max(0.0, bare - self._guards_as((held, coming)).risk()) * self.at_stake
+
     def loss_without(self, held: float) -> float:
         """What the city loses if one of its guards, worth `held` points inside it, walks out while others stay: the
         risk with the rest (`_guards_as`) against the risk as it stands, times what is at stake - `leave_loss` where it

@@ -1929,7 +1929,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              attack_shares: "Mapping[int, float] | None" = None, last_resort: bool = False,
              breaking: frozenset[Position] = frozenset(), idle_net: bool = False, wall_agents: bool = False,
              slots_by_strength: bool = False, riot_halves: bool = False, zones_counted: bool = False,
-             lone_gate: bool = False,
+             lone_gate: bool = False, coming: "Mapping[Position, float] | None" = None,
              named_prices: "Mapping[Position, float] | None" = None,
              circuits: "Mapping[Position, tuple[Position, float]] | None" = None, honest_looks: bool = True,
              dear_looks: "Mapping[Position, float] | None" = None,
@@ -2820,6 +2820,13 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 if not stats.is_siege else FIRST_GUARD_WORTH
             own_place = max(home_st.bare().worth_of(own_added), FIRST_GUARD_WORTH, own_floor)
             own_gate = home_st.gate_loss(own_added, u.position in walked_into)
+            if lone_gate and coming and coming.get(u.position, 0.0) > 0.0:
+                # rev 3: a guard bought for the city this turn appears only after the enemy has moved - the lone
+                # holder that stays the turn keeps the city for both of them, priced at the risk with the two (the
+                # second machine's L119 nr2: Salamanca's Pikemen left "garrison for Toledo" at own 140, gate 236 the
+                # turn its Mech. Inf. was bought, a guerrilla uprising beside it; the barbarians took it empty)
+                own_gate = max(own_gate, home_st.coming_gate_loss(own_added, coming[u.position],
+                                                                  u.position in walked_into))
             if own_gate > own_place:
                 lone_gates[u.position] = (u.id, own_place, own_gate)
                 if lone_gate:
