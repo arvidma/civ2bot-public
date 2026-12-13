@@ -134,8 +134,8 @@ class Experiment(Enum):
                                          # fall (defence.Standing.fall) is fought in its own terms - each attacker
                                          # up to its moves' fights a turn at its hit points, firepower and
                                          # veterancy in combat hit points by the game's draw, wear carried,
-                                         # the AI pressing on with AI_PRESS_HP of its hit points left (rev 3,
-                                         # L104, L105) - and, against one City Walls do not stop (the Howitzer), the
+                                         # the AI pressing on by its hit points lost against its moves left
+                                         # (AI_PRESS_MARGIN, rev 5; L105, L113) - and, against one City Walls do not stop (the Howitzer), the
                                          # guards without the walls (defence.standings front_units)
     H201 = "CIV2BOT_BURST_GROWTH"        # a senate's worth (government.terms) counts its celebration growth: one
                                          # burst's citizens over the realm's cities that stand to grow

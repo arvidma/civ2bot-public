@@ -118,11 +118,16 @@ ASSAULTS_PER_ATTACKER = 3.0          # assaults each attacker's worth of evidenc
                                      # threat looks THREAT_HORIZON turns ahead, and a stack strikes every turn of it
 FRONT_FIGHTS = 3                     # H195 rev 2: the most fights one attacker of the front makes on a city in a turn
                                      # (its moves; a Howitzer 2)
-AI_PRESS_HP = 2.0 / 3.0              # H195 rev 3: the game's AI makes a further fight with an attacker that has won
-                                     # one only with this share of its hit points left or more, whatever stands
-                                     # next - L105: every Howitzer that won with 20 of 30 left or more fought again
-                                     # (13/13, on hills x2 and a river alike), none with 19 or less (0/53); a
-                                     # player's attacker is taken to press on always (cautious)
+AI_PRESS_MARGIN = 4.0                # H195 rev 5: the game's AI makes a further fight with an attacker that has won
+                                     # one only while the combat hit points it has lost are at most 10 for each move
+                                     # it has left, less this for one of firepower one (0 for firepower two, the
+                                     # Howitzer) - the second machine's L113: Armor (3 moves) pressed with 11-16 lost
+                                     # at two moves left (34/34) and never with 7-10 at one (0/25), Dragoons and
+                                     # Cavalry to 5-6 at one, Howitzers to 9-10 at one (L105: 20 of 30 left, 13/13;
+                                     # 19 or less 0/53). Rev 3's two thirds of its hit points left read the Armor's
+                                     # 59 decisions in 89 right at two moves left and 64 in 89 at one; this rule 365
+                                     # of the 369 won fights in L105, L112 and L113. A player's attacker is taken to
+                                     # press on always (cautious; `Front.press` None)
 AI_ONE_MOVE_SHARE = 0.6              # H195 rev 4: the share of the game's AI's one-move attackers beside a city that
                                      # fight it in a turn - L107: Artillery beside walled Valladolid fought 0.5 a unit
                                      # at two adjacent, 0.7 at three, and the phase emptied none of the 0/96 walled
@@ -347,8 +352,9 @@ class Front:
     firepower: int
     fights: int                      # the most fights one makes on the city in a turn (its moves, FRONT_FIGHTS)
     walls_ignored: bool              # City Walls do not stop it (the Howitzer): the guards are counted without them
-    press: float                     # a further fight after a won one only with this share of its hit points left
-                                     # (AI_PRESS_HP for the game's AI; 0, every fight it can make, for a player)
+    press: float | None              # rev 5: a further fight after a won one only while its combat hit points lost
+                                     # are at most 10 a move it has left less this (the game's AI: AI_PRESS_MARGIN at
+                                     # firepower one, 0 above); None, every fight it can make (a player)
     share: float = 1.0               # H195 rev 4: the chance each attacker fights at all in the turn (AI_ONE_MOVE_SHARE
                                      # for the game's AI's one-move attackers; 1 for the rest and for a player)
 
@@ -797,7 +803,7 @@ def _fall(a: float, assaults: float, strengths: tuple[float, ...]) -> float:
     return min(1.0, out)
 
 
-def _front_fall(attack: float, hit_points: int, firepower: int, fights: int, press: float, attackers: float,
+def _front_fall(attack: float, hit_points: int, firepower: int, fights: int, press: float | None, attackers: float,
                 strengths: tuple[float, ...], share: float = 1.0) -> float:
     """H195 (`Standing.fall` against the front): the chance the city falls in a turn to `attackers` of the front (the
     whole ones, the fraction a chance of one more), each of `attack` a round (veterancy counted), `hit_points` and
@@ -821,12 +827,12 @@ def _front_fall(attack: float, hit_points: int, firepower: int, fights: int, pre
 
 
 @functools.lru_cache(maxsize=4096)
-def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: int, press: float, attackers: int,
+def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: int, press: float | None, attackers: int,
                       strengths: tuple[float, ...]) -> float:
     """`_front_fall` for a whole number of attackers. One attacker after another; each fights the defender the game
-    sends (the strongest left, as worn), and after a win makes a further fight (up to `fights`) at the hit points it
-    has left where that is `press` of its whole or more; a defender that wins keeps its wear. The city falls once no
-    defender is left.
+    sends (the strongest left, as worn), and after a win makes a further fight (up to `fights`, its moves) while
+    the combat hit points it has lost are at most FRONT_ROUNDS for each move left less `press` (rev 5; None: always);
+    a defender that wins keeps its wear. The city falls once no defender is left.
 
     H195 rev 3: the fight as the game fights it - in combat hit points (FRONT_ROUNDS a Civilopedia one), each round
     by the game's draw (`civilopedia.draw_chance`, the measured model's) whatever model the rest of the turn weighs
@@ -852,7 +858,8 @@ def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: in
             for fight in range(fights):
                 nxt: dict[tuple[tuple[tuple[float, int], ...], int], float] = {}
                 for (left, hp), w in chain.items():
-                    if not left or hp <= 0 or (fight > 0 and hp < press * a_rounds - 1e-9):
+                    if not left or hp <= 0 or (fight > 0 and press is not None
+                                               and a_rounds - hp > FRONT_ROUNDS * (fights - fight) - press + 1e-9):
                         nxt[(left, 0)] = nxt.get((left, 0), 0.0) + w
                         continue
                     strength, rounds = left[0]
@@ -1473,7 +1480,8 @@ def front_attacker(belief: Belief, treaties: bool = True) -> "Front | None":
     """H195: where the strongest attacker shown (`strongest_attacker_of`) is of a power at war with us, how it fights
     a city (`Front`): its hit points, firepower and moves, whether it walks through City Walls (not
     `civilopedia.walls_stop`: the Howitzer), and how far it presses on after a won fight - the game's AI only at
-    AI_PRESS_HP, a player always (the cautious prior), and, rev 4, how many of the game's AI's one-move attackers
+    AI_PRESS_MARGIN (rev 5: by its hit points lost against its moves left), a player always (the cautious prior),
+    and, rev 4, how many of the game's AI's one-move attackers
     fight in the turn (AI_ONE_MOVE_SHARE; a player's all); None where none is shown or its owner is not at war with
     us - the arm acts at war only (H85, which scaled every attacker, bought guards at peace and was reverted)."""
     best = _strongest_shown(belief, treaties)
@@ -1482,7 +1490,7 @@ def front_attacker(belief: Belief, treaties: bool = True) -> "Front | None":
     stats = best[1]
     ai = belief.ruler(best[0].owner) is Opponent.AI
     return Front(stats.hit_points, stats.firepower, min(FRONT_FIGHTS, max(1, stats.moves)),
-                 not civilopedia.walls_stop(stats), AI_PRESS_HP if ai else 0.0,
+                 not civilopedia.walls_stop(stats), (AI_PRESS_MARGIN if stats.firepower <= 1 else 0.0) if ai else None,
                  AI_ONE_MOVE_SHARE if ai and stats.moves <= 1 else 1.0)
 
 

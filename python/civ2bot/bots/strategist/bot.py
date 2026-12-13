@@ -2839,11 +2839,13 @@ class StrategistBot(BotBase[Topic]):
             # H195 acted: said once a turn, so the arm's reading can tell the turns it bore on
             walled = sum(1 for st in self.standings.values() if st.walls and st.walls_ignored)
             self.log.info(Topic.DEFENCE, f"defence: the front read in the attacker's units ({front.hit_points} hp,"
-                          f" firepower {front.firepower}, {front.fights} fight(s) a turn, presses on at"
-                          f" {front.press:.1f}{', walls not counted' if front.walls_ignored else ''};"
+                          f" firepower {front.firepower}, {front.fights} fight(s) a turn, presses on"
+                          f" {'always' if front.press is None else f'while lost <= 10 a move left - {front.press:.0f}'}"
+                          f"{', walls not counted' if front.walls_ignored else ''};"
                           f" {walled} walled cities)",
                           experiment="H195", scale=float(front.hit_points * front.firepower),
-                          walls_ignored=front.walls_ignored, walled=walled, fights=front.fights, press=front.press)
+                          walls_ignored=front.walls_ignored, walled=walled, fights=front.fights,
+                          press=-1.0 if front.press is None else front.press)
         self.room = self.room_wanted()
         carrier = next((st for st in self.standings.values() if st.ship > 0), None)
         if carrier is not None:

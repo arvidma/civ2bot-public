@@ -4347,7 +4347,7 @@ class AdequateGuardTest(unittest.TestCase):
         pressing on only with two thirds of its hit points left (L105); the same Howitzer of a power at peace, or the
         arm off, reads as before. L105's cells, fortified green Mech. Inf. behind walls in Valladolid (grassland on
         a river) and on hills in Toledo, phase-1 emptying of 6."""
-        ai = defence.Front(3, 2, 2, True, defence.AI_PRESS_HP)
+        ai = defence.Front(3, 2, 2, True, 0.0)              # firepower two: no margin (rev 5)
         valladolid, toledo = 18.0 * 1.5 * 3 * 1.5, 18.0 * 2.0 * 3 * 1.5     # defence value x ground x walls x dug in
 
         def city(front: "defence.Front | None", n: int, howitzers: int, veteran: bool,
@@ -4377,15 +4377,15 @@ class AdequateGuardTest(unittest.TestCase):
             for vet in (False, True):
                 self.assertGreater(fall(n, h, vet), 0.85, (n, h, vet))
         self.assertGreater(fall(2, 2, False), 0.75)                               # H = N: 6/6
-        # the press rule: a won fight's second only with 20 of 30 hit points left, whatever stands next
+        # the press rule: a won fight's second only with 20 of 30 hit points left (10 lost at one move left)
         f = defence._front_fall
-        self.assertLess(f(18.0, 3, 2, 2, 2.0, 1.0, (13.5, 13.5)), 1e-9)           # never pressed: one fight, one guard
-        pressed = f(18.0, 3, 2, 2, defence.AI_PRESS_HP, 1.0, (13.5, 13.5))
+        self.assertLess(f(18.0, 3, 2, 2, 100.0, 1.0, (13.5, 13.5)), 1e-9)         # never pressed: one fight, one guard
+        pressed = f(18.0, 3, 2, 2, 0.0, 1.0, (13.5, 13.5))
         self.assertGreater(pressed, 0.3)                                          # a veteran mostly wins whole
-        self.assertGreater(f(18.0, 3, 2, 2, 0.0, 1.0, (13.5, 13.5)), pressed)    # a player's presses hurt too
-        self.assertGreater(pressed, f(18.0, 3, 2, 2, 0.9, 1.0, (13.5, 13.5)))
+        self.assertGreater(f(18.0, 3, 2, 2, None, 1.0, (13.5, 13.5)), pressed)   # a player's presses hurt too
+        self.assertGreater(pressed, f(18.0, 3, 2, 2, 9.0, 1.0, (13.5, 13.5)))
         # a player's Howitzer presses on whatever its hit points: the cautious prior
-        self.assertGreater(fall(2, 1, False, defence.Front(3, 2, 2, True, 0.0)), fall(2, 1, False) + 0.1)
+        self.assertGreater(fall(2, 1, False, defence.Front(3, 2, 2, True, None)), fall(2, 1, False) + 0.1)
         # off the arm: as before (the walls counted, the evidence in bare attack - b061's 6-7 %)
         off = replace(city(None, 2, 2, True), attacker_scale=1.0)
         self.assertLess(off.fall(off.guards), 0.3)
@@ -4399,23 +4399,48 @@ class AdequateGuardTest(unittest.TestCase):
             return mock.Mock(turn=12, sightings=[seen], hostility=lambda o: 1.0, under_treaty=lambda o: False,
                              at_war_with=lambda o: war, knowledge=mock.Mock(unit=lambda k: stats),
                              ruler=lambda o: ruler)
-        self.assertEqual(defence.front_attacker(belief(True)), defence.Front(3, 2, stats.moves, True,
-                                                                             defence.AI_PRESS_HP))
-        self.assertEqual(defence.front_attacker(belief(True, Opponent.PLAYER)).press, 0.0)  # type: ignore[union-attr]
+        self.assertEqual(defence.front_attacker(belief(True)), defence.Front(3, 2, stats.moves, True, 0.0))
+        self.assertIsNone(defence.front_attacker(belief(True, Opponent.PLAYER)).press)  # type: ignore[union-attr]
         self.assertIsNone(defence.front_attacker(belief(False)))
         self.assertEqual(defence.strongest_attacker_of(belief(True)), (72.0, 12.0, 6.0))
+
+    def test_h195_rev5_the_ai_presses_on_by_its_moves_left(self) -> None:
+        """H195 rev 5 (the second machine's L113): the game's AI's Armor (3 moves, 30 hit points, firepower one)
+        pressed on after a won fight with 11-16 hit points lost at two moves left and never with 7-10 at one;
+        rev 3's two thirds of its hit points left stopped it at 11 at two and let it go on with 10 at one. With
+        AI_PRESS_MARGIN a firepower-one attacker may lose 10 a move left less the margin; a Howitzer (firepower two)
+        keeps rev 3's 20 of 30 at one move left."""
+        f = defence._front_fall_whole
+        # two moves' fights, a guard that takes about 12 of 30 off a fresh Armor: rev 5 lets the second fight come
+        # at one move left only with at most 6 lost - fewer second fights than pressing always, more than never
+        always = f(10.0, 3, 1, 2, None, 1, (6.0, 6.0))
+        by_moves = f(10.0, 3, 1, 2, defence.AI_PRESS_MARGIN, 1, (6.0, 6.0))
+        never = f(10.0, 3, 1, 2, 100.0, 1, (6.0, 6.0))
+        self.assertGreater(always, by_moves)
+        self.assertGreater(by_moves, never)
+        # three moves: the second fight at two moves left allows 16 lost, the third at one allows 6
+        self.assertGreater(f(10.0, 3, 1, 3, defence.AI_PRESS_MARGIN, 1, (6.0, 6.0, 6.0)),
+                           f(10.0, 3, 1, 2, defence.AI_PRESS_MARGIN, 1, (6.0, 6.0, 6.0)))
+        stats = guard_kind("Armor", 10, 5, 3, 80)
+        seen = mock.Mock(seen_turn=10, owner=3, kind=stats.kind, veteran=False)
+        b = mock.Mock(turn=12, sightings=[seen], hostility=lambda o: 1.0, under_treaty=lambda o: False,
+                      at_war_with=lambda o: True, knowledge=mock.Mock(unit=lambda k: stats),
+                      ruler=lambda o: Opponent.AI)
+        front = defence.front_attacker(b)
+        assert front is not None
+        self.assertEqual((front.fights, front.press), (3, defence.AI_PRESS_MARGIN))
 
     def test_h195_rev4_the_ai_fights_a_share_of_its_one_move_attackers(self) -> None:
         """H195 rev 4 (L107): the game's AI fought 0.5-0.7 of its Artillery beside walled Valladolid a phase, and the
         phase emptied none of the cells rev 3 read up to 0.92 - each one-move attacker of the AI fights with
         AI_ONE_MOVE_SHARE; a two-move one (the Howitzer, L104 / L105) and a player's all."""
         musketeers = (3 * 2 * 1.5 * 1.5 * 3,)                  # fortified behind walls on a river, in Artillery terms
-        rev3 = defence._front_fall(15.0, 2, 2, 1, defence.AI_PRESS_HP, 2.0, musketeers)
-        rev4 = defence._front_fall(15.0, 2, 2, 1, defence.AI_PRESS_HP, 2.0, musketeers, defence.AI_ONE_MOVE_SHARE)
+        rev3 = defence._front_fall(15.0, 2, 2, 1, defence.AI_PRESS_MARGIN, 2.0, musketeers)
+        rev4 = defence._front_fall(15.0, 2, 2, 1, defence.AI_PRESS_MARGIN, 2.0, musketeers, defence.AI_ONE_MOVE_SHARE)
         self.assertGreater(rev3, 0.9)
         self.assertLess(rev4, 0.75)
         # the binomial number of the two that fight: none (no fall), one, both
-        one = defence._front_fall(15.0, 2, 2, 1, defence.AI_PRESS_HP, 1.0, musketeers)
+        one = defence._front_fall(15.0, 2, 2, 1, defence.AI_PRESS_MARGIN, 1.0, musketeers)
         s = defence.AI_ONE_MOVE_SHARE
         self.assertAlmostEqual(rev4, 2 * s * (1 - s) * one + s * s * rev3, places=6)
         artillery = replace(guard_kind("Artillery", 10, 1, 2, 50), firepower=2, moves=1)

@@ -534,8 +534,8 @@ seen stands for a sixth of an assault; the experiment `CIV2BOT_FRONT_UNITS` (H19
 duel in the attacker's own terms where that attacker is a power's at war with us - the attackers the evidence stands
 for, each making up to its moves' fights in a turn at its own combat hit points, firepower and veterancy, every
 round by the game's draw (`civilopedia.draw_chance`), a won fight's wear carried into the next and a lost one's into
-the defender, the game's AI pressing on after a win only with `AI_PRESS_HP` of its hit points left (a player's
-attacker always) and fighting with each of its one-move attackers beside the city at `AI_ONE_MOVE_SHARE` in a turn
+the defender, the game's AI pressing on after a win only while the combat hit points it has lost are at most 10
+for each move it has left, less `AI_PRESS_MARGIN` at firepower one (a player's attacker always) and fighting with each of its one-move attackers beside the city at `AI_ONE_MOVE_SHARE` in a turn
 (a player's all of them): the fall it reads is the next enemy phase's, since every decision that weighs it acts
 again before the phase after - and against one City Walls do not
 stop, the Howitzer, counts the guards without their walls: `defence.front_attacker`, `defence.Front`, `_front_fall`);
