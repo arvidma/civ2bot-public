@@ -20315,6 +20315,33 @@ class IdleBuyerTest(unittest.TestCase):
         bot.log.info.assert_called_once()                                   # sent to buy: nothing to say
 
 
+class LoneGatesSaidTest(unittest.TestCase):
+    def test_a_holder_sent_out_by_a_later_allocation_of_the_turn_is_said(self) -> None:
+        """L126 nr1 t129: Salamanca emptied when its Mech. Inf. left "escort for (11,23)" and no H203 line named it -
+        the line is said once a turn, on the turn's first allocation. A holder a later allocation sends out has a
+        line of its own, once, and the once-a-turn line the reader counts stays one a turn."""
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.bots.strategist.operations import Allocation
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        rome, site = Position(20, 20), Position(26, 20)
+        bot.belief = belief(world(cities=[City("Rome", rome, 6, T("Phalanx"), 0, 0)],
+                                  units=[unit(7, "Phalanx", 20, 20)], turn=40))
+        bot.log = mock.MagicMock()
+        gates = ((rome, 7, 60.0, 200.0),)
+        kept = Assignment(7, U("Phalanx"), Task(TaskKind.GARRISON, rome, rome), 1.0, 40, rome)
+        out = Assignment(7, U("Phalanx"), Task(TaskKind.ESCORT, site, site), 1.0, 40, rome)
+        bot.allocation = Allocation({7: kept}, Needs({}, 0, 0, 0), lone_gates=gates)
+        bot.say_lone_gates()
+        self.assertTrue(bot.log.info.call_args.args[1].startswith("H203 lone guards: 1 held alone below their gate, 0 left"))
+        bot.allocation = Allocation({7: out}, Needs({}, 0, 0, 0), lone_gates=gates)
+        bot.say_lone_gates()
+        self.assertEqual(bot.log.info.call_count, 2)
+        self.assertTrue(bot.log.info.call_args.args[1].startswith("H203 lone guards later in the turn: 1 left: #7 of"))
+        bot.say_lone_gates()                                                # once a holder
+        self.assertEqual(bot.log.info.call_count, 2)
+        self.assertIn("h203_left", bot.NOT_REMEMBERED)
+
+
 class CalmFirstTest(unittest.TestCase):
     """b687 s2 t395: ship yards the luxury rate had calmed again were turned from their parts to calming works."""
 

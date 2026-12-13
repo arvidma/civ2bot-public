@@ -990,7 +990,7 @@ class StrategistBot(BotBase[Topic]):
     NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
-                                               "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "h203_said",
+                                               "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "h203_said", "h203_left",
                                                "h172_said", "build_turns", "riot_errands_read", "h173_said", "dear",
                                                "riot_now", "democracy_want", "units_alone", "dear_looks",
                                                "siege_sent", "siege_read", "siege_planned",
@@ -1041,6 +1041,7 @@ class StrategistBot(BotBase[Topic]):
         self.h149_said = -1                              # H149: the turn the netting was said (say_idle_netted)
         self.h167_said = -1                              # H167: the turn the weak slots were said (say_weak_slots)
         self.h203_said = -1                              # H203: the turn the lone holders were said (say_lone_gates)
+        self.h203_left: set[int] = set()                 # ... and the holders said to have left that turn
         self.h155_said = -1                              # H155: the turn the lift was said (say_lift)
         self.h158_said = -1                              # H158: the turn the eras were said (say_eras)
         self.h172_said = -1                              # H172: the turn the threats were said (threat_turns)
@@ -12535,22 +12536,36 @@ class StrategistBot(BotBase[Topic]):
         """Once a turn, H203 on both arms: how many cities are held by one guard whose city loses more at its gate
         than the guard's own place offers it (Allocation.lone_gates), and those of them whose guard left it - charged
         the difference on a move to another city's place on the arm, not off. The reading: how often a lone holder
-        leaves for another city's garrison, and the "LD left empty" lines behind it."""
+        leaves for another city's garrison, and the "LD left empty" lines behind it. A holder sent out by a later
+        allocation of the turn is said on a line of its own ("later in the turn")."""
         b, a = self.belief, self.allocation
-        if b is None or a is None or not a.lone_gates or self.h203_said == b.turn:
+        if b is None or a is None or not a.lone_gates:
             return
-        self.h203_said = b.turn
+        later = self.h203_said == b.turn
+        if not later:
+            self.h203_left = set()
         on = self.experiments.plays(Experiment.H203)
         left: list[str] = []
         for at, uid, own, gate in a.lone_gates:
             got = a.assignments.get(uid)
             task = got.task if got is not None else None
-            if task is not None and task.kind is TaskKind.GARRISON and task.city == at:
+            if task is not None and task.kind is TaskKind.GARRISON and task.city == at or uid in self.h203_left:
                 continue
             went = "no task" if task is None else f"{task.kind.value} for {self._label(task.city)}" \
                 if task.city is not None else task.kind.value
             walk = ", walks in" if at in a.walked_into else ""
             left.append(f"#{uid} of {self._label(at)} (own {own:.0f}, gate {gate:.0f}{walk}) {went}")
+            self.h203_left.add(uid)
+        if later:
+            # an allocation made again within the turn (a unit come out, a city taken, a guard coming) may send a
+            # holder out the first one kept: said apart, so the reader's once-a-turn counts stay whole (L126 nr1
+            # t129: Salamanca's Mech. Inf. left "escort for (11,23)" with no H203 line naming it)
+            if left:
+                self.log.info(Topic.DEFENCE, f"H203 lone guards later in the turn: {len(left)} left: "
+                                             + "; ".join(left) + f" (arm {'on' if on else 'off'})",
+                              left=len(left), arm="on" if on else "off", later=True)
+            return
+        self.h203_said = b.turn
         self.log.info(Topic.DEFENCE, f"H203 lone guards: {len(a.lone_gates)} held alone below their gate, "
                                      f"{len(left)} left" + (": " + "; ".join(left) if left else "")
                       + f" (arm {'on' if on else 'off'})",
