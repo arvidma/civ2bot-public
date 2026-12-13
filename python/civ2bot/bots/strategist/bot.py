@@ -13830,6 +13830,10 @@ class StrategistBot(BotBase[Topic]):
                              if r.offer is not None else ""),
                           hub=g.hub, cities=list(g.positions), worth=round(g.worth), quiet=round(g.quiet_loss, 2),
                           seen=round(g.seen_loss, 2), stacks=g.stacks, wanted=r.wanted, have=len(r.have),
+                          city_worths=[round(c.worth) for c in g.cities],
+                          city_works=[round(c.works) for c in g.cities],
+                          hazards=[round(c.hazard, 4) for c in g.cities],
+                          raid_falls=[round(c.raid_fall, 3) for c in g.cities],
                           places=[round(v) for v in r.places], offer=r.offer, kind=kind.name,
                           offer_worth=round(r.offer_worth) if r.offer is not None else None)
         return readings

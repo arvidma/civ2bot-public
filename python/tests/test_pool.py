@@ -101,6 +101,11 @@ class ClustersTest(unittest.TestCase):
         self.assertEqual(groups[rome].have, (1,))                              # the Horsemen 2 tiles from Rome
         self.assertEqual(groups[antium].have, ())                              # the far one reaches nothing
         self.assertEqual(len(bot.log.info.call_args_list), 2)                  # one POOL line a cluster
+        # each city's terms are logged too, so a lab can refit the hazard and the raid's duel city by city
+        kw = next(c.kwargs for c in bot.log.info.call_args_list if c.kwargs["hub"] == rome)
+        self.assertEqual(len(kw["hazards"]), 2)
+        self.assertEqual(kw["city_worths"], [round(c.worth) for c in groups[rome].cluster.cities])
+        self.assertTrue(all(0.0 <= f <= 1.0 for f in kw["raid_falls"]))
 
     def test_a_citys_works_are_the_buildings_its_window_lists(self) -> None:
         from types import SimpleNamespace
