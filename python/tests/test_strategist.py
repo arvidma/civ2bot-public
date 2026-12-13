@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from civ2bot.bots.strategist.bot import StrategistBot
 
 from civ2bot.bots.strategist import campaign, ferry, improvements, negotiation, settlement
-from civ2bot.bots.strategist.belief import NUCLEAR_HOSTILITY, PARADROP_REACH, Belief, update
+from civ2bot.bots.strategist.belief import NUCLEAR_HOSTILITY, PARADROP_REACH, THREAT_HORIZON, Belief, update
 from civ2bot.bots.strategist import belief as belief_mod
 from civ2bot.bots.strategist.prices import estimated_price
 from civ2bot.bots.strategist.opponents import FIGURES, Opponent
@@ -19227,6 +19227,48 @@ class WaryDefenceTest(unittest.TestCase):
         self.assertEqual(goes_to({va: 3 * held}, on=False), co)
         self.assertEqual(goes_to({va: held}), co)
         self.assertEqual(goes_to({co: 3 * held}), co)            # a guard coming elsewhere holds nobody here
+
+    def test_h203_rev4_with_an_enemy_in_reach_the_empty_city_falls_now_the_held_one_a_turns_share(self) -> None:
+        """The second machine's L125 nr1 t121: Salamanca "needs 25, has 3(+2 near), risk 75% (seen 68%)", the
+        barbarians in reach; its one Pikemen left "garrison for Toledo" at own 117, gate 190 - the gate was the risk
+        curve's held city over the whole horizon (0.75) against the empty one taken for certain (1.0), a quarter of
+        the stake - and the barbarians took the empty city the turn after. On the arm with an enemy in reach the held
+        city falls this turn only at the evidence's one-turn share: Valencia (seen 0.68, four Legions beside it) keeps
+        its Phalanx against an empty Cordoba worth 1.5 times its stake, and still gives it to one worth 4 times; with
+        no enemy in reach the gate is the curve's as before."""
+        va, co, ba = Position(20, 20), Position(26, 20), Position(16, 20)
+
+        def fixture(raiders: int) -> "tuple[Belief, GrandStrategy, dict[Position, defence.Standing]]":
+            cities = [City("Valencia", va, 8, T("Warriors"), 0, 0), City("Cordoba", co, 8, T("Warriors"), 0, 0),
+                      City("Barcelona", ba, 8, T("Warriors"), 0, 0)]
+            war = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
+            seen = [SightedUnit(U("Legion"), Position(21 + i % 2, 19 + i // 2), 2, False, 0) for i in range(raiders)]
+            b = belief(world(units=[unit(1, "Phalanx", 20, 20, UnitOrders.FORTIFIED)], cities=cities,
+                             known=[KnownCity("Veii", Position(30, 20), 2, 6)], powers=[war], wmap=land(), turn=200,
+                             sighted=seen))
+            strategy = GrandStrategy(Posture.DEFEND, 0)
+            return b, strategy, defence.standings(b, frozenset(), strategy.weights)
+
+        b, strategy, st = fixture(4)
+        here = st[va]
+        held = defence.strength_of(KNOWLEDGE.unit(U("Phalanx")), here.ground, here.walls, horse=here.horse)
+        self.assertAlmostEqual(here.risk_seen(), 0.68, delta=0.02)
+        self.assertAlmostEqual(here.walk_in_gate_loss(held),
+                               (1.0 - here.risk_seen()) ** (1.0 / THREAT_HORIZON) * here.at_stake, delta=1.0)
+        self.assertGreater(here.walk_in_gate_loss(held), 2 * here.gate_loss(held, walks_in=True))
+        self.assertEqual(here.walk_in_gate_loss(0.0), 0.0)
+
+        def goes_to(k: float, on: bool, raiders: int = 4) -> "tuple[Position | None, frozenset[Position]]":
+            b, strategy, st = fixture(raiders)
+            st = {**st, co: replace(st[co], at_stake=st[co].at_stake * k)}
+            a = allocate(b, strategy, {}, standings=st, lone_gate=on)
+            return a.assignments[1].task.city, a.walked_into
+        self.assertEqual(goes_to(1.5, on=True), (va, frozenset({va})))
+        self.assertEqual(goes_to(1.5, on=False)[0], co)
+        self.assertEqual(goes_to(4.0, on=True)[0], co)
+        # no enemy in reach: the curve's gate, alike on both arms
+        self.assertEqual(goes_to(3.0, on=True, raiders=0), (co, frozenset()))
+        self.assertEqual(goes_to(3.0, on=False, raiders=0)[0], co)
 
     def test_h203_rev3_the_guards_coming_are_the_turns_own_purchases_for_their_city(self) -> None:
         """bot.coming_guards: a guard bought this turn for the city that bought it, at its defence there; not one

@@ -605,6 +605,20 @@ class Standing:
         bare = 1.0 if walks_in else replace(self, strength=0.0, support=0.0, guards=()).risk()
         return max(0.0, bare - self._guards_as((held, coming)).risk()) * self.at_stake
 
+    def walk_in_gate_loss(self, held: float) -> float:
+        """H203 rev 4: what the city loses if its one guard of `held` points walks out with an enemy that takes cities
+        in reach of it: empty, it falls as the enemy moves; held by that guard, it falls this turn only at the
+        evidence's one-turn share (`risk_seen` spread over THREAT_HORIZON turns, as `lost_cost` prices a last guard
+        lost before a stack that can walk in). The risk curve's gate (`gate_loss`) compares the held city's risk over
+        the whole horizon with the empty one's, and where the curve reads the held city near lost already it left the
+        guard nearly free to go: the second machine's L125 nr1 t121, Salamanca at risk 0.75 (seen 0.68) with its one
+        Pikemen, gate 190 of a stake of 767; the Pikemen walked to Toledo and the barbarians took the empty city the
+        turn after - here 0.68 seen is about 0.32 a turn, and the gate about 520."""
+        if held <= 0 or self.at_stake <= 0:
+            return 0.0
+        kept = replace(self, strength=held, guards=(held,))
+        return float((1.0 - min(1.0, kept.risk_seen())) ** (1.0 / THREAT_HORIZON)) * self.at_stake
+
     def loss_without(self, held: float) -> float:
         """What the city loses if one of its guards, worth `held` points inside it, walks out while others stay: the
         risk with the rest (`_guards_as`) against the risk as it stands, times what is at stake - `leave_loss` where it

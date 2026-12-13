@@ -146,7 +146,9 @@ class Experiment(Enum):
                                          # more than its city loses at the gate (Standing.gate_loss, certain where an
                                          # enemy seen can walk in) beyond what its own place offers it - charged on
                                          # the move (operations.allocate; rev 2); rev 3: the turn its city buys its
-                                         # own guard, the gate priced with that guard (bot.coming_guards)
+                                         # own guard, the gate priced with that guard (bot.coming_guards); rev 4:
+                                         # with an enemy in reach, the held city's one-turn fall against the empty
+                                         # city's certain one (Standing.walk_in_gate_loss)
     H204 = "CIV2BOT_REALM_YIELD"         # a city exposed - its own guard asked at a whole-pressure risk of
                                          # UNDER_ATTACK or more - leaves the realm's share of a scout's worth
                                          # (explore_worth's brake x found) to a safe yard that has a frontier

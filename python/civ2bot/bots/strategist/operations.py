@@ -687,6 +687,8 @@ class Allocation:
     # gate's loss is more than its own place offers it - read on both arms, charged on a move to another city's place
     # where `lone_gate`
     lone_gates: tuple[tuple[Position, int, float, float], ...] = field(default=())
+    # H203 rev 2: our cities an enemy that takes cities, seen this turn, can reach within its moves (`lone_gate` only)
+    walked_into: frozenset[Position] = field(default=frozenset())
 
 
 def switches_held(previous: Mapping[int, Assignment], out: Mapping[int, Assignment],
@@ -2827,6 +2829,14 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 # turn its Mech. Inf. was bought, a guerrilla uprising beside it; the barbarians took it empty)
                 own_gate = max(own_gate, home_st.coming_gate_loss(own_added, coming[u.position],
                                                                   u.position in walked_into))
+            if lone_gate and u.position in walked_into:
+                # rev 4: with an enemy that takes cities in reach, the empty city falls as the enemy moves, while the
+                # city held falls this turn only at the evidence's one-turn share - not the risk curve's held city
+                # over the whole horizon against the empty one, which left a hard-pressed city's holder nearly free
+                # to go (the second machine's L125 nr1 t121: Salamanca "needs 25, has 3(+2 near), risk 75% (seen
+                # 68%)", its Pikemen left "garrison for Toledo" at own 117, gate 190 = (1.0 - 0.75) x its stake 767;
+                # the barbarians took the empty city the next turn)
+                own_gate = max(own_gate, home_st.walk_in_gate_loss(own_added))
             if own_gate > own_place:
                 lone_gates[u.position] = (u.id, own_place, own_gate)
                 if lone_gate:
@@ -3948,4 +3958,5 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                       tuple(nets),
                       tuple((p, frozenset().union(*c.values())) for p, c in sorted(withheld.items())),
                       tuple(weak_slots),
-                      tuple((p, uid, before, gate) for p, (uid, before, gate) in sorted(lone_gates.items())))
+                      tuple((p, uid, before, gate) for p, (uid, before, gate) in sorted(lone_gates.items())),
+                      walked_into)

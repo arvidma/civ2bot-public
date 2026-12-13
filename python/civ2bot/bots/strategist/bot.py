@@ -12549,7 +12549,8 @@ class StrategistBot(BotBase[Topic]):
                 continue
             went = "no task" if task is None else f"{task.kind.value} for {self._label(task.city)}" \
                 if task.city is not None else task.kind.value
-            left.append(f"#{uid} of {self._label(at)} (own {own:.0f}, gate {gate:.0f}) {went}")
+            walk = ", walks in" if at in a.walked_into else ""
+            left.append(f"#{uid} of {self._label(at)} (own {own:.0f}, gate {gate:.0f}{walk}) {went}")
         self.log.info(Topic.DEFENCE, f"H203 lone guards: {len(a.lone_gates)} held alone below their gate, "
                                      f"{len(left)} left" + (": " + "; ".join(left) if left else "")
                       + f" (arm {'on' if on else 'off'})",
