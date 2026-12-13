@@ -1496,7 +1496,9 @@ stacks seen in reach), and is wanted while that relief exceeds its shields and i
 threatened one several. The wanted units are places at the hub the allocator offers our ground attackers
 (`POOL_SLOT`, each the k-th unit's relief: a claim a campaign must outbid), and a short pool is a build in the
 cluster's city with the most production, at the next unit's relief less its upkeep (`Needs.pool`,
-`Purpose.POOL`), priced like any build. One `POOL` line a cluster a turn (DEFENCE): its cities, worth, threat,
+`Purpose.POOL`), priced like any build. A city whose build is decided before the broker weighs any offer - a yard
+of the spaceship plan, a city keeping a wonder for the shields in it (`bot.builds_held`) - is passed over for the
+next producer of the cluster (`pool.fill_city`), where the offer is weighed. One `POOL` line a cluster a turn (DEFENCE): its cities, worth, threat,
 stacks, wanted, have, places and offer.
 
 **Cities on the way** (`tactics.cities_on_the_way`, `bot.consider_waypoint`). The cheapest way to the target is

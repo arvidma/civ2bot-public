@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from civ2bot.bots.strategist import broker, defence, pool
 from civ2bot.bots.strategist.broker import Purpose
 from civ2bot.bots.strategist.operations import Needs
 from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+from civ2bot.rulebook import ImprovementKey
 from civ2bot.world import City, Position
 from tests.rules_fixture import T, U
 from tests.test_strategist import KNOWLEDGE, belief, unit, world
@@ -135,6 +137,31 @@ class FillOfferTest(unittest.TestCase):
         full = pool.read(rich, (7,), 80, 1.0, DISCOUNT, production)
         self.assertIsNone(full.offer)                                          # one in reach, whatever its task
         self.assertEqual(len(full.places), 1)
+
+    def test_the_offer_passes_over_a_city_whose_build_is_held(self) -> None:
+        # L106: the best producer took the Apollo Program by the space plan, decided before the broker weighs any
+        # offer - the pool's build goes to the next producer of the cluster, where it is weighed like any build
+        rich = pool.Cluster(Position(20, 20), tuple(city(20 + 4 * i, 1500, 700, raid_fall=0.15) for i in range(4)))
+        production = {Position(20, 20): 5, Position(24, 20): 12, Position(28, 20): 7}
+        r = pool.read(rich, (), 80, 1.0, DISCOUNT, production, held=frozenset({Position(24, 20)}))
+        self.assertEqual(r.offer, Position(28, 20))
+        self.assertAlmostEqual(r.offer_worth, pool.read(rich, (), 80, 1.0, DISCOUNT, production).offer_worth)
+        every = frozenset(rich.positions)
+        self.assertEqual(pool.fill_city(rich, production, every), Position(24, 20))   # all held: the best still
+
+    def test_the_bot_holds_the_space_yards_and_the_wonders_with_a_box(self) -> None:
+        from civ2bot.bots.strategist.bot import StrategistBot
+        wonder = T("Great Library")
+        rome = City("Rome", Position(20, 20), 8, wonder, 40, 0, 10)
+        veii = City("Veii", Position(24, 20), 6, wonder, 0, 0, 6)       # a wonder just begun: nothing in it to keep
+        cumae = City("Cumae", Position(28, 20), 6, T("Warriors"), 30, 0, 6)
+        capua = City("Capua", Position(32, 20), 6, T("Warriors"), 30, 0, 6)
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.belief = belief(world(cities=[rome, veii, cumae, capua]))
+        bot.knowledge = replace(KNOWLEDGE, wonders=frozenset({wonder}))  # type: ignore[arg-type]
+        bot.changed_builds = {}
+        bot.space_plan = {capua.position: ImprovementKey.APOLLO_PROGRAM}
+        self.assertEqual(bot.builds_held(), frozenset({rome.position, capua.position}))
 
     def test_the_broker_prices_the_offer_as_a_build(self) -> None:
         from civ2bot.bots.strategist.broker import _unit_candidates

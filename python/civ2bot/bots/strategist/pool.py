@@ -189,22 +189,30 @@ class Reading:
         return max(0, self.wanted - len(self.have))
 
 
-def fill_city(cluster: Cluster, production: Mapping[Position, int]) -> Position:
-    """The cluster's city that builds its next pool unit: the one with the most production, the hub of equals."""
-    return min(cluster.positions, key=lambda p: (-production.get(p, 0), p != cluster.hub, p))
+def fill_city(cluster: Cluster, production: Mapping[Position, int],
+              held: frozenset[Position] = frozenset()) -> Position:
+    """The cluster's city that builds its next pool unit: the one with the most production among those whose build
+    the broker weighs, the hub of equals. `held`: the cities whose build is decided before the broker's offers are
+    weighed (bot.review_build: a spaceship plan's yard, a wonder kept for the shields in it) - an offer there is
+    never weighed at all (L106: Barcelona, the cluster's best producer, took the Apollo Program by the space plan
+    and the pool's Howitzer offered to it went unbuilt for ten turns of war). Where every city is held, the best
+    producer still."""
+    free = [p for p in cluster.positions if p not in held] or list(cluster.positions)
+    return min(free, key=lambda p: (-production.get(p, 0), p != cluster.hub, p))
 
 
 def read(cluster: Cluster, have: Sequence[int], cost: float, upkeep: float, discount: float,
-         production: Mapping[Position, int], left: float = 1e9) -> Reading:
+         production: Mapping[Position, int], left: float = 1e9,
+         held: frozenset[Position] = frozenset()) -> Reading:
     """The cluster's pool: the units it wants, the places the allocator offers at its hub (each its relief), and
     the build offered where it has fewer than it wants - the next unit's relief less its upkeep (its shields are the
-    build's cost), in the cluster's city with the most production."""
+    build's cost), in the cluster's city with the most production whose build the broker weighs (`fill_city`)."""
     k = wanted(cluster, cost, upkeep, discount, left)
     places = tuple(relief(cluster, i, discount, left) for i in range(1, k + 1))
     if len(have) >= k:
         return Reading(cluster, k, tuple(have), places)
     worth = relief(cluster, len(have) + 1, discount, left) - keep(upkeep, discount, left)
-    return Reading(cluster, k, tuple(have), places, fill_city(cluster, production), worth)
+    return Reading(cluster, k, tuple(have), places, fill_city(cluster, production, held), worth)
 
 
 @dataclass(frozen=True)

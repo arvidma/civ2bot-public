@@ -13819,8 +13819,10 @@ class StrategistBot(BotBase[Topic]):
             if g is not None:
                 have[g.hub].append(u.id)
         production = {c.position: c.shields_per_turn for c in b.world.cities}
+        decided = self.builds_held()
         upkeep, left = self.unit_upkeep(), w.turns_left
-        readings = tuple(pool.read(g, have[g.hub], kind.cost, upkeep, w.discount, production, left) for g in groups)
+        readings = tuple(pool.read(g, have[g.hub], kind.cost, upkeep, w.discount, production, left, decided)
+                         for g in groups)
         self.pool_kind = kind.kind
         for r in readings:
             g = r.cluster
@@ -13836,8 +13838,21 @@ class StrategistBot(BotBase[Topic]):
                           hazards=[round(c.hazard, 4) for c in g.cities],
                           raid_falls=[round(c.raid_fall, 3) for c in g.cities],
                           places=[round(v) for v in r.places], offer=r.offer, kind=kind.name,
+                          held=[self._name_at(p) for p in g.positions if p in decided],
                           offer_worth=round(r.offer_worth) if r.offer is not None else None)
         return readings
+
+    def builds_held(self) -> frozenset[Position]:
+        """H198 stage B: our cities whose build `review_build` decides before the broker weighs any offer - a yard of
+        the spaceship plan (its part, or the Apollo Program at a part's worth) and a city keeping a wonder for the
+        shields in it. The pool's build is offered elsewhere in the cluster (pool.fill_city)."""
+        b = self.belief
+        if b is None or self.knowledge is None:
+            return frozenset()
+        wonders_ = self.knowledge.wonders
+        return frozenset(self.space_plan) | frozenset(
+            c.position for c in b.world.cities
+            if c.shields_stored > 0 and self.changed_builds.get(c.position, c.building) in wonders_)
 
     def works_shields(self) -> dict[Position, float]:
         """H198 stage B: the shields of the buildings each city of ours holds, wonders apart - what its city window
