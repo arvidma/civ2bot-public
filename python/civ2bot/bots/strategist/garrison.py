@@ -137,9 +137,14 @@ def covering(kind: UnitStats, beaten_off: bool = False) -> Defender:
 # t199p001-p002 against a stack with such a cover assumed won 212 of 273 fights at odds summing to 145.5 (below 0.5:
 # 93 of 137 at 34.0), where those with no hidden unit stronger than the top were near the mark (2048 fights, 1777 won
 # at 1831.6); a share by the cover's era - the modern stacks (a Mech. Inf. under a Howitzer, the second machine's L87)
-# the nearest to it: 23 won of 40 at 14.5
-COVER_SHARE_AI = 0.4
-COVER_SHARE_AI_MODERN = 0.6
+# the nearest to it: 23 won of 40 at 14.5. Rev 2, from the second machine's L100 (389 real AI stacks in the open
+# near another people's cities, King and Deity, and 104 fights of 56 of them rebuilt in a lab): where the top was not
+# the owner's best ground defender, the game's defender was a kind stronger than the top in 0.21 of the industrial
+# stacks and 0.29 of the modern ones - mostly one step up (Alpine Troops over Riflemen), seldom the owner's best - and
+# the mean strength it added was 0.16 (industrial) and 0.31 (modern) of the step from the top to the owner's best, the
+# share at which `covering`'s cover prices that mean
+COVER_SHARE_AI = 0.15
+COVER_SHARE_AI_MODERN = 0.3
 
 
 def cover_share(belief: Belief, owner: int, kind: UnitStats) -> float:

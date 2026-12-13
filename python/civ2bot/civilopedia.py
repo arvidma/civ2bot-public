@@ -713,8 +713,10 @@ def fight(attacker: Combatant, defender: Combatant, terrain: Terrain | None, *, 
 
 def best_defender(battles: Iterable[tuple[Fighter, Fighter]]) -> int:
     """Which of a tile's defenders the game sends against an attacker: given each one's battle with it (`strengths`),
-    the index of the one the attacker is least likely to beat - the first of equals. -1 for an empty tile. (The
-    measured model's choice is `defender_rank`'s, which does not turn on the attacker.)"""
+    the index of the one the attacker is least likely to beat - the first of equals. -1 for an empty tile. The game
+    itself ranks by the defence alone (times the share of health left): where two defend equally but differ in hit
+    points whole, it sends the first, not the one with more (a Caravan before Settlers). (The measured model's choice
+    is `defender_rank`'s, which does not turn on the attacker.)"""
     best, chance = -1, 2.0
     for i, (a, d) in enumerate(battles):
         c = attack_odds(a, d)

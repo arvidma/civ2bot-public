@@ -11868,6 +11868,8 @@ class CloseCombatTest(unittest.TestCase):
         mech = _FULL.unit(U("Mech. Inf."))
         assert mech is not None
         self.assertEqual(garrisons.cover_share(b, 2, mech), garrisons.COVER_SHARE_AI_MODERN)
+        # rev 2: the shares L100 fitted to the game's own defenders of real AI stacks
+        self.assertEqual((garrisons.COVER_SHARE_AI, garrisons.COVER_SHARE_AI_MODERN), (0.15, 0.3))
         top = strike.Defender(KNOWLEDGE.unit(U("Catapult")))
         under = garrisons.covering(cover)
         a = [strike.Attacker(1, KNOWLEDGE.unit(U("Legion")), False, 0)]
@@ -15283,16 +15285,43 @@ class StrikeTest(unittest.TestCase):
                  strike.Attacker(3, self.bomber), strike.Attacker(4, self.cannon, damage=5),
                  strike.Attacker(5, knights, moves=2 / 3), strike.Attacker(6, self.cannon)]
         self.assertEqual(strike.simulate(g, mixed),
-                         strike.Outcome(0.0, 0.56, 268.0, 2.8666666666666667))
+                         strike.Outcome(0.0, 0.6733333333333333, 261.06666666666666, 2.6866666666666665))
         self.assertEqual(strike.simulate(replace(g, stack=True, more=-0.3), mixed[:3]),
-                         strike.Outcome(0.6566666666666666, 1.7466666666666666, 120.13333333333334,
-                                        0.9566666666666667))
+                         strike.Outcome(0.6766666666666666, 1.7666666666666666, 116.53333333333333,
+                                        0.8966666666666666))
         copies = [strike.Attacker(0, self.cannon)] * 7
         with mock.patch.object(strike, "_strengths", wraps=strike._strengths) as weighed:
             self.assertEqual(strike.simulate(g, copies, runs=120),
-                             strike.Outcome(0.05, 0.8166666666666667, 244.66666666666666, 2.533333333333333))
+                             strike.Outcome(0.10833333333333334, 1.1083333333333334, 230.33333333333334,
+                                            2.3333333333333335))
         # 120 runs of up to 7 attacks on up to 4 defenders: far fewer battles weighed than fought
         self.assertLess(weighed.call_count, 400)
+
+    def test_the_defender_sent_is_ranked_by_its_defence_not_its_hit_points(self):
+        """The second machine's L100: of 104 fights against rebuilt AI stacks the game's defender was the odds' choice
+        in 100; the four others were equals on defence where the odds sent the one with more hit points. The game
+        sent a Caravan (1 hit point) before Settlers (2), and a veteran Legion dug in before Musketeers dug in (4.5
+        each) - the first of equals. A defender's share of health left still counts (game-internals)."""
+        strike = self.strike
+        caravan = _stats("Caravan", 0, 1, hp=1, cost=50)
+        settlers = _stats("Settlers", 0, 1, hp=2, cost=30)
+        legion = _stats("Legion", 4, 2, hp=1, cost=40)
+        musketeers = _stats("Musketeers", 3, 3, hp=2, cost=30)
+        knights = strike.Attacker(1, _stats("Knights", 4, 2, hp=1, cost=40, moves=2))
+
+        def sent(*defenders: strike.Defender) -> int:
+            g = strike.Garrison(defenders, stack=True, terrain=Terrain.GRASSLAND)
+            inside = [strike._Unit(d.stats, d.veteran >= 0.5, d.stats.hit_points * 10 - d.damage, d.fortified)
+                      for d in g.defenders]
+            return strike._defender_for(knights, inside, g, False, False, False)
+        self.assertEqual(sent(strike.Defender(caravan), strike.Defender(settlers)), 0)
+        self.assertEqual(sent(strike.Defender(legion, veteran=1.0, fortified=True),
+                              strike.Defender(musketeers, fortified=True)), 0)
+        # the odds would have sent the Settlers and the Musketeers
+        from civ2bot.civilopedia import best_defender, strengths
+        self.assertEqual(best_defender([strengths(knights.stats, d, Terrain.GRASSLAND) for d in (caravan, settlers)]), 1)
+        # a Musketeers at 40 % health goes after a whole Legion
+        self.assertEqual(sent(strike.Defender(musketeers, damage=12), strike.Defender(legion)), 1)
 
     def test_a_defender_that_beats_an_attack_off_may_be_promoted_for_the_next(self):
         """The game promotes a unit that wins a fight to veteran about half the time (271 of 578), a defender that

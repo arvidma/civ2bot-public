@@ -1400,7 +1400,8 @@ of a move is ordered again as it stands, and holds for the turn where it is no l
 
 **The combat model** (`civilopedia.CombatModel`). The Strategist weighs every fight by the manual's model, the
 default of `civilopedia.combat_model`: a round won with A / (A + D), every unit in a city fortified, a river x1.5,
-walls in place of being dug in, the defender sent the one the attacker is least likely to beat. Its bars on a fight's
+walls in place of being dug in, the defender sent the one of the greatest defence in the battle times its share of
+health left, the first of equals (`strike.sent_rank`; its hit points whole do not count). Its bars on a fight's
 odds (`tactics.ATTACK_FLOOR`, `SIEGE_FLOOR`, `belief.CLEAR_FLOOR`, `air.STRIKE_ODDS`,
 `MISSILE_ODDS`, `shelter.RAID_ODDS`) are set on its readings. The measured model, the rules the combat lab read from
 the game's fights (`docs/reference/game-internals.md`, "Combat, measured"), is `civilopedia`'s for the combat lab

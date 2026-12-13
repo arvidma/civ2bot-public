@@ -770,7 +770,10 @@ standard rules, normal combat.
   hit points left // hit points whole. That picks 213 of 216 choices recorded in cities of three and four mixed
   defenders (a fresh Phalanx sent before a veteran Musketeers at 45 % health, a fresh Warriors before a veteran
   Musketeers at 20 %); the three it misses are a point apart (36 against 37). The Pikemen's bonus against horse does
-  not count in the choice (194 of 216 with it), nor does health left out (137). A defender that beats
+  not count in the choice (194 of 216 with it), nor does health left out (137). Hit points whole do not count either:
+  in 104 fights against rebuilt AI stacks in the open, of two equals on defence the one with fewer hit points went out
+  (a Caravan before Settlers, a veteran Legion dug in before Musketeers dug in) - by those or by the stack's order,
+  the fights do not tell. A defender that beats
   attacks off can be promoted to veteran in the middle of the turn.
 - **A hurt defender defends at full strength**, as a hurt attacker attacks (Musketeers at half health against a
   Legion: 0.628 [0.568, 0.684], the draw 0.609; against Horsemen 0.345 [0.301, 0.393], the draw 0.312).

@@ -8,7 +8,7 @@ the force came in trickles and died in trickles (the b237 replays).
 
 So the assault is simulated. A `Garrison` is what we expect inside: the defenders, each with its chance of being a
 veteran, and the chance of the walls, the coastal fortress, the SAM battery and the SDI. Each `Attacker` meets the
-defender the game would choose against it (`civilopedia.best_defender`), fought round by round as the game fights
+defender the game would choose against it (`_defender_for`), fought round by round as the game fights
 (`civilopedia.fight_out`: each round won with the model's round chance, the loser losing the winner's firepower).
 The battle is the one rule's (`civilopedia.strengths`): aircraft ignore the walls but meet the SAM battery; ships
 the coastal fortress, at a firepower of one on both sides; Pikemen hold against horse; a missile is spent either
@@ -26,7 +26,7 @@ import random
 from dataclasses import dataclass, field, replace
 from typing import Sequence
 
-from ...civilopedia import Fighter, Side, attack_odds, best_defender, fight_out, strengths
+from ...civilopedia import Fighter, Side, attack_odds, fight_out, strengths
 from ...rulebook import Ability, Domain
 from ...world import Terrain
 from .knowledge import UnitStats
@@ -185,8 +185,20 @@ def tired(a: Attacker) -> float:
 
 def _defender_for(a: Attacker, inside: list[_Unit], g: Garrison, walls: bool, coastal: bool, sam: bool,
                   sdi: bool = False) -> int:
-    """The game's choice (`civilopedia.best_defender`): the defender most likely to win against this attacker."""
-    return max(0, best_defender(_strengths(a, d, g, walls, coastal, sam) for d in inside))
+    """The game's choice: the defender of the greatest `sent_rank` against this attacker, the first of equals."""
+    ranks = [sent_rank(_strengths(a, d, g, walls, coastal, sam, sdi)[1], d) for d in inside]
+    return ranks.index(max(ranks)) if ranks else 0
+
+
+def sent_rank(dfd: Fighter, d: _Unit) -> float:
+    """How the game ranks a defender to send: its defence in the battle (`_strengths`: the terrain, a veteran's,
+    the dug in's, the city's defences, the Pikemen's against horse) times its share of health left - not its hit
+    points whole, nor its firepower, as the odds (`civilopedia.best_defender`) would weigh them. The second machine's
+    L100 (104 fights against rebuilt AI stacks): the defenders the game sent matched the odds' choice in 100; the four
+    others were equals on defence where the odds sent the one with more hit points - a Caravan went before Settlers,
+    a veteran Legion dug in before Musketeers dug in (4.5 each). The share of health left: game-internals' "The
+    defender sent"."""
+    return dfd.strength * d.hp / (max(1, d.stats.hit_points) * 10)
 
 
 def simulate(g: Garrison, attacks: Sequence[Attacker], runs: int = RUNS, seed: int = SEED) -> Outcome:
@@ -233,9 +245,9 @@ def simulate(g: Garrison, attacks: Sequence[Attacker], runs: int = RUNS, seed: i
                     dead_here += len(inside)
                     inside = []
             else:
-                # the game's choice (`_defender_for`): the defender this attacker is least likely to beat, the
-                # first of equals
-                k, chance = 0, 2.0
+                # the game's choice (`_defender_for`): the greatest `sent_rank` against this attacker, the first
+                # of equals
+                k, rank = 0, -1.0
                 for j in range(len(inside)):
                     d = inside[j]
                     key = (kind[i], d.listed, d.veteran, d.hp, walls, coastal, sam, sdi)
@@ -243,8 +255,8 @@ def simulate(g: Garrison, attacks: Sequence[Attacker], runs: int = RUNS, seed: i
                     if battle is None:
                         att, dfd = _strengths(a, d, g, walls, coastal, sam, sdi)
                         battle = weighed[key] = (att, dfd, attack_odds(att, dfd))
-                    if battle[2] < chance:
-                        k, chance, chosen = j, battle[2], battle
+                    if (r := sent_rank(battle[1], d)) > rank:
+                        k, rank, chosen = j, r, battle
                 att, dfd, _ = chosen
                 won, _, d_hp = fight_out(rng, att, dfd)
                 if won:
