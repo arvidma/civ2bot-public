@@ -987,7 +987,7 @@ class StrategistBot(BotBase[Topic]):
     # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
     # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said", "peace_inputs", "guess_plans", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "h203_said",
@@ -1182,6 +1182,7 @@ class StrategistBot(BotBase[Topic]):
         self.left_in_disorder: set[Position] = set()   # cities this turn's calm left in disorder by its prices (riot, buy)
         self.calm_bought: dict[Position, float] = {}   # ... those left for their calming work's purchase: the disorder's
                                       # price the purchase saves (purchase_candidate buys it as an emergency)
+        self.treaties_said: dict[str, str] | None = None   # each power's treaty with us as last said (DIPLOMACY)
         self.moods: dict[Position, tuple[int, CityMood]] = {}   # each city's mood as its window last showed it (mood.py)
         self.peace_inputs: tuple[list[CityMood], float, int, int, float, float] | None = None   # the plan's last
                                       # inputs (cities, realm trade, rate before, floor, unmet penalty, trade price)
@@ -3147,6 +3148,14 @@ class StrategistBot(BotBase[Topic]):
                 if power.people in self.players and any(s.owner == power.civ and any(self.belief.distance(s.position, c.position) <= 1 for c in world.cities)
                        for s in world.sighted_units):
                     ledger.add(Deed.INTRUSION, turn, image.US)
+        # each power's treaty with us as the Foreign Minister shows it, said where it changed: the readers' record of
+        # the treaty-turns each power stood at and the wars it broke them with (no line told a treaty's start)
+        standing = {power.people.plural: "/".join(sorted(t.value for t in power.treaties)) or "none"
+                    for power in sorted(world.powers, key=lambda p: p.civ)}
+        if standing != self.treaties_said:
+            self.treaties_said = standing
+            self.log.info(Topic.DIPLOMACY, "treaties: " + ", ".join(f"{who} {t}" for who, t in standing.items()),
+                          treaties=standing)
         if turn % 10 == 0:
             for player in sorted(self.players, key=lambda p: p.id):
                 self.log.info(Topic.DIPLOMACY, "image: " + self.reputations.of(player).summary(turn))
