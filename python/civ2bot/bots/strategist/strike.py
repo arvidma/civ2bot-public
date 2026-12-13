@@ -163,7 +163,7 @@ def weaker(g: Garrison, a: Attacker) -> bool | None:
     """Whether `a` meets the defender the game sends against it (`_defender_for`, at the garrison's likeliest state:
     walls and the rest where their chance is half or more, a veteran likewise) at a strength below the defence - a
     round under even, where the manual's A / (A + D) overstates the attacker's chance and the measured model reads
-    it lower (H199's calibration splits by it). None: no defender listed, or a nuclear attack."""
+    it lower (the calibration lines split by it). None: no defender listed, or a nuclear attack."""
     if not g.defenders or a.is_nuclear:
         return None
     walls, coastal, sam, sdi = g.walls >= 0.5, g.coastal >= 0.5, g.sam >= 0.5, g.sdi >= 0.5

@@ -1404,15 +1404,15 @@ aircraft and missiles first, since what they wear down stays worn, a ground unit
 the back what costs more than it adds. The line is planned with every attacker whole; one activated with a fraction
 of a move is ordered again as it stands, and holds for the turn where it is no longer the first blow.
 
-**The combat model** (`civilopedia.CombatModel`). The Strategist weighs every fight by the manual's model, the
-default of `civilopedia.combat_model`: a round won with A / (A + D), every unit in a city fortified, a river x1.5,
+**The combat model** (`civilopedia.CombatModel`). The default of `civilopedia.combat_model` is the manual's
+model: a round won with A / (A + D), every unit in a city fortified, a river x1.5,
 walls in place of being dug in, the defender sent the one of the greatest defence in the battle times its share of
 health left, the first of equals (`strike.sent_rank`; its hit points whole do not count). Its bars on a fight's
 odds (`tactics.ATTACK_FLOOR`, `SIEGE_FLOOR`, `belief.CLEAR_FLOOR`, `air.STRIKE_ODDS`,
-`MISSILE_ODDS`, `shelter.RAID_ODDS`) are set on its readings. The measured model, the rules the combat lab read from
+`MISSILE_ODDS`, `shelter.RAID_ODDS`) were set on its readings. The measured model, the rules the combat lab read from
 the game's fights (`docs/reference/game-internals.md`, "Combat, measured"), is `civilopedia`'s for the combat lab
-and any bot that sets it ([Bot API](../bot-api.md)). The experiment `CIV2BOT_MEASURED_COMBAT` (H199, drawn by
-match) sets it at the game's level for the seat's whole run: every strike, sortie, counterstrike, single attack and
+and any bot that sets it ([Bot API](../bot-api.md)). The Strategist sets it at the game's level for its whole
+run: every strike, sortie, counterstrike, single attack and
 assault plan, and the enemy's attacks on our cities, are weighed by it, the bars standing as set - they name a
 fight's chance, which the measured model reads lower than the manual's where the attacker is the weaker and higher
 where it is the stronger. The calibration lines (`STRIKE odds ... → won|lost`) carry `weaker` (the attacker's

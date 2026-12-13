@@ -384,13 +384,13 @@ class QueuedResults(unittest.TestCase):
         self.assertEqual((spec["hypothesis"], spec["switch"], spec["prefix"], spec["seats"], spec["turns"]),
                          ("H200", "CIV2BOT_COVER_SHARE", "t200p", 1, 305))
         self.assertEqual(spec["world"], self.bulk._TARGET_WORLD)
-        raging = self.bulk.arm_series("H199", barbarians="raging-hordes")["world"]
+        raging = self.bulk.arm_series("H195", barbarians="raging-hordes")["world"]
         self.assertEqual(raging[raging.index("--barbarians") + 1], "raging-hordes")
         with self.assertRaises(ValueError):
             self.bulk.arm_series("H999")
 
     def test_a_series_start_from_a_save_counts_its_turns_from_the_saves(self) -> None:
-        spec = self.bulk.arm_series("H199")
+        spec = self.bulk.arm_series("H195")
         fresh = self.bulk.target_start(spec, "King", None, None)
         self.assertEqual(self.bulk.start_settings(fresh)["difficulty"], "King")
         self.assertEqual(fresh[:2], ["--turns", "305"])
@@ -418,7 +418,7 @@ class QueuedResults(unittest.TestCase):
         self.assertEqual((s["stopped_at"], len(s["bots"]), s["difficulty"]), (305, 1, "King"))
         self.assertEqual(s["targeted"], {"spec": "H200", "hypothesis": "H200", "arm": "off"})
         late = self.bulk.target_start(spec, "King", Path("/s/bk1209w4-auto-t200.sav"), 305)
-        self.assertEqual(self.bulk.books_of({"started": 1.0}, self.bulk.target_row("H199", spec, "on", "King", late,
+        self.assertEqual(self.bulk.books_of({"started": 1.0}, self.bulk.target_row("H195", spec, "on", "King", late,
                                                                                    "bloodlust"), None)
                          ["settings"]["stopped_at"], 305)
 

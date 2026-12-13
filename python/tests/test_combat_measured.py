@@ -300,44 +300,34 @@ class TheBars(unittest.TestCase):
             self.assertEqual(c.odds_as_set(1.0), 1.0)
 
 
-class TheArm(unittest.TestCase):
-    """H199 (CIV2BOT_MEASURED_COMBAT): the measured model in every attack decision for the seat's whole run."""
+class TheStrategistsModel(unittest.TestCase):
+    """H199, folded in: the Strategist weighs every fight by the measured model for its whole run."""
 
-    def test_h199_is_drawn_by_the_match(self) -> None:
-        from civ2bot.bots.strategist.experiments import UNDRAWN, Experiment, arm_of
-        e = Experiment.H199
-        self.assertEqual(e.value, "CIV2BOT_MEASURED_COMBAT")
-        self.assertNotIn(e, UNDRAWN)
-        self.assertFalse(arm_of(e, {e.value: "off"}))
-        self.assertTrue(arm_of(e, {e.value: "on"}))
-        salts = {arm_of(e, {"CIV2BOT_AB_SALT": f"s{i}"}) for i in range(16)}
-        self.assertEqual(salts, {True, False})
+    def test_the_switch_is_gone(self) -> None:
+        from civ2bot.bots.strategist.experiments import Experiment
+        self.assertNotIn("CIV2BOT_MEASURED_COMBAT", {e.value for e in Experiment})
 
-    def _bot(self, on: bool) -> "object":
+    def _bot(self) -> "object":
         from unittest import mock
         from civ2bot.bots.strategist.bot import StrategistBot
-        from civ2bot.bots.strategist.experiments import Experiment
         bot = StrategistBot.__new__(StrategistBot)
-        bot.experiments = mock.MagicMock()
-        bot.experiments.plays = lambda e: on and e is Experiment.H199
         bot.level_read = 4
         bot.log = mock.MagicMock()
         return bot
 
-    def test_the_run_weighs_by_the_arms_model_and_puts_the_one_before_back(self) -> None:
+    def test_the_run_weighs_by_the_measured_model_and_puts_the_one_before_back(self) -> None:
         from unittest import mock
         from civ2bot.botkit import BotBase
-        for on in (True, False):
-            seen: list[c.CombatModel] = []
-            bot = self._bot(on)
-            with mock.patch.object(BotBase, "play", lambda self, until, timeout=None: seen.append(c.combat_model())):
-                bot.play(10)  # type: ignore[attr-defined]
-            self.assertEqual(seen, [c.CombatModel(measured=on)])
-            self.assertEqual(c.combat_model(), MANUAL)
+        seen: list[c.CombatModel] = []
+        bot = self._bot()
+        with mock.patch.object(BotBase, "play", lambda self, until, timeout=None: seen.append(c.combat_model())):
+            bot.play(10)  # type: ignore[attr-defined]
+        self.assertEqual(seen, [c.CombatModel(measured=True)])
+        self.assertEqual(c.combat_model(), MANUAL)
 
     def test_the_level_is_set_once_a_turn_and_the_duels_forgotten_where_it_changes(self) -> None:
         from unittest import mock
-        bot = self._bot(True)
+        bot = self._bot()
         with c.combat_model_used(c.CombatModel(measured=True)):
             with mock.patch.object(defence, "forget_duels") as forget:
                 bot.tune_combat_model()  # type: ignore[attr-defined]
@@ -345,8 +335,7 @@ class TheArm(unittest.TestCase):
                 self.assertEqual(forget.call_count, 1)
                 bot.tune_combat_model()  # type: ignore[attr-defined]
                 self.assertEqual(forget.call_count, 1)          # unchanged: the cache stands
-        # the manual's model is left alone (the off arm)
-        bot = self._bot(False)
+        # the manual's model (a bot that never set the measured one) is left alone
         bot.tune_combat_model()  # type: ignore[attr-defined]
         self.assertEqual(c.combat_model(), MANUAL)
 

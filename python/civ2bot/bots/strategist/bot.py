@@ -1001,10 +1001,11 @@ class StrategistBot(BotBase[Topic]):
                                                "h193_read", "disorder_at_start", "pool_readings", "pool_kind"}
 
     def play(self, until_turn: int, timeout: float | None = None) -> None:
-        """BotBase.play, with fights weighed by the combat model of this seat's arm of H199 for the whole run (the
-        measured one on, the manual's off: `civilopedia.CombatModel`); the level is added at each turn's start
+        """BotBase.play, with every fight weighed by the measured combat model (`civilopedia.CombatModel(measured=
+        True)`, the combat lab's rules) for the whole run - the strikes, sorties, counterstrikes, single attacks and
+        assault plans, and the enemy's attacks on us alike (H199, folded in); the level is added at each turn's start
         (`tune_combat_model`). The model is the process's, so the one before is put back when the run ends."""
-        was = civilopedia.use_combat_model(civilopedia.CombatModel(measured=self.experiments.plays(Experiment.H199)))
+        was = civilopedia.use_combat_model(civilopedia.CombatModel(measured=True))
         defence.forget_duels()
         try:
             super().play(until_turn, timeout)
@@ -1013,7 +1014,7 @@ class StrategistBot(BotBase[Topic]):
             defence.forget_duels()
 
     def tune_combat_model(self) -> None:
-        """H199's measured model, once a turn: the level as the game shows it to us (the Game Profile's difficulty,
+        """The measured model, once a turn: the level as the game shows it to us (the Game Profile's difficulty,
         which the player chose) - the barbarians' attack scales with it, and ours doubles at Chieftain. Nothing on the
         manual's model, which weighs neither. The duels' cache (defence._fall) does not name the model, so it is
         emptied where the model changes; the model is said once a run."""
@@ -1025,7 +1026,7 @@ class StrategistBot(BotBase[Topic]):
         if tuned != m:
             civilopedia.use_combat_model(tuned)
             defence.forget_duels()
-            self.log.info(Topic.STRIKE, f"H199 combat model: measured, level {tuned.level}", level=tuned.level,
+            self.log.info(Topic.STRIKE, f"combat model: measured, level {tuned.level}", level=tuned.level,
                           measured=True)
 
     def __init__(self, player: Player, name: str = "strategist"):
@@ -10048,8 +10049,8 @@ class StrategistBot(BotBase[Topic]):
         if not self.experiments.plays(Experiment.H198):
             self._counterstrike(False)
             return
-        # H198 stage A: the line's odds in the measured combat model, for the counterstrike alone (H199 weighs the
-        # whole run so; on both, this is the same model); the duel's cache (defence._fall) is model-blind, so it is
+        # H198 stage A: the line's odds in the measured combat model, for the counterstrike alone (the whole run is
+        # weighed so since H199 was folded in: the same model); the duel's cache (defence._fall) is model-blind, so it is
         # emptied on the way in and out
         level = self.game_level()
         defence.forget_duels()

@@ -118,11 +118,6 @@ class Experiment(Enum):
                                          # worth against the threat, seen and expected (barbarians at peace
                                          # too), each unit's relief against its shields and upkeep - claimed at
                                          # its hub and built where short (pool.py, bot.read_pool)
-    H199 = "CIV2BOT_MEASURED_COMBAT"     # every fight weighed by the combat lab's measured model at the game's level
-                                         # (civilopedia.CombatModel(measured=True)) for the whole run, not the
-                                         # manual's A / (A + D): the strikes, sorties, counterstrikes, single attacks
-                                         # and assault plans, and the enemy's attacks on us alike; the bars stand as
-                                         # set - they name a fight's chance (bot.play, bot.tune_combat_model)
     H200 = "CIV2BOT_COVER_SHARE"         # the hidden unit under the top of an AI stack in the open (the map's doubled
                                          # shield) in the counterstrike's line at the chance it is the owner's best
                                          # defender (garrison.cover_share), not for certain; a player's as before
