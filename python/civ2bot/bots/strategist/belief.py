@@ -390,6 +390,12 @@ class Belief:
         thousands of times by the settlement plan alone (profiled: two thirds of its time)."""
         return {}
 
+    def kept(self, key: tuple[str, object], make: Callable[[], float]) -> float:
+        """An answer that holds for the whole of this belief, worked out once (`_memo`): `make` on the first ask."""
+        if key not in self._memo:
+            self._memo[key] = make()
+        return self._memo[key]
+
     def hostility(self, owner: int) -> float:
         """How much a power's units count as a threat: 1 at war or barbarian, less under a treaty."""
         key = ("hostility", owner)

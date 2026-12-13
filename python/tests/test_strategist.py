@@ -3035,6 +3035,23 @@ SETTLE_HERE = {UnitAction.FOUND_CITY, UnitAction.FORTIFY}
 
 class FerryTest(unittest.TestCase):
 
+    def test_a_landings_way_is_searched_once_a_belief(self) -> None:
+        """t195p001a t469-476: the watchdog caught every turn's stall in the landings' way searches of the ferries
+        re-planned (ferry._way_from, one tactics.way_cost for each ocean tile beside a landing, each sea, each
+        ferry). The way from a landing to a target, for one fighter, is searched once a belief."""
+        from civ2bot.bots.strategist import tactics
+        b = belief(world(units=[unit(1, "Legion", 20, 20)]))
+        legion = b.world.units[0]
+        with mock.patch.object(tactics, "way_cost", wraps=tactics.way_cost) as searched:
+            first = ferry._way_from(b, Position(22, 20), Position(26, 20), [legion], "war")
+            again = ferry._way_from(b, Position(22, 20), Position(26, 20), [legion], "war")
+            self.assertEqual(first, again)
+            self.assertEqual(searched.call_count, 1)
+            ferry._way_from(b, Position(22, 22), Position(26, 20), [legion], "war")
+            self.assertEqual(searched.call_count, 2)
+            ferry._way_from(belief(world(units=[legion])), Position(22, 20), Position(26, 20), [legion], "war")
+            self.assertEqual(searched.call_count, 3)                 # a new belief searches anew
+
     def test_a_held_ship_sleeps_in_port_and_skips_at_sea(self):
         """At sea the game refuses Sleep ("That function cannot be performed here", h290b's Triremes): Skip Turn."""
         wmap = land(water_x=[*range(28, 40)])
