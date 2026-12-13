@@ -118,11 +118,15 @@ ASSAULTS_PER_ATTACKER = 3.0          # assaults each attacker's worth of evidenc
                                      # threat looks THREAT_HORIZON turns ahead, and a stack strikes every turn of it
 FRONT_FIGHTS = 3                     # H195 rev 2: the most fights one attacker of the front makes on a city in a turn
                                      # (its moves; a Howitzer 2)
-AI_PRESS_RATIO = 3.0                 # H195 rev 2: the game's AI makes a further fight with an attacker that has won
-                                     # one only where its attack value left (attack x hit points left x firepower)
-                                     # is this many times the next defender's - L104: a green Howitzer (2.3-2.7x
-                                     # a fortified Mech. Inf.) emptied a city of two 0/6 times, a veteran
-                                     # (3.4-4x) 4/6; a player's attacker is taken to press on always (cautious)
+AI_PRESS_HP = 2.0 / 3.0              # H195 rev 3: the game's AI makes a further fight with an attacker that has won
+                                     # one only with this share of its hit points left or more, whatever stands
+                                     # next - L105: every Howitzer that won with 20 of 30 left or more fought again
+                                     # (13/13, on hills x2 and a river alike), none with 19 or less (0/53); a
+                                     # player's attacker is taken to press on always (cautious)
+FRONT_ROUNDS = 10                    # H195 rev 3: the rounds a Civilopedia hit point lasts in the front's duel (the
+                                     # game's combat hit points; `_front_fall_whole`)
+FRONT_PRUNE = 1e-6                   # H195 rev 3: a turn's states of the front's duel less likely than this are dropped
+FRONT_STANDING = 1e-4                # ... and once the city stands in no more than this share, the rest are not fought
 MAX_FRONT_ATTACKERS = 12             # H195 rev 2: the attackers of the front counted in one turn's duel (`_front_fall`)
 CITY_HEAL = 1.0 / 3.0                # the share of its hit points a unit regains a turn in a city without a Barracks (Civ2
                                      # rules: a third in a city, all of it with the Barracks of its kind)
@@ -336,9 +340,8 @@ class Front:
     firepower: int
     fights: int                      # the most fights one makes on the city in a turn (its moves, FRONT_FIGHTS)
     walls_ignored: bool              # City Walls do not stop it (the Howitzer): the guards are counted without them
-    press: float                     # a further fight after a won one only where its attack value left is this many
-                                     # times the defender's (AI_PRESS_RATIO for the game's AI; 0, every fight it
-                                     # can make, for a player)
+    press: float                     # a further fight after a won one only with this share of its hit points left
+                                     # (AI_PRESS_HP for the game's AI; 0, every fight it can make, for a player)
 
 
 @dataclass(frozen=True)
@@ -460,7 +463,7 @@ class Standing:
         H195 (`front`): against the strongest attacker, where it is of a power at war with us, the duel is fought
         in its own terms (`_front_fall`): the attackers the evidence stands for, each making up to its fights of the
         turn at its own hit points, firepower and veterancy, a won fight's wear carried into the next and a lost
-        one's into the defender, and the game's AI pressing on only at good odds (`Front.press`); where City Walls
+        one's into the defender, and the game's AI pressing on only while little hurt (`Front.press`); where City Walls
         do not stop it, the guards (each counted with the walls) without them. L104: assaults counted as hit points
         x firepower over the horizon read a green Howitzer like a veteran and over-read every city it was
         outnumbered at (0.78 read, 0.22 measured)."""
@@ -802,20 +805,26 @@ def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: in
                       strengths: tuple[float, ...]) -> float:
     """`_front_fall` for a whole number of attackers. One attacker after another; each fights the defender the game
     sends (the strongest left, as worn), and after a win makes a further fight (up to `fights`) at the hit points it
-    has left where its attack value left is `press` times the defender's or more; a defender that wins keeps its
-    wear. The city falls once no defender is left."""
+    has left where that is `press` of its whole or more; a defender that wins keeps its wear. The city falls once no
+    defender is left.
+
+    H195 rev 3: the fight as the game fights it - in combat hit points (FRONT_ROUNDS a Civilopedia one), each round
+    by the game's draw (`civilopedia.draw_chance`, the measured model's) whatever model the rest of the turn weighs
+    in. Rev 2's round a Civilopedia hit point with A / (A + D) read a fresh green Howitzer against a fortified Mech.
+    Inf. at 0.64 on a river (L105 measured 0.92, L69 0.96) and a veteran on hills at 0.69 (35/35); over L104's and
+    L105's 50 cells the Brier score went from 0.099 (rev 2's rounds, this press rule) to 0.053
+    (notes: h195_l104_fit)."""
     if attackers <= 0:
         return 0.0
     if not strengths:
         return 1.0                                     # an empty city falls to the first that comes
-    # a round a Civilopedia hit point (DUEL_HIT_POINTS' coarseness): fought in combat hit points (30 rounds for a
-    # Howitzer) the green Howitzer won 0.97-1.00 against a fortified Mech. Inf., where L69 measured 0.875
-    a_rounds = hit_points                              # the rounds the attacker can lose (each defender firepower 1)
-    d_rounds = -(-hit_points // max(1, firepower))     # the rounds a fresh defender can lose
+    a_rounds = FRONT_ROUNDS * hit_points               # the rounds the attacker can lose (each defender firepower 1)
+    d_rounds = -(-a_rounds // max(1, firepower))       # the rounds a fresh defender can lose
     # a state: the defenders left, each (strength, rounds it can still lose), the strongest by worn worth first
     start = tuple(sorted(((g / max(1, hit_points), d_rounds) for g in strengths), key=lambda d: d[0] * d[1],
                          reverse=True))
     dist: dict[tuple[tuple[float, int], ...], float] = {start: 1.0}
+    fallen = 0.0                                       # the chance the city has fallen to the attackers so far
     for _ in range(attackers):
         after: dict[tuple[tuple[float, int], ...], float] = {}
         for state, weight in dist.items():
@@ -823,26 +832,41 @@ def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: in
             for fight in range(fights):
                 nxt: dict[tuple[tuple[tuple[float, int], ...], int], float] = {}
                 for (left, hp), w in chain.items():
-                    if not left or hp <= 0 or (fight > 0 and attack * hp * firepower
-                                               < press * left[0][0] * min(a_rounds, left[0][1] * firepower)):
+                    if not left or hp <= 0 or (fight > 0 and hp < press * a_rounds - 1e-9):
                         nxt[(left, 0)] = nxt.get((left, 0), 0.0) + w
                         continue
                     strength, rounds = left[0]
-                    p = round(civilopedia.round_chance(attack, strength), 6)
-                    q = 1.0 - p
-                    for k in range(hp):                # won, k rounds lost on the way
-                        x = math.comb(rounds - 1 + k, k) * p ** rounds * q ** k
-                        nxt[(left[1:], hp - k)] = nxt.get((left[1:], hp - k), 0.0) + w * x
-                    for k in range(rounds):            # lost: the defender k rounds the worse
-                        x = math.comb(hp - 1 + k, k) * q ** hp * p ** k
-                        worn = tuple(sorted(((strength, rounds - k), *left[1:]), key=lambda d: d[0] * d[1],
+                    won, lost = _bout(round(civilopedia.draw_chance(attack, strength), 6), hp, rounds)
+                    rest = left[1:]
+                    for after_hp, x in won:
+                        nxt[(rest, after_hp)] = nxt.get((rest, after_hp), 0.0) + w * x
+                    for after_rounds, x in lost:
+                        worn = tuple(sorted(((strength, after_rounds), *rest), key=lambda d: d[0] * d[1],
                                             reverse=True))
                         nxt[(worn, 0)] = nxt.get((worn, 0), 0.0) + w * x
                 chain = nxt
             for (left, _hp), w in chain.items():
-                after[left] = after.get(left, 0.0) + w
+                if not left:
+                    fallen += w
+                elif w > FRONT_PRUNE:
+                    after[left] = after.get(left, 0.0) + w
         dist = after
-    return dist.get((), 0.0)
+        if sum(dist.values()) < FRONT_STANDING:
+            break                                      # the rest come to a city all but fallen
+    return fallen
+
+
+@functools.lru_cache(maxsize=4096)
+def _bout(p: float, hp: int, rounds: int) -> tuple[tuple[tuple[int, float], ...], tuple[tuple[int, float], ...]]:
+    """One fight of the front's duel (`_front_fall_whole`), the attacker winning a round with `p`, able to lose `hp`
+    rounds, the defender `rounds`: (the attacker's rounds left after a win, its chance) and (the defender's rounds
+    left after a loss, its chance) - the negative binomial, outcomes below FRONT_PRUNE left out."""
+    q = 1.0 - p
+    won = tuple((hp - k, x) for k in range(hp)
+                if (x := math.comb(rounds - 1 + k, k) * p ** rounds * q ** k) > FRONT_PRUNE)
+    lost = tuple((rounds - k, x) for k in range(rounds)
+                 if (x := math.comb(hp - 1 + k, k) * q ** hp * p ** k) > FRONT_PRUNE)
+    return won, lost
 
 
 def forget_duels() -> None:
@@ -1429,7 +1453,7 @@ def front_attacker(belief: Belief, treaties: bool = True) -> "Front | None":
     """H195: where the strongest attacker shown (`strongest_attacker_of`) is of a power at war with us, how it fights
     a city (`Front`): its hit points, firepower and moves, whether it walks through City Walls (not
     `civilopedia.walls_stop`: the Howitzer), and how far it presses on after a won fight - the game's AI only at
-    AI_PRESS_RATIO, a player always (the cautious prior); None where none is shown or its owner is not at war with
+    AI_PRESS_HP, a player always (the cautious prior); None where none is shown or its owner is not at war with
     us - the arm acts at war only (H85, which scaled every attacker, bought guards at peace and was reverted)."""
     best = _strongest_shown(belief, treaties)
     if best is None or not belief.at_war_with(best[0].owner):
@@ -1437,7 +1461,7 @@ def front_attacker(belief: Belief, treaties: bool = True) -> "Front | None":
     stats = best[1]
     return Front(stats.hit_points, stats.firepower, min(FRONT_FIGHTS, max(1, stats.moves)),
                  not civilopedia.walls_stop(stats),
-                 AI_PRESS_RATIO if belief.ruler(best[0].owner) is Opponent.AI else 0.0)
+                 AI_PRESS_HP if belief.ruler(best[0].owner) is Opponent.AI else 0.0)
 
 
 def _strongest_shown(belief: Belief, treaties: bool = True, kind: "Callable[[UnitStats], bool] | None" = None

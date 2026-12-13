@@ -529,9 +529,10 @@ attacker's worth of evidence, so a strong guard outlasts several assaults and a 
 (the evidence is bare attack and the attacker its attack value, times hit points and firepower, so a Howitzer
 seen stands for a sixth of an assault; the experiment `CIV2BOT_FRONT_UNITS` (H195, drawn by match) fights the
 duel in the attacker's own terms where that attacker is a power's at war with us - the attackers the evidence stands
-for, each making up to its moves' fights in a turn at its own hit points, firepower and veterancy, a won fight's wear
-carried into the next and a lost one's into the defender, the game's AI pressing on after a win only where its attack
-value left is `AI_PRESS_RATIO` times the defender's (a player's attacker always) - and against one City Walls do not
+for, each making up to its moves' fights in a turn at its own combat hit points, firepower and veterancy, every
+round by the game's draw (`civilopedia.draw_chance`), a won fight's wear carried into the next and a lost one's into
+the defender, the game's AI pressing on after a win only with `AI_PRESS_HP` of its hit points left (a player's
+attacker always) - and against one City Walls do not
 stop, the Howitzer, counts the guards without their walls: `defence.front_attacker`, `defence.Front`, `_front_fall`);
 and a guard's attack is worth what it may win back, `COUNTER_SHARE` of the stake at risk by its attack against that
 attacker (`counter_worth`) - its odds against that attacker's

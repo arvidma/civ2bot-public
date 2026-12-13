@@ -4275,34 +4275,50 @@ class AdequateGuardTest(unittest.TestCase):
         self.assertEqual(defence.strongest_attacker_of(belief), (72.0, 12.0, 6.0))
 
     def test_h195_the_front_read_in_the_attackers_own_units(self) -> None:
-        """H195 rev 2: a Howitzer of a power at war - the duel fought in its own terms (hit points, firepower,
-        veterancy, a won fight's wear), the walls not counted against it (L69), the game's AI pressing on only at
-        good odds; the same Howitzer of a power at peace, or the arm off, reads as before. L104's cells: a green
-        Howitzer never empties a city of two (0/6), a veteran does (4/6); as many Howitzers as guards or more take
-        it."""
-        ai = defence.Front(3, 2, 2, True, defence.AI_PRESS_RATIO)
+        """H195 rev 3: a Howitzer of a power at war - the duel fought in its own terms (combat hit points, firepower,
+        veterancy, the game's draw, a won fight's wear), the walls not counted against it (L69), the game's AI
+        pressing on only with two thirds of its hit points left (L105); the same Howitzer of a power at peace, or the
+        arm off, reads as before. L105's cells, fortified green Mech. Inf. behind walls in Valladolid (grassland on
+        a river) and on hills in Toledo, phase-1 emptying of 6."""
+        ai = defence.Front(3, 2, 2, True, defence.AI_PRESS_HP)
+        valladolid, toledo = 18.0 * 1.5 * 3 * 1.5, 18.0 * 2.0 * 3 * 1.5     # defence value x ground x walls x dug in
 
-        def city(front: "defence.Front | None", n: int, howitzers: int, veteran: bool) -> defence.Standing:
+        def city(front: "defence.Front | None", n: int, howitzers: int, veteran: bool,
+                 guard: float = valladolid) -> defence.Standing:
             a = 72.0 * (1.5 if veteran else 1.0)
             # the evidence of `howitzers` seen: bare attack each (Belief.attack_strength), over COVER
             e = howitzers * a / (6.0 * defence.COVER)
             return defence.Standing("Rome", Position(20, 20), 54.0, 0.0, e, e, 300.0, 1.0, True, attacker=a,
-                                    guards=(96.0,) * n, attacker_scale=6.0, front=front)
+                                    guards=(guard,) * n, attacker_scale=6.0, front=front)
 
-        def fall(n: int, howitzers: int, veteran: bool, front: "defence.Front | None" = ai) -> float:
-            st = city(front, n, howitzers, veteran)
+        def fall(n: int, howitzers: int, veteran: bool, front: "defence.Front | None" = ai,
+                 guard: float = valladolid) -> float:
+            st = city(front, n, howitzers, veteran, guard)
             return st.fall(st.guards)
-        self.assertLess(fall(2, 1, False), 0.05)                                  # N2H1 green: 0/6
-        self.assertGreater(fall(2, 1, True), 0.25)                                # N2H1 veteran: 4/6
-        self.assertGreater(fall(2, 1, True), fall(2, 1, False) + 0.25)
-        self.assertLess(fall(3, 2, False), 0.05)                                  # N3H2 green: 0/6
-        self.assertGreater(fall(3, 2, True), 0.25)                                # N3H2 veteran: 4/6
+        # the fresh single fight: Valladolid green 0.92 (L69 0.96), Toledo green 0.56, veteran 35/35
+        self.assertGreater(fall(1, 1, False), 0.85)
+        self.assertLess(abs(fall(1, 1, False, guard=toledo) - 0.56), 0.1)
+        self.assertGreater(fall(1, 1, True, guard=toledo), 0.95)
+        self.assertLess(fall(2, 1, False), 0.1)                                   # N2H1 green: 0/6
+        self.assertGreater(fall(2, 1, True), 0.5)                                 # N2H1 veteran: 4/6
+        self.assertLess(fall(3, 2, False), 0.15)                                  # N3H2 green: 0/6
+        self.assertGreater(fall(3, 2, True), 0.75)                                # N3H2 veteran: 6/6
+        self.assertLess(fall(2, 2, False, guard=toledo), 0.35)                    # Toledo N2H2 green: 1/6
+        self.assertGreater(fall(2, 2, True, guard=toledo), 0.9)                   # ... veteran: 6/6
+        self.assertLess(fall(2, 1, True, guard=toledo), 0.25)                     # ... N2H1 veteran: 0/6
         for n, h in ((1, 2), (1, 3), (2, 3)):                                     # H > N: 1.00 measured
             for vet in (False, True):
                 self.assertGreater(fall(n, h, vet), 0.85, (n, h, vet))
-        self.assertGreater(fall(2, 2, False), 0.5)                                # H = N
-        # a player's Howitzer presses on whatever its odds: the cautious prior
-        self.assertGreater(fall(2, 1, False, defence.Front(3, 2, 2, True, 0.0)), fall(2, 1, False) + 0.2)
+        self.assertGreater(fall(2, 2, False), 0.75)                               # H = N: 6/6
+        # the press rule: a won fight's second only with 20 of 30 hit points left, whatever stands next
+        f = defence._front_fall
+        self.assertLess(f(18.0, 3, 2, 2, 2.0, 1.0, (13.5, 13.5)), 1e-9)           # never pressed: one fight, one guard
+        pressed = f(18.0, 3, 2, 2, defence.AI_PRESS_HP, 1.0, (13.5, 13.5))
+        self.assertGreater(pressed, 0.3)                                          # a veteran mostly wins whole
+        self.assertGreater(f(18.0, 3, 2, 2, 0.0, 1.0, (13.5, 13.5)), pressed)    # a player's presses hurt too
+        self.assertGreater(pressed, f(18.0, 3, 2, 2, 0.9, 1.0, (13.5, 13.5)))
+        # a player's Howitzer presses on whatever its hit points: the cautious prior
+        self.assertGreater(fall(2, 1, False, defence.Front(3, 2, 2, True, 0.0)), fall(2, 1, False) + 0.1)
         # off the arm: as before (the walls counted, the evidence in bare attack - b061's 6-7 %)
         off = replace(city(None, 2, 2, True), attacker_scale=1.0)
         self.assertLess(off.fall(off.guards), 0.3)
@@ -4317,7 +4333,7 @@ class AdequateGuardTest(unittest.TestCase):
                              at_war_with=lambda o: war, knowledge=mock.Mock(unit=lambda k: stats),
                              ruler=lambda o: ruler)
         self.assertEqual(defence.front_attacker(belief(True)), defence.Front(3, 2, stats.moves, True,
-                                                                             defence.AI_PRESS_RATIO))
+                                                                             defence.AI_PRESS_HP))
         self.assertEqual(defence.front_attacker(belief(True, Opponent.PLAYER)).press, 0.0)  # type: ignore[union-attr]
         self.assertIsNone(defence.front_attacker(belief(False)))
         self.assertEqual(defence.strongest_attacker_of(belief(True)), (72.0, 12.0, 6.0))
