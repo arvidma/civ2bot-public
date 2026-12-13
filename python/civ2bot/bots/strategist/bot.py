@@ -999,7 +999,8 @@ class StrategistBot(BotBase[Topic]):
                                                "siege_save_read", "dear_size",
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
                                                "steal_read", "level_read", "h182_said", "riots_noted",
-                                               "h193_read", "disorder_at_start", "pool_readings", "pool_kind"}
+                                               "h193_read", "disorder_at_start", "pool_readings", "pool_kind",
+                                               "pool_offered"}
 
     def play(self, until_turn: int, timeout: float | None = None) -> None:
         """BotBase.play, with every fight weighed by the measured combat model (`civilopedia.CombatModel(measured=
@@ -1114,6 +1115,7 @@ class StrategistBot(BotBase[Topic]):
         self.raid_turns: list[int] = []                        # ... the same over defence.RAID_MEMORY (sea_raid)
         self.menace_turns: list[int] = []                      # ... the turns demands were made of us (defence.Threat.menaces)
         self.review_now: set[Position] = set()
+        self.pool_offered: frozenset[tuple[Position, Position]] = frozenset()   # H202: the pool offers (fill city, hub) last placed
         self.unhappy: set[Position] = set()
         self.rioting: set[Position] = set()              # cities the game reported in disorder, not yet calmed
         # cities the game reported in disorder as our turn began ("Civil disorder in X"), kept to the turn's end
@@ -3024,6 +3026,7 @@ class StrategistBot(BotBase[Topic]):
         self.read_advances()
         self.read_upkeep()
         self.space_program(world)
+        self.place_pool_offers()
         self.review_rapture()
         self.govern_cities(world, starving)
         self.hold_for_bought_guards()
@@ -14021,6 +14024,42 @@ class StrategistBot(BotBase[Topic]):
                 cost for i, cost in self.knowledge.improvement_cost.items() if i not in self.knowledge.wonders
                 and 0 <= i.id // 8 < len(c.improvements) and c.improvements[i.id // 8] >> (i.id % 8) & 1))
         return out
+
+    def place_pool_offers(self) -> None:
+        """H202: the pool's offers set against the builds the turn's space program decided, before the cities are
+        governed. The pool is read before the program runs, so a city the program takes this turn (the Apollo
+        Program's yard) was not yet among the held ones (`builds_held`): its offer moves to the cluster's next
+        producer (pool.fill_city), as one held the turn before would have. L127 fx-P1 t121: Barcelona's Howitzer was
+        offered at 2854 the turn the plan took Barcelona from its Transport for the Apollo Program, and the offer was
+        never weighed. And a city given an offer it was not given last turn has its build reviewed now (review_now):
+        a city whose build is still needed is otherwise left as kept, and never weighs it (t122: Toledo, offered a
+        Howitzer at 3094, wrote no review)."""
+        readings = getattr(self, "pool_readings", ())
+        if not readings or self.belief is None:
+            self.pool_offered = frozenset()
+            return
+        held = self.builds_held()
+        if any(r.offer is not None and r.offer in held for r in readings):
+            production = {c.position: c.shields_per_turn for c in self.belief.world.cities}
+            moved = []
+            for r in readings:
+                if r.offer is not None and r.offer in held:
+                    to = pool.fill_city(r.cluster, production, held)
+                    if to != r.offer:
+                        moved.append(replace(r, offer=to))
+                        self.log.info(Topic.DEFENCE, f"POOL {self._name_at(r.cluster.hub)}: offer moved from "
+                                                     f"{self._name_at(r.offer)} (its build held) to {self._name_at(to)}",
+                                      hub=r.cluster.hub, was=r.offer, offer=to)
+                        continue
+                moved.append(r)
+            self.pool_readings = tuple(moved)
+            if self.allocation is not None:
+                self.allocation = replace(self.allocation, needs=replace(self.allocation.needs,
+                                                                         pool=self.pool_offers()))
+        offered = frozenset((r.offer, r.cluster.hub) for r in self.pool_readings
+                            if r.offer is not None and r.offer_worth > 0.0)
+        self.review_now |= {at for at, _ in offered - self.pool_offered}
+        self.pool_offered = offered
 
     def pool_places(self) -> dict[Position, pool.Places]:
         """H198 stage B: the allocator's pool places, each cluster's at its hub (pool.Reading.places), and whether a

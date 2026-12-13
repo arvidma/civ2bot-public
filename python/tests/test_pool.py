@@ -259,6 +259,37 @@ class FillOfferTest(unittest.TestCase):
         bot.space_plan = {capua.position: ImprovementKey.APOLLO_PROGRAM}
         self.assertEqual(bot.builds_held(), frozenset({rome.position, capua.position}))
 
+    def test_an_offer_in_a_city_the_space_program_takes_this_turn_moves_on(self) -> None:
+        # L127 fx-P1 t121: the pool is read before the space program, which took Barcelona (the cluster's best
+        # producer) for the Apollo Program the same turn - the offer moves to the next producer and is reviewed there
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.bots.strategist.operations import Allocation
+        rome = City("Rome", Position(20, 20), 8, T("Warriors"), 0, 0, 5)
+        veii = City("Veii", Position(24, 20), 8, T("Warriors"), 10, 0, 12)
+        cumae = City("Cumae", Position(28, 20), 8, T("Warriors"), 10, 0, 7)
+        rich = pool.Cluster(rome.position, tuple(city(20 + 4 * i, 1500, 700, raid_fall=0.15) for i in range(3)))
+        production = {c.position: c.shields_per_turn for c in (rome, veii, cumae)}
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.log = mock.MagicMock()
+        bot.belief = belief(world(cities=[rome, veii, cumae]))
+        bot.knowledge = KNOWLEDGE
+        bot.changed_builds = {}
+        bot.space_plan = {}
+        bot.review_now = set()
+        bot.pool_offered = frozenset()
+        bot.pool_kind = U("Horsemen")
+        bot.pool_readings = (pool.read(rich, (), 80, 1.0, DISCOUNT, production, held=bot.builds_held()),)
+        self.assertEqual(bot.pool_readings[0].offer, veii.position)
+        bot.allocation = Allocation({}, Needs({}, 0, 0, 0, pool=bot.pool_offers()))
+        bot.space_plan = {veii.position: ImprovementKey.APOLLO_PROGRAM}      # the program runs after the reading
+        bot.place_pool_offers()
+        self.assertEqual(bot.pool_readings[0].offer, cumae.position)
+        self.assertEqual(set(bot.allocation.needs.pool), {cumae.position})
+        self.assertEqual(bot.review_now, {cumae.position})                   # a new offer: weighed this turn
+        bot.review_now.clear()
+        bot.place_pool_offers()                                              # the same offer the turn after
+        self.assertEqual(bot.review_now, set())
+
     def test_the_broker_prices_the_offer_as_a_build(self) -> None:
         from civ2bot.bots.strategist.broker import _unit_candidates
         rome = City("Rome", Position(20, 20), 8, T("Warriors"), 0, 0, 10)
