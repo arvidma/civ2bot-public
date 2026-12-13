@@ -10233,9 +10233,21 @@ class StrategistBot(BotBase[Topic]):
                                       f"{f' (relieves {relieves:.0f})' if active_defence else ''}{held}", target=at,
                                       last_guards=len(last_guards & set(home)),
                                       relieves=round(relieves, 1) if active_defence else None)
+                    elif used and ready:
+                        # the re-plan after a fight (pass 200): which of the line's units it stops with, and why
+                        self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at} again: stopped after {len(used)} - {g} "
+                                      f"against {len(ready)} - {out}, worth {worth:.0f}{held}", target=at,
+                                      again=len(used))
                     break
                 walking = [a.uid for a in line if ways.get(a.uid)]
-                if not used:
+                if used:
+                    # the re-plan from a fresh map prices the wounded stack anew and may send a unit the first plan
+                    # kept (L103's "kept" walker that walked): its line, gain and keep said too
+                    self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at} again: {g}; {', '.join(a.stats.name for a in line)}"
+                                  f" - {out}, gain {gain:.0f}{f' ({len(walking)} walk up)' if walking else ''}{held}",
+                                  target=at, again=len(used), gain=round(gain, 1), taken=round(out.taken, 3),
+                                  line=len(line), walk=len(walking))
+                else:
                     self.log.info(Topic.STRIKE, f"COUNTERSTRIKE {at}: {g}; {', '.join(a.stats.name for a in line)} - {out}, gain {gain:.0f}"
                                   f"{f' ({len(homed.keys() & {a.uid for a in line})} out of cities)' if homed else ''}"
                                   f"{f' ({len(walking)} walk up)' if walking else ''}"
