@@ -4447,6 +4447,23 @@ class AdequateGuardTest(unittest.TestCase):
         assert front is not None
         self.assertEqual((front.fights, front.press), (3, defence.AI_PRESS_MARGIN))
 
+    def test_h195_rev6_exactly_at_the_line_a_firepower_one_attacker_presses_half_the_time(self) -> None:
+        """H195 rev 6 (the second machine's L120): Armor and Cavalry with their hit points lost exactly at rev 5's
+        line pressed on 3 times of 6 - the line itself is read as AI_PRESS_TIE; a Howitzer (firepower two) at its
+        line pressed 13 of 13 (L105) and still does. Here an attack that wins every round loses nothing, and a margin
+        of 10 puts the line at exactly 0 lost for the second fight (one move left)."""
+        f = defence._front_fall_whole
+        tie = f
+        always = tie(1e6, 3, 1, 2, None, 1, (1e-6, 1e-6))
+        never = tie(1e6, 3, 1, 2, 100.0, 1, (1e-6, 1e-6))
+        at_line = tie(1e6, 3, 1, 2, 10.0, 1, (1e-6, 1e-6))          # nothing lost: 0 = 10 x 1 - 10, the line
+        self.assertAlmostEqual(always, 1.0, places=3)
+        self.assertAlmostEqual(never, 0.0, places=3)
+        self.assertAlmostEqual(at_line, defence.AI_PRESS_TIE, places=3)
+        # firepower two at its line presses on always
+        self.assertAlmostEqual(tie(1e6, 3, 2, 2, 10.0, 1, (1e-6, 1e-6)), 1.0, places=3)
+        self.assertLess(f(1e6, 3, 1, 2, 10.0 + 1e-6, 1, (1e-6, 1e-6)), 1e-3)  # just beyond the line: never
+
     def test_h195_rev4_the_ai_fights_a_share_of_its_one_move_attackers(self) -> None:
         """H195 rev 4 (L107): the game's AI fought 0.5-0.7 of its Artillery beside walled Valladolid a phase, and the
         phase emptied none of the cells rev 3 read up to 0.92 - each one-move attacker of the AI fights with

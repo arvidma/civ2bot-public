@@ -2858,8 +2858,12 @@ class StrategistBot(BotBase[Topic]):
                           has=round(carrier.strength), risk=round(carrier.risk(), 2))
         exposed = sorted((st for st in self.standings.values() if st.shortfall > 0), key=lambda st: -st.shortfall)[:3]
         if exposed:
+            # (the risk on the whole pressure, the unknown's latent share counted, and "seen": the danger on the
+            # evidence alone that broker.UNDER_ATTACK compares - L121's Salamanca read "risk 49 %" at 0.21 seen and
+            # was never restricted to its own defence)
             self.log.info(Topic.DEFENCE, "defence: " + ", ".join(f"{st.city} needs {st.need:.0f}, has {st.strength:.0f}"
                                              f"(+{st.support:.0f} near), risk {st.risk():.0%}"
+                                             f" (seen {st.danger_seen():.0%})"
                                              + (f" (carries the ship, {st.ship:.0f})" if st.ship > 0 else "")
                                              for st in exposed))
         situation = assess(self.belief, self.strategy, frozenset(self.buildable),

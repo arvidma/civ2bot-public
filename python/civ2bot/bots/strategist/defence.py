@@ -128,6 +128,11 @@ AI_PRESS_MARGIN = 4.0                # H195 rev 5: the game's AI makes a further
                                      # 59 decisions in 89 right at two moves left and 64 in 89 at one; this rule 365
                                      # of the 369 won fights in L105, L112 and L113. A player's attacker is taken to
                                      # press on always (cautious; `Front.press` None)
+AI_PRESS_TIE = 0.5                   # H195 rev 6: the chance a firepower-one attacker of the game's AI presses on with
+                                     # its hit points lost exactly at AI_PRESS_MARGIN's line - the second machine's
+                                     # L120 (out of rev 5's data): 68 of 71 won fights read right, the 3 misses all at
+                                     # the line, where Armor and Cavalry pressed 3 of 6; a Howitzer (firepower two) at
+                                     # its line pressed 13 of 13 (L105) and keeps pressing there
 AI_ONE_MOVE_SHARE = 0.6              # H195 rev 4: the share of the game's AI's one-move attackers beside a city that
                                      # fight it in a turn - L107: Artillery beside walled Valladolid fought 0.5 a unit
                                      # at two adjacent, 0.7 at three, and the phase emptied none of the 0/96 walled
@@ -842,7 +847,8 @@ def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: in
     """`_front_fall` for a whole number of attackers. One attacker after another; each fights the defender the game
     sends (the strongest left, as worn), and after a win makes a further fight (up to `fights`, its moves) while
     the combat hit points it has lost are at most FRONT_ROUNDS for each move left less `press` (rev 5; None: always);
-    a defender that wins keeps its wear. The city falls once no defender is left.
+    a defender that wins keeps its wear (rev 6: a firepower-one attacker exactly at that line goes on with
+    AI_PRESS_TIE). The city falls once no defender is left.
 
     H195 rev 3: the fight as the game fights it - in combat hit points (FRONT_ROUNDS a Civilopedia one), each round
     by the game's draw (`civilopedia.draw_chance`, the measured model's) whatever model the rest of the turn weighs
@@ -868,10 +874,15 @@ def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: in
             for fight in range(fights):
                 nxt: dict[tuple[tuple[tuple[float, int], ...], int], float] = {}
                 for (left, hp), w in chain.items():
-                    if not left or hp <= 0 or (fight > 0 and press is not None
-                                               and a_rounds - hp > FRONT_ROUNDS * (fights - fight) - press + 1e-9):
+                    over = a_rounds - hp - (FRONT_ROUNDS * (fights - fight) - press) \
+                        if fight > 0 and press is not None else -1.0
+                    if not left or hp <= 0 or over > 1e-9:
                         nxt[(left, 0)] = nxt.get((left, 0), 0.0) + w
                         continue
+                    if over > -1e-9 and firepower == 1:
+                        # (exactly at the line a firepower-one attacker presses on with AI_PRESS_TIE: L120)
+                        nxt[(left, 0)] = nxt.get((left, 0), 0.0) + w * (1.0 - AI_PRESS_TIE)
+                        w *= AI_PRESS_TIE
                     strength, rounds = left[0]
                     won, lost = _bout(round(civilopedia.draw_chance(attack, strength), 6), hp, rounds)
                     rest = left[1:]
