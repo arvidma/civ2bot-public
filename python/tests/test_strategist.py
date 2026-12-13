@@ -7677,6 +7677,20 @@ class MoodTest(unittest.TestCase):
         seen = {at: t for at, (t, _) in current(moods, 295, 289, 16).items()}
         self.assertEqual(unseen_at_cut([a, b, c], seen, 295, 16, rate_now=50, rate_planned=0), [a, c])
 
+    def test_a_mood_read_earlier_on_the_changes_own_turn_speaks_for_the_old_government(self) -> None:
+        # L110: the revolution's turn - the monarchy's windows read that turn passed `t >= government_turn`, and
+        # H201's burst read 0.0 from them
+        from civ2bot.bots.strategist.mood import current
+        from civ2bot.world import Government
+        a, b = Position(1, 1), Position(2, 2)
+        monarchy = replace(self.city((1, 1), 0, trade=40), government=Government.MONARCHY)
+        republic = replace(self.city((2, 2), 0, trade=40), government=Government.REPUBLIC)
+        moods = {a: (300, monarchy), b: (300, republic)}
+        self.assertEqual(set(current(moods, 300, 300, 16, Government.REPUBLIC)), {b})
+        self.assertEqual(set(current(moods, 300, 300, 16)), {a, b})                  # no government asked: the turn alone
+        unknown = {a: (300, self.city((1, 1), 0, trade=40))}                          # read before the field: kept
+        self.assertEqual(set(current(unknown, 300, 300, 16, Government.REPUBLIC)), {a})
+
     def test_the_required_margin_grows_with_units_out_and_growth(self) -> None:
         c = self.city((1, 1), 0, trade=10, units_out_risk=True, growing=True)
         self.assertEqual(c.required, 2)

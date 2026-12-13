@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Mapping, Sequence
 
 from ... import civilopedia
-from ...world import Position
+from ...world import Government, Position
 from .value import Weights
 
 STEP_LUXURIES = civilopedia.LUXURIES_PER_STEP   # luxuries that move one citizen a step: the game's rule, two a face
@@ -73,6 +73,7 @@ class CityMood:
     never_unhappy: bool = False      # read under Fundamentalism ("Under Fundamentalism, no citizen is ever unhappy!",
                                      # PEDIA.TXT): the rate's steps only make content citizens happy, and taken away
                                      # leave them content - the margin never falls below MARGIN_AT_PEACE
+    government: Government | None = None   # the government it was read under (None: not known) - `current`
 
     @property
     def required(self) -> int:
@@ -258,12 +259,15 @@ def shares_under(cities: Sequence[CityMood], realm_trade: float, weights: Weight
 
 
 def current(moods: Mapping[Position, tuple[int, CityMood]], turn: int, government_turn: int,
-            fresh: int) -> dict[Position, tuple[int, CityMood]]:
+            fresh: int, government: Government | None = None) -> dict[Position, tuple[int, CityMood]]:
     """The moods that speak for the realm as it is: read within `fresh` turns and under the government in force
-    (since `government_turn`). A window read under another government counts another rule's unhappiness - b693 s3
-    ran 50 % then 40 % luxury for ten turns after its revolution to Fundamentalism ("NO CITIZEN IS EVER UNHAPPY",
-    PEDIA.TXT), the plan still reading 26 cities short at 0 % from the democracy's windows at 60 %."""
-    return {at: (t, m) for at, (t, m) in moods.items() if turn - t <= fresh and t >= government_turn}
+    (since `government_turn`, and where `government` is given and the mood knows its own, under that one). A window
+    read under another government counts another rule's unhappiness - b693 s3 ran 50 % then 40 % luxury for ten turns
+    after its revolution to Fundamentalism ("NO CITIZEN IS EVER UNHAPPY", PEDIA.TXT), the plan still reading 26
+    cities short at 0 % from the democracy's windows at 60 %. The turn alone let through the windows read earlier on
+    the change's own turn (L110: H201's burst read 0.0 on the revolution turn from the monarchy's windows)."""
+    return {at: (t, m) for at, (t, m) in moods.items() if turn - t <= fresh and t >= government_turn
+            and (government is None or m.government is None or m.government is government)}
 
 
 def unseen_at_cut(cities: Sequence[Position], seen: Mapping[Position, int], turn: int, fresh: int, rate_now: int,

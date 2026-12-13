@@ -15288,7 +15288,7 @@ class StrategistBot(BotBase[Topic]):
             from_units=max(0, units_row),
             martial=max(0, -units_row), feedable=feedable_entertainers(detail, w),
             reach=works.unhappy + 2 * works.angry + len(detail.specialists),
-            never_unhappy=self.government_now is Government.FUNDAMENTALISM))
+            never_unhappy=self.government_now is Government.FUNDAMENTALISM, government=self.government_now))
 
     def martial_law(self) -> dict[Position, tuple[float, ...]]:
         """What each unit standing in each city is worth for its martial law, the units inside first: under the
@@ -15365,12 +15365,15 @@ class StrategistBot(BotBase[Topic]):
         turn = self.belief.turn
         ours = {c.position for c in self.belief.world.cities}
         self.moods = {at: v for at, v in self.moods.items() if at in ours}   # cities lost or gone since
-        fresh = [m for _, m in mood.current(self.moods, turn, self.government_turn, MOOD_FRESH).values()]
+        fresh = [m for _, m in mood.current(self.moods, turn, self.government_turn, MOOD_FRESH,
+                                            self.government_now).values()]
         if not fresh:
             # a new government with every window read under the one before: the plan cuts to its floor so that
             # read_unseen_moods reads them all under the rule in force (not in anarchy, which sets no rate)
             if self.moods and self.government_now is not Government.ANARCHY and self.luxury > self.rapture.rate \
-                    and all(t < self.government_turn for t, _ in self.moods.values()):
+                    and all(t < self.government_turn or (m.government is not None
+                                                         and m.government is not self.government_now)
+                            for t, m in self.moods.values()):
                 self.peace = Peace(self.rapture.rate)
             return
         # a city's trade as its window last gave it; a window read without the trade row (None) or a city never read
@@ -15425,7 +15428,7 @@ class StrategistBot(BotBase[Topic]):
             return
         cities = [c.position for c in self.belief.world.cities]
         seen = {at: t for at, (t, _) in mood.current(self.moods, self.belief.turn, self.government_turn,
-                                                     MOOD_FRESH).items()}
+                                                     MOOD_FRESH, self.government_now).items()}
         unseen = unseen_at_cut(cities, seen, self.belief.turn, MOOD_FRESH, self.luxury, self.peace.rate)
         if not unseen:
             return
@@ -15439,7 +15442,8 @@ class StrategistBot(BotBase[Topic]):
                 self.log.debug(Topic.ECONOMY, f"{self._label(at)}: its mood could not be read before the rate's cut ({e})")
         self.p.turn.close_city()
         self.review_mood()
-        if not mood.current(self.moods, self.belief.turn, self.government_turn, MOOD_FRESH):
+        if not mood.current(self.moods, self.belief.turn, self.government_turn, MOOD_FRESH,
+                            self.government_now):
             self.peace = Peace(self.luxury)      # a new government's windows not read: no cut on nothing seen
         self.log.info(Topic.ECONOMY, f"peace plan: luxury {self.luxury} → {rate} % left {len(unseen)} cities unseen; "
                                      f"{read} read in {time.time() - t0:.0f} s, the plan now {self.peace.rate} %",
@@ -15569,7 +15573,8 @@ class StrategistBot(BotBase[Topic]):
         """The city's mood as its window showed it within MOOD_FRESH turns, for the build review."""
         seen = self.moods.get(at)
         if seen is None or self.belief is None or self.belief.turn - seen[0] > MOOD_FRESH \
-                or seen[0] < self.government_turn:
+                or seen[0] < self.government_turn or (seen[1].government is not None
+                                                      and seen[1].government is not self.government_now):
             return None
         return replace(seen[1], held_worth=self.held_worth()) if seen[1].martial else seen[1]
 
@@ -17104,7 +17109,7 @@ class StrategistBot(BotBase[Topic]):
         trade = sum(t if c.position in self.yields and (t := self.yields[c.position][1].trade) is not None
                     else 1.0 + c.size * 1.2 for c in self.belief.world.cities)
         moods = {at: m for at, (_, m) in mood.current(self.moods, self.belief.turn, self.government_turn,
-                                                      MOOD_FRESH).items()}
+                                                      MOOD_FRESH, self.government_now).items()}
         # the rate the peace takes anyway is paid whether or not a burst runs (the rates review sets the higher)
         paid = self.peace_rate
         worth = rapture.burst_worth(growing, *self.size_caps, trade, self.strategy.weights, moods,
@@ -17368,7 +17373,8 @@ class StrategistBot(BotBase[Topic]):
             return {}
         b = self.belief
         # (the moods read under the government in force alone: the peace plan's last inputs may be the one before's)
-        fresh = [m for _, m in mood.current(self.moods, b.turn, self.government_turn, MOOD_FRESH).values()]
+        fresh = [m for _, m in mood.current(self.moods, b.turn, self.government_turn, MOOD_FRESH,
+                                            self.government_now).values()]
         if not fresh:
             return {}
         realm_trade = sum(t if c.position in self.yields and (t := self.yields[c.position][1].trade) is not None
@@ -17580,7 +17586,7 @@ class StrategistBot(BotBase[Topic]):
             rules = self.p.rulebook
             self.size_caps = (rules.aqueduct_size, rules.sewer_size)
         moods = {at: m for at, (_, m) in mood.current(self.moods, self.belief.turn, self.government_turn,
-                                                      MOOD_FRESH).items()}
+                                                      MOOD_FRESH, self.government_now).items()}
         return rapture.burst_gain(rapture.growers(self.belief.world.cities, *self.size_caps), *self.size_caps,
                                   self.government_weights(), moods)
 
