@@ -147,6 +147,11 @@ class Experiment(Enum):
                                          # enemy seen can walk in) beyond what its own place offers it - charged on
                                          # the move (operations.allocate; rev 2); rev 3: the turn its city buys its
                                          # own guard, the gate priced with that guard (bot.coming_guards)
+    H204 = "CIV2BOT_REALM_YIELD"         # a city exposed - its own guard asked at a whole-pressure risk of
+                                         # UNDER_ATTACK or more - leaves the realm's share of a scout's worth
+                                         # (explore_worth's brake x found) to a safe yard that has a frontier
+                                         # (broker.realm_share_elsewhere), and its scout gives way to a guard bought
+                                         # when it stands empty and threatened (bot.purchase_candidate)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
