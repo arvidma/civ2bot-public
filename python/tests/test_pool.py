@@ -90,8 +90,11 @@ class CostFunctionTest(unittest.TestCase):
         seen = [mock.Mock(seen_turn=10, owner=0, kind=legion.kind, veteran=False),
                 mock.Mock(seen_turn=10, owner=3, kind=howitzer.kind, veteran=False)]
 
-        def b(bound: bool, ruler: Opponent = Opponent.AI, met: tuple[int, ...] = (3,)) -> mock.Mock:
-            return mock.Mock(turn=12, sightings=seen, hostility=lambda o: 1.0 if o == 0 or not bound else 0.2,
+        def b(bound: bool, ruler: Opponent = Opponent.AI, met: tuple[int, ...] = (3,),
+              arsenal: dict[int, dict[object, int]] | None = None, turn: int = 12,
+              sightings: list[mock.Mock] | None = None) -> mock.Mock:
+            return mock.Mock(turn=turn, sightings=seen if sightings is None else sightings,
+                             arsenal=arsenal or {}, hostility=lambda o: 1.0 if o == 0 or not bound else 0.2,
                              under_treaty=lambda o: o != 0 and bound, ruler=lambda o: ruler,
                              knowledge=mock.Mock(unit=lambda k: kinds[k]),
                              world=mock.Mock(my_civ=1, powers=[mock.Mock(civ=c) for c in (0, 1) + met]))
@@ -103,6 +106,16 @@ class CostFunctionTest(unittest.TestCase):
         # against our Howitzers); one that showed nothing at that share
         self.assertEqual(pool.raid_attackers(b(False), 200.0)[1], howitzer.attack_value)
         self.assertEqual(pool.raid_attackers(b(False, met=(3, 4)), 200.0)[1], defence.ERA_ATTACK_SHARE * 200.0)
+        # pass 206, L114: a kind shown and gone from the map (killed, or out of sight) is still what its people
+        # field, for ATTACKER_MEMORY turns of the arsenal - not the era's floor, nor the weaker kind in view now
+        legion_only = [seen[0], mock.Mock(seen_turn=12, owner=3, kind=legion.kind, veteran=False)]
+        gone = {3: {howitzer.kind: 10, legion.kind: 12}}
+        self.assertEqual(pool.raid_attackers(b(False, arsenal=gone, sightings=legion_only), 200.0)[1],
+                         howitzer.attack_value)
+        self.assertEqual(pool.raid_attackers(b(False, arsenal=gone, sightings=[]), 200.0)[1], howitzer.attack_value)
+        late = 10 + defence.ATTACKER_MEMORY + 1
+        self.assertEqual(pool.raid_attackers(b(False, arsenal={3: {howitzer.kind: 10}}, sightings=[], turn=late),
+                                             200.0)[1], defence.ERA_ATTACK_SHARE * 200.0)
 
 
 class ClustersTest(unittest.TestCase):

@@ -81,7 +81,7 @@ from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose
                        settler_tiles, settler_turns, tile_yield, worth_trying)
 from .knowledge import Knowledge, Role, UnitStats
 from .trade import TradeOutlook, choose_goods
-from .operations import (EMPTY_WAR_NEAR, barbarian_rate, FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
+from .operations import (EMPTY_WAR_NEAR, barbarian_rate, FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, POOL_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
                          TaskKind, WonderHelp, allocate, bare_exposure, guarded, opening, quiet_start, short_exposure)
 from . import mood, pool, rapture
 from .pool import PoolOffer
@@ -13766,6 +13766,15 @@ class StrategistBot(BotBase[Topic]):
                     self.log.info(Topic.DEFENCE, f"reserve: {a.unit_kind} #{uid} to {self._name_at(a.task.city)} (worth "
                                                  f"{a.value:.0f} against the campaign's {old.value:.0f})",
                                   unit=uid, city=a.task.city, worth=round(a.value), campaign_worth=round(old.value))
+                if a.task.kind is TaskKind.GARRISON and a.task.city is not None \
+                        and POOL_SLOT <= a.task.slot < POOL_SLOT + pool.MAX_POOL:
+                    # H202 (only its pool offers these places): an attacker takes a place at a cluster's hub - from what
+                    # task, and at what worth (the second machine's L114 found no line to tell a pool unit by)
+                    self.log.info(Topic.DEFENCE, f"POOL place: {a.unit_kind} #{uid} at {self._name_at(a.task.city)} "
+                                                 f"place {a.task.slot - POOL_SLOT + 1} (worth {a.value:.0f}; was "
+                                                 f"{self._task_text(old.task) if old else 'new'})",
+                                  unit=uid, city=a.task.city, place=a.task.slot - POOL_SLOT, worth=round(a.value),
+                                  was=old.task.kind.value if old else "new")
 
     def read_pool(self) -> tuple[pool.Reading, ...]:
         """H198 stage B (H202, `CIV2BOT_ACTIVE_POOL`): each cluster of our cities' active-defence pool this turn

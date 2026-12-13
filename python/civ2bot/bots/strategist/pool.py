@@ -31,7 +31,8 @@ from ... import civilopedia
 from ...rulebook import UnitType
 from ...world import Improvement, Position
 from .belief import BARBARIANS, Belief
-from .defence import ASSAULTS_PER_ATTACKER, COVER, ERA_ATTACK_SHARE, Standing, _strongest_shown
+from .defence import ASSAULTS_PER_ATTACKER, ATTACKER_MEMORY, COVER, ERA_ATTACK_SHARE, Standing, _strongest_shown
+from .knowledge import Role
 from .opponents import Opponent
 from .value import annuity
 
@@ -84,18 +85,37 @@ def raid_attackers(belief: Belief, era_attack: float) -> tuple[float, float]:
     of our own best (the standings' reckoning) where it has shown none (pass 205, L111 (a): Japan, 21 advances against
     our 98, showed Legions at most and raided none of ~2000 city-turns - our own era's floor fought its raids as
     0.75 of our Howitzer). Parity: only the units the player saw, and the level it chose."""
-    barbarian = _strongest_shown(belief, owner=lambda civ: civ == BARBARIANS)
+    barbarian = shown_attack(belief, BARBARIANS)
     barbarians = 0.0 if barbarian is None else \
-        barbarian[2] * civilopedia.attack_multiple(civilopedia.Side.BARBARIAN, civilopedia.Side.OURS)
+        barbarian * civilopedia.attack_multiple(civilopedia.Side.BARBARIAN, civilopedia.Side.OURS)
 
     def unbound(civ: int) -> bool:
         return civ != BARBARIANS and (not belief.under_treaty(civ) or belief.ruler(civ) is Opponent.PLAYER)
     neighbours = 0.0
     for civ in sorted({p.civ for p in belief.world.powers} - {BARBARIANS, belief.world.my_civ}):
         if unbound(civ):
-            shown = _strongest_shown(belief, owner=frozenset({civ}).__contains__)
-            neighbours = max(neighbours, ERA_ATTACK_SHARE * era_attack if shown is None else shown[2])
+            shown = shown_attack(belief, civ)
+            neighbours = max(neighbours, ERA_ATTACK_SHARE * era_attack if shown is None else shown)
     return barbarians, neighbours
+
+
+def shown_attack(belief: Belief, civ: int) -> float | None:
+    """The attack of the strongest attacker `civ` has shown within defence.ATTACKER_MEMORY turns: in sight or
+    remembered on the map (`_strongest_shown`, veterans counted), or a kind of its arsenal (Belief.arsenal, the last
+    turn each kind was seen in its hands) - a unit killed or gone out of sight is still what its people field (pass
+    206, L114: the neighbour's raider fell to 3 when its Howitzer stack died and back to the era's floor once nothing
+    was in view). None where it has shown none. Parity: what the player saw, and remembers."""
+    seen = _strongest_shown(belief, owner=frozenset({civ}).__contains__)
+    best = seen[2] if seen is not None else None
+    for kind, turn in belief.arsenal.get(civ, {}).items():
+        if belief.turn - turn > ATTACKER_MEMORY:
+            continue
+        stats = belief.knowledge.unit(kind)
+        if stats is None or stats.attack == 0 or stats.role in (Role.SETTLER, Role.TRADER, Role.DIPLOMAT, Role.SHIP):
+            continue
+        if best is None or stats.attack_value > best:
+            best = stats.attack_value
+    return best
 
 
 def raid_mix(st: "Standing", barbarian_rate: float, front_rate: float, attackers: tuple[float, float]) -> float:
