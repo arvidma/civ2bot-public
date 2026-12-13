@@ -12,7 +12,8 @@ from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
 from civ2bot.rulebook import ImprovementKey
 from civ2bot.world import City, Position
 from tests.rules_fixture import T, U
-from tests.test_strategist import KNOWLEDGE, belief, unit, world
+from civ2bot.bots.strategist.opponents import Opponent
+from tests.test_strategist import KNOWLEDGE, belief, guard_kind, unit, world
 
 DISCOUNT = 0.95
 
@@ -58,6 +59,37 @@ class CostFunctionTest(unittest.TestCase):
         strong = defence.Standing("Rome", Position(20, 20), 12.0, 0.0, 1.0, 0.0, 300.0, 1.0, False, attacker=4.0,
                                   guards=(6.0, 6.0))
         self.assertGreater(pool.raid_fall(weak), pool.raid_fall(strong))
+
+    def test_a_raid_is_fought_by_the_raiders_own_attackers(self) -> None:
+        """Pass 204, L109: two fortified Mech. Inf. read 0.69-0.997 to fall to a raid, fought as the strongest attacker
+        any power showed (a peace partner's Howitzers). The barbarians' raid is fought as the strongest kind of theirs
+        shown, scaled by the level; the unbound neighbours' as theirs, at least the era's share of our own best."""
+        mech = defence.Standing("Madrid", Position(20, 20), 54.0, 0.0, 1.0, 0.0, 2000.0, 1.0, False, attacker=72.0,
+                                guards=(27.0, 27.0))
+        self.assertGreater(pool.raid_fall(mech), 0.5)                         # the old reading: Howitzers
+        self.assertLess(pool.raid_fall(mech, 4.0), 0.05)                      # a Legion's raid
+        self.assertEqual(pool.raid_fall(mech, 0.0), pool.RAID_FALL_UNKNOWN)
+        # mixed by the raids' shares: all barbarian, all neighbour, half each
+        pair = (4.0, 72.0)
+        self.assertAlmostEqual(pool.raid_mix(mech, 0.013, 0.0, pair), pool.raid_fall(mech, 4.0))
+        self.assertAlmostEqual(pool.raid_mix(mech, 0.0, 0.04, pair), pool.raid_fall(mech, 72.0))
+        self.assertAlmostEqual(pool.raid_mix(mech, 0.02, 0.02, pair),
+                               (pool.raid_fall(mech, 4.0) + pool.raid_fall(mech, 72.0)) / 2)
+        # the raiders: a barbarian Legion and a peace partner's Howitzer seen - the partner's is no raider's
+        legion = guard_kind("Legion", 4, 2, 1, 40)
+        howitzer = replace(guard_kind("Howitzer", 12, 2, 3, 70), firepower=2)
+        kinds = {legion.kind: legion, howitzer.kind: howitzer}
+        seen = [mock.Mock(seen_turn=10, owner=0, kind=legion.kind, veteran=False),
+                mock.Mock(seen_turn=10, owner=3, kind=howitzer.kind, veteran=False)]
+
+        def b(bound: bool, ruler: Opponent = Opponent.AI) -> mock.Mock:
+            return mock.Mock(turn=12, sightings=seen, hostility=lambda o: 1.0 if o == 0 or not bound else 0.2,
+                             under_treaty=lambda o: o != 0 and bound, ruler=lambda o: ruler,
+                             knowledge=mock.Mock(unit=lambda k: kinds[k]))
+        self.assertEqual(pool.raid_attackers(b(True), 0.0), (legion.attack_value, 0.0))
+        self.assertEqual(pool.raid_attackers(b(True), 40.0), (legion.attack_value, defence.ERA_ATTACK_SHARE * 40.0))
+        self.assertEqual(pool.raid_attackers(b(False), 0.0), (legion.attack_value, howitzer.attack_value))
+        self.assertEqual(pool.raid_attackers(b(True, Opponent.PLAYER), 0.0)[1], howitzer.attack_value)
 
 
 class ClustersTest(unittest.TestCase):

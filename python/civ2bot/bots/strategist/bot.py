@@ -13789,6 +13789,7 @@ class StrategistBot(BotBase[Topic]):
                    for at, way in ways.items()}
         works = self.works_shields()
         barbarians = barbarian_rate(self.barbarian_level, self.barbarians_met)
+        raiders = pool.raid_attackers(b, self.our_attack())
         cities = []
         for c in b.world.cities:
             st_ = self.standings.get(c.position)
@@ -13797,9 +13798,10 @@ class StrategistBot(BotBase[Topic]):
             land = sum(1 for p in b.world.map.city_radius(c.position) if (t := b.tile(p)) is not None
                        for i in t.improvements if i in pool.LAND_WORKS)
             held = works.get(c.position, 0.0) + pool.LAND_WORK_SHIELDS * land
+            front = operations.front_hazard(b, c.position)[1]
             cities.append(pool.PoolCity(c.position, st_.at_stake + held + pool.PRODUCTION_TURNS * c.shields_per_turn,
-                                        held, barbarians + operations.front_hazard(b, c.position)[1],
-                                        pool.raid_fall(st_), pool.per_turn(st_.risk_seen(), THREAT_HORIZON)))
+                                        held, barbarians + front, pool.raid_mix(st_, barbarians, front, raiders),
+                                        pool.per_turn(st_.risk_seen(), THREAT_HORIZON)))
         groups = pool.clusters(cities, reaches)
         # the hostile stacks seen this turn that reach a cluster's city within ARRIVAL_TURNS, at their slowest's moves
         stacks: dict[Position, int] = {}
@@ -13837,6 +13839,7 @@ class StrategistBot(BotBase[Topic]):
                           city_works=[round(c.works) for c in g.cities],
                           hazards=[round(c.hazard, 4) for c in g.cities],
                           raid_falls=[round(c.raid_fall, 3) for c in g.cities],
+                          raiders=[round(a, 1) for a in raiders],
                           places=[round(v) for v in r.places], offer=r.offer, kind=kind.name,
                           held=[self._name_at(p) for p in g.positions if p in decided],
                           offer_worth=round(r.offer_worth) if r.offer is not None else None)

@@ -1464,14 +1464,14 @@ def front_attacker(belief: Belief, treaties: bool = True) -> "Front | None":
                  AI_PRESS_HP if belief.ruler(best[0].owner) is Opponent.AI else 0.0)
 
 
-def _strongest_shown(belief: Belief, treaties: bool = True, kind: "Callable[[UnitStats], bool] | None" = None
-                     ) -> "tuple[Sighting, UnitStats, float] | None":
+def _strongest_shown(belief: Belief, treaties: bool = True, kind: "Callable[[UnitStats], bool] | None" = None,
+                     owner: "Callable[[int], bool] | None" = None) -> "tuple[Sighting, UnitStats, float] | None":
     """The sighting of the strongest attacker shown (`strongest_attacker_of`), its kind and its attack value with
-    its veterancy; None where none is."""
+    its veterancy; None where none is. `owner`: only the powers it accepts (by civ)."""
     best: "tuple[Sighting, UnitStats, float] | None" = None
     for s in belief.sightings:
         if belief.turn - s.seen_turn > ATTACKER_MEMORY or belief.hostility(s.owner) <= 0.0 \
-                or (not treaties and belief.under_treaty(s.owner)):
+                or (not treaties and belief.under_treaty(s.owner)) or (owner is not None and not owner(s.owner)):
             continue
         stats = belief.knowledge.unit(s.kind)
         if stats is None or stats.attack == 0 or stats.role in (Role.SETTLER, Role.TRADER, Role.DIPLOMAT) \

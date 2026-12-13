@@ -27,9 +27,12 @@ import math
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
+from ... import civilopedia
 from ...rulebook import UnitType
 from ...world import Improvement, Position
-from .defence import COVER, Standing
+from .belief import BARBARIANS, Belief
+from .defence import ASSAULTS_PER_ATTACKER, COVER, ERA_ATTACK_SHARE, Standing, _strongest_shown
+from .opponents import Opponent
 from .value import annuity
 
 POOL_HORIZON = 20        # turns the quiet threat (barbarians, neighbours bound by no treaty) is valued over: a
@@ -55,13 +58,49 @@ LAND_WORKS = frozenset({Improvement.IRRIGATION, Improvement.MINING, Improvement.
 MAX_POOL = 6             # units a cluster is weighed for at most
 
 
-def raid_fall(st: "Standing") -> float:
+def raid_fall(st: "Standing", attacker: float | None = None) -> float:
     """The chance a raid left unmet takes the city `st`: its guards' duel (Standing.fall) against RAID_ATTACKERS of
-    the strongest attacker it may meet - the neighbours' offensive kinds shown, the barbarians' - RAID_FALL_UNKNOWN
-    where none is known."""
-    if st.attacker <= 0.0:
+    `attacker` (the raiders' strongest, `raid_attackers`), an assault each; None: the strongest attacker the city may
+    meet, any power's, at the seen stacks' ASSAULTS_PER_ATTACKER (L109 read 0.69-0.997 that way against two fortified
+    Mech. Inf.) - RAID_FALL_UNKNOWN where none is known."""
+    a = st.attacker if attacker is None else attacker
+    if a <= 0.0:
         return RAID_FALL_UNKNOWN
-    return st.fall(st.guards, evidence=RAID_ATTACKERS * st.attacker / (COVER * st.attacker_scale))
+    if attacker is None:
+        return st.fall(st.guards, evidence=RAID_ATTACKERS * a / (COVER * st.attacker_scale))
+    # a raid is one event of the hazard's count: its attackers make an assault each (a band's units fight once and
+    # are spent or stand), not the ASSAULTS_PER_ATTACKER a seen stack is read to make over the threat's horizon
+    return st.fall(st.guards, attacker=a, evidence=RAID_ATTACKERS * a / (COVER * st.attacker_scale
+                                                                         * ASSAULTS_PER_ATTACKER))
+
+
+def raid_attackers(belief: Belief, era_attack: float) -> tuple[float, float]:
+    """The attack of the strongest attacker each kind of raider the quiet threat counts may bring (pass 204, L109: a
+    barbarian raid had been fought as the strongest attacker any power showed - a peace partner's Howitzers - so two
+    fortified Mech. Inf. read 0.69-0.997 to fall to it): the barbarians' - the strongest kind of theirs shown within
+    defence.ATTACKER_MEMORY, its attack scaled by the level as the game scales it (civilopedia.attack_multiple), 0
+    where none is shown - and the neighbours' that operations.front_hazard counts (bound by no treaty, or a player
+    under one short of an alliance): the strongest they showed, at least ERA_ATTACK_SHARE of our own best (the
+    standings' reckoning where none is seen). Parity: only the units the player saw, and the level it chose."""
+    barbarian = _strongest_shown(belief, owner=lambda civ: civ == BARBARIANS)
+    barbarians = 0.0 if barbarian is None else \
+        barbarian[2] * civilopedia.attack_multiple(civilopedia.Side.BARBARIAN, civilopedia.Side.OURS)
+
+    def unbound(civ: int) -> bool:
+        return civ != BARBARIANS and (not belief.under_treaty(civ) or belief.ruler(civ) is Opponent.PLAYER)
+    neighbour = _strongest_shown(belief, owner=unbound)
+    neighbours = max(ERA_ATTACK_SHARE * era_attack, 0.0 if neighbour is None else neighbour[2])
+    return barbarians, neighbours
+
+
+def raid_mix(st: "Standing", barbarian_rate: float, front_rate: float, attackers: tuple[float, float]) -> float:
+    """The chance a raid left unmet takes the city `st`, over the raids the quiet threat expects there: the
+    barbarians' (`barbarian_rate` a turn, against their strongest) and the unbound neighbours' (`front_rate`, against
+    theirs), each by its share of the raids (`raid_attackers`' pair)."""
+    total = barbarian_rate + front_rate
+    if total <= 0.0:
+        return raid_fall(st, attackers[0])
+    return (barbarian_rate * raid_fall(st, attackers[0]) + front_rate * raid_fall(st, attackers[1])) / total
 
 
 def per_turn(risk: float, horizon: int) -> float:
