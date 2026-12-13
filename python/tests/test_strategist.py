@@ -2907,6 +2907,52 @@ class CampaignTest(unittest.TestCase):
         self.assertEqual(tasks(1), [TaskKind.GARRISON])
         self.assertIn(TaskKind.ESCORT, tasks(4))         # with others to hold the cities, one goes
 
+    def _lone_enlisted(self, kind: str, task: TaskKind, value: float, war: bool = False,
+                       raider: bool = False) -> "tuple[TaskKind, TaskKind, tuple[Position, ...]]":
+        """H203 rev 2: Veii held by one unit already enlisted by the campaign against Babylon (`task` the turn
+        before), Rome by its own Phalanx; the campaign valued at `value`. The unit's task off and on the arm, and the
+        cities read as held alone below their gate."""
+        if war:
+            self.babylonians = replace(self.babylonians, treaties=frozenset({Treaty.CONTACT, Treaty.WAR}))
+        c = campaign.plan(belief(self.world()))
+        assert c is not None
+        c = replace(c, value=value)
+        veii = City("Veii", Position(24, 22), 3, T("Phalanx"), 0, 0)
+        units = [unit(1, kind, 24, 22, UnitOrders.FORTIFIED), unit(5, "Phalanx", 20, 20, UnitOrders.FORTIFIED)]
+        seen = [SightedUnit(U("Legion"), Position(25, 23), 2, False, 0)] if raider else []
+        b = belief(world(units=units, cities=[self.rome, veii], powers=[self.babylonians], turn=10,
+                         known=[self.babylon], sighted=seen))
+        before = {1: Assignment(1, units[0].kind, Task(task, c.staging, c.target), 50.0, 8, veii.position)}
+        strategy = GrandStrategy(Posture.CONQUER, 0)
+        off = allocate(b, strategy, before, campaign=c)
+        on = allocate(b, strategy, before, campaign=c, lone_gate=True)
+        self.assertEqual(off.lone_gates[-1][:2], on.lone_gates[-1][:2])
+        return off.assignments[1].task.kind, on.assignments[1].task.kind, tuple(p for p, _, _, _ in on.lone_gates)
+
+    def test_h203_rev2_a_citys_lone_holder_pays_its_gate_on_a_campaign_too(self) -> None:
+        """The second machine's L117 (L115's fixture, 6 runs an arm): H203 held a city's lone guard against garrison
+        moves alone. Salamanca's Pikemen fell with the Mech. Inf. escorting the Kyoto campaign standing beside them;
+        the Mech. Inf., enlisted, walked on "escort for (11,23)" for free, and the empty city fell (5 of 6 runs on the
+        arm, 1 of 6 off). Toledo's lone holder left the same way to attack. On the arm a lone holder pays the part of
+        its city's gate beyond its own place on every move, enlisted or not."""
+        veii = Position(24, 22)
+        off, on, held = self._lone_enlisted("Phalanx", TaskKind.ESCORT, 1200.0)
+        self.assertEqual((off, on), (TaskKind.ESCORT, TaskKind.GARRISON))
+        self.assertIn(veii, held)
+        off, on, _ = self._lone_enlisted("Legion", TaskKind.ATTACK, 1000.0)
+        self.assertEqual((off, on), (TaskKind.ATTACK, TaskKind.GARRISON))
+        # a campaign worth more than the city it empties still takes its guard
+        self.assertEqual(self._lone_enlisted("Phalanx", TaskKind.ESCORT, 2500.0)[:2], (TaskKind.ESCORT, TaskKind.ESCORT))
+
+    def test_h203_rev2_an_enemy_that_can_walk_in_takes_the_empty_city_for_certain(self) -> None:
+        """H143's step on the lone holder's gate: an enemy Legion beside Veii at war - empty, the city falls as the
+        enemy moves, not at the risk curve's empty city. The escort that would go with the city merely exposed stays
+        with the Legion in reach."""
+        self.assertEqual(self._lone_enlisted("Phalanx", TaskKind.ESCORT, 1600.0, war=True)[:2],
+                         (TaskKind.ESCORT, TaskKind.ESCORT))
+        self.assertEqual(self._lone_enlisted("Phalanx", TaskKind.ESCORT, 1600.0, war=True, raider=True)[:2],
+                         (TaskKind.ESCORT, TaskKind.GARRISON))
+
     def test_a_gathering_force_has_an_escort(self) -> None:
         """A siege train caught in the open without a defender dies as one stack."""
         c = campaign.plan(belief(self.world()))

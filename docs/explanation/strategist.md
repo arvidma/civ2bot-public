@@ -875,10 +875,12 @@ holds the city from inside. Where several guards of a city go out the same turn,
 is charged the city standing bare against it alone inside (`Standing.gate_loss`) and its offer comes back at that value
 in the allocation's order. Another city's garrison charges it nothing: a last guard
 walks to a neighbour's empty gate at no cost (charging it there too leaves more cities fallen empty). Under the
-experiment `CIV2BOT_LONE_GATE` (H203, drawn by match) a city's lone holder pays, on a move to another city's place,
-what its city loses at its gate beyond what its own place offers it - its own place is priced on the curve with the
-neighbours' support counted, the empty city's at its gate - so it leaves only for a city that loses more empty, and a
-guard with company behind it goes instead; the DEFENCE line "H203 lone guards" counts such holders once a turn and names
+experiment `CIV2BOT_LONE_GATE` (H203, drawn by match) a city's lone holder pays, on any move out of it - to
+another city's place, a campaign, a post, exploring or a break-up, and enlisted in a campaign or not - what its city
+loses at its gate beyond what its own place offers it - its own place is priced on the curve with the neighbours'
+support counted, the empty city's at its gate - so it leaves only for something worth more than the city it empties,
+and a guard with company behind it goes instead. Where an enemy at war that takes cities is seen within a turn's reach
+of the city, the empty city is counted as falling for certain, not at the curve's risk. The DEFENCE line "H203 lone guards" counts such holders once a turn and names
 those that left, on both arms. A city nobody holds is held from its gate first: any guard
 that could hold it is offered its first place at that same loss (`Standing.gate_loss`) - a guard bought there appears
 only after the other peoples have moved - and the post in front of it at no more than that, less the loss, so the

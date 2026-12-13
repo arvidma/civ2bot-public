@@ -141,9 +141,10 @@ class Experiment(Enum):
                                          # burst's citizens over the realm's cities that stand to grow
                                          # (rapture.burst_gain) less the luxuries beyond its peace's, over HORIZON
                                          # (government.growth, bot.burst_gain_now)
-    H203 = "CIV2BOT_LONE_GATE"           # a city's lone holder leaves it for a place in another city only for more
-                                         # than its city loses at the gate (Standing.gate_loss) beyond what its own
-                                         # place offers it - charged on the move (operations.allocate)
+    H203 = "CIV2BOT_LONE_GATE"           # a city's lone holder leaves it, on any move and enlisted or not, only for
+                                         # more than its city loses at the gate (Standing.gate_loss, certain where an
+                                         # enemy seen can walk in) beyond what its own place offers it - charged on
+                                         # the move (operations.allocate; rev 2)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
@@ -233,9 +234,9 @@ class Experiment(Enum):
 # H202 (stage B, the pool) is a lab switch: off unless set on, never a bulk arm before its labs
 # H200 (an AI stack's hidden unit at its share in the counterstrike) retired off as a bulk arm: two save pairs saw no
 # effect on cities lost, its covered fights are a few a match (1 and 3 in 104 turns) - its share is H198's, on with it
-# H203 (a lone holder pays its gate beyond its own place) paused off in bulk (pass 208): the second machine's L117 saw it
-# hold a city's last guard against garrison moves only, while the same guard still left as an escort and the city
-# fell empty (5 of 6 runs lost the city on the arm, 1 of 6 off)
+# H203 rev 2 drawn by match again (pass 208): rev 1, paused off for an hour, held a city's last guard against garrison
+# moves only - the second machine's L117 saw the same guard, enlisted as an escort, leave and the city fall empty (5 of
+# 6 runs lost the city on the arm, 1 of 6 off)
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
@@ -249,7 +250,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H182: "off", Experiment.H184: "on",
                                      Experiment.H185: "on", Experiment.H179: "off", Experiment.H183: "off",
                                      Experiment.H187: "on", Experiment.H190: "off", Experiment.H202: "off",
-                                     Experiment.H200: "off", Experiment.H203: "off"}
+                                     Experiment.H200: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 

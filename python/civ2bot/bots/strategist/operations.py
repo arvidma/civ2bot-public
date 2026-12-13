@@ -2497,6 +2497,18 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     holders_in = Counter(u.position for u in belief.world.units if u.position in city_tiles and holds_city(belief, u))
     held_gates = frozenset(holders_in)
     lone_gates: dict[Position, tuple[int, float, float]] = {}   # H203 (Allocation.lone_gates)
+    # H203 rev 2 (H143's step): our cities an enemy that takes cities, seen this turn, can reach within its moves -
+    # left empty, such a city falls for certain, not at the risk curve's empty city (L117: Salamanca read 0.04-0.18
+    # empty, the Partisans beside it, and fell the next turn)
+    walked_into: frozenset[Position] = frozenset()
+    if lone_gate:
+        seen_now = [(sg, xs) for sg in belief.sightings if sg.seen_turn == belief.turn and belief.at_war_with(sg.owner)
+                    and (xs := belief.knowledge.unit(sg.kind)) is not None and xs.domain is Domain.GROUND
+                    and xs.attack > 0]
+        walked_into = frozenset(
+            p for p in city_tiles
+            if any(belief.reach_distance(sg, xs, p) <= max(1, xs.moves * (3 if Ability.ALPINE in xs.abilities else 1))
+                   for sg, xs in seen_now))
 
     # The peoples whose cities we have seen but never met. Contact comes of standing next to their city or units,
     # nothing less: a trireme that sailed past four peoples' cities left the Egyptians knowing nobody but the one
@@ -2783,13 +2795,37 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         if guarding is not None and (here_st := stands.get(guarding)) is not None:
             held = defence.strength_of(stats, here_st.ground, here_st.walls, u.veteran, here_st.horse)
             guarding_st = here_st if guarding == u.position else replace(here_st, strength=held, guards=(held,))
-            leave_cost = guarding_st.leave_loss(held)
+            leave_cost = guarding_st.leave_loss(held, guarding in walked_into)
         bound_cost = 0.0                                  # a guard bought for the city it stands in: what it leaves
         if bound and bound.get(u.id) == u.position and stats is not None \
                 and (own_st := stands.get(u.position)) is not None:
             bound_cost = own_st.loss_without(defence.strength_of(stats, own_st.ground, own_st.walls, u.veteran,
                                                                  own_st.horse))
             leave_cost = max(leave_cost, bound_cost)
+        # H203: the one who holds its city alone leaves it only for more than its city loses at the gate beyond what
+        # its own place there offers it - on every kind of move. Its own place is priced on the curve, the
+        # neighbours' support counted, while the empty city it would walk to stands at its gate's loss - so a city's
+        # lone guard left for any emptier gate, and the next city's guard walked in behind it (the second machine's
+        # L115: 47 of 65 cities left empty had their last guard gone "garrison for" another city). Rev 2: charged on
+        # campaigns, posts, exploring and break-ups as well, and on one enlisted already - an escort standing in a
+        # city as its one holder walked out of it for free (L117: Salamanca's Pikemen fell beside the Mech. Inf.
+        # escorting the Kyoto campaign, which then walked on, and the empty city fell in 5 of 6 runs; held against
+        # garrison moves alone, 1 of 6 with H203 off)
+        if role in (Role.DEFENDER, Role.ATTACKER) and stats is not None and u.position in city_tiles \
+                and holders_in[u.position] == 1 and holds_city(belief, u) \
+                and (home_st := stands.get(u.position)) is not None:
+            own_added = defence.strength_of(stats, home_st.ground, home_st.walls, u.veteran, home_st.horse) \
+                * (0.5 if role is Role.ATTACKER else 1.0)
+            own_floor = first_place_floor(stats.defense_value, best_guard, modern is not None) \
+                if not stats.is_siege else FIRST_GUARD_WORTH
+            own_place = max(home_st.bare().worth_of(own_added), FIRST_GUARD_WORTH, own_floor)
+            own_gate = home_st.gate_loss(own_added, u.position in walked_into)
+            if own_gate > own_place:
+                lone_gates[u.position] = (u.id, own_place, own_gate)
+                if lone_gate:
+                    lone_charge = own_gate - own_place
+                    leave_cost = max(leave_cost, lone_charge)
+                    bound_cost = max(bound_cost, lone_charge)
         leave_charged[u.id] = leave_cost
         # ... and one bought for a neighbour, on its way there: a place in that city of its own, worth what it takes
         # off the city's risk - what the purchase was priced at (broker: "defender for X"). Bound to the city that
@@ -2874,30 +2910,12 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             # the first place's floor by the guard's age: a guard of its day above an old one, whatever its role
             age_floor = first_place_floor(stats.defense_value, best_guard, modern is not None) \
                 if stats is not None and not stats.is_siege and holder else FIRST_GUARD_WORTH
-            # H203: the one who holds its city alone leaves it for a place in another city only for more than its
-            # city loses at the gate beyond what its own place offers it. Its own place is priced on the curve, the
-            # neighbours' support counted, while the empty city it would walk to stands at its gate's loss - so a
-            # city's lone guard left for any emptier gate, and the next city's guard walked in behind it (the second
-            # machine's L115: 47 of 65 cities left empty had their last guard gone "garrison for" another city -
-            # Valencia's Pikemen to Toledo, Barcelona's to Valencia, Barcelona empty six turns). H94 charged the whole leave cost
-            # on top of the own place given up, so the move had to beat both (gate_A + own against gate_B).
-            lone_charge = 0.0
-            if holder and stats is not None and u.position in city_tiles and holders_in[u.position] == 1 \
-                    and (home_st := stands.get(u.position)) is not None:
-                own_added = defence.strength_of(stats, home_st.ground, home_st.walls, u.veteran, home_st.horse) \
-                    * (0.5 if role is Role.ATTACKER else 1.0)
-                own_place = max(home_st.bare().worth_of(own_added), FIRST_GUARD_WORTH, age_floor)
-                own_gate = home_st.gate_loss(own_added)
-                if own_gate > own_place:
-                    lone_gates[u.position] = (u.id, own_place, own_gate)
-                    if lone_gate:
-                        lone_charge = own_gate - own_place
             for c in belief.world.cities:
                 st = stands.get(c.position)
                 if st is None or not _reachable(belief, u, c.position):
                     continue
                 eta = _eta(belief, u, c.position)
-                moving = max(bound_cost, lone_charge) if c.position != u.position else 0.0
+                moving = bound_cost if c.position != u.position else 0.0
                 # what this very unit would add there, and what that is worth on top of the guards ahead of it in
                 # the queue: moving a unit is an investment like any other, valued by the risk it takes away
                 added = defence.strength_of(stats, st.ground, st.walls, u.veteran, st.horse) * (0.5 if role is Role.ATTACKER else 1.0)
