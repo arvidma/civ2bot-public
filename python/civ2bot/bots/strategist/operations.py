@@ -2654,7 +2654,11 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 # escort is worth at least an attacker's share of what the campaign is worth
                 strength = (stats.defense_value if stats else 1.0) ** 0.5
                 share = max(30.0, campaign.value / max(1, campaign.force))
-                worth = share * strength * w.security * w.discount ** eta - leave_cost
+                # ... and never more than the whole campaign it guards: the strength (defence x hit points x
+                # firepower) and the security weight together reach eight times a share (a Mech. Inf. at DEFEND), and
+                # a small force's one escort was offered more than its campaign was worth - b063 s1 t561, 19284 for
+                # an escort of the campaign on Pithom worth 15468, force 3; every lone holder's gate gave way to it
+                worth = min(share * strength * w.security, max(30.0, campaign.value)) * w.discount ** eta - leave_cost
                 if worth > 0:
                     offer(u, Task(TaskKind.ESCORT, rally, campaign.target), worth)
 

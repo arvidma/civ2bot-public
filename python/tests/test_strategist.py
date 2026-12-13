@@ -2964,6 +2964,21 @@ class CampaignTest(unittest.TestCase):
         self.assertEqual(len(escorts), 1)
         self.assertEqual(escorts[0].target, c.staging)
 
+    def test_an_escort_is_never_offered_more_than_its_campaign(self) -> None:
+        """b063 s1 t561: the one escort of a campaign of force 3 worth 15468 was offered 19284 - a share times the
+        Mech. Inf.'s strength (the root of defence x hit points x firepower) times the security weight. The escort's
+        place is worth no more than the campaign it guards."""
+        c = campaign.plan(belief(self.world()))
+        assert c is not None and c.stage is campaign.Stage.GATHER
+        c = replace(c, value=600.0, force=1)
+        units = [unit(1, "Legion", 22, 20), unit(10, "Mech. Inf.", 20, 20, UnitOrders.FORTIFIED),
+                 unit(11, "Phalanx", 20, 20, UnitOrders.FORTIFIED), unit(12, "Phalanx", 20, 20, UnitOrders.FORTIFIED)]
+        a = allocate(belief(self.world(units)), GrandStrategy(Posture.DEFEND, 0), {}, campaign=c).assignments
+        escorts = [x for x in a.values() if x.task.kind is TaskKind.ESCORT]
+        self.assertEqual(len(escorts), 1)
+        self.assertLessEqual(escorts[0].value, c.value)
+        self.assertGreater(escorts[0].value, 0.0)
+
     def test_h179_rev4_diplomats_walk_with_the_force_for_its_walls(self) -> None:
         """H179 rev 4: the escort's places for Diplomats (bot.wall_diplomat_gain) are offered to the Diplomats at hand,
         one a place, at the rally while the force gathers; none without them."""
