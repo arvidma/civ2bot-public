@@ -1108,7 +1108,8 @@ def target(args: argparse.Namespace) -> int:
     """`--pairs` on/off pairs of a targeted series put in the queue: a TARGETED spec, or an open experiment's
     (`--arm`); on new worlds (the levels taken in turn) or from one save (`--save`, its level the save's). The arm by
     the series' switch ("on" in a, "off" in b), the two halves on the same start and salt, each on ports no running
-    or queued match holds; filed in TARGETED_FILE with the series, its hypothesis, the arm and the level."""
+    or queued match holds; filed in TARGETED_FILE with the series, its hypothesis, the arm and the level. Where the
+    ports run out, the pairs that fit are queued and the rest skipped (said on stderr); none fitting is an error."""
     try:
         if (args.spec is None) == (args.arm is None):
             raise ValueError("give a SPEC or --arm HNNN, one of the two")
@@ -1152,31 +1153,50 @@ def target(args: argparse.Namespace) -> int:
     entries = queued()
     n = 1 + max((int(m.group(1)) for x in filed if (m := re.fullmatch(rf"{spec['prefix']}(\d+)[ab]", x))),
                 default=0)
+    placed = 0
     for k in range(args.pairs):
         level = spec["levels"][(n + k - 1) % len(spec["levels"])]
         start = start_of[level]
         pair = f"{spec['prefix']}{n + k:03d}"
-        for half, arm in (("a", "on"), ("b", "off")):
-            entry: dict[str, Any] = {}
-            for base in TARGET_PORTS:
-                # the pair's salt filed with the entry: the two halves draw every other experiment alike, whichever
-                # run starts them
-                entry = {"name": pair + half, "seats": spec["seats"], "pair": pair,
-                         "env": {spec["switch"]: arm, "CIV2BOT_AB_SALT": pair},
-                         "args": [*start, "--port-base", str(base), *["bots/strategist"] * spec["seats"]]}
-                if ports_clash(entry, entries) is None:
-                    break
-            else:
-                print(f"error: no free ports for {pair + half} in {TARGET_PORTS}", file=sys.stderr)
-                return 2
+        halves = pair_entries(pair, spec, start, entries)
+        if halves is None:
+            # what fits is queued; a pair goes whole or not at all
+            print(f"no free ports for {pair} in {TARGET_PORTS}: {args.pairs - k} pair(s) of {args.pairs} skipped",
+                  file=sys.stderr)
+            break
+        for entry, arm in zip(halves, ("on", "off")):
             entries.append(entry)
-            filed[pair + half] = target_row(name, spec, arm, level, start, rules)
-            print(f"{pair + half}: {level}, {spec['switch']}={arm}, {' '.join(entry['args'])}")
+            filed[entry["name"]] = target_row(name, spec, arm, level, start, rules)
+            print(f"{entry['name']}: {level}, {spec['switch']}={arm}, {' '.join(entry['args'])}")
+        placed += 1
+    if placed == 0:
+        print("error: nothing queued", file=sys.stderr)
+        return 2
     write_queue(entries)
     tmp = TARGETED_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(filed, indent=1))
     tmp.replace(TARGETED_FILE)
     return 0
+
+
+def pair_entries(pair: str, spec: dict[str, Any], start: list[str],
+                 entries: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """The queue entries of an on/off pair ("on" in a, "off" in b), each on the first of TARGET_PORTS that no running
+    or queued match holds (`entries`, the halves placed before it counted) - None when either half finds none."""
+    out: list[dict[str, Any]] = []
+    for half, arm in (("a", "on"), ("b", "off")):
+        for base in TARGET_PORTS:
+            # the pair's salt filed with the entry: the two halves draw every other experiment alike, whichever
+            # run starts them
+            entry = {"name": pair + half, "seats": spec["seats"], "pair": pair,
+                     "env": {spec["switch"]: arm, "CIV2BOT_AB_SALT": pair},
+                     "args": [*start, "--port-base", str(base), *["bots/strategist"] * spec["seats"]]}
+            if ports_clash(entry, [*entries, *out]) is None:
+                out.append(entry)
+                break
+        else:
+            return None
+    return out
 
 
 def target_row(name: str, spec: dict[str, Any], arm: str, level: str, start: list[str], rules: str) -> dict[str, Any]:

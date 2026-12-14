@@ -451,6 +451,29 @@ class QueuedResults(unittest.TestCase):
             args.spec = "republic"                                    # a SPEC or --arm, not both
             self.assertEqual(bulk.target(args), 2)
 
+    def test_target_queues_the_pairs_that_fit_the_ports_and_skips_the_rest(self) -> None:
+        """Pass 231: `--pairs 2` with one pair's ports free queued nothing - the second pair's "no free ports" came
+        before anything was written."""
+        with tempfile.TemporaryDirectory() as d:
+            bulk, root = self.bulk, Path(d)
+            save = root / "w3-t000.sav"
+            save.write_bytes(b"x")
+            bulk.BULK, bulk.STATE, bulk.QUEUE = root, root / "campaign.json", root / "queue.json"
+            bulk.TARGETED_FILE = root / "targeted.json"
+            bulk.STATE.write_text(json.dumps({"matches": {}}))
+            busy = {p for base in (8600, 8700) for p in bulk.Arena("aa", base).ports(1)}   # a running pair's ports
+            bulk.free_port = lambda port: port not in busy
+            bulk.print = lambda *a, **k: None
+            args = bulk.argparse.Namespace(spec=None, arm="H200", save=str(save), turns=305, level=["King"],
+                                           barbarians=None, pairs=2)
+            self.assertEqual(bulk.target(args), 0)
+            self.assertEqual([e["name"] for e in bulk.queued()], ["t200p001a", "t200p001b"])
+            self.assertEqual(sorted(bulk.targeted()), ["t200p001a", "t200p001b"])
+            args.pairs = 1                                            # no port left: nothing queued, nothing filed
+            self.assertEqual(bulk.target(args), 2)
+            self.assertEqual(len(bulk.queued()), 2)
+            self.assertEqual(sorted(bulk.targeted()), ["t200p001a", "t200p001b"])
+
     def test_a_standing_reprise_without_a_supervisor_is_given_one(self) -> None:
         marks = {"k003a": {"started": 1.0}, "p005a": {"started": 2.0}, "p005b": {"starting": 2.0},
                  "h1": {"started": 3.0}}
