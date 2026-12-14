@@ -116,20 +116,20 @@ def host_turn_start(spanish: Player, japanese: Player) -> str:
     bot.city, turn0 = city.name, w.clock.turn
     bot.turn_started = turn0                             # this turn is played: the watch is on the next
     spanish.turn.end_turn()
-    end, japanese_ended = time.time() + 180, False
+    # the Japanese (the first row) move first in the next turn, before the host: their seat is ended whenever it is up
+    # until the host's turn starts - never taken for done on a WAITING read once the clock has moved, which comes
+    # between the turn's change and their move coming up
+    end = time.time() + 180
     while bot.turn_started == turn0:
         assert time.time() < end, "the host's next turn did not start"
-        if not japanese_ended:
-            a = japanese.turn.attention()
-            if a in (Attention.UNIT, Attention.END_OF_TURN):
-                japanese.turn.end_turn()
-                time.sleep(0.5)
-            elif a is Attention.WAITING and spanish.world.clock().turn > turn0:
-                japanese_ended = True
-            elif a is Attention.DECISION:
-                d = japanese.decisions.pending()
-                if d is not None and not d.options:
-                    japanese.decisions.decide(d)
+        a = japanese.turn.attention()
+        if a in (Attention.UNIT, Attention.END_OF_TURN):
+            japanese.turn.end_turn()
+            time.sleep(0.5)
+        elif a is Attention.DECISION:
+            d = japanese.decisions.pending()
+            if d is not None and not d.options:
+                japanese.decisions.decide(d)
         bot.step(spanish.turn.attention())
         time.sleep(0.05)
     assert bot.seen is not None
