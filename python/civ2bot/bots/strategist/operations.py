@@ -2324,6 +2324,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     stands = dict(standings) if standings is not None else defence.standings(belief, frozenset(), w)
     needs: dict[Position, int] = {c.position: garrison_slots(stands[c.position]) for c in belief.world.cities
                                   if c.position in stands}
+    # each city counted as though it stood empty (Standing.bare), made once: the garrison offers ask it for every unit
+    # and city (profiled, a late turn's trial allocations: ~12 % of their time in the copies)
+    empties: dict[Position, Standing] = {p: st.bare() for p, st in stands.items()}
 
     frontier_by_continent: dict[int | None, tuple[Position, ...]] = {}
     open_frontier: dict[tuple[int | None, int], tuple[Position, ...]] = {}
@@ -2824,7 +2827,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 * (0.5 if role is Role.ATTACKER else 1.0)
             own_floor = first_place_floor(stats.defense_value, best_guard, modern is not None) \
                 if not stats.is_siege else FIRST_GUARD_WORTH
-            own_place = max(home_st.bare().worth_of(own_added), FIRST_GUARD_WORTH, own_floor)
+            own_place = max(empties[u.position].worth_of(own_added), FIRST_GUARD_WORTH, own_floor)
             own_gate = home_st.gate_loss(own_added, u.position in walked_into)
             if lone_gate and coming and coming.get(u.position, 0.0) > 0.0:
                 # rev 3: a guard bought for the city this turn appears only after the enemy has moved - the lone
@@ -2940,7 +2943,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 # what this very unit would add there, and what that is worth on top of the guards ahead of it in
                 # the queue: moving a unit is an investment like any other, valued by the risk it takes away
                 added = defence.strength_of(stats, st.ground, st.walls, u.veteran, st.horse) * (0.5 if role is Role.ATTACKER else 1.0)
-                empty, beyond = st.bare(), 0.0            # each place counted from an empty city, like the need itself
+                empty, beyond = empties[c.position], 0.0  # each place counted from an empty city, like the need itself
                 law = tuple((martial or {}).get(c.position, ()))
                 # A siege engine holds a city only for want of anyone else: Catapults (D1) kept the garrisons of two
                 # cities while the realm went to war. It is offered the first place, for what it adds.

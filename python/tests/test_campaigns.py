@@ -2631,6 +2631,16 @@ class RivalSearchTest(unittest.TestCase):
         assert other is not None
         self.assertGreater(b.distance(other, goal), campaign.SEARCH_SPREAD)
 
+    def test_a_seas_frontier_is_made_once_a_belief_and_reads_as_the_map_does(self) -> None:
+        b = self.shape()
+        sea = next(iter(b.seas_at(Position(31, 21))))
+        frontier = b.sea_frontier(sea)
+        fresh = tuple(sorted(p for p, c in b.seas.items() if c == sea
+                             and any(b.tile(n) is None for n in b.world.map.adjacent(p))))
+        self.assertEqual(frontier, fresh)
+        self.assertTrue(frontier)
+        self.assertIs(b.sea_frontier(sea), frontier)                             # the second ask: the same answer
+
     def test_a_stalled_conquest_prices_the_search_by_a_turns_wait_and_more_as_the_calendar_runs_out(self) -> None:
         b913 = campaign.stalled_finding(100000.0, 240.0)
         self.assertAlmostEqual(b913, 100000.0 * (1 + campaign.DELAY_DEFENCE) / 240.0 * campaign.SEARCH_TURNS_SAVED)
