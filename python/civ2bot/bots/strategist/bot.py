@@ -1456,7 +1456,6 @@ class StrategistBot(BotBase[Topic]):
         self.ledger_cities: dict[Position, int] = {}     # the foreign cities known at the last ledger turn → owner
         self.ledger_kills: dict[int, int] = {}           # last turn's units destroyed in our attacks, by their owner
         self.build_for: dict[Position, int] = {}         # a city building for a campaign → the campaign (its ledger)
-        self.begin_history: tuple[ledger.Closed, ...] = ()   # H194: the campaigns ended, by kind (ledger.begin_cost)
         self.berserk_verdict: tuple[object, ...] = ()    # the last assessment said, to say it again only when it changes
         self.battles: list[object] = []                  # what the fighting showed us this turn
         self.fought: dict[Position, list[Fought]] = {}   # city → what each turn's assaults on it showed (garrison.py)
@@ -2156,10 +2155,7 @@ class StrategistBot(BotBase[Topic]):
         e = replace(e, struck=e.struck or e.first_taken or e.cities_taken > 0 or c.phase is campaigns.Phase.STRIKE)
         account = {**ch.account, **e.fields()}
         if e.consumed() and c.goal.kind is not campaigns.Kind.BERSERK:
-            # H194: the seat's record of what its begins came to (both arms keep it; the arm reads it)
-            spend = ledger.spend_of(e, self._attacker_price(), broker.GOLD_PER_SHIELD)
-            self.begin_history = ledger.closed(self.begin_history, ledger.Closed(c.goal.kind.value, e.struck, spend))
-            account.update(spend=round(spend))
+            account.update(spend=round(ledger.spend_of(e, self._attacker_price(), broker.GOLD_PER_SHIELD)))
         if ch.event is campaigns.Event.DROPPED and self.belief is not None:
             attackers = tuple(t.uid for t in c.units if t.role is Role.ATTACKER)
             builds, walks = self._builds_turned(), self._walks_wasted(c, c.units)
@@ -6823,44 +6819,12 @@ class StrategistBot(BotBase[Topic]):
         arms = self.arms()
         return float(arms.attacker.cost) if arms is not None and arms.attacker is not None else campaign.ATTACKER_PRICE
 
-    def begin_kind(self, op: Campaign) -> campaigns.Kind:
-        """The kind a campaign on `op` begun now would be (campaigns.kind_of)."""
-        assert self.belief is not None
-        return campaigns.kind_of(op, self.belief.at_war_with(op.owner), self.belief.under_treaty(op.owner),
-                                 self.strategy is not None and self.strategy.posture is Posture.CONQUER)
-
     def begin_waste(self, op: Campaign) -> float:
         """What beginning `op` throws away should it be dropped before it fights (campaign.drop_waste: DROP_TOLL of its
         force's shields at our attacker's price): the least a begin must be worth. On the realm's scale under H67 too
         - shields turned and walks made, no city of ours lost (victory_weight prices a city lost): h253a t384-386
-        held Wounded Knee, vetted at 132-864 with the force its yards would build, against 186 x the weight 26.5.
-        H194 (on): DROP_TOLL of what a begin of its kind is expected to consume in vain by the seat's own record
-        (ledger.begin_cost: the share of the kind's last campaigns that ended unstruck x the median one of them
-        consumed) - b041-b064's conquests never struck took ~1500 gold a seat; the guess stands while the record
-        is short."""
-        guess = campaign.drop_waste(op.force, self._attacker_price())
-        if not self.experiments.plays(Experiment.H194):
-            return guess
-        record = ledger.begin_cost(self.begin_history, self.begin_kind(op).value)
-        return guess if record is None else campaign.DROP_TOLL * record.expected_or(guess / campaign.DROP_TOLL)
-
-    def say_begin_record(self, op: Campaign, worth: float, refused: bool) -> None:
-        """H194's line at a begin weighed against its record (both arms): the record, the guess and the arm."""
-        kind = self.begin_kind(op)
-        record = ledger.begin_cost(self.begin_history, kind.value)
-        guess = campaign.drop_waste(op.force, self._attacker_price())
-        arm = "on" if self.experiments.plays(Experiment.H194) else "off"
-        measured = campaign.DROP_TOLL * record.expected_or(guess / campaign.DROP_TOLL) if record is not None else None
-        self.log.info(Topic.OPERATION,
-                      f"H194 begin {op.city} ({kind.value}): worth {worth:.0f}, guess {guess:.0f}, "
-                      + (f"record {measured:.0f} ({record.unstruck_share:.2f} of {record.ended} unstruck, median "
-                         f"{record.median_spend:.0f} of {record.unstruck})" if record is not None and measured is not None
-                         else "record short")
-                      + f"{' - not begun' if refused else ''} (arm {arm})",
-                      target=op.target, kind=kind.value, worth=round(worth), guess=round(guess),
-                      record=round(measured) if measured is not None else None,
-                      unstruck=round(record.unstruck_share, 2) if record is not None else None,
-                      ended=record.ended if record is not None else 0, refused=refused, arm=arm)
+        held Wounded Knee, vetted at 132-864 with the force its yards would build, against 186 x the weight 26.5."""
+        return campaign.drop_waste(op.force, self._attacker_price())
 
     def side_operations(self) -> list[Campaign]:
         """S2's further campaigns beside the slot's: the operations of the conquest records the slot does not hold."""
@@ -7080,12 +7044,7 @@ class StrategistBot(BotBase[Topic]):
                                              prospect=self._prospect_of(given, beyond=True), again=again,
                                              sized=self.sized_at_arrival(given, beyond=True))
                 at_war = vetted is not None and self.belief.at_war_with(vetted.owner)
-                # H194 (on): a begin at war is held to what a drop throws away too - b041-b064's conquests never
-                # struck were begun at war and consumed ~1500 gold a seat
-                gated = vetted is not None and vetted.target == planned.target and (
-                    (self.conquest_priced() and not at_war) or (at_war and self.experiments.plays(Experiment.H194)))
-                if vetted is not None and vetted.target == planned.target:
-                    self.say_begin_record(vetted, vetted.value, gated and vetted.value <= self.begin_waste(vetted))
+                gated = vetted is not None and vetted.target == planned.target and self.conquest_priced() and not at_war
                 if vetted is not None and gated and vetted.value <= self.begin_waste(vetted):
                     # H67 (e): a sneak worth (its war on the victory's scale) no more than a drop throws away is not begun -
                     # h247a began 11 at peace, 10 dropped without a fight, one march drew the Persians' alliance
@@ -8522,8 +8481,6 @@ class StrategistBot(BotBase[Topic]):
         # ... and worth more than a drop throws away (begin_waste): b827 s2 began New York beside the others at 17 and
         # dropped it the turn after "0 with 0"; begun beside at age <= 2 dropped 8 of 72 against the slot's 3 of 39
         waste = self.begin_waste(vetted)
-        if not all_out:
-            self.say_begin_record(vetted, vetted.value, vetted.value <= waste)
         if all_out:
             pass                                          # H144: begun on its vet alone
         elif vetted.value <= waste:

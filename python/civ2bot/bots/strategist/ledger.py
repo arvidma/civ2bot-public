@@ -20,8 +20,6 @@ from ...world import Position
 
 MEANINGFUL_KILLS = 2      # units of the owner destroyed in our attacks during the campaign: a force broken, not a skirmish
 WATCH_TURNS = 10          # how long a dropped campaign's attackers are followed
-HISTORY = 12              # H194: the campaigns of a kind ended last whose record prices a begin (the ledger's window)
-HISTORY_LEAST = 3         # H194: ... the fewest ended that are read as the seat's own record; below it the guess stands
 
 
 class Outcome(Enum):
@@ -51,7 +49,7 @@ class Entry:
     gold: int = 0
     units: frozenset[int] = frozenset()  # every unit ever tagged to it (an attacker or escort sent its way)
     tagged_turns: int = 0                # turns with a unit tagged to it
-    struck: bool = False                 # H194: it reached its strike (the assault phase) at some turn of its life
+    struck: bool = False                 # it reached its strike (the assault phase) at some turn of its life
 
     def consumed(self) -> bool:
         """Whether it ever took anything: a build or purchase made for it, or a unit sent its way. A campaign that took
@@ -100,61 +98,11 @@ def update(e: Entry, target: Position | None, taken: Mapping[int, int], kills: M
                    units=e.units | tagged, tagged_turns=e.tagged_turns + bool(tagged), struck=e.struck or striking)
 
 
-@dataclass(frozen=True)
-class Closed:
-    """H194: one ended campaign as a later begin reads it - its kind, whether it ever struck, and what it consumed in
-    shields (the yards' builds ordered for it, the gold of those bought at its shield worth)."""
-    kind: str
-    struck: bool
-    spend: float
-
-
 def spend_of(e: Entry, price: float, gold_per_shield: float) -> float:
     """What a campaign consumed, in shields: its attackers ordered at `price` each, the bought ones at their gold
     instead (`gold_per_shield`: what the broker reckons a shield of a build is worth in gold)."""
     built = max(0, e.orders - e.bought)
     return built * max(0.0, price) + max(0, e.gold) / max(1e-9, gold_per_shield)
-
-
-def closed(history: "tuple[Closed, ...]", c: Closed) -> "tuple[Closed, ...]":
-    """The record with `c` added: the last HISTORY of each kind kept."""
-    out = (*history, c)
-    same = [i for i, x in enumerate(out) if x.kind == c.kind]
-    drop = set(same[:-HISTORY]) if len(same) > HISTORY else set()
-    return tuple(x for i, x in enumerate(out) if i not in drop)
-
-
-@dataclass(frozen=True)
-class BeginCost:
-    """H194: what a begin of a kind is expected to throw away, by the seat's own record: the share of the campaigns
-    of the kind that ended without striking, times the median a non-striker consumed."""
-    ended: int                           # the campaigns of the kind in the record
-    unstruck_share: float
-    median_spend: float                  # over the non-strikers (0 where every one struck)
-    unstruck: int = 0                    # the non-strikers the median is read over
-
-    @property
-    def expected(self) -> float:
-        return self.unstruck_share * self.median_spend
-
-    def expected_or(self, guess: float) -> float:
-        """`expected`, the median spend standing only once HISTORY_LEAST non-strikers have ended - before that the
-        unstruck share times `guess`, what the begin's own force would cost: pass 200, t200p002b's record of one
-        unstruck conquest that had spent nothing let every begin through at a hurdle of 0."""
-        return self.unstruck_share * (self.median_spend if self.unstruck >= HISTORY_LEAST else guess)
-
-
-def begin_cost(history: "tuple[Closed, ...]", kind: str) -> BeginCost | None:
-    """The seat's record for a begin of `kind`, None while fewer than HISTORY_LEAST of the kind have ended."""
-    same = [x for x in history if x.kind == kind][-HISTORY:]
-    if len(same) < HISTORY_LEAST:
-        return None
-    unstruck = sorted(x.spend for x in same if not x.struck)
-    median = 0.0
-    if unstruck:
-        n = len(unstruck)
-        median = unstruck[n // 2] if n % 2 else (unstruck[n // 2 - 1] + unstruck[n // 2]) / 2
-    return BeginCost(len(same), len(unstruck) / len(same), median, len(unstruck))
 
 
 class Fate(Enum):

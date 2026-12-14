@@ -126,10 +126,6 @@ class Experiment(Enum):
                                          # shield) in the counterstrike's line at the chance it is the owner's best
                                          # defender (garrison.cover_share), not for certain; a player's as before
                                          # (bot._counterstrike)
-    H194 = "CIV2BOT_MEASURED_BEGIN"      # a begin's hurdle (bot.begin_waste) at the seat's own record - the share of its
-                                         # campaigns of the kind that ended unstruck x the median one consumed, times
-                                         # DROP_TOLL (ledger.begin_cost) - not DROP_TOLL x the force x an attacker's
-                                         # price, and the slot's begin at war held to it too
     H195 = "CIV2BOT_FRONT_UNITS"         # where the strongest attacker shown is a power's at war with us, the cities'
                                          # fall (defence.Standing.fall) is fought in its own terms - each attacker
                                          # up to its moves' fights a turn at its hit points, firepower and
