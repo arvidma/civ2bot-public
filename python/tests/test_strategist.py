@@ -13634,40 +13634,37 @@ class OpeningTest(unittest.TestCase):
                 self.assertIs(c.urgency, Urgency.EMERGENCY)
                 self.assertEqual(c.change_from, T("Catapult"))
 
-    def test_h204_a_bare_city_at_war_buys_its_guard_in_place_of_a_scout_on_the_arm(self) -> None:
+    def test_h204_a_bare_city_at_war_buys_its_guard_in_place_of_a_scout(self) -> None:
         """H204: a scout under way in a city nobody holds at risk gives way to its guard bought, as a campaign's
-        attacker does (off the arm, a scout's city is no purchase at all; the scout itself is never bought)."""
+        attacker does, where the risk run meanwhile is worth more than the scout (the scout itself is never bought)."""
         from civ2bot.bots.strategist.bot import StrategistBot
         from civ2bot.bots.strategist.broker import Purpose, Urgency
-        from civ2bot.bots.strategist.experiments import Experiment, arms
         city = replace(self.rome, size=8, building=T("Diplomat"), shields_stored=4, shields_per_turn=2)
         greeks = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
         diplomat = unit(5, "Diplomat", 20, 20)
         b = replace(belief(world(cities=[city], units=[diplomat], turn=150, powers=[greeks])),
                     blows={2: (148, Position(23, 20))})
-        for arm in ("on", "off"):
-            bot = StrategistBot(None)  # type: ignore[arg-type]
-            bot.knowledge = KNOWLEDGE
-            bot.strategy = GrandStrategy(Posture.DEFEND, 0)
-            bot.experiments = arms({Experiment.H204.value: arm})
-            bot.belief = b
-            bot.standings = defence.standings(b, frozenset(), bot.strategy.weights)
-            bot.purposes = {city.position: Purpose.EXPLORE}
-            for value, guard_bought in ((20.0, arm == "on"), (1e6, False)):
-                bot.build_value = {city.position: value}
-                c = bot.purchase_candidate(city, False)
-                if not guard_bought:
-                    self.assertIsNone(c, (arm, value))
-                    continue
-                assert c is not None
-                self.assertIs(c.purpose, Purpose.DEFEND)
-                self.assertIs(c.urgency, Urgency.EMERGENCY)
-                self.assertEqual(c.change_from, T("Diplomat"))
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.strategy = GrandStrategy(Posture.DEFEND, 0)
+        bot.belief = b
+        bot.standings = defence.standings(b, frozenset(), bot.strategy.weights)
+        bot.purposes = {city.position: Purpose.EXPLORE}
+        for value, guard_bought in ((20.0, True), (1e6, False)):
+            bot.build_value = {city.position: value}
+            c = bot.purchase_candidate(city, False)
+            if not guard_bought:
+                self.assertIsNone(c, value)
+                continue
+            assert c is not None
+            self.assertIs(c.purpose, Purpose.DEFEND)
+            self.assertIs(c.urgency, Urgency.EMERGENCY)
+            self.assertEqual(c.change_from, T("Diplomat"))
 
     def test_h204_an_exposed_city_leaves_the_realms_share_of_the_hidden_to_a_safe_yard(self) -> None:
         """H204, VM2's L123 at t125: Salamanca (risk 0.45-0.52, its Mech. Inf. asked) chose a Spy explorer at 849 / 30
         = 28 a shield, 960 of it the realm's `brake x found` (peoples not met 1612, embassies 600, brake 0.43), against
-        its guard at 3.6-4.7 a shield. On the arm, with Cordoba safe and a frontier of its own, the exposed city is
+        its guard at 3.6-4.7 a shield. With Cordoba safe and a frontier of its own, the exposed city is
         offered only what its own frontier opens and the watch it would stand - under the guard; Cordoba keeps the
         whole; with no safe yard (Cordoba exposed too, or without a frontier) the exposed city keeps it as before."""
         from civ2bot.bots.strategist.broker import exposed_yard, realm_share_elsewhere, scout_choice

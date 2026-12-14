@@ -14683,8 +14683,7 @@ class StrategistBot(BotBase[Topic]):
         # urgency in plan_purchases, and a realm-wide stop held every campaign short whenever one of 70 cities read
         # risk - b1113 s1, 3 Howitzers bought in 100 turns while campaigns stood short on 54 turns; program F4)
         # (H204: a scout in a city nobody holds at risk gives way to its guard below, as a campaign's attacker does)
-        h204 = self.experiments.plays(Experiment.H204)
-        if purpose is None or (purpose is Purpose.EXPLORE and not h204):
+        if purpose is None:
             return None
         if work_key(city.building) is COINAGE:
             return None                                # nothing to buy: shields turned into gold never finish
@@ -14722,7 +14721,7 @@ class StrategistBot(BotBase[Topic]):
             return None                                # the build is no longer the one the purpose was for
         if self.allocation is not None and not purpose_holds(purpose, self.allocation.needs, city.position):
             return None                                # a caravan or an agent with nothing left to do
-        if (purpose is Purpose.ATTACK or (h204 and purpose is Purpose.EXPLORE)) and empty and threatened \
+        if purpose in (Purpose.ATTACK, Purpose.EXPLORE) and empty and threatened \
                 and isinstance(city.building, UnitType) \
                 and st is not None and self.berserk_people is None and city.position not in self.disorder_at_start:
             # a campaign's attacker in a city nobody holds: its guard is bought in its stead where the risk the city
@@ -14743,7 +14742,7 @@ class StrategistBot(BotBase[Topic]):
                                                          else "the guard before the campaign's attacker"),
                                              gain=waited)
         if purpose is Purpose.EXPLORE:
-            return None                                # a scout itself is never bought (H204's arm reaches here)
+            return None                                # a scout itself is never bought
         # ... and the transports the force sails in: 715 gold lay idle in the replay of b237 while the one
         # Transport was fifty tiles off and the gather waited at the port
         # - until its force gives SATURATION_ODDS: beyond that the last resort bids for nothing more (the user,
@@ -15822,7 +15821,7 @@ class StrategistBot(BotBase[Topic]):
                                   land_discount=self.food_discount(at),
                                   turned_from=self.build_turn_back(at),
                                   gate_growth=self.gate_growth() if self.experiments.plays(Experiment.H185)
-                                  else None, realm_yield=self.experiments.plays(Experiment.H204)) \
+                                  else None) \
                 if watched else None
             if choice is not None and isinstance(choice.item, ImprovementType) and choice.item.key is I.AQUEDUCT \
                     and choice.item != plan.production.building:

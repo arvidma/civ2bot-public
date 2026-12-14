@@ -134,11 +134,6 @@ class Experiment(Enum):
                                          # (AI_PRESS_MARGIN, rev 5; L105, L113; exactly at the line AI_PRESS_TIE,
                                          # rev 6, L120) - and, against one City Walls do not stop (the Howitzer), the
                                          # guards without the walls (defence.standings front_units)
-    H204 = "CIV2BOT_REALM_YIELD"         # a city exposed - its own guard asked at a whole-pressure risk of
-                                         # UNDER_ATTACK or more - leaves the realm's share of a scout's worth
-                                         # (explore_worth's brake x found) to a safe yard that has a frontier
-                                         # (broker.realm_share_elsewhere), and its scout gives way to a guard bought
-                                         # when it stands empty and threatened (bot.purchase_candidate)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
@@ -228,6 +223,9 @@ class Experiment(Enum):
 # H202 (stage B, the pool) is a lab switch: off unless set on, never a bulk arm before its labs
 # H200 (an AI stack's hidden unit at its share in the counterstrike) retired off as a bulk arm: two save pairs saw no
 # effect on cities lost, its covered fights are a few a match (1 and 3 in 104 turns) - its share is H198's, on with it
+# H204 (an exposed city leaves the realm's share of a scout to a safe yard) folded in: no effect seen at its bulk
+# checkpoint (its event a few times a match), the peoples met no later, the scout's guard bought never - kept on its
+# logic (broker.realm_share_elsewhere, bot.purchase_candidate)
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",

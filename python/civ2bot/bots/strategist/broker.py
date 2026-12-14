@@ -278,7 +278,7 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
                      units: Mapping[UnitType, UnitStats],
                      standings: Mapping[Position, Standing] | None = None,
                      yields: "CityTotals | None" = None, great: bool = False,
-                     mood: "CityMood | None" = None, realm_yield: bool = False) -> list[BuildChoice]:
+                     mood: "CityMood | None" = None) -> list[BuildChoice]:
     w = strategy.weights
     out: list[BuildChoice] = []
     ground = {n: s for n, s in units.items() if s.domain is Domain.GROUND}
@@ -575,10 +575,10 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
     # next frontier (`remaining_needs`), and none where the map is known.
     # ... and where no frontier pays for one, none is built at the flat price either: a guard explores only for a
     # realm with neither kind to build.
-    # (H204, `realm_yield`: a city exposed with its own guard asked leaves the realm's share of the hidden to a safe
-    # yard - realm_share_elsewhere)
+    # (H204, folded in: a city exposed with its own guard asked leaves the realm's share of the hidden to a safe yard -
+    # realm_share_elsewhere)
     scout = scout_choice(city.position, needs, ground, w,
-                         realm_yield and standings is not None and realm_share_elsewhere(city.position, needs, standings))
+                         standings is not None and realm_share_elsewhere(city.position, needs, standings))
     priced = needs.hidden is not None and any(s.role in (Role.EXPLORER, Role.DIPLOMAT) for s in ground.values())
     if scout is not None:
         out.append(scout)
@@ -592,7 +592,7 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
 
 
 def exposed_yard(at: Position, needs: Needs, standings: Mapping[Position, Standing]) -> bool:
-    """H204: whether the city at `at` is exposed - a guard of its own still asked (`needs.defenders`) where its whole
+    """Whether the city at `at` is exposed (H204) - a guard of its own still asked (`needs.defenders`) where its whole
     pressure's risk (`Standing.risk`: the latent and unseen counted, not the evidence alone `under_attack` reads)
     stands at UNDER_ATTACK or more."""
     st = standings.get(at)
@@ -600,7 +600,7 @@ def exposed_yard(at: Position, needs: Needs, standings: Mapping[Position, Standi
 
 
 def realm_share_elsewhere(at: Position, needs: Needs, standings: Mapping[Position, Standing]) -> bool:
-    """H204: whether the realm's share of what the hidden land holds (`operations.explore_worth`'s `brake x found`:
+    """Whether the realm's share of what the hidden land holds (`operations.explore_worth`'s `brake x found`:
     the peoples not met, their embassies, the rivals' search) belongs to another yard than `at`: the city is exposed
     (exposed_yard) and another city of ours with an open frontier of its own (`needs.scouts`) is not. That share is
     the realm's, not one window's: offered whole to whichever city reviews first, a scout outbid a border city's own
@@ -1124,7 +1124,7 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
                  staged: Mapping[Position, float] | None = None,
                  land_discount: float = 0.0,
                  turned_from: "tuple[Buildable, float] | None" = None,
-                 gate_growth: GateGrowth | None = None, realm_yield: bool = False) -> BuildChoice | None:
+                 gate_growth: GateGrowth | None = None) -> BuildChoice | None:
     """The best build for the city among `available` (what its build list offers), or None when nothing is worth it.
     `deficit` (0..1): how far the treasury runs short at the rates there are - a building's upkeep weighs the more.
     Builds are ranked by their worth per shield still to pay, the box counted towards them (`to_pay`); an attacker
@@ -1151,13 +1151,13 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     turned for a threat is turned back only where the worths move by more than both changes lose (b017 Cairo: Pikemen
     -> Walls t193 -> Pikemen t198, 16 of 33 lost -> Walls t200; Tarentum four changes t183-191).
     `gate_growth` (H185, None off the arm): an Aqueduct in a city at its gate priced by the citizens it lets in
-    (gate_aqueduct) where that is more than the flat worth. `realm_yield` (H204's arm): an exposed city leaves the
-    realm's share of a scout's worth to a safe yard (realm_share_elsewhere)."""
+    (gate_aqueduct) where that is more than the flat worth. An exposed city leaves the realm's share of a scout's worth
+    to a safe yard (H204, realm_share_elsewhere)."""
     knowledge = belief.knowledge
     if standings is None:                        # the bot passes the picture it read; on its own we work it out here
         standings = defence.standings(belief, frozenset(), strategy.weights)
     units = {n: s for n, s in knowledge.units.items() if n in available}
-    raw = _unit_candidates(city, belief, strategy, needs, units, standings, yields, great, mood, realm_yield) \
+    raw = _unit_candidates(city, belief, strategy, needs, units, standings, yields, great, mood) \
         + _improvement_candidates(city, belief, strategy, available, knowledge, unhappy, standings,
                                   realm, known, yields, mood, rate, short, deficit, needs.fortify,
                                   race_shield, race_turns, palace, race_yard, relief,
