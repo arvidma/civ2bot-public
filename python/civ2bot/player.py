@@ -1734,10 +1734,11 @@ class Player:
     def _press_end(self, press: Callable[[], None]) -> None:
         """One End press (End Player Turn, or Enter at the prompt), counted; the END_TRIES_WARN-th in the turn said as
         a warning with what the status panel shows, and every tenth time that many after it (a network game's prompt
-        can stand while the others move, and is pressed every `turn.REPRESS_AFTER` seconds)."""
+        can stand while the others move, and is pressed every `turn.REPRESS_AFTER` seconds). Once the game has said
+        "Waiting on Humans to Move" this turn the presses are not counted (`TurnKeeper.waiting_on_humans`)."""
         from .turn import END_TRIES_WARN
         n = self.turn.count_press()
-        if n == END_TRIES_WARN or n % (10 * END_TRIES_WARN) == 0:
+        if n > 0 and (n == END_TRIES_WARN or n % (10 * END_TRIES_WARN) == 0):
             _log.warning(ApiTopic.TURN, f"the turn ended {n} times without moving on ({self._status_lines()})",
                          presses=n)
         press()

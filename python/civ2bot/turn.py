@@ -215,6 +215,7 @@ class TurnKeeper:
         self._transfer_since: float | None = None   # when a client was first told to wait for the host's transfer
         self._handed: tuple[int, int, float] | None = None   # (turn, active unit or -1, when) of our last End press
         self._presses: tuple[int, int] = (-1, 0)    # (turn, End presses made in it)
+        self._humans_waited = -1                    # the turn "Waiting on Humans to Move" (WAITHUMANMOVES) was shown in
         from .census import StallGuard
         self._guard = StallGuard(player)            # the census when our move stands still (attention)
         # Whether the stall guard watches: a player who plays. An observer (the referee) reads a seat whose bot plans
@@ -290,6 +291,8 @@ class TurnKeeper:
                 # drops to the main menu with everything unloaded. A caller that answers on from there is setting up
                 # somebody else's next game, so this is where playing stops.
                 return Attention.GAME_OVER
+            if d is not None and d.section == Section.WAITHUMANMOVES:
+                self.waiting_on_humans()
             if d is not None and is_waiting_dialog(d.section, d.buttons):
                 return Attention.WAITING                 # "Waiting for ...": nothing to decide, and Cancel aborts
             return Attention.DECISION
@@ -411,13 +414,24 @@ class TurnKeeper:
                 return
             self._handed = (g.turn, g.active_unit, time.time())
 
+    def waiting_on_humans(self) -> None:
+        """Notes that the game said "Waiting on Humans to Move" (WAITHUMANMOVES) this turn: in a simultaneous game our
+        end has taken and the other humans move, so the End presses that follow are no turn failing to move on."""
+        try:
+            self._humans_waited = self._p._raw.game().turn
+        except Civ2Error:
+            pass
+
     def count_press(self) -> int:
         """Counts an End press about to be made (End Player Turn, or Enter at the prompt): how many this turn has
-        had, this one with them - a turn ended again and again without moving on shows in it."""
+        had, this one with them - a turn ended again and again without moving on shows in it. 0, and not counted,
+        once the game has said "Waiting on Humans to Move" this turn (`waiting_on_humans`)."""
         try:
             now = self._p._raw.game().turn
         except Civ2Error:
             now = self._presses[0]
+        if now == self._humans_waited:
+            return 0
         turn, n = self._presses
         self._presses = (now, n + 1 if turn == now else 1)
         return self._presses[1]

@@ -1497,6 +1497,14 @@ class Commander:
             # the target is a click there - a pick from "Select Unit To Activate" passes through View Pieces, and a
             # loaded game hands the unit over before it leaves it (b825: 7 of 9 drags right after a stack pick missed)
             waited = self._moving_pieces()
+            if waited is None and self._p.can(Line.MOVE_PIECES):
+                # still in View Pieces (a simultaneous game's map can stand there with our unit up, following the
+                # other human's units): View → Move Pieces, as a player does, and the drag only for the same unit up
+                self._p.turn.resume_moving()
+                waited = self._moving_pieces()
+                if waited is not None and self._p.view._raw.game().active_unit != cur.unit.id:
+                    return (f"Move Pieces brought #{self._p.view._raw.game().active_unit} up, not "
+                            f"{cur.unit.kind} #{cur.unit.id}: no drag")
             if waited is None:
                 return (f"the map is in View Pieces (the status panel's \"{Line.VIEWING_PIECES}\"): a press on the "
                         "unit is not taken there")

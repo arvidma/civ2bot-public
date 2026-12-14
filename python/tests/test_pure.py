@@ -229,6 +229,42 @@ class GoToDragViewTest(unittest.TestCase):
         self.assertEqual(zooms, [48])                              # once, and not given back
         self.assertEqual(scale["w"], 48)
 
+    def test_a_map_left_in_view_pieces_is_brought_back_to_move_pieces(self):
+        """A simultaneous game's map can stand in View Pieces with our unit up (VM2's S9: "Go To refused: map in View
+        Pieces"): View → Move Pieces, as a player does, and the drag then - but only for the same unit up."""
+        from types import SimpleNamespace
+        from fractions import Fraction
+        from unittest import mock
+        from civ2bot import units as units_module
+        from civ2bot.units import GoTo
+        here, there = Position(76, 70), Position(78, 70)
+        unit = replace(UnitPlanTest.unit, position=here)
+        for up_after, refused in ((unit.id, False), (unit.id + 1, True)):
+            panel = {"viewing": True}
+            raw = SimpleNamespace(multi_type=1, active_unit=unit.id)
+            dragged: list[tuple[int, ...]] = []
+
+            def resume() -> None:
+                panel["viewing"], raw.active_unit = False, up_after
+            m = {"hwnd": 1, "x": 498, "y": 434, "w": 64, "h": 32, "visible": True, "view_w": 996, "view_h": 868}
+            client = SimpleNamespace(map_xy=lambda x, y: m, idle_ms=lambda: 120, last_drag_how="",
+                                     input_state=lambda: SimpleNamespace(map_gate=-1), settled=lambda **k: True)
+            game = SimpleNamespace(flat_world=False)
+            p = SimpleNamespace(client=client, _map_still=lambda x, y: None, center_on=lambda *a, **k: None,
+                                window=lambda name: SimpleNamespace(texts=[{"text": "Viewing Pieces"}])
+                                if name == "status" and panel["viewing"] else None,
+                                drag_tile=lambda *xy: dragged.append(xy) or True,
+                                can=lambda line: line == units_module.Line.MOVE_PIECES and panel["viewing"],
+                                zoom_to=lambda *a: 0, turn=SimpleNamespace(resume_moving=resume),
+                                view=SimpleNamespace(map_size=lambda: (200, 100), game=lambda: game, my_units=lambda: [],
+                                                     _raw=SimpleNamespace(game=lambda: raw)))
+            with mock.patch.object(units_module, "VIEWING_WAIT", 0.05):
+                why = Commander(p)._go_to(ActiveUnit(unit, (Order("Go To", "g"),), 1, moves_left=Fraction(1)),
+                                          GoTo(there))
+            self.assertFalse(panel["viewing"])
+            self.assertEqual(why is not None, refused)
+            self.assertEqual(dragged, [] if refused else [(76, 70, 78, 70)])
+
     def test_the_drag_waits_for_the_game_to_rest(self):
         """b596: a fifth of the drags missed their hold 0.34-0.45 s after a Go To was taken - the unit before still
         walking in the game's own time. The press waits for the game to rest (DRAG_REST_WAIT in a game of one seat,
@@ -2166,6 +2202,17 @@ class EndPressHeldTest(unittest.TestCase):
         keeper._handed = (7, -1, keeper._handed[2] - ENDED_RECHECK - 1)  # type: ignore[index]
         self.assertFalse(keeper.handed_over())                          # long enough: ended again
         self.assertEqual([keeper.count_press() for _ in range(3)], [1, 2, 3])
+        game.turn = 8
+        self.assertEqual(keeper.count_press(), 1)
+
+    def test_presses_after_waiting_on_humans_are_not_counted(self) -> None:
+        """A simultaneous seat that ended first is told "Waiting on Humans to Move" (WAITHUMANMOVES) and stands in its
+        move while the others play: its End presses then are no turn failing to move on, and are not counted toward
+        the warning - until the next turn."""
+        keeper, game, _ = self.keeper(-1, None)
+        self.assertEqual([keeper.count_press() for _ in range(2)], [1, 2])
+        keeper.waiting_on_humans()
+        self.assertEqual([keeper.count_press() for _ in range(3)], [0, 0, 0])
         game.turn = 8
         self.assertEqual(keeper.count_press(), 1)
 
