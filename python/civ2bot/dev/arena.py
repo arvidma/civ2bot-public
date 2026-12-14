@@ -519,13 +519,18 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
     return {"name": arena.project, "services": services, "networks": networks}
 
 
-def out_of_step(seat: "tuple[int, int, int] | None", host: "tuple[int, int, int] | None") -> bool:
+def out_of_step(seat: "tuple[int, int, int] | None", host: "tuple[int, int, int] | None",
+                simultaneous: bool = False) -> bool:
     """Whether a client's game stands out of step with the host's, each given as (turn, whose move it shows, its own
     people): a turn behind, or showing its own move where the host shows another's (the host gone on to the AI's
-    moves while the client still waits for its player's orders - and drops every one of them). None: not in a game."""
+    moves while the client still waits for its player's orders - and drops every one of them). None: not in a game.
+    In a `simultaneous` game every seat's game shows its own move for as long as the humans move, so only the turn
+    is compared."""
     if seat is None or host is None:
         return False
     turn, moving, own = seat
+    if simultaneous:
+        return turn < host[0]
     return turn < host[0] or (turn == host[0] and moving == own and host[1] != own)
 
 
@@ -641,6 +646,8 @@ class SeatView:
     rejoin: str = ""                         # referee.Rejoin.value, where the referee says
     census_ask: tuple[float, str, str] | None = None   # its bot's census asks (when, "screenshot" | "last resort",
                                              # the census in words): a window it cannot name (heartbeat.json)
+    simultaneous: bool = False               # its bot read in the game's profile that the humans move at once
+                                             # (heartbeat.json)
 
 
 class SupervisorTopic(Enum):
@@ -678,6 +685,12 @@ class Look:
     stall: tuple[int, float, float] | None = None      # the referee's: (turn standing, since when reported, its limit)
     a_bot_playing: bool = False                        # a bot in its own move, getting somewhere by its heartbeat
     watch: "Watch | None" = None
+
+    @property
+    def simultaneous(self) -> bool:
+        """Whether the match's humans move at once: a seat's bot has read so in the game's profile, at this look or
+        an earlier one (`Watch.simultaneous`) - every game then shows its own seat's move while the humans move."""
+        return any(v.simultaneous for v in self.views.values()) or (self.watch is not None and self.watch.simultaneous)
 
     @property
     def host(self) -> SeatView | None:
@@ -731,15 +744,18 @@ def _out_of_step(v: SeatView, look: Look) -> str | None:
     """A client that takes no command at all while the host waits on it: a turn behind the host, or showing its own
     move where the host shows another's; one that shows another move than the host and hears nothing (a message lost
     on the way - a lagging client keeps hearing the AI's moves); one working and hearing nothing while the other
-    clients hear the game go on (b007 seat 2: cut off, whatever move it shows)."""
+    clients hear the game go on (b007 seat 2: cut off, whatever move it shows). In a simultaneous game (`Look.
+    simultaneous`) every game shows its own seat's move: only the turn and the hearing say anything there."""
     host = look.host.where if look.host else None
     if v.where is None:
         return None
     hearing = look.hearing(v.seat)
     why = None
-    if out_of_step(v.where, host):
+    together = look.simultaneous
+    if out_of_step(v.where, host, together):
         why = "out of step"
-    elif host is not None and v.where[0] == host[0] and v.where[1] != host[1] and v.quiet_ms > BEHIND_AND_DEAF:
+    elif host is not None and v.where[0] == host[0] and v.where[1] != host[1] and not together \
+            and v.quiet_ms > BEHIND_AND_DEAF:
         why = "deaf behind"
     elif v.quiet_ms > BEHIND_AND_DEAF and v.idle_ms == 0 and hearing and min(hearing) < OTHERS_HEARING:
         why = "deaf alone"
@@ -871,10 +887,12 @@ class Watch:
     revived_waited_on: dict[int, tuple[float, int, int]] = field(default_factory=dict)   # seat → (when, turn, moving)
     own_move_since: dict[int, tuple[float, int]] = field(default_factory=dict)      # seat → (since, the turn) in its move
     bot_left_in: dict[int, tuple[int, int]] = field(default_factory=dict)          # seat → (the turn, its bot's starts) in its move
+    simultaneous: bool = False                       # a seat's bot has read that the match's humans move at once
 
     def judge(self, look: Look) -> list[Verdict]:
         """The verdicts of one look: at most one per seat, the match's own first (a resume supersedes the rest)."""
         look.watch = self
+        self.simultaneous = look.simultaneous           # the move order does not change within a game
         host = look.host.where if look.host else None
         self._note_who_is_waited_on(look, host)
         self._note_own_moves(look)

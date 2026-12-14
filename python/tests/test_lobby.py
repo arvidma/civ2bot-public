@@ -157,3 +157,33 @@ class InGameUnnamedTest(unittest.TestCase):
         start = Dialog("?", "", ["Select your tribe"], [], 0, [], ["OK"])
         self.assertTrue(_in_game_unnamed(report, player))   # type: ignore[arg-type]
         self.assertFalse(_in_game_unnamed(start, player))   # type: ignore[arg-type]
+
+
+class MoveOrderTest(unittest.TestCase):
+    PROFILE = ("Game: simtest (Closed Game)", "Host: hostbot", "Basic Game (3980 B.C.)", "Chieftan (Simultaneous)",
+               "Map Size: 40 x 50", "Normal Production / Normal Moves", "Barbarians: Restless Tribes",
+               "Timer: Unlimited", "Civilizations: 3 (Humans: 2)")      # Game Profile in a simultaneous game
+
+    def test_the_profile_names_the_move_order_beside_the_difficulty(self) -> None:
+        from civ2bot.lobby import GameListing, MoveOrder, move_order_in
+        self.assertIs(move_order_in(self.PROFILE), MoveOrder.SIMULTANEOUS)
+        self.assertIs(move_order_in(("Game: x (Closed Game)", "King (Turn Based)")), MoveOrder.TURN_BASED)
+        self.assertIsNone(move_order_in(("Game: x (Closed Game)", "Civilizations: 3 (Humans: 2)")))
+        self.assertIs(GameListing("simtest", self.PROFILE).move_order, MoveOrder.SIMULTANEOUS)
+
+    def test_game_profile_is_read_from_the_menu_and_closed(self) -> None:
+        from civ2bot.lobby import MoveOrder
+        from civ2bot.plans import PlanRejected
+        done: list[object] = []
+        game = SimpleNamespace(
+            can=lambda label: label == "Game Profile", do=done.append,
+            _wait_dialog=lambda section, timeout=5.0: SimpleNamespace(section=section, text=list(self.PROFILE),
+                                                                      buttons=["OK"]),
+            answer=lambda **kw: done.append(kw), wait_dialog_gone=lambda section=None, timeout=0.5: True)
+        profile = Lobby(game).game_profile()  # type: ignore[arg-type]
+        self.assertIs(profile.move_order, MoveOrder.SIMULTANEOUS)
+        self.assertEqual(profile.lines, self.PROFILE)
+        self.assertEqual(done, ["Game Profile", {"button": "OK"}])
+        game.can = lambda label: False
+        with self.assertRaises(PlanRejected):
+            Lobby(game).game_profile()  # type: ignore[arg-type]

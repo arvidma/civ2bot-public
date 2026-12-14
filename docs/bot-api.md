@@ -154,6 +154,10 @@ name alone (`town.known` is False) - that is all a player has too.
 `attention()`, `wait(timeout)`, `end_turn()`, `close_city()`, `close_window()`. A file dialog standing (the game's
 own save, the referee's) is left alone for `FILE_DIALOG_GRACE` seconds before a bot acts on it. `close_window()` tells
 whether the window is gone: a Close pressed as a dialog of the game's comes up over the window waits behind it.
+`end_turn()` presses Enter only at the status panel's End of Turn prompt (on a bare map Enter opens the city under the
+cursor); with "Viewing Pieces" and no prompt it presses Move Pieces first. Once our End has taken and the game waits
+on the other humans - a network game shows our move until they have ended, a simultaneous one always - `attention()`
+says `WAITING` (`handed_over()`).
 
 ### `p.screen()` – the screen as a state (`screen.py`)
 
@@ -453,7 +457,10 @@ scenario.title, scenario.briefing, scenario.powers   # "Alexander the Great", wh
 
 # network game (TCP/IP in the same network)
 room = host.lobby.host_new_game(GameSetup(turn_timer=TurnTimer.MINUTE_1), net_name="host", game_name="botgame")
-games = guest.lobby.find_games(net_name="guest")     # GameListing(name, details)
+room = host.lobby.host_new_game(GameSetup(premade_world="WORLD_S.MP"))   # LAN's "Start on Premade World"
+room = host.lobby.host_new_game(GameSetup(multiplayer_features={SIMULTANEOUS_MOVES: True}))   # the humans move at
+                                            #   once - offered only where CIV.INI says Simultaneous=1 at the start
+games = guest.lobby.find_games(net_name="guest")     # GameListing(name, details); .move_order as its details say
 guest.lobby.join("botgame")
 host.lobby.waiting_room().players ; host.lobby.start_game()
 while not all(p.lobby.setup_step(GameSetup(tribe=t)) for p, t in ...): ...   # all players, until True
@@ -462,6 +469,8 @@ while not all(p.lobby.setup_step(GameSetup(tribe=t)) for p, t in ...): ...   # a
 # its people back in the game in progress - the AI has ruled it meanwhile, and the host plays on:
 guest.lobby.rejoin("botgame", People.named("Babylonians"), net_name="guest")   # Joined(people) | NotJoined(why)
 guest.lobby.in_game()                       # a game runs here (the map loaded, no game start question up)
+guest.lobby.game_profile()                  # Game → Game Profile: GameProfile(lines, move_order) - MoveOrder.TURN_BASED,
+                                            #   or SIMULTANEOUS: every seat's game then shows its own move at once
 ```
 
 In a network game the seats come and go as events: `ConnectionLost(player="client1")` when another seat is lost

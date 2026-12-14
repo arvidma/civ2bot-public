@@ -170,6 +170,7 @@ class ActionKind(Enum):
     JOIN = ApiTopic.LOBBY, "join"
     REJOIN = ApiTopic.LOBBY, "rejoin"
     BACK_TO_MENU = ApiTopic.LOBBY, "back to the main menu"
+    GAME_PROFILE = ApiTopic.LOBBY, "read the game profile"
     RETIRE = ApiTopic.LOBBY, "retire"
     QUIT = ApiTopic.LOBBY, "quit"
     # space, chat

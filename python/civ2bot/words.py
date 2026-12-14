@@ -563,8 +563,11 @@ class Line(StrEnum):
     FOREIGN_MINISTER = 'Foreign Minister'
     GOAL = 'Goal'
     GO_TO = 'Go To'
+    GAME_PROFILE = 'Game Profile'                # the Game menu's item in a network game: the game's setup in words
     HAPPY = 'Happy'
     HOST_QUIT_SEQUENCE = 'Host Quit Sequence'
+    HUMANS_MOVE_UNITS_AT_THE_SAME_TIME = 'Humans Move Units at the Same Time'   # simultaneous moves: the checkbox of
+                                                 # Select Multiplayer Features the game adds in code (LABELS.TXT)
     HUNGER = 'Hunger'
     INFO = 'Info'
     INTERNET_GAME = 'Internet Game'

@@ -75,6 +75,7 @@ class Heartbeat:
         self.turn = -1
         self.ours = False                     # our move (the game's current power is ours)
         self.changes: int | None = None
+        self.simultaneous = False             # the game's humans move at once (its profile says so): for the supervisor
         self.progress_at = now                # when the game last changed, the turn turned, or it was not our move
         self.progressed = 0                   # how often it has (a counter for readers)
         self._written = 0.0
@@ -126,7 +127,7 @@ class Heartbeat:
         self._written = now
         state = {"at": now, "doing": self.doing, "call": self.call, "call_since": self.call_since if self.call else None,
                  "last_call": self.last_call, "turn": self.turn, "ours": self.ours, "progress_at": self.progress_at,
-                 "progressed": self.progressed, "pid": os.getpid()}
+                 "progressed": self.progressed, "pid": os.getpid(), "simultaneous": self.simultaneous}
         if CENSUS_ASK is not None:
             state["census_ask"] = CENSUS_ASK
         try:

@@ -62,6 +62,7 @@ EDGE_PAUSE = 1.0                     # seconds the game is given after the click
 TILE_W_MIN, TILE_W_MAX, ZOOM_STEP_PX = 8, 128, 8
 WORLD_PANEL_ADDR = 0x63C800          # the World window's geometry (game-internals, "The map and units")
 WORLD_PANEL_MOVE = 0.6               # seconds a click on the World window is given to start the map's scroll
+MOVE_PIECES_WAIT = 1.5               # seconds Move Pieces is given to bring back a unit or the End of Turn prompt
 SAVE_PASSES = 5.0                    # seconds an action waits out a save in progress (the file box, "Game saved!") -
                                      # the referee's, answered by whoever saves - before it is refused
 WORLD_PANEL_CLICKS = 3               # clicks on it at most for one tile: one, or one more where it had scrolled away
@@ -1687,17 +1688,64 @@ class Player:
         status = self.window("status")
         return status is not None and any(e["text"] == Line.VIEWING_PIECES for e in status.texts)
 
+    def status_shows(self, word: Line) -> bool | None:
+        """Whether the status panel shows `word` as one of its lines ("End of Turn", "Viewing Pieces", "Moving
+        Units"); None without a status panel to read."""
+        status = self.window("status")
+        return None if status is None else any(e["text"] == word for e in status.texts)
+
     @action(ActionKind.END_TURN)
     def end_turn(self) -> None:
+        """Ends our move as a player does: End Player Turn where the menu offers it (a unit up: the End of Turn prompt
+        follows), else Enter at the End of Turn prompt - Enter only where the status panel shows that prompt, "End of
+        Turn (Press ENTER)" (with no status panel to read, as ever): on a map without it Enter opens the city under
+        the cursor (a simultaneous game's host pressed it for ten hours, the city opening and closing by turns). With
+        "Viewing Pieces" and no prompt, View → Move Pieces first, as a player does: the prompt or a unit comes back,
+        and the move is ended then. Where nothing comes back - our end has taken and the game waits on the others,
+        or the game shows neither - nothing else is pressed, and the turn counts as handed over for
+        `turn.ENDED_RECHECK` seconds (`TurnKeeper.handed_over`). Ended END_TRIES_WARN times in one turn, a
+        warning (`TurnKeeper.count_press`)."""
         self.turn.handing_over()
         try:
             if self.can(Line.END_PLAYER_TURN):
-                self.do(Line.END_PLAYER_TURN)
+                self._press_end(lambda: self.do(Line.END_PLAYER_TURN))
+            elif self.status_shows(Line.END_OF_TURN) is not False:
+                self._press_end(lambda: self.client.key(VK_RETURN))       # "End of Turn (Press ENTER)"
+            elif self.status_shows(Line.VIEWING_PIECES) and self.can(Line.MOVE_PIECES):
+                self.do(Line.MOVE_PIECES)
+                end = time.time() + MOVE_PIECES_WAIT
+                while time.time() < end and not self.status_shows(Line.END_OF_TURN) \
+                        and self._raw.game().active_unit < 0:
+                    time.sleep(0.1)
+                if self.can(Line.END_PLAYER_TURN):
+                    self._press_end(lambda: self.do(Line.END_PLAYER_TURN))
+                elif self.status_shows(Line.END_OF_TURN):
+                    self._press_end(lambda: self.client.key(VK_RETURN))
+                else:
+                    _log.debug(ApiTopic.TURN, "Move Pieces brought no End of Turn prompt back: the turn stands handed "
+                               "over, nothing pressed")
             else:
-                self.client.key(VK_RETURN)       # "End of Turn (Press ENTER)"
+                _log.warning(ApiTopic.TURN, f"no End of Turn prompt, no End Player Turn and no view mode to leave "
+                             f"({self._status_lines()}): nothing pressed - Enter would open the city under the cursor")
         except BaseException:
             self.turn.handing_over(made=False)
             raise
+
+    def _press_end(self, press: Callable[[], None]) -> None:
+        """One End press (End Player Turn, or Enter at the prompt), counted; the END_TRIES_WARN-th in the turn said as
+        a warning with what the status panel shows, and every tenth time that many after it (a network game's prompt
+        can stand while the others move, and is pressed every `turn.REPRESS_AFTER` seconds)."""
+        from .turn import END_TRIES_WARN
+        n = self.turn.count_press()
+        if n == END_TRIES_WARN or n % (10 * END_TRIES_WARN) == 0:
+            _log.warning(ApiTopic.TURN, f"the turn ended {n} times without moving on ({self._status_lines()})",
+                         presses=n)
+        press()
+
+    def _status_lines(self) -> str:
+        status = self.window("status")
+        return "no status panel" if status is None else \
+            "the status panel: " + ", ".join(e["text"] for e in status.texts[4:])
 
     # --- dialogs -----------------------------------------------------------
     def _blank_rows_back(self, info: DialogInfo, wins: "list[WindowInfo]") -> None:

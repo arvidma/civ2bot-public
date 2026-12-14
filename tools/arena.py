@@ -424,7 +424,7 @@ def _seat_views(engine: str, arena: Arena, seats: int, running: set[str], log: R
         heartbeat_age, done_at = _heartbeat(arena, n)
         views[n] = SeatView(n, state, where, idle, quiet, unread, bot_running=arena.container(f"bot{n}") in running,
                             heartbeat_age=heartbeat_age, bot_done_at=done_at, plays_until=_until_turn(arena, n),
-                            rejoin=word, census_ask=_census_ask(arena, n))
+                            rejoin=word, census_ask=_census_ask(arena, n), simultaneous=_simultaneous(arena, n))
     if served:
         stall = match.get("stall")
         return views, ((stall["turn"], stall["since"], stall["limit"]) if stall else None), match.get("saved")
@@ -634,6 +634,14 @@ def _census_ask(arena: Arena, n: int) -> tuple[float, str, str] | None:
         return (float(ask["at"]), str(ask["stage"]), str(ask.get("census", ""))) if ask else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def _simultaneous(arena: Arena, n: int) -> bool:
+    """Whether the seat's bot has read in the game's profile that the humans move at once (heartbeat.json)."""
+    try:
+        return json.loads((arena.data(n) / "heartbeat.json").read_text()).get("simultaneous") is True
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def _census_pictures(engine: str, arena: Arena, views: dict[int, SeatView], taken: set[tuple[int, float]]) -> None:

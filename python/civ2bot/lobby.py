@@ -105,6 +105,9 @@ class Rule(Enum):
 
 #: the multiplayer feature that lets a player join a game in progress - and a lost seat come back (Lobby.rejoin)
 OPEN_GAME = Line.OPEN_GAME_PLAYERS_CAN_JOIN_DURING_A_GAME
+#: the multiplayer feature "simultaneous moves": every human moves at once, the AIs after them. Offered only when CIV.INI
+#: says `Simultaneous=1` at the game's start (game-internals, "Simultaneous moves")
+SIMULTANEOUS_MOVES = Line.HUMANS_MOVE_UNITS_AT_THE_SAME_TIME
 
 
 @game_words(Fit.LINE)
@@ -224,11 +227,48 @@ class Scenario:
     powers: tuple[People, ...]
 
 
+@game_words(Fit.LINE)
+class MoveOrder(Enum):
+    """How the humans of a network game move: one after another, or all at once ("simultaneous moves", the AIs
+    still after them). The host chooses it in Select Multiplayer Features (`SIMULTANEOUS_MOVES`); a player reads it
+    in the game's profile - Game → Game Profile, and the game list's description - beside the difficulty:
+    "Chieftan (Simultaneous)", "King (Turn Based)" (LABELS.TXT)."""
+    TURN_BASED = "Turn Based"
+    SIMULTANEOUS = "Simultaneous"
+
+
+_IN_BRACKETS = re.compile(r".*\((.+)\)\s*")
+
+
+def move_order_in(lines: Sequence[str]) -> MoveOrder | None:
+    """The move order a game's description names (`GameProfile.lines`, `GameListing.details`): the line whose
+    bracketed word is one - "Chieftan (Simultaneous)"; None where no line names one."""
+    words = {m.value: m for m in MoveOrder}
+    for line in lines:
+        m = _IN_BRACKETS.fullmatch(line)
+        if m is not None and m[1].strip() in words:
+            return words[m[1].strip()]
+    return None
+
+
+@dataclass(frozen=True)
+class GameProfile:
+    """A network game's profile as Game → Game Profile shows it in the game: its name, host, rules, difficulty and
+    move order, map size, production and moves, barbarians, timer and civilizations, one line each."""
+    lines: tuple[str, ...]
+    move_order: MoveOrder | None                  # None: a description that names none (not seen in the game)
+
+
 @dataclass(frozen=True)
 class GameListing:
     """A game in the "Multiplayer Games" list with the game's own description (host, difficulty, map, timer ...)."""
     name: str
     details: tuple[str, ...]
+
+    @property
+    def move_order(self) -> MoveOrder | None:
+        """Whether the game's humans move one after another or at once, as its description says."""
+        return move_order_in(self.details)
 
 
 @dataclass(frozen=True)
@@ -562,8 +602,15 @@ class Lobby:
     @action(ActionKind.HOST_GAME)
     def host_new_game(self, setup: GameSetup = GameSetup(), net_name: str = "host", game_name: str = "civ2bot",
                       timeout: float = 60) -> WaitingRoom:
+        """Host a new network game: the LAN menu's "Start on Premade World" with `setup.premade_world` (its file
+        picked in the file box), "Customize World" for a world customised, else "Start a New Multiplayer Game"; the
+        setup dialogs answered from `setup` up to the waiting room."""
         self._at_lan_menu()
-        self._p.answer(option="Customize World" if _customized(setup) else "Start a New Multiplayer Game")
+        if setup.premade_world is not None:
+            self._p.answer(option=Line.START_ON_PREMADE_WORLD)
+            self._p._fill_file_dialog(setup.premade_world)
+        else:
+            self._p.answer(option="Customize World" if _customized(setup) else "Start a New Multiplayer Game")
         return self._until_waiting_room(setup, net_name, game_name, timeout)
 
     @action(ActionKind.HOST_GAME)
@@ -616,6 +663,20 @@ class Lobby:
         """The host presses Start Game. All players then go through `setup_step()`."""
         self.waiting_room()
         self._p.answer(button=Line.START_GAME)
+
+    @action(ActionKind.GAME_PROFILE)
+    def game_profile(self, timeout: float = 10) -> GameProfile:
+        """In a network game: Game → Game Profile, its lines read and the box closed with OK - how a player looks up
+        the game's setup, among it whether the humans move at once (`GameProfile.move_order`). PlanRejected where
+        the menu does not offer it (no network game, or a window the game waits on stands: ModalWindowOpen)."""
+        if not self._p.can(Line.GAME_PROFILE):
+            raise PlanRejected("the menu offers no Game Profile now (not in a network game)")
+        self._p.do(Line.GAME_PROFILE)
+        d = self._p._wait_dialog(Section.GAMEPROFILE, timeout)
+        lines = tuple(d.text)
+        self._p.answer(button=Line.OK)
+        self._p.wait_dialog_gone(Section.GAMEPROFILE)
+        return GameProfile(lines, move_order_in(lines))
 
     def find_games(self, net_name: str = "player", wait: float = 10) -> tuple[GameListing, ...]:
         """The LAN menu → Join a Multiplayer Game → the list of games advertised on the network (searched for `wait` seconds)."""

@@ -493,6 +493,14 @@ class OutOfStepTest(unittest.TestCase):
         self.assertFalse(out_of_step((72, 3, 3), (72, 3, 1)))   # the French move, as the host says
         self.assertFalse(out_of_step(None, host))           # a seat in the main menu is the referee's
 
+    def test_a_simultaneous_game_compares_only_the_turn(self) -> None:
+        """Simultaneous moves: every game shows its own seat's move while the humans move - the client (t, 2, 2)
+        beside the host (t, 1, 1) is in step there (the second machine's simon0/simon1: revived every few minutes)."""
+        from civ2bot.dev.arena import out_of_step
+        self.assertTrue(out_of_step((41, 2, 2), (41, 1, 1)))                     # turn-based: the host went on
+        self.assertFalse(out_of_step((41, 2, 2), (41, 1, 1), simultaneous=True))
+        self.assertTrue(out_of_step((40, 2, 2), (41, 1, 1), simultaneous=True))  # a turn behind still is
+
 
 class JudgeTest(unittest.TestCase):
     """What supervise does about what it sees (`Watch.judge`): the rules as data, each with its patience."""
@@ -533,6 +541,26 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("out of step - shows (71, 2, 2), host (72, 3, 1)", v.detail)
         caught_up = SeatView(2, "", (72, 3, 2), idle_ms=0, quiet_ms=1000, bot_running=True)
         self.assertEqual(self.look(1000 + OUT_OF_STEP + 2, caught_up), [])             # caught up: forgotten
+
+    def test_a_simultaneous_game_keeps_its_clients(self) -> None:
+        """A seat's bot says the humans move at once (its heartbeat): a client showing its own move beside the host's
+        own, and hearing nothing for a while, is neither out of step nor deaf behind - and the word is kept for the
+        looks after it, when a bot started again has not read the game's profile yet."""
+        from civ2bot.dev.arena import OUT_OF_STEP, SeatView
+        self.host = SeatView(1, "", (41, 1, 1), idle_ms=0, quiet_ms=5_000, bot_running=True, heartbeat_age=1.0,
+                             simultaneous=True)
+        self.fine = SeatView(3, "", (41, 3, 3), idle_ms=0, quiet_ms=5_000, bot_running=True, heartbeat_age=1.0)
+        own = SeatView(2, "", (41, 2, 2), idle_ms=0, quiet_ms=200_000, bot_running=True, heartbeat_age=1.0)
+        self.fine = SeatView(3, "", (41, 3, 3), idle_ms=0, quiet_ms=200_000, bot_running=True, heartbeat_age=1.0)
+        self.assertEqual(self.look(1000, own), [])
+        self.assertEqual(self.look(1000 + OUT_OF_STEP + 1, own), [])
+        self.host = SeatView(1, "", (41, 1, 1), idle_ms=0, quiet_ms=5_000, bot_running=True, heartbeat_age=1.0)
+        self.assertEqual(self.look(1000 + 2 * OUT_OF_STEP + 2, own), [])        # the word kept
+        from civ2bot.dev.arena import Watch
+        self.watch = Watch()                                                     # turn-based, as ever
+        self.look(5000, own)
+        verdicts = self.look(5000 + OUT_OF_STEP + 1, own)
+        self.assertEqual({(v.seat, v.rule) for v in verdicts}, {(2, "out of step"), (3, "out of step")})  # type: ignore[attr-defined]
 
     def test_a_client_turns_behind_is_revived_at_once(self) -> None:
         from civ2bot.dev.arena import Cure, SeatView

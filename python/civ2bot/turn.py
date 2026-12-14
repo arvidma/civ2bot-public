@@ -194,6 +194,8 @@ SETTLE_LIMIT = 0.6                                # ... and at the latest after 
 FILE_DIALOG_GRACE = 30.0                          # seconds a file dialog stands before it counts as left standing
 HOST_TRANSFER_LIMIT = 600.0                       # seconds a client waits for a host transfer before the game counts as over
 REPRESS_AFTER = 3.0                               # seconds an End press is given to take before the turn is ended again
+ENDED_RECHECK = 60.0                              # seconds our End press, taken, stands before the end is made again
+END_TRIES_WARN = 5                                # End presses in one turn before the next is said as a warning
 
 
 class TurnKeeper:
@@ -212,6 +214,7 @@ class TurnKeeper:
         self._holding = False                       # ... or a notice that goes by itself stood (Screen.holding)
         self._transfer_since: float | None = None   # when a client was first told to wait for the host's transfer
         self._handed: tuple[int, int, float] | None = None   # (turn, active unit or -1, when) of our last End press
+        self._presses: tuple[int, int] = (-1, 0)    # (turn, End presses made in it)
         from .census import StallGuard
         self._guard = StallGuard(player)            # the census when our move stands still (attention)
         # Whether the stall guard watches: a player who plays. An observer (the referee) reads a seat whose bot plans
@@ -342,6 +345,14 @@ class TurnKeeper:
             # at the start of the turn no unit is active yet, while the game works through it: asked again
             self._p.client.settled(still_ms=SETTLED_MS, timeout=SETTLE_LIMIT)
             if self._p.end_of_turn_prompt():
+                if self.handed_over():
+                    # our End press of this turn has taken: the game waits on the other humans (a network game shows
+                    # our move until they have ended theirs - at once in a simultaneous game, where our civilization
+                    # moves for as long as the turn does), and nothing is to be pressed - Enter on a map with no
+                    # prompt opens the city under the cursor
+                    self._others_turn = True
+                    self._changed()                  # wait() then waits on the game's next change, not at once
+                    return Attention.WAITING
                 return Attention.END_OF_TURN
         if state is State.VIEWING:
             # The map is in view mode though units wait (a click that activated nothing leaves it so): moving is
@@ -400,6 +411,34 @@ class TurnKeeper:
                 return
             self._handed = (g.turn, g.active_unit, time.time())
 
+    def count_press(self) -> int:
+        """Counts an End press about to be made (End Player Turn, or Enter at the prompt): how many this turn has
+        had, this one with them - a turn ended again and again without moving on shows in it."""
+        try:
+            now = self._p._raw.game().turn
+        except Civ2Error:
+            now = self._presses[0]
+        turn, n = self._presses
+        self._presses = (now, n + 1 if turn == now else 1)
+        return self._presses[1]
+
+    def handed_over(self) -> bool:
+        """Whether our End press of this turn has taken: made less than ENDED_RECHECK seconds ago, and the game shows
+        our move with no unit up and the status panel without its End of Turn prompt - the game waiting on the other
+        humans (in a network game the move shows as ours until every player has ended; in a simultaneous game always).
+        After ENDED_RECHECK it is not taken for granted any more: the end is made again (`Player.end_turn`, which
+        presses Enter only at the prompt)."""
+        h = self._handed
+        if h is None or time.time() - h[2] > ENDED_RECHECK:
+            return False
+        try:
+            g = self._p._raw.game()
+        except Civ2Error:
+            return False
+        if g.turn != h[0] or g.current_civ != g.human_civ or g.active_unit >= 0:
+            return False
+        return self._p.status_shows(Line.END_OF_TURN) is False
+
     def _handed_hold(self, a: Attention) -> float:
         """How much longer `wait` holds before handing back `a`: what the game showed when we pressed End this turn
         (the End of Turn prompt, or the same unit up), less than REPRESS_AFTER seconds ago; 0 for anything else."""
@@ -425,6 +464,7 @@ class TurnKeeper:
         if a is Attention.UNIT and self._p.can(Line.END_PLAYER_TURN):
             self.handing_over()
             try:
+                self.count_press()
                 self._p.do(Line.END_PLAYER_TURN)        # hand over the turn although units have moves left
             except BaseException:
                 self.handing_over(made=False)

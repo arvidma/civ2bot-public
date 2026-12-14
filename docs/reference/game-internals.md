@@ -247,6 +247,8 @@ ranges), the IAT entry `0x6E7E04`. The CPU fix replaces all four calls and rests
 | The game | TCP 4993 |
 | Socket buffer | `SO_SNDBUF`/`SO_RCVBUF` must be set to and **read as** `0x2000` |
 | The bot server (ours) | TCP 4950 |
+| "Simultaneous moves offered" (`CIV.INI` read at the start) | `0x6C3160` (dword), read by the setup dialogs (`0x445BA0`, `0x445D7F`) |
+| The game's move order (1: simultaneous) | `0x6AD684` (byte), set from the host's tick (`0x654C7C`), sent in message `0x33` |
 
 ## Dialogs
 
@@ -1217,13 +1219,45 @@ What the measures say about a civilization:
   `0x2000` on every socket and reports `0x2000` in `getsockopt`; Civ2-UI-Additions' `UiaPatchMultiplayer` (MIT) does
   the same from its own DLL by redirecting XDaemon's six `socket` calls, and is how players' own installations get it.
 - XDaemon receives on its own threads, not via window messages; the game polls the network in the wait loop.
-- **One power moves at a time.** The human players do not move together: every people, human or AI, takes its move
-  in the order of the peoples' numbers, and a human player's move begins only when the one before it has ended its
+- **One power moves at a time - in a turn-based game, the default.** The human players do not move together: every
+  people, human or AI, takes its move in the order of the peoples' numbers, and a human player's move begins only when the one before it has ended its
   turn (`OURTURNTOMOVE` is shown then). A network game's turn therefore lasts as long as all its human players' moves
   together plus the AI peoples' moves; a seat's move starts within a second of the previous seat's end where no AI
   people comes between them. Measured on the bulk matches with three seats: the turn is the seats' moves summed (88-125
   s a turn at t100-300) plus the AI's (5-30 s; 60-240 s in one 7-people match), and the seat whose move it is waits for
   a processor about as long as it runs while the machine carries some 25 runnable threads on 6 cores.
+- **Simultaneous moves ("Humans Move Units at the Same Time").** The engine has a second move order, in which every
+  human moves at once and the AI peoples after them (read from the disassembly and measured with two seats of our
+  own and with Strategist matches of 80 turns):
+    - **Offered only by `CIV.INI`.** At every start, lobby or not, the game reads `Simultaneous` from
+      `[Civilization Gold]` in `CIV.INI` (the Windows directory; `0x41FB05`) and **erases the key** once it has read a
+      positive value (`0x41FB3C`): only the next start sees it. With it, the host's Select Multiplayer Features
+      (`ADVANCEDMP`) gets a seventh checkbox, built in code (LABELS.TXT): "Humans Move Units at the Same Time"
+      (`lobby.SIMULTANEOUS_MOVES` in `GameSetup.multiplayer_features`). Without a tick the game is turn-based.
+    - **Kept with the game.** A saved network game keeps its move order: a simultaneous `.net` hosted again moves
+      simultaneously without the key, and a turn-based one stays turn-based with it (loading offers no
+      `ADVANCEDMP`).
+    - **What a player sees of it.** Game → Game Profile (`GAMEPROFILE`, `Lobby.game_profile`) says it beside the
+      difficulty: "Chieftan (Simultaneous)" or "Chieftan (Turn Based)"; the game list's description of a game says
+      the same. Multiplayer Options does not show it. The host gets the tutorial note `SIMULTUT` at the start where
+      tutorial help is on.
+    - **Every seat's game shows its own move.** The game header's current people (`+0x1D`) is the seat's own on every
+      seat while the humans move, so whose move it is cannot be read from it, and two seats' games never show the
+      same mover (`civ2bot.dev.arena.out_of_step` compares only the turn there). Both seats are at a unit at the same
+      moment; `OURTURNTOMOVE` comes to all at once.
+    - **The end of a move.** The seat that ends first gets `WAITHUMANMOVES` ("Waiting on Humans to Move", OK); its
+      OK does not take the end back. The AIs move once every human has ended (`WAITAIMOVES` to the others), then
+      `WAITPRODUCTION`. A turn of two Strategist seats took some 20 % less wall time than turn-based (t41-80: a
+      median of 9.3 s against 12-14 s); the game state of host and client agreed at every probe.
+    - **The map can stand in view mode in our move** with no unit up and no End of Turn prompt (its main map follows
+      the other human's units): View → Move Pieces brings the unit or the prompt back (`BotBase.await_our_move`).
+- **After our End the game shows our move, without its prompt.** In a network game, once the End of Turn prompt has
+  been answered, the status panel shows "Viewing Pieces" without "End of Turn (Press ENTER)", no unit is up, and the
+  game header still names our people - until every other human has ended (measured on a turn-based client and a
+  simultaneous host). **Enter there is no end of turn: it opens the city under the cursor** (a simultaneous host
+  pressed it every three seconds for ten hours, its city window opening and closing by turns, and the turn never
+  came round). `Player.end_turn` presses Enter only at the prompt, and `TurnKeeper.handed_over` reports the state as
+  `Attention.WAITING`; Move Pieces there changes nothing (measured on both move orders).
 - **The Game menu, measured with the game at rest:**
 
     | | Save Game | Load Game | Join Game | Change Timer | Retire / Quit |

@@ -1407,6 +1407,7 @@ class BotBaseTest(unittest.TestCase):
         p = bot.p  # type: ignore[attr-defined]
         p._raw = SimpleNamespace(game=lambda: SimpleNamespace(current_civ=3, human_civ=3))
         p.client = SimpleNamespace(idle_ms=lambda: 9000, changes=lambda: 1)
+        p.turn = SimpleNamespace(handed_over=lambda: False)               # our End not pressed yet
         p.units = SimpleNamespace(activate=activate)
         p.world.survey = lambda with_map=True: SimpleNamespace(units=units)
         bot._observe(50)  # type: ignore[attr-defined]              # the round's look: our move
@@ -2142,6 +2143,31 @@ class EndPressHeldTest(unittest.TestCase):
         game.active_unit = -1
         self.assertIs(keeper.wait(timeout=1.0), Attention.END_OF_TURN)
         self.assertEqual(calls, ["look"])
+
+    def test_our_end_taken_is_handed_over_until_the_recheck(self) -> None:
+        """Our End taken, the game shows our move with no unit up and no End of Turn prompt while the other humans
+        move (a turn-based client, a simultaneous seat): handed over - nothing to press - for ENDED_RECHECK seconds,
+        and not where the prompt still shows, a unit is up, or a new turn has begun."""
+        from civ2bot.turn import ENDED_RECHECK
+        keeper, game, _ = self.keeper(-1, None)
+        panel: list[str] = ["Viewing Pieces"]
+        keeper._p.status_shows = lambda word: word in panel  # type: ignore[attr-defined]
+        self.assertFalse(keeper.handed_over())                          # no press made this turn
+        keeper.handing_over()
+        self.assertTrue(keeper.handed_over())
+        panel.append("End of Turn")
+        self.assertFalse(keeper.handed_over())                          # the prompt still up: press again
+        panel.pop()
+        game.active_unit = 5
+        self.assertFalse(keeper.handed_over())
+        game.active_unit, game.turn = -1, 8
+        self.assertFalse(keeper.handed_over())                          # the next turn
+        game.turn = 7
+        keeper._handed = (7, -1, keeper._handed[2] - ENDED_RECHECK - 1)  # type: ignore[index]
+        self.assertFalse(keeper.handed_over())                          # long enough: ended again
+        self.assertEqual([keeper.count_press() for _ in range(3)], [1, 2, 3])
+        game.turn = 8
+        self.assertEqual(keeper.count_press(), 1)
 
     def test_the_same_unit_up_is_held_another_is_not_and_a_new_turn_is_not(self) -> None:
         from civ2bot.turn import Attention

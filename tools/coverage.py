@@ -34,12 +34,11 @@ GAME_TXT = game_file(ROOT / "resources/civ2mpg", "GAME.TXT")
 #: sections no match can show: the Cheat menu and the editors (refused by the bot server; the map editor's analysis
 #: and seed and its earth's shape - neither Flat World nor a premade world asks it -, the scenario's name, a unit's
 #: damage, a king's last contacts, the events' actions and the units' abilities), play by e-mail, the hotseat,
-#: the music and CD-ROM questions, the dial-up and IPX network, the simultaneous moves nobody can choose, and the
-#: game's own failures to start
+#: the music and CD-ROM questions, the dial-up and IPX network, and the game's own failures to start
 OUT_OF_PLAY = re.compile(r"^(EDIT|PBEM|EMAIL|PICKMUSIC|NOPICKMUSIC|CDROM|CODECNOTFOUND|HOTSEAT|COUNCILCHEAT|REALLYCHEAT"
                          r"|WONDERMOVIECHEAT|PASSWORDNOCHEAT|CITYEDIT|UNITEDIT|SETCITY|SETHOMECITY|DELETEITEM|COPYCITY"
                          r"|MAPSAVED|MAPYES|MAPNO|IPADDRESS|IPVERIFY|IPOFGAME|NOMODEMS|ELVISERR|VFWNOTREGISTERED"
-                         r"|LOWMEMORY|DATAPATHFAIL|BADEVENTSFILE|WRONGVERSION|WRONGXDAEMONVERSION|TRIGGERS|SIMULTUT"
+                         r"|LOWMEMORY|DATAPATHFAIL|BADEVENTSFILE|WRONGVERSION|WRONGXDAEMONVERSION|TRIGGERS"
                          r"|FAILEDTOLOAD|LOADBADSAVE|LOADOLDSAVE|LOADNOTSAVE|LOADNEWSAVE|SCREWYSAVE|STOPDRAGGING"
                          r"|NEWCREDITS)|^(ANALYZEOK|RESEED|ADDCITY|SCENNAME|SCENOK|UNITHITPOINTS|LASTCONTACT|ACTIONS|ABILITIES|FLATEARTH)$")
 #: sections the game replaced by windows of its own drawing, and the title each such window starts with: the advisors'

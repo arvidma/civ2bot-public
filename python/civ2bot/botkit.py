@@ -42,7 +42,7 @@ from .diplomacy import Parley
 from .rulebook import People
 from .events import (CityWindowInTheWay, CivilizationDestroyed, ConnectionLost, OurTurn, ParleyPending, SpaceshipArrived,
                      sections_of)
-from .lobby import FinalScore
+from .lobby import FinalScore, MoveOrder
 from .advisors import score_of
 from .plans import PlanRejected
 from .player import Player
@@ -223,6 +223,8 @@ OUR_TURN_IDLE = 60.0                 # seconds our move may stand with no unit a
 OUR_MOVE_WAIT = 150.0                # seconds a network seat's turn start waits at most for the game to give it its move
                                      # (the seats before ours move a minute or more each late in a match)
 OUR_MOVE_POLL = 0.25                 # seconds between the looks while it waits
+SIMULTANEOUS_GRACE = 10.0            # seconds a simultaneous game's turn start may show no move of ours before Move Pieces
+RESUME_EVERY = 3.0                   # ... and seconds between Move Pieces presses while it still shows none
 CITY_PASS_QUIET = 2.5                # seconds a unit up (or the End of Turn prompt) stands with no report of the game's
                                      # pass through our cities before the pass counts as through (the reports of a
                                      # 64-city pass come ~1 s apart, a unit seen up in the gaps: pass 686)
@@ -477,7 +479,7 @@ class BotBase(Generic[T]):
                                                 "first_turn_seen", "quieted", "quiet_blocked", "heartbeat", "kit", "stuck_level",
                                                 "stuck_progress", "last_active", "move_word_at", "parley_waiting",
                                                 "city_pass_through", "city_pass_unsure",
-                                                "awaiting_city_pass"})
+                                                "awaiting_city_pass", "move_order", "move_order_read"})
     MEMORY_VERSION = 1               # the shape of what the bot keeps; a memory of another version is forgotten
     LONG_MOVE_TRIES = 3              # times a unit's journey is continued in one turn before it is called off
     MAX_REFUSALS = 150               # Civ2Errors in a row (~1 min without a successful round): the game is gone
@@ -511,6 +513,8 @@ class BotBase(Generic[T]):
         self.last_word_turn = -1                     # ... and the turn it came in
         self.seat_lost = False                     # the host's connection is lost: waiting to be joined to the game again
         self.network_game = False                  # other humans play this game (seen at our turn's start)
+        self.move_order: MoveOrder | None = None   # ... and whether they move one after another or at once (the game's
+        self.move_order_read = False               # profile, read once a run: learn_move_order)
         self.move_word_at: float | None = None     # when "It is our turn to move" was last answered (monotonic)
         self.move_word_seen = False                # the game shows that word: a hosted game, with one human too
         self.city_pass_through = False             # the game's pass through our cities after the word waited for
@@ -656,7 +660,10 @@ class BotBase(Generic[T]):
         logs.set_turn(turn)
         try:
             g = self.p._raw.game()
-            self.heartbeat.observe(turn, g.current_civ == g.human_civ, self.p.client.changes())
+            # our move: the game shows it as ours, and our End has not taken (a network game shows our move until the
+            # other humans have ended theirs - a simultaneous one always)
+            ours = g.current_civ == g.human_civ and not self.p.turn.handed_over()
+            self.heartbeat.observe(turn, ours, self.p.client.changes())
         except (Civ2Error, AttributeError):
             pass
 
@@ -883,7 +890,7 @@ class BotBase(Generic[T]):
         wait), "given" (the move came), "timeout"."""
         if not self._shows_move_word():
             return "single"
-        began, waited = time.monotonic(), False
+        began, waited, resumed = time.monotonic(), False, 0.0
         while True:
             a = self.p.turn.attention()
             if a is Attention.DECISION and time.monotonic() - began < OUR_MOVE_WAIT:
@@ -891,6 +898,17 @@ class BotBase(Generic[T]):
                 continue
             if a not in (Attention.END_OF_TURN, Attention.WAITING) or self._end_of_turn_shown():
                 break
+            now = time.monotonic()
+            if a is Attention.END_OF_TURN and self.move_order is MoveOrder.SIMULTANEOUS \
+                    and (self._word_answered() or now - began >= SIMULTANEOUS_GRACE) and now - resumed >= RESUME_EVERY \
+                    and self.p.status_shows(Line.VIEWING_PIECES):
+                # a simultaneous game shows our move for as long as the turn lasts, and its map can stand in view mode
+                # with no unit up and no End of Turn prompt while the move is ours (following the other human's
+                # units): a player leaves it with View → Move Pieces, and the unit or the prompt comes up (simon2 t31
+                # waited out the whole OUR_MOVE_WAIT)
+                resumed = now
+                self.p.turn.resume_moving()
+                continue
             if not waited:
                 self.heartbeat.advanced()      # the wait is the game's, bounded below the watchdog's PROGRESS_STUCK
             waited = True
@@ -1086,6 +1104,7 @@ class BotBase(Generic[T]):
             self.p.turn.close_city()                   # a window left open blocks the menus a plan needs
             self.answer_pending()
             self.quiet_the_game()
+            self.learn_move_order()
             self.notice_lost_cities()
             self.rename_duplicate_cities()
             self._profiled(self.on_turn_start)
@@ -1383,6 +1402,23 @@ class BotBase(Generic[T]):
                      # the Civilopedia's page on every advance found, shown over the map at the start of the turn:
                      # nothing to decide, and in the way of the advisors until it is closed
                      "Graphic Options": {"Civilopedia for Advances": False}}
+
+    def learn_move_order(self) -> None:
+        """In a network game, once: whether its humans move one after another or at once, as a player looks it up -
+        Game → Game Profile, "Chieftan (Simultaneous)" (`Lobby.game_profile`). Told to the supervisor through the
+        heartbeat (a simultaneous game shows every seat's own move at once). Tried again at the next turn's start
+        where the menu was not to be had."""
+        if not self.network_game or self.move_order_read:
+            return
+        try:
+            profile = self.after_pending(self.p.lobby.game_profile)
+        except (Civ2Error, PlanRejected) as e:
+            self.kit.info(KitTopic.LOOP, f"the game profile could not be read ({e}): asked again next turn")
+            return
+        self.move_order, self.move_order_read = profile.move_order, True
+        self.heartbeat.simultaneous = profile.move_order is MoveOrder.SIMULTANEOUS
+        self.kit.info(KitTopic.LOOP, f"the humans move: {profile.move_order.value if profile.move_order else '?'}",
+                      move_order=profile.move_order.name if profile.move_order else None)
 
     def quiet_the_game(self) -> None:
         """Game → Game Options: the tutorial's help and the advisors' instant advice off, and the Civilopedia on advances
