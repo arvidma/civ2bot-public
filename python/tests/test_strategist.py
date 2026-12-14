@@ -2907,52 +2907,6 @@ class CampaignTest(unittest.TestCase):
         self.assertEqual(tasks(1), [TaskKind.GARRISON])
         self.assertIn(TaskKind.ESCORT, tasks(4))         # with others to hold the cities, one goes
 
-    def _lone_enlisted(self, kind: str, task: TaskKind, value: float, war: bool = False,
-                       raider: bool = False) -> "tuple[TaskKind, TaskKind, tuple[Position, ...]]":
-        """H203 rev 2: Veii held by one unit already enlisted by the campaign against Babylon (`task` the turn
-        before), Rome by its own Phalanx; the campaign valued at `value`. The unit's task off and on the arm, and the
-        cities read as held alone below their gate."""
-        if war:
-            self.babylonians = replace(self.babylonians, treaties=frozenset({Treaty.CONTACT, Treaty.WAR}))
-        c = campaign.plan(belief(self.world()))
-        assert c is not None
-        c = replace(c, value=value)
-        veii = City("Veii", Position(24, 22), 3, T("Phalanx"), 0, 0)
-        units = [unit(1, kind, 24, 22, UnitOrders.FORTIFIED), unit(5, "Phalanx", 20, 20, UnitOrders.FORTIFIED)]
-        seen = [SightedUnit(U("Legion"), Position(25, 23), 2, False, 0)] if raider else []
-        b = belief(world(units=units, cities=[self.rome, veii], powers=[self.babylonians], turn=10,
-                         known=[self.babylon], sighted=seen))
-        before = {1: Assignment(1, units[0].kind, Task(task, c.staging, c.target), 50.0, 8, veii.position)}
-        strategy = GrandStrategy(Posture.CONQUER, 0)
-        off = allocate(b, strategy, before, campaign=c)
-        on = allocate(b, strategy, before, campaign=c, lone_gate=True)
-        self.assertEqual(off.lone_gates[-1][:2], on.lone_gates[-1][:2])
-        return off.assignments[1].task.kind, on.assignments[1].task.kind, tuple(p for p, _, _, _ in on.lone_gates)
-
-    def test_h203_rev2_a_citys_lone_holder_pays_its_gate_on_a_campaign_too(self) -> None:
-        """The second machine's L117 (L115's fixture, 6 runs an arm): H203 held a city's lone guard against garrison
-        moves alone. Salamanca's Pikemen fell with the Mech. Inf. escorting the Kyoto campaign standing beside them;
-        the Mech. Inf., enlisted, walked on "escort for (11,23)" for free, and the empty city fell (5 of 6 runs on the
-        arm, 1 of 6 off). Toledo's lone holder left the same way to attack. On the arm a lone holder pays the part of
-        its city's gate beyond its own place on every move, enlisted or not."""
-        veii = Position(24, 22)
-        off, on, held = self._lone_enlisted("Phalanx", TaskKind.ESCORT, 1200.0)
-        self.assertEqual((off, on), (TaskKind.ESCORT, TaskKind.GARRISON))
-        self.assertIn(veii, held)
-        off, on, _ = self._lone_enlisted("Legion", TaskKind.ATTACK, 1000.0)
-        self.assertEqual((off, on), (TaskKind.ATTACK, TaskKind.GARRISON))
-        # a campaign worth more than the city it empties still takes its guard
-        self.assertEqual(self._lone_enlisted("Phalanx", TaskKind.ESCORT, 2500.0)[:2], (TaskKind.ESCORT, TaskKind.ESCORT))
-
-    def test_h203_rev2_an_enemy_that_can_walk_in_takes_the_empty_city_for_certain(self) -> None:
-        """H143's step on the lone holder's gate: an enemy Legion beside Veii at war - empty, the city falls as the
-        enemy moves, not at the risk curve's empty city. The escort that would go with the city merely exposed stays
-        with the Legion in reach."""
-        self.assertEqual(self._lone_enlisted("Phalanx", TaskKind.ESCORT, 1600.0, war=True)[:2],
-                         (TaskKind.ESCORT, TaskKind.ESCORT))
-        self.assertEqual(self._lone_enlisted("Phalanx", TaskKind.ESCORT, 1600.0, war=True, raider=True)[:2],
-                         (TaskKind.ESCORT, TaskKind.GARRISON))
-
     def test_a_gathering_force_has_an_escort(self) -> None:
         """A siege train caught in the open without a defender dies as one stack."""
         c = campaign.plan(belief(self.world()))
@@ -5977,34 +5931,6 @@ class GovernmentChoiceTest(unittest.TestCase):
     def choose(self, known: "set[Government]", **polity: object) -> Government:
         from civ2bot.bots.strategist import government
         return government.choose(known, government.Polity(**polity), Weights())[0]   # type: ignore[arg-type]
-
-    def test_a_senate_s_celebration_growth_counts_in_its_worth(self):
-        """H201: a senate's worth counts one burst's citizens (`burst_gain`) over HORIZON, less the luxuries beyond
-        those its peace pays anyway - b069 s1 t300's monarchy of 45 cities, its republic's peace at 60 % luxury."""
-        from civ2bot.bots.strategist import government, rapture
-        realm = dict(now=self.M, cities=45, trade=137.0, shields=207.0, units=144,
-                     luxury_guess={self.R: 0.6, self.M: 0.0})
-        w = Weights()
-        plain = government.Polity(**realm)   # type: ignore[arg-type]
-        grows = government.Polity(**realm, burst_gain=6000.0)   # type: ignore[arg-type]
-        self.assertEqual(government.terms(self.R, plain, w).growth, 0.0)            # off the arm: nothing
-        self.assertEqual(government.terms(self.M, grows, w).growth, 0.0)            # a monarchy's celebrations grow none
-        # the peace pays 60 %, above the burst's 40 %: the burst costs nothing beyond it
-        self.assertAlmostEqual(government.terms(self.R, grows, w).growth, 6000.0 / government.HORIZON)
-        self.assertAlmostEqual(government.value(self.R, grows, w) - government.value(self.R, plain, w),
-                               6000.0 / government.HORIZON)
-        # a peace at no luxury: the burst's 40 % of the republic's trade for its turns is charged
-        cheap = government.Polity(**{**realm, "luxury_guess": {self.R: 0.0}}, burst_gain=6000.0)   # type: ignore[arg-type]
-        trade = government._trade_under(self.R, cheap)
-        self.assertAlmostEqual(government.terms(self.R, cheap, w).growth,
-                               (6000.0 - rapture.burst_cost(trade, w, rapture.RAPTURE_LUXURY, 0)) / government.HORIZON)
-        self.assertLess(government.terms(self.R, cheap, w).growth, government.terms(self.R, grows, w).growth)
-
-    def test_a_senate_s_growth_can_carry_the_choice(self):
-        """H201: the monarchy a realm keeps while the republic's growth is not counted gives way where it is."""
-        realm = dict(now=self.M, cities=45, trade=300.0, shields=250.0, units=60, luxury_guess={self.R: 0.4, self.M: 0.0})
-        self.assertIs(self.choose({self.M, self.R}, **realm), self.M)
-        self.assertIs(self.choose({self.M, self.R}, **realm, burst_gain=40000.0), self.R)
 
     def test_fundamentalism_s_tithes_are_its_cities_calming_works(self):
         from civ2bot.bots.strategist import government
@@ -19180,127 +19106,6 @@ class WaryDefenceTest(unittest.TestCase):
         self.assertEqual(sorted(a.task.kind.value for a in out.assignments.values()),
                          [TaskKind.GARRISON.value, TaskKind.PICKET.value])
 
-    def _lone_guard(self, support: bool) -> "tuple[Belief, GrandStrategy, dict[Position, defence.Standing]]":
-        """H203's three cities at war: Valencia held by one Phalanx (#1), Cordoba empty and worth three times its
-        stake, and (with `support`) Barcelona behind Valencia with three Phalanxes - Valencia's support."""
-        va, co, ba = Position(20, 20), Position(26, 20), Position(16, 20)
-        cities = [City("Valencia", va, 8, T("Warriors"), 0, 0), City("Cordoba", co, 8, T("Warriors"), 0, 0),
-                  City("Barcelona", ba, 8, T("Warriors"), 0, 0)]
-        war = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
-        units = [unit(1, "Phalanx", 20, 20, UnitOrders.FORTIFIED)]
-        if support:
-            units += [unit(i, "Phalanx", 16, 20, UnitOrders.FORTIFIED) for i in (2, 3, 4)]
-        b = belief(world(units=units, cities=cities, known=[KnownCity("Veii", Position(30, 20), 2, 6)],
-                         powers=[war], wmap=land(), turn=200))
-        strategy = GrandStrategy(Posture.DEFEND, 0)
-        st = defence.standings(b, frozenset(), strategy.weights)
-        return b, strategy, {**st, co: replace(st[co], at_stake=st[co].at_stake * 3)}
-
-    def test_h203_a_lone_guard_leaves_its_city_for_another_only_beyond_its_gate(self) -> None:
-        """The second machine's L115 (fx-P1, 6 runs): 47 of 65 cities left empty had their last guard gone "garrison
-        for" another city, the next city's guard walking in behind it - Valencia's Pikemen to Toledo, Barcelona's to
-        Valencia, Barcelona empty six turns at risk 0.16-0.40. The lone guard's own place was priced on the curve with
-        the neighbours' support counted, the empty city's at its gate's loss with none. Off the arm Valencia's guard
-        walks to Cordoba and a Barcelona guard walks into Valencia behind it; on the arm a Barcelona guard goes to
-        Cordoba and Valencia never stands empty. Read on both arms (Allocation.lone_gates)."""
-        va, co, ba = Position(20, 20), Position(26, 20), Position(16, 20)
-        b, strategy, st = self._lone_guard(support=True)
-        self.assertGreater(st[va].gate_loss(st[va].ground), st[va].bare().worth_of(st[va].ground))
-        off = allocate(b, strategy, {}, standings=st)
-        self.assertEqual(off.assignments[1].task.city, co)
-        self.assertIn(va, {a.task.city for u, a in off.assignments.items() if u != 1})
-        on = allocate(b, strategy, {}, standings=st, lone_gate=True)
-        self.assertEqual(on.assignments[1].task, Task(TaskKind.GARRISON, va, va, 0))
-        self.assertIn(co, {a.task.city for u, a in on.assignments.items() if u in (2, 3, 4)})
-        self.assertEqual([(p, uid) for p, uid, _, _ in off.lone_gates], [(va, 1)])
-        self.assertEqual(off.lone_gates, on.lone_gates)
-        # alone, with no support behind it, the guard's gate is its own place: it still goes where more is lost
-        b, strategy, st = self._lone_guard(support=False)
-        alone = allocate(b, strategy, {}, standings=st, lone_gate=True)
-        self.assertEqual(alone.assignments[1].task.city, co)
-        self.assertEqual(alone.lone_gates, ())
-
-    def test_h203_rev3_a_lone_holder_keeps_its_city_the_turn_its_guard_is_bought(self) -> None:
-        """The second machine's L119 nr2 (t121): Salamanca's one Pikemen left "garrison for Toledo" (own 140, gate
-        236) the turn the city bought a Mech. Inf., a guerrilla uprising beside it; the bought guard appears only the
-        turn after, and the barbarians took the empty city at t122. The allocation runs before the purchases, which
-        it never counts as present. On the arm the turn's own guard bought (`coming`) prices the holder's gate at the
-        risk with both: Valencia's Phalanx keeps its city against an empty Cordoba worth 2.4 times its stake where a
-        guard three times as strong is coming, and still goes with none coming, off the arm, or for a weak one."""
-        va, co = Position(20, 20), Position(26, 20)
-        b, strategy, st = self._lone_guard(support=False)
-        st = {**st, co: replace(st[co], at_stake=st[co].at_stake / 3 * 2.4)}
-        here = st[va]
-        held = defence.strength_of(KNOWLEDGE.unit(U("Phalanx")), here.ground, here.walls, horse=here.horse)
-        self.assertGreater(here.coming_gate_loss(held, 3 * held), here.gate_loss(held))
-        self.assertEqual(here.coming_gate_loss(0.0, 3 * held), 0.0)
-
-        def goes_to(coming: "dict[Position, float] | None", on: bool = True) -> Position | None:
-            return allocate(b, strategy, {}, standings=st, lone_gate=on, coming=coming).assignments[1].task.city
-        self.assertEqual(goes_to(None), co)
-        self.assertEqual(goes_to({va: 3 * held}), va)
-        self.assertEqual(goes_to({va: 3 * held}, on=False), co)
-        self.assertEqual(goes_to({va: held}), co)
-        self.assertEqual(goes_to({co: 3 * held}), co)            # a guard coming elsewhere holds nobody here
-
-    def test_h203_rev4_with_an_enemy_in_reach_the_empty_city_falls_now_the_held_one_a_turns_share(self) -> None:
-        """The second machine's L125 nr1 t121: Salamanca "needs 25, has 3(+2 near), risk 75% (seen 68%)", the
-        barbarians in reach; its one Pikemen left "garrison for Toledo" at own 117, gate 190 - the gate was the risk
-        curve's held city over the whole horizon (0.75) against the empty one taken for certain (1.0), a quarter of
-        the stake - and the barbarians took the empty city the turn after. On the arm with an enemy in reach the held
-        city falls this turn only at the evidence's one-turn share: Valencia (seen 0.68, four Legions beside it) keeps
-        its Phalanx against an empty Cordoba worth 1.5 times its stake, and still gives it to one worth 4 times; with
-        no enemy in reach the gate is the curve's as before."""
-        va, co, ba = Position(20, 20), Position(26, 20), Position(16, 20)
-
-        def fixture(raiders: int) -> "tuple[Belief, GrandStrategy, dict[Position, defence.Standing]]":
-            cities = [City("Valencia", va, 8, T("Warriors"), 0, 0), City("Cordoba", co, 8, T("Warriors"), 0, 0),
-                      City("Barcelona", ba, 8, T("Warriors"), 0, 0)]
-            war = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
-            seen = [SightedUnit(U("Legion"), Position(21 + i % 2, 19 + i // 2), 2, False, 0) for i in range(raiders)]
-            b = belief(world(units=[unit(1, "Phalanx", 20, 20, UnitOrders.FORTIFIED)], cities=cities,
-                             known=[KnownCity("Veii", Position(30, 20), 2, 6)], powers=[war], wmap=land(), turn=200,
-                             sighted=seen))
-            strategy = GrandStrategy(Posture.DEFEND, 0)
-            return b, strategy, defence.standings(b, frozenset(), strategy.weights)
-
-        b, strategy, st = fixture(4)
-        here = st[va]
-        held = defence.strength_of(KNOWLEDGE.unit(U("Phalanx")), here.ground, here.walls, horse=here.horse)
-        self.assertAlmostEqual(here.risk_seen(), 0.68, delta=0.02)
-        self.assertAlmostEqual(here.walk_in_gate_loss(held),
-                               (1.0 - here.risk_seen()) ** (1.0 / THREAT_HORIZON) * here.at_stake, delta=1.0)
-        self.assertGreater(here.walk_in_gate_loss(held), 2 * here.gate_loss(held, walks_in=True))
-        self.assertEqual(here.walk_in_gate_loss(0.0), 0.0)
-
-        def goes_to(k: float, on: bool, raiders: int = 4) -> "tuple[Position | None, frozenset[Position]]":
-            b, strategy, st = fixture(raiders)
-            st = {**st, co: replace(st[co], at_stake=st[co].at_stake * k)}
-            a = allocate(b, strategy, {}, standings=st, lone_gate=on)
-            return a.assignments[1].task.city, a.walked_into
-        self.assertEqual(goes_to(1.5, on=True), (va, frozenset({va})))
-        self.assertEqual(goes_to(1.5, on=False)[0], co)
-        self.assertEqual(goes_to(4.0, on=True)[0], co)
-        # no enemy in reach: the curve's gate, alike on both arms
-        self.assertEqual(goes_to(3.0, on=True, raiders=0), (co, frozenset()))
-        self.assertEqual(goes_to(3.0, on=False, raiders=0)[0], co)
-
-    def test_h203_rev3_the_guards_coming_are_the_turns_own_purchases_for_their_city(self) -> None:
-        """bot.coming_guards: a guard bought this turn for the city that bought it, at its defence there; not one
-        bought a turn earlier (it stands in the city now), nor one bought for a neighbour, nor off the arm."""
-        from civ2bot.bots.strategist import experiments
-        from civ2bot.bots.strategist.bot import StrategistBot
-        va, co, ba = Position(20, 20), Position(26, 20), Position(16, 20)
-        b, _, st = self._lone_guard(support=False)
-        bot = StrategistBot(None)  # type: ignore[arg-type]
-        bot.belief, bot.knowledge, bot.standings = b, b.knowledge, st
-        bot.guards_bought = {va: (T("Phalanx"), 200, va), co: (T("Phalanx"), 199, co), ba: (T("Phalanx"), 200, va)}
-        bot.experiments = experiments.arms({experiments.Experiment.H203.value: "on"})
-        held = defence.strength_of(KNOWLEDGE.unit(U("Phalanx")), st[va].ground, st[va].walls, horse=st[va].horse)
-        self.assertEqual(bot.coming_guards(), {va: held})
-        bot.experiments = experiments.arms({experiments.Experiment.H203.value: "off"})
-        self.assertEqual(bot.coming_guards(), {})
-
     def test_a_guard_bought_for_its_city_leaves_it_only_for_more_than_the_city_loses(self) -> None:
         """b716 s1: 12 Mech. Inf. bought in 7 cities that fell all the same - the gold bought the city's risk down,
         not a unit for the realm's pool. A guard bound to the city that paid for it goes out to a post only where the
@@ -20328,33 +20133,6 @@ class IdleBuyerTest(unittest.TestCase):
         bot.allocation = Allocation({7: sent}, Needs({}, 0, 0, 0))
         bot.say_idle_buyers({})
         bot.log.info.assert_called_once()                                   # sent to buy: nothing to say
-
-
-class LoneGatesSaidTest(unittest.TestCase):
-    def test_a_holder_sent_out_by_a_later_allocation_of_the_turn_is_said(self) -> None:
-        """L126 nr1 t129: Salamanca emptied when its Mech. Inf. left "escort for (11,23)" and no H203 line named it -
-        the line is said once a turn, on the turn's first allocation. A holder a later allocation sends out has a
-        line of its own, once, and the once-a-turn line the reader counts stays one a turn."""
-        from civ2bot.bots.strategist.bot import StrategistBot
-        from civ2bot.bots.strategist.operations import Allocation
-        bot = StrategistBot(None)  # type: ignore[arg-type]
-        rome, site = Position(20, 20), Position(26, 20)
-        bot.belief = belief(world(cities=[City("Rome", rome, 6, T("Phalanx"), 0, 0)],
-                                  units=[unit(7, "Phalanx", 20, 20)], turn=40))
-        bot.log = mock.MagicMock()
-        gates = ((rome, 7, 60.0, 200.0),)
-        kept = Assignment(7, U("Phalanx"), Task(TaskKind.GARRISON, rome, rome), 1.0, 40, rome)
-        out = Assignment(7, U("Phalanx"), Task(TaskKind.ESCORT, site, site), 1.0, 40, rome)
-        bot.allocation = Allocation({7: kept}, Needs({}, 0, 0, 0), lone_gates=gates)
-        bot.say_lone_gates()
-        self.assertTrue(bot.log.info.call_args.args[1].startswith("H203 lone guards: 1 held alone below their gate, 0 left"))
-        bot.allocation = Allocation({7: out}, Needs({}, 0, 0, 0), lone_gates=gates)
-        bot.say_lone_gates()
-        self.assertEqual(bot.log.info.call_count, 2)
-        self.assertTrue(bot.log.info.call_args.args[1].startswith("H203 lone guards later in the turn: 1 left: #7 of"))
-        bot.say_lone_gates()                                                # once a holder
-        self.assertEqual(bot.log.info.call_count, 2)
-        self.assertIn("h203_left", bot.NOT_REMEMBERED)
 
 
 class CalmFirstTest(unittest.TestCase):

@@ -183,11 +183,8 @@ fall. The realm keeps its government unless another is worth more a turn and mor
 the realm's worth at risk besides; nothing with our Statue of Liberty); a government the realm had before is weighed by what it adds as read now and as read under it then of the government there is now, the two shares averaged, the old reading fading over `VIEW_MEMORY` turns (`government.gain`, `bot.read_views`) - each side's guess of the other favoured the other, and realms went back and forth; the trade shares are the measured ones (`CORRUPTION`: a democracy's corruption a fifth, a Fundamentalism's small and flat, despotism's trade whole), the revolution's patience shrinks as the gain pays for it (`government.patience`), no margin is asked beyond the revolution's cost but the readings' noise - a change must gain `SWITCH_MARGIN` of the larger worth a turn, unless the government held is failing (`government.failing`: danger pressing, cities being taken, a senate overruling our war, a democracy near its fall), and the change wanted on the turns before stays the aim while another is not above it by that margin - a democracy falls at the measured rate (`MEASURED_FALL_RATE`), the science and the taxes count what the realm's buildings make of them as the windows read it (`made_by_buildings`), and while the space race is still to be run a government that halves the science owes a second revolution, the way back (`way_back`); the upkeep counts the guards the cities ask for as well as the units there are
 (`wanted_units`) - less those that only replace a guard the city holds (obsolete, of another age, to modernise:
 `Needs.replacing`, `Polity.replacing`) - and leaves out the Diplomats, Spies, Caravans and Freight, which cost no upkeep
-(`upkept_units`); the experiment `CIV2BOT_BURST_GROWTH` (H201, drawn by match) counts a senate's celebration growth
-in its worth: one burst's citizens over the cities that stand to grow (`rapture.burst_gain`, `bot.burst_gain_now`),
-less the luxuries the burst takes beyond those the senate's peace pays anyway, over `HORIZON` (`government.growth`);
-the choice and every
-government's worth are logged (`GOVERNMENT … wanted`), each taken apart in its fields - `terms` (`government.Terms`: what it makes, the units' upkeep, the senate's discontent and war, a democracy's fall, the way back, a senate's growth) and `kept`, the units its upkeep reckoning keeps of `units` (`government.kept_units`). Fundamentalism is researched first where a war waits for it a
+(`upkept_units`); the choice and every
+government's worth are logged (`GOVERNMENT … wanted`), each taken apart in its fields - `terms` (`government.Terms`: what it makes, the units' upkeep, the senate's discontent and war, a democracy's fall, the way back) and `kept`, the units its upkeep reckoning keeps of `units` (`government.kept_units`). Fundamentalism is researched first where a war waits for it a
 few advances off (`FUNDAMENTALISM_NEAR`; the war's senate cost is not counted meanwhile, `Polity.waiting`). The riots
 of an anarchy, or of the turn a new government came in, are not counted in the fragility. A revolution is started
 only when
@@ -874,14 +871,7 @@ against the risk with the guard inside, times the stake); its own city's post is
 holds the city from inside. Where several guards of a city go out the same turn, the one that turns out the last to go
 is charged the city standing bare against it alone inside (`Standing.gate_loss`) and its offer comes back at that value
 in the allocation's order. Another city's garrison charges it nothing: a last guard
-walks to a neighbour's empty gate at no cost (charging it there too leaves more cities fallen empty). Under the
-experiment `CIV2BOT_LONE_GATE` (H203, drawn by match) a city's lone holder pays, on any move out of it - to
-another city's place, a campaign, a post, exploring or a break-up, and enlisted in a campaign or not - what its city
-loses at its gate beyond what its own place offers it - its own place is priced on the curve with the neighbours'
-support counted, the empty city's at its gate - so it leaves only for something worth more than the city it empties,
-and a guard with company behind it goes instead. Where an enemy at war that takes cities is seen within a turn's reach
-of the city, the empty city is counted as falling for certain, not at the curve's risk. The DEFENCE line "H203 lone guards" counts such holders once a turn and names
-those that left, on both arms. A city nobody holds is held from its gate first: any guard
+walks to a neighbour's empty gate at no cost (charging it there too leaves more cities fallen empty). A city nobody holds is held from its gate first: any guard
 that could hold it is offered its first place at that same loss (`Standing.gate_loss`) - a guard bought there appears
 only after the other peoples have moved - and the post in front of it at no more than that, less the loss, so the
 gate is taken before the post. The settlement plan values a site's own tile with a defence term weighted by how exposed the place is

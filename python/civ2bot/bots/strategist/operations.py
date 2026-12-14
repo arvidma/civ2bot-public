@@ -683,12 +683,6 @@ class Allocation:
     # H167: (city, the slots its guards fill by strength, its slots, the guards asked by that count) for each city
     # whose guards fill fewer slots by strength than by head - read on both arms, asked where `slots_by_strength`
     weak_slots: tuple[tuple[Position, float, int, int], ...] = field(default=())
-    # H203: (city, unit, its own first place's worth, its city's loss at the gate) for each city's lone holder whose
-    # gate's loss is more than its own place offers it - read on both arms, charged on a move to another city's place
-    # where `lone_gate`
-    lone_gates: tuple[tuple[Position, int, float, float], ...] = field(default=())
-    # H203 rev 2: our cities an enemy that takes cities, seen this turn, can reach within its moves (`lone_gate` only)
-    walked_into: frozenset[Position] = field(default=frozenset())
 
 
 def switches_held(previous: Mapping[int, Assignment], out: Mapping[int, Assignment],
@@ -1931,7 +1925,6 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              attack_shares: "Mapping[int, float] | None" = None, last_resort: bool = False,
              breaking: frozenset[Position] = frozenset(), idle_net: bool = False, wall_agents: bool = False,
              slots_by_strength: bool = False, riot_halves: bool = False, zones_counted: bool = False,
-             lone_gate: bool = False, coming: "Mapping[Position, float] | None" = None,
              named_prices: "Mapping[Position, float] | None" = None,
              circuits: "Mapping[Position, tuple[Position, float]] | None" = None, honest_looks: bool = True,
              dear_looks: "Mapping[Position, float] | None" = None,
@@ -2501,19 +2494,6 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     # ... and the cities somebody holds (holds_city): the others stand at their gate's loss (`gate_loss`)
     holders_in = Counter(u.position for u in belief.world.units if u.position in city_tiles and holds_city(belief, u))
     held_gates = frozenset(holders_in)
-    lone_gates: dict[Position, tuple[int, float, float]] = {}   # H203 (Allocation.lone_gates)
-    # H203 rev 2 (H143's step): our cities an enemy that takes cities, seen this turn, can reach within its moves -
-    # left empty, such a city falls for certain, not at the risk curve's empty city (L117: Salamanca read 0.04-0.18
-    # empty, the Partisans beside it, and fell the next turn)
-    walked_into: frozenset[Position] = frozenset()
-    if lone_gate:
-        seen_now = [(sg, xs) for sg in belief.sightings if sg.seen_turn == belief.turn and belief.at_war_with(sg.owner)
-                    and (xs := belief.knowledge.unit(sg.kind)) is not None and xs.domain is Domain.GROUND
-                    and xs.attack > 0]
-        walked_into = frozenset(
-            p for p in city_tiles
-            if any(belief.reach_distance(sg, xs, p) <= max(1, xs.moves * (3 if Ability.ALPINE in xs.abilities else 1))
-                   for sg, xs in seen_now))
 
     # The peoples whose cities we have seen but never met. Contact comes of standing next to their city or units,
     # nothing less: a trireme that sailed past four peoples' cities left the Egyptians knowing nobody but the one
@@ -2804,52 +2784,13 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         if guarding is not None and (here_st := stands.get(guarding)) is not None:
             held = defence.strength_of(stats, here_st.ground, here_st.walls, u.veteran, here_st.horse)
             guarding_st = here_st if guarding == u.position else replace(here_st, strength=held, guards=(held,))
-            leave_cost = guarding_st.leave_loss(held, guarding in walked_into)
+            leave_cost = guarding_st.leave_loss(held)
         bound_cost = 0.0                                  # a guard bought for the city it stands in: what it leaves
         if bound and bound.get(u.id) == u.position and stats is not None \
                 and (own_st := stands.get(u.position)) is not None:
             bound_cost = own_st.loss_without(defence.strength_of(stats, own_st.ground, own_st.walls, u.veteran,
                                                                  own_st.horse))
             leave_cost = max(leave_cost, bound_cost)
-        # H203: the one who holds its city alone leaves it only for more than its city loses at the gate beyond what
-        # its own place there offers it - on every kind of move. Its own place is priced on the curve, the
-        # neighbours' support counted, while the empty city it would walk to stands at its gate's loss - so a city's
-        # lone guard left for any emptier gate, and the next city's guard walked in behind it (the second machine's
-        # L115: 47 of 65 cities left empty had their last guard gone "garrison for" another city). Rev 2: charged on
-        # campaigns, posts, exploring and break-ups as well, and on one enlisted already - an escort standing in a
-        # city as its one holder walked out of it for free (L117: Salamanca's Pikemen fell beside the Mech. Inf.
-        # escorting the Kyoto campaign, which then walked on, and the empty city fell in 5 of 6 runs; held against
-        # garrison moves alone, 1 of 6 with H203 off)
-        if role in (Role.DEFENDER, Role.ATTACKER) and stats is not None and u.position in city_tiles \
-                and holders_in[u.position] == 1 and holds_city(belief, u) \
-                and (home_st := stands.get(u.position)) is not None:
-            own_added = defence.strength_of(stats, home_st.ground, home_st.walls, u.veteran, home_st.horse) \
-                * (0.5 if role is Role.ATTACKER else 1.0)
-            own_floor = first_place_floor(stats.defense_value, best_guard, modern is not None) \
-                if not stats.is_siege else FIRST_GUARD_WORTH
-            own_place = max(empties[u.position].worth_of(own_added), FIRST_GUARD_WORTH, own_floor)
-            own_gate = home_st.gate_loss(own_added, u.position in walked_into)
-            if lone_gate and coming and coming.get(u.position, 0.0) > 0.0:
-                # rev 3: a guard bought for the city this turn appears only after the enemy has moved - the lone
-                # holder that stays the turn keeps the city for both of them, priced at the risk with the two (the
-                # second machine's L119 nr2: Salamanca's Pikemen left "garrison for Toledo" at own 140, gate 236 the
-                # turn its Mech. Inf. was bought, a guerrilla uprising beside it; the barbarians took it empty)
-                own_gate = max(own_gate, home_st.coming_gate_loss(own_added, coming[u.position],
-                                                                  u.position in walked_into))
-            if lone_gate and u.position in walked_into:
-                # rev 4: with an enemy that takes cities in reach, the empty city falls as the enemy moves, while the
-                # city held falls this turn only at the evidence's one-turn share - not the risk curve's held city
-                # over the whole horizon against the empty one, which left a hard-pressed city's holder nearly free
-                # to go (the second machine's L125 nr1 t121: Salamanca "needs 25, has 3(+2 near), risk 75% (seen
-                # 68%)", its Pikemen left "garrison for Toledo" at own 117, gate 190 = (1.0 - 0.75) x its stake 767;
-                # the barbarians took the empty city the next turn)
-                own_gate = max(own_gate, home_st.walk_in_gate_loss(own_added))
-            if own_gate > own_place:
-                lone_gates[u.position] = (u.id, own_place, own_gate)
-                if lone_gate:
-                    lone_charge = own_gate - own_place
-                    leave_cost = max(leave_cost, lone_charge)
-                    bound_cost = max(bound_cost, lone_charge)
         leave_charged[u.id] = leave_cost
         # ... and one bought for a neighbour, on its way there: a place in that city of its own, worth what it takes
         # off the city's risk - what the purchase was priced at (broker: "defender for X"). Bound to the city that
@@ -3964,6 +3905,4 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                       tuple((p, why, len(ids)) for p, c in sorted(withheld.items()) for why, ids in sorted(c.items())),
                       tuple(nets),
                       tuple((p, frozenset().union(*c.values())) for p, c in sorted(withheld.items())),
-                      tuple(weak_slots),
-                      tuple((p, uid, before, gate) for p, (uid, before, gate) in sorted(lone_gates.items())),
-                      walked_into)
+                      tuple(weak_slots))

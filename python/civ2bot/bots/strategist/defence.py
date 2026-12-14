@@ -570,20 +570,19 @@ class Standing:
         A walk as long as the horizon brings nothing the evidence speaks for."""
         return max(0.0, self.wait_loss(THREAT_HORIZON, extra) - self.wait_loss(math.ceil(arrive), extra))
 
-    def leave_loss(self, held: float, walks_in: bool = False) -> float:
+    def leave_loss(self, held: float) -> float:
         """What the city loses if its last guard, worth `held` points inside it, walks out: the risk of the city
         standing empty against the risk with it there, times what is at stake.
 
         An empty city counts no support: the neighbours' guards arrive over turns, while an empty city is taken by
         the first enemy to stand next to it - b614 lost 11 of 27 cities held by nobody with their guards out on
-        posts, each read at "has 0 (+35 near), risk 59 %" the turn before. `walks_in` (H203 rev 2, H143's step): an
-        enemy that takes cities is seen within a turn's reach of it - empty, the city falls for certain."""
+        posts, each read at "has 0 (+35 near), risk 59 %" the turn before."""
         if held <= 0:
             return 0.0
-        bare = 1.0 if walks_in else replace(self, strength=0.0, support=0.0, guards=()).risk()
+        bare = replace(self, strength=0.0, support=0.0, guards=()).risk()
         return max(0.0, bare - self.risk()) * self.at_stake
 
-    def gate_loss(self, held: float, walks_in: bool = False) -> float:
+    def gate_loss(self, held: float) -> float:
         """What the city loses standing empty against one guard of `held` points walked in: `leave_loss` with that
         guard as its garrison, whatever stands there now. What the first guard into a city nobody holds is worth, and
         what a post in front of it pays - a bought guard appears only after the other peoples have moved, the guard
@@ -593,31 +592,7 @@ class Standing:
         t350 at Prince/King, 73 had a post in front of them listed the turn or two before)."""
         if held <= 0:
             return 0.0
-        return replace(self, strength=held, guards=(held,)).leave_loss(held, walks_in)
-
-    def coming_gate_loss(self, held: float, coming: float, walks_in: bool = False) -> float:
-        """H203 rev 3: what the city loses if its one guard of `held` points walks out the turn a guard of `coming`
-        points is bought for it: the risk of the city standing empty against the risk with both - the bought guard
-        appears the turn after, so the city is empty through the enemy's moves without the one there now, and held by
-        the two from then on with it."""
-        if held <= 0:
-            return 0.0
-        bare = 1.0 if walks_in else replace(self, strength=0.0, support=0.0, guards=()).risk()
-        return max(0.0, bare - self._guards_as((held, coming)).risk()) * self.at_stake
-
-    def walk_in_gate_loss(self, held: float) -> float:
-        """H203 rev 4: what the city loses if its one guard of `held` points walks out with an enemy that takes cities
-        in reach of it: empty, it falls as the enemy moves; held by that guard, it falls this turn only at the
-        evidence's one-turn share (`risk_seen` spread over THREAT_HORIZON turns, as `lost_cost` prices a last guard
-        lost before a stack that can walk in). The risk curve's gate (`gate_loss`) compares the held city's risk over
-        the whole horizon with the empty one's, and where the curve reads the held city near lost already it left the
-        guard nearly free to go: the second machine's L125 nr1 t121, Salamanca at risk 0.75 (seen 0.68) with its one
-        Pikemen, gate 190 of a stake of 767; the Pikemen walked to Toledo and the barbarians took the empty city the
-        turn after - here 0.68 seen is about 0.32 a turn, and the gate about 520."""
-        if held <= 0 or self.at_stake <= 0:
-            return 0.0
-        kept = replace(self, strength=held, guards=(held,))
-        return float((1.0 - min(1.0, kept.risk_seen())) ** (1.0 / THREAT_HORIZON)) * self.at_stake
+        return replace(self, strength=held, guards=(held,)).leave_loss(held)
 
     def loss_without(self, held: float) -> float:
         """What the city loses if one of its guards, worth `held` points inside it, walks out while others stay: the

@@ -81,7 +81,7 @@ from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose
                        settler_tiles, settler_turns, tile_yield, worth_trying)
 from .knowledge import Knowledge, Role, UnitStats
 from .trade import TradeOutlook, choose_goods
-from .operations import (EMPTY_WAR_NEAR, holds_city, barbarian_rate, FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, POOL_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
+from .operations import (EMPTY_WAR_NEAR, barbarian_rate, FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, POOL_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
                          TaskKind, WonderHelp, allocate, bare_exposure, guarded, opening, quiet_start, short_exposure)
 from . import mood, pool, rapture
 from .pool import PoolOffer
@@ -991,7 +991,7 @@ class StrategistBot(BotBase[Topic]):
     NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
-                                               "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "h203_said", "h203_left",
+                                               "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
                                                "h172_said", "build_turns", "riot_errands_read", "h173_said", "dear",
                                                "riot_now", "democracy_want", "units_alone", "dear_looks",
                                                "siege_sent", "siege_read", "siege_planned",
@@ -1042,8 +1042,6 @@ class StrategistBot(BotBase[Topic]):
         self.h153_said = -1                              # ... the turn it was said (say_next_war_keep)
         self.h149_said = -1                              # H149: the turn the netting was said (say_idle_netted)
         self.h167_said = -1                              # H167: the turn the weak slots were said (say_weak_slots)
-        self.h203_said = -1                              # H203: the turn the lone holders were said (say_lone_gates)
-        self.h203_left: set[int] = set()                 # ... and the holders said to have left that turn
         self.h155_said = -1                              # H155: the turn the lift was said (say_lift)
         self.h158_said = -1                              # H158: the turn the eras were said (say_eras)
         self.h172_said = -1                              # H172: the turn the threats were said (threat_turns)
@@ -3025,7 +3023,6 @@ class StrategistBot(BotBase[Topic]):
         self.place_pool_offers()
         self.review_rapture()
         self.govern_cities(world, starving)
-        self.hold_for_bought_guards()
         self.review_mood()
         self.read_unseen_moods()
         rate_before = self.luxury
@@ -12367,7 +12364,6 @@ class StrategistBot(BotBase[Topic]):
         self.say_knee()
         self.say_idle_netted()
         self.say_weak_slots()
-        self.say_lone_gates()
         self.say_next_war_keep()
         self.say_stranded()
         self.say_arms_by_option()
@@ -12494,45 +12490,6 @@ class StrategistBot(BotBase[Topic]):
             self.log.info(Topic.OPERATION, f"H167 slots {city}: its guards fill {filled:.1f} of {slots} slot(s) by "
                                            f"strength - {asked} more asked by that count (arm {'on' if on else 'off'})",
                           city=city, filled=round(filled, 2), slots=slots, asked=asked, arm="on" if on else "off")
-
-    def say_lone_gates(self) -> None:
-        """Once a turn, H203 on both arms: how many cities are held by one guard whose city loses more at its gate
-        than the guard's own place offers it (Allocation.lone_gates), and those of them whose guard left it - charged
-        the difference on a move to another city's place on the arm, not off. The reading: how often a lone holder
-        leaves for another city's garrison, and the "LD left empty" lines behind it. A holder sent out by a later
-        allocation of the turn is said on a line of its own ("later in the turn")."""
-        b, a = self.belief, self.allocation
-        if b is None or a is None or not a.lone_gates:
-            return
-        later = self.h203_said == b.turn
-        if not later:
-            self.h203_left = set()
-        on = self.experiments.plays(Experiment.H203)
-        left: list[str] = []
-        for at, uid, own, gate in a.lone_gates:
-            got = a.assignments.get(uid)
-            task = got.task if got is not None else None
-            if task is not None and task.kind is TaskKind.GARRISON and task.city == at or uid in self.h203_left:
-                continue
-            went = "no task" if task is None else f"{task.kind.value} for {self._label(task.city)}" \
-                if task.city is not None else task.kind.value
-            walk = ", walks in" if at in a.walked_into else ""
-            left.append(f"#{uid} of {self._label(at)} (own {own:.0f}, gate {gate:.0f}{walk}) {went}")
-            self.h203_left.add(uid)
-        if later:
-            # an allocation made again within the turn (a unit come out, a city taken, a guard coming) may send a
-            # holder out the first one kept: said apart, so the reader's once-a-turn counts stay whole (L126 nr1
-            # t129: Salamanca's Mech. Inf. left "escort for (11,23)" with no H203 line naming it)
-            if left:
-                self.log.info(Topic.DEFENCE, f"H203 lone guards later in the turn: {len(left)} left: "
-                                             + "; ".join(left) + f" (arm {'on' if on else 'off'})",
-                              left=len(left), arm="on" if on else "off", later=True)
-            return
-        self.h203_said = b.turn
-        self.log.info(Topic.DEFENCE, f"H203 lone guards: {len(a.lone_gates)} held alone below their gate, "
-                                     f"{len(left)} left" + (": " + "; ".join(left) if left else "")
-                      + f" (arm {'on' if on else 'off'})",
-                      held=len(a.lone_gates), left=len(left), arm="on" if on else "off")
 
     def say_idle_netted(self) -> None:
         """Once a turn, H149 on both arms: each campaign whose ask of the yards the attackers standing idle on its
@@ -13551,7 +13508,6 @@ class StrategistBot(BotBase[Topic]):
                                    last_resort=last_resort or self.last_resort is not None,
                                    breaking=self.breaking_aims(), idle_net=self.experiments.plays(Experiment.H149),
                                    slots_by_strength=self.experiments.plays(Experiment.H167),
-                                   lone_gate=self.experiments.plays(Experiment.H203), coming=self.coming_guards(),
                                    riot_halves=self.keeps_dear(),
                                    zones_counted=self.experiments.plays(Experiment.H173),
                                    named_prices=self.named_prices(),
@@ -13631,52 +13587,6 @@ class StrategistBot(BotBase[Topic]):
                               tagged=len(tagged), share=share, away=len(hold.waits))
         self.nuclear_hold_said = {p: t for p, t in said.items() if t == turn}
         return out
-
-    def coming_guards(self) -> dict[Position, float]:
-        """H203 rev 3: the cities whose guard was bought this turn for their own defence, and the defence points it
-        adds there (operations.allocate's `coming`) - it appears only the turn after, so the city's one holder keeps
-        it through the enemy's moves. Empty off the arm."""
-        b = self.belief
-        if b is None or self.knowledge is None or not self.experiments.plays(Experiment.H203):
-            return {}
-        out: dict[Position, float] = {}
-        for at, entry in self.guards_bought.items():
-            kind, when = entry[0], entry[1]
-            for_city = entry[2] if len(entry) > 2 else at
-            st = self.standings.get(at)
-            if when != b.turn or for_city != at or st is None or kind not in self.knowledge.units:
-                continue
-            out[at] = defence.strength_of(self.knowledge.unit(kind), st.ground, st.walls, horse=st.horse)
-        return out
-
-    def hold_for_bought_guards(self) -> None:
-        """H203 rev 3: after the turn's purchases, where a city bought its own guard while its one holder was given a
-        task out of it (the allocation ran before the purchase), the units are allocated again with the coming guard
-        counted in the holder's gate (coming_guards). A line a turn where it acts."""
-        b, a = self.belief, self.allocation
-        coming = self.coming_guards()
-        if b is None or a is None or not coming:
-            return
-        leaving: list[tuple[Position, int]] = []
-        for at in sorted(coming, key=lambda p: (p.x, p.y)):
-            holders = [u for u in b.world.units if u.position == at and holds_city(b, u)]
-            if len(holders) == 1 and b.role(holders[0]) in (Role.DEFENDER, Role.ATTACKER) \
-                    and not self._garrisons(a, holders[0].id, at):
-                leaving.append((at, holders[0].id))
-        if not leaving:
-            return
-        self._reallocate()
-        again = self.allocation
-        stayed = sum(1 for at, uid in leaving if again is not None and self._garrisons(again, uid, at))
-        self.log.info(Topic.DEFENCE, f"H203 coming guards: {', '.join(f'#{uid} of {self._label(at)}' for at, uid in leaving)}"
-                                     f" given a task out the turn its city bought a guard - allocated again, "
-                                     f"{stayed} stay", leaving=len(leaving), stayed=stayed)
-
-    @staticmethod
-    def _garrisons(a: Allocation, uid: int, at: Position) -> bool:
-        """Whether the allocation keeps the unit in the city's garrison."""
-        got = a.assignments.get(uid)
-        return got is not None and got.task.kind is TaskKind.GARRISON and got.task.city == at
 
     def bound_guards(self) -> dict[int, Position]:
         """The guards bought for a city's defence, each with that city (operations.allocate's `bound`): the unit of
@@ -17309,7 +17219,7 @@ class StrategistBot(BotBase[Topic]):
                                  for g in worth if g is not Government.ANARCHY},
                           kept={g.value: government.kept_units(g, polity, gw) for g in worth
                                 if g is not Government.ANARCHY},
-                          units=len(polity.worth), burst_gain=round(polity.burst_gain, 1))
+                          units=len(polity.worth))
         return chosen
 
     def read_views(self, now: Government, worth: Mapping[Government, float]) -> None:
@@ -17619,27 +17529,12 @@ class StrategistBot(BotBase[Topic]):
             race_open=not self.launched and not self._bloodlust(),
             idle=self.treasury / max(1, self.purchase_reserve(self.treasury, cities)),
             revolutions=sum(1 for t in self.revolution_turns if turn - t <= government.CHURN_TURNS),
-            loss_rate=self.loss_rate(cities),
-            burst_gain=self.burst_gain_now() if self.experiments.plays(Experiment.H201) else 0.0)
+            loss_rate=self.loss_rate(cities))
         if self.senate_forecloses():
             # under bloodlust the conquest is the only way to the win: a senate that overrules its wars or forces
             # their cease-fires forecloses the victory (government.conquest_overruled)
             p = government.conquest_overruled(p, self.government_weights())
         return p
-
-    def burst_gain_now(self) -> float:
-        """H201: what a burst of celebration would grow in our cities as they stand (rapture.burst_gain at
-        RAPTURE_LUXURY, the cities that stand to grow, their moods as read) - the growth a senate's worth counts
-        (government.growth), whatever the government now."""
-        if self.belief is None or self.strategy is None:
-            return 0.0
-        if self.size_caps is None:
-            rules = self.p.rulebook
-            self.size_caps = (rules.aqueduct_size, rules.sewer_size)
-        moods = {at: m for at, (_, m) in mood.current(self.moods, self.belief.turn, self.government_turn,
-                                                      MOOD_FRESH, self.government_now).items()}
-        return rapture.burst_gain(rapture.growers(self.belief.world.cities, *self.size_caps), *self.size_caps,
-                                  self.government_weights(), moods)
 
     def loss_rate(self, cities: int) -> float:
         """The share of the realm's cities taken from us a turn over the last LOSS_RATE_TURNS (`lost_turns`: famines

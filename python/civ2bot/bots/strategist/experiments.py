@@ -134,17 +134,6 @@ class Experiment(Enum):
                                          # (AI_PRESS_MARGIN, rev 5; L105, L113; exactly at the line AI_PRESS_TIE,
                                          # rev 6, L120) - and, against one City Walls do not stop (the Howitzer), the
                                          # guards without the walls (defence.standings front_units)
-    H201 = "CIV2BOT_BURST_GROWTH"        # a senate's worth (government.terms) counts its celebration growth: one
-                                         # burst's citizens over the realm's cities that stand to grow
-                                         # (rapture.burst_gain) less the luxuries beyond its peace's, over HORIZON
-                                         # (government.growth, bot.burst_gain_now)
-    H203 = "CIV2BOT_LONE_GATE"           # a city's lone holder leaves it, on any move and enlisted or not, only for
-                                         # more than its city loses at the gate (Standing.gate_loss, certain where an
-                                         # enemy seen can walk in) beyond what its own place offers it - charged on
-                                         # the move (operations.allocate; rev 2); rev 3: the turn its city buys its
-                                         # own guard, the gate priced with that guard (bot.coming_guards); rev 4:
-                                         # with an enemy in reach, the held city's one-turn fall against the empty
-                                         # city's certain one (Standing.walk_in_gate_loss)
     H204 = "CIV2BOT_REALM_YIELD"         # a city exposed - its own guard asked at a whole-pressure risk of
                                          # UNDER_ATTACK or more - leaves the realm's share of a scout's worth
                                          # (explore_worth's brake x found) to a safe yard that has a frontier
@@ -239,9 +228,6 @@ class Experiment(Enum):
 # H202 (stage B, the pool) is a lab switch: off unless set on, never a bulk arm before its labs
 # H200 (an AI stack's hidden unit at its share in the counterstrike) retired off as a bulk arm: two save pairs saw no
 # effect on cities lost, its covered fights are a few a match (1 and 3 in 104 turns) - its share is H198's, on with it
-# H203 rev 2 drawn by match again (pass 208): rev 1, paused off for an hour, held a city's last guard against garrison
-# moves only - the second machine's L117 saw the same guard, enlisted as an escort, leave and the city fall empty (5 of
-# 6 runs lost the city on the arm, 1 of 6 off)
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
