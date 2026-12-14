@@ -22662,3 +22662,46 @@ class CapitalTest(unittest.TestCase):
         self.assertEqual(bot_with(rome.position, capital_at=Position(40, 40)).capital(), rome.position)   # lost
         self.assertIsNone(bot_with(None).capital())
         self.assertTrue(bot_with(None).palace_missing())
+
+
+class ArrangeAfterQuestionTest(unittest.TestCase):
+    """A question of the game's up between the governor's visits (b093 t352: NEWGOVT as Babylon's window was to
+    open) is answered and the city arranged after all; a second question in a row leaves it to the next turn."""
+
+    def bot(self, *outcomes: object) -> StrategistBot:
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.bots.strategist.knowledge import Knowledge as K
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.log = mock.MagicMock()
+        bot.belief = mock.MagicMock()
+        bot.belief.world.city_at.return_value = None
+        bot.strategy = mock.MagicMock()
+        bot.knowledge = mock.MagicMock(spec=K)
+        bot.knowledge.stats_of.return_value = None
+        bot.arranged = {}
+        bot.standings = {}
+        bot.size_caps = None
+        bot.rapture = mock.MagicMock(on=False)
+        bot.in_opening = mock.MagicMock(return_value=False)          # type: ignore[method-assign]
+        bot.growing_great = mock.MagicMock(return_value=False)       # type: ignore[method-assign]
+        bot.answer_pending = mock.MagicMock()                        # type: ignore[method-assign]
+        bot.settle_for_menus = mock.MagicMock()                      # type: ignore[method-assign]
+        bot._arrange = mock.MagicMock(side_effect=list(outcomes))    # type: ignore[method-assign]
+        return bot
+
+    def test_a_question_between_the_visits_is_answered_and_the_city_arranged(self) -> None:
+        from civ2bot.plans import DecisionPending
+        bot = self.bot(DecisionPending("the game is waiting for NEWGOVT"), True)
+        bot.arrange(Position(3, 5), T("Warriors"))
+        self.assertEqual(bot._arrange.call_count, 2)                 # type: ignore[attr-defined]
+        bot.answer_pending.assert_called_once()                      # type: ignore[attr-defined]
+        bot.log.warning.assert_not_called()                          # type: ignore[attr-defined]
+        self.assertIn(Position(3, 5), bot.arranged)
+
+    def test_a_second_question_leaves_the_city_to_the_next_turn(self) -> None:
+        from civ2bot.plans import DecisionPending
+        bot = self.bot(DecisionPending("one"), DecisionPending("two"))
+        bot.arrange(Position(3, 5), T("Warriors"))
+        bot.answer_pending.assert_called_once()                      # type: ignore[attr-defined]
+        bot.log.warning.assert_called_once()                         # type: ignore[attr-defined]
+        self.assertNotIn(Position(3, 5), bot.arranged)

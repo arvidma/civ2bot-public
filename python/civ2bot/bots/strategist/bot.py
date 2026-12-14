@@ -16764,12 +16764,23 @@ class StrategistBot(BotBase[Topic]):
             settler_left = (max(0, FOOD_ROW * (city.size + 1) - city.food_stored),
                             max(0, (self.knowledge.cost_of(building) or 0) - city.shields_stored))
         taken: set[TileOffset] = set()
+        answered = False
         for _ in range(3):                                 # a tile the game refuses is left out and the rest tried again
             try:
                 if self._arrange(at, w, shield_weight, frozenset(taken), settler_left):
                     return
             except TileRefused as e:
                 taken.add(e.tile)
+            except DecisionPending as e:
+                # a question of the game's came up between the visits (OURTURNTOMOVE, NEWGOVT, POLLUTION - about
+                # one city a match skipped so, b077-b094): answered once and the city tried again (after_pending's way)
+                if answered:
+                    self.arranged.pop(at, None)
+                    self.log.warning(Topic.CITIES, f"{name}: could not arrange the citizens ({e})")
+                    return
+                answered = True
+                self.answer_pending()
+                self.settle_for_menus()
             except PlanRejected as e:
                 self.arranged.pop(at, None)                # a question of the game's came first: tried again next turn
                 self.log.warning(Topic.CITIES, f"{name}: could not arrange the citizens ({e})")
