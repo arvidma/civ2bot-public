@@ -18,6 +18,16 @@ ENV DEBIAN_FRONTEND=noninteractive \
 FROM debian AS wine-amd64
 ARG WINEHQ_VERSION
 # Civ2 is 32-bit x86: Wine needs the i386 architecture next to amd64.
+# Wine's hard dependencies come along; of its recommended libraries only those the game uses are installed, for both
+# architectures (the game is i386, explorer.exe and the services amd64):
+#   libfreetype6, libfontconfig1  the TrueType fonts (Wine draws all text with FreeType; the Liberation replacements
+#                                 below are found through fontconfig)
+#   libxrender1 ... libxxf86vm1   the X11 extensions winex11 loads (XRender text and blits, XRandR/Xinerama for the
+#                                 virtual desktop's display, XInput/XFixes/Xcursor for the mouse)
+# Left out (~0.5 GB): OpenGL and Vulkan (libglu1-mesa pulls the i386 Mesa with LLVM and both architectures' Vulkan
+# and VA-API drivers) - the game draws with GDI and DirectDraw, which Wine's wined3d then runs on its no3d renderer;
+# printing (libcups2), Kerberos, TLS (libgnutls30), ODBC, SDL2 joysticks, cameras (libv4l-0), image codecs
+# (jpeg/tiff), libgsm1, ISDN and XSLT. The game's sounds go nowhere in any case: the container has no sound device.
 RUN set -eux; \
     dpkg --add-architecture i386; \
     apt-get update; \
@@ -26,7 +36,11 @@ RUN set -eux; \
     printf 'Types: deb\nURIs: https://dl.winehq.org/wine-builds/debian\nSuites: trixie\nComponents: main\nArchitectures: amd64 i386\nSigned-By: /etc/apt/keyrings/winehq.asc\n' \
         > /etc/apt/sources.list.d/winehq.sources; \
     apt-get update; \
-    apt-get install -y --install-recommends winehq-stable=${WINEHQ_VERSION}; \
+    apt-get install -y --no-install-recommends winehq-stable=${WINEHQ_VERSION} $(for arch in amd64 i386; do \
+        printf '%s ' libfreetype6:$arch libfontconfig1:$arch \
+            libxrender1:$arch libxrandr2:$arch libxinerama1:$arch libxi6:$arch libxfixes3:$arch libxcursor1:$arch \
+            libxcomposite1:$arch libxxf86vm1:$arch; \
+    done); \
     rm -rf /tmp/* /var/lib/apt/lists/*
 
 FROM debian AS wine-arm64

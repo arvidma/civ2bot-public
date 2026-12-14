@@ -120,7 +120,7 @@ known.
 - **Tested hosts:** Fedora x86_64 with rootless Podman (SELinux enforcing) and macOS on Apple Silicon (Podman with a
   libkrun VM). **Windows hosts and Docker on Linux are untested**; on Windows the tools' `-v` arguments built from
   `C:\...` paths are expected to fail.
-- **The images are built locally** and are large: the game image is 3.5 GB on arm64 and about 5 GB on amd64. No
+- **The images are built locally** and are large: the game image is 3.5 GB on arm64 and about 4.3 GB on amd64. No
   images are published.
 - **The game files are yours to supply:** Civilization II: Multiplayer Gold Edition 5.4.0f (Patch 3) only. Other
   versions are refused.

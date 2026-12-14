@@ -138,8 +138,8 @@ podman exec -u civ civ2 import -display :0 -window root /tmp/s.png && podman cp 
 
 ### Known quirks
 
-- The image is about 3.5 GB on arm64 (the Hangover package) and 4.8 GB on amd64 (Wine with its recommended
-  libraries for both amd64 and i386). The Podman VM needs a few GB free when building; clean up with
+- The image is about 3.5 GB on arm64 (the Hangover package) and 4.3 GB on amd64 (Wine for both amd64 and i386,
+  with only the recommended libraries the game uses: no OpenGL/Vulkan). The Podman VM needs a few GB free when building; clean up with
   `podman image prune` on "no space left on device".
 - **A Wine virtual desktop** the size of the screen is set in the prefix: Wine places and maximises the game's windows
   itself instead of asking the window manager (openbox), which does not always comply in time. The bot API recognises
