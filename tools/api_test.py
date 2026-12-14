@@ -866,17 +866,24 @@ def t_goto_and_stacks(p):
     picked = p.units.activate(settlers)
     assert picked.unit.id == 55
     # in View Pieces (a stack pick passes through it) the map takes no press: the drag waits for the status panel's
-    # "Viewing Pieces" to go, and refuses without a press when it stays
+    # "Viewing Pieces" to go, and where it stays picks View -> Move Pieces, as a player does - the drag only for the
+    # same unit come back up
     from civ2bot.client import MAP_GATE_VIEWING
     from civ2bot.units import GoTo, drag_how
     from civ2bot.words import Line
     p.do(Line.VIEW_PIECES)
-    why = p.units._go_to(picked, GoTo(cordoba))
-    assert why is not None and "View Pieces" in why and p.viewing_pieces(), why
-    p.turn.resume_moving()
-    assert p.units.active() is not None and p.units.active().unit.id == 55
-    r = p.units.commit(p.units.plan().go_to(cordoba))                    # hold on the unit, drag to the target tile
-    assert r.complete and p.world.survey(with_map=False).unit(55).position == cordoba, r
+    shown = time.time() + 3                                              # the status panel says so a moment later
+    while not p.viewing_pieces() and time.time() < shown:
+        time.sleep(0.1)
+    assert p.viewing_pieces()
+    why = p.units._go_to(picked, GoTo(cordoba))                          # hold on the unit, drag to the target tile
+    assert why is None and not p.viewing_pieces(), why
+    walked = time.time() + 5                                             # _go_to presses; the walk shows after
+    while (moved := p.world.survey(with_map=False).unit(55)) is None or moved.position != cordoba:
+        if time.time() > walked:
+            break
+        time.sleep(0.2)
+    assert moved is not None and moved.position == cordoba, (moved, p.units.active(), p.client.last_drag_how)
     assert p.units._drag_held is True, "the DRAG did not see the Go To cursor"   # the hold taken, as the player sees
     how = drag_how(p.client.last_drag_how)                                # the press: no gate shut, read at once
     assert how.get("gate") == 0 and how.get("unread") == 0 and how.get("again") == 0, how
