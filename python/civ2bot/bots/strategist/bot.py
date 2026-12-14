@@ -2814,6 +2814,9 @@ class StrategistBot(BotBase[Topic]):
                               nuclear_able=self.nuclear_able(), convoyed=self.convoyed(),
                               players=self.player_civs(world),
                               level=self.game_level()).with_treaties(self.treaties_seen())
+        if self.experiments.plays(Experiment.H208):
+            self.belief = replace(self.belief, foresee_wars=True)
+            self.say_wars_foreseen()
         self.record_hunting(world)
         hunting = self.hunting()
         self.say_hunting(hunting)
@@ -14178,6 +14181,7 @@ class StrategistBot(BotBase[Topic]):
                               nuclear_used=dict(self.nuclear_used), nuclear_armed=dict(self.nuclear_armed), senate_bound=frozenset(self.senate_overruled),
                               sunk=self.sunk_priced(), convoyed=self.convoyed(),
                               players=self.player_civs(self.belief.world),
+                              foresee_wars=self.experiments.plays(Experiment.H208),
                               level=self.game_level()).with_treaties(self.treaties_seen())
         self.note_held_by(self.belief)
         return self.belief
@@ -20596,6 +20600,17 @@ class StrategistBot(BotBase[Topic]):
                 or max((t.attack_value for t in ours if t.role is Role.ATTACKER), default=0.0)
             best = max(best, s.attack_value / theirs - 1.0 if theirs > 0.0 else negotiation.ATTACK_GAIN_CAP)
         return max(nuclear, min(negotiation.ATTACK_GAIN_CAP, best))
+
+    def say_wars_foreseen(self) -> None:
+        """H208 acted: each power whose war the belief foresees (`Belief.war_foreseen`), said once a turn, so that the
+        arm's reading can tell the turns it bore on the garrisons."""
+        if self.belief is None:
+            return
+        for p in self.belief.world.powers:
+            if (ahead := self.belief.war_foreseen(p.civ)) > 0.0:
+                self.log.info(Topic.DEFENCE, f"H208 war foreseen: the {p.people.plural} at cease-fire, "
+                                             f"{self.belief.truce_left(p.civ)} turn(s) left, war within "
+                                             f"{image.PAUSE_RECALL} turns at {ahead:.2f}", civ=p.civ, ahead=round(ahead, 2))
 
     def _read_refusal_wars(self) -> None:
         """A people at war with us within REFUSAL_ANSWER_TURNS of a demand of theirs refused at peace answered the

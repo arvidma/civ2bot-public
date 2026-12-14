@@ -134,6 +134,9 @@ class Experiment(Enum):
                                          # (AI_PRESS_MARGIN, rev 5; L105, L113; exactly at the line AI_PRESS_TIE,
                                          # rev 6, L120) - and, against one City Walls do not stop (the Howitzer), the
                                          # guards without the walls (defence.standings front_units)
+    H208 = "CIV2BOT_WAR_FORESEEN"        # a cease-fire is a war paused: its cities press ours at war's pressure by
+                                         # the chance the war is back within PAUSE_RECALL turns - its break, and the
+                                         # AI's clock running out (Belief.war_foreseen, defence.war_pressure_parts)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

@@ -1289,9 +1289,14 @@ def war_pressure_parts(belief: Belief, position: Position, ignore: "Position | N
     """`war_pressure` in its two parts: what the powers at war with us (and those that took a city of ours of late)
     put on the city, and the latent pressure of the neighbours short of war (0 with `latent` False). The first is
     evidence of a threat; the second a standing guess - H107's duel counts the first alone (`Standing.danger`).
-    `reach`: the moves within which a city (or a blow) counts."""
+    `reach`: the moves within which a city (or a blow) counts. H208 (`Belief.foresee_wars`): the second carries,
+    beyond LATENT_CAP, each power's war foreseen (`Belief.war_foreseen`) at war's pressure by its chance - a guess
+    still, left out of the posture's evidence: a cease-fire's end is a war the garrisons are sized for ahead of it
+    (pass 232: of 46 cities lost within three turns of a war's start, 33 held 0-1 guards; 12 of those wars came out
+    of a cease-fire)."""
     out, heaviest = 0.0, 0.0
     at_war: dict[int, float] = {}                       # what each power at war puts here from its cities
+    foreseen: dict[int, float] = {}                     # H208: ... and each power whose war is foreseen
     for k in belief.world.known_cities:
         if k.owner == belief.my_civ or k.position == ignore:
             continue
@@ -1304,6 +1309,9 @@ def war_pressure_parts(belief: Belief, position: Position, ignore: "Position | N
             continue
         if not latent:
             continue
+        if belief.foresee_wars and (ahead := belief.war_foreseen(k.owner)) > 0.0:
+            # H208: a war foreseen weighs as war's pressure by its chance, the nearest of the power's cities setting it
+            foreseen[k.owner] = max(foreseen.get(k.owner, 0.0), AT_WAR * ahead * NEIGHBOUR_DECAY ** d)
         hostile = belief.hostility(k.owner)
         if hostile <= 0.0:
             continue
@@ -1323,7 +1331,7 @@ def war_pressure_parts(belief: Belief, position: Position, ignore: "Position | N
         struck = AT_WAR * front * NEIGHBOUR_DECAY ** d * RAID_FADE ** max(0, belief.turn - turn)
         # the blow stands for the city of theirs we cannot see: the more of the two, never both
         at_war[owner] = max(at_war.get(owner, 0.0), struck)
-    return out + sum(at_war.values()), min(heaviest, LATENT_CAP)
+    return out + sum(at_war.values()), min(heaviest, LATENT_CAP) + sum(foreseen.values())
 
 
 def standings(belief: Belief, walls: frozenset[Position], weights: Weights,

@@ -15001,6 +15001,40 @@ class GarrisonCostTest(unittest.TestCase):
         self.assertEqual(defence.war_pressure(belief(world(cities=[rome], known=[far], powers=[peace], wmap=land())),
                                               rome.position), 0.0)           # beyond reach
 
+    def test_h208_a_cease_fire_presses_as_a_war_foreseen(self) -> None:
+        """H208 (pass 232): 46 cities lost within three turns of a war's start, 33 of them held by 0-1 guards; 12 of
+        the wars came out of a cease-fire, which the treaty reader breaks 8 a 100 turns against 0.1-1 at peace. On, a
+        cease-fire's cities press ours at war's pressure by the chance of the war within PAUSE_RECALL turns - the
+        AI's clock certain once it runs out - in the latent part (the posture's evidence unchanged); off, as before."""
+        from dataclasses import replace as swap
+        from civ2bot.bots.strategist import defence
+        from civ2bot.bots.strategist.belief import CEASE_FIRE_TURNS
+        from civ2bot.bots.strategist.image import PAUSE_RECALL
+        rome = City("Rome", Position(10, 10), 4, T("Warriors"), 0, 0)
+        theirs = KnownCity("Veii", Position(13, 10), 2, 6)
+        truce = ForeignPower(2, N("Greeks"), frozenset({Treaty.CEASE_FIRE}), None)
+        peace = ForeignPower(2, N("Greeks"), frozenset({Treaty.PEACE}), None)
+        signed = belief(world(cities=[rome], known=[theirs], powers=[truce], wmap=land(), turn=40))
+        ending = belief(world(cities=[rome], known=[theirs], powers=[truce], wmap=land(),
+                              turn=40 + CEASE_FIRE_TURNS - 2), signed)
+        at_peace = belief(world(cities=[rome], known=[theirs], powers=[peace], wmap=land()))
+        on = lambda b: swap(b, foresee_wars=True)                       # noqa: E731
+        first = on(signed).war_foreseen(2)
+        self.assertAlmostEqual(first, 1.0 - (1.0 - 0.083) ** PAUSE_RECALL, places=3)   # its break alone
+        self.assertAlmostEqual(on(ending).war_foreseen(2), 1.0 - 2 / PAUSE_RECALL)    # the clock nearly out
+        self.assertEqual(on(at_peace).war_foreseen(2), 0.0)                            # a peace: nothing foreseen
+        player = swap(on(ending), players=frozenset({2}))
+        self.assertAlmostEqual(player.war_foreseen(2), first, places=6)                # a player's never expires
+        for b in (signed, ending):
+            off_hard, off_latent = defence.war_pressure_parts(b, rome.position)
+            on_hard, on_latent = defence.war_pressure_parts(on(b), rome.position)
+            self.assertEqual(on_hard, off_hard)                                       # no evidence for the posture
+            self.assertGreater(on_latent, off_latent + 1.0)                           # ... a guard's worth more
+            self.assertEqual(defence.war_pressure_parts(on(b), rome.position, latent=False),
+                             defence.war_pressure_parts(b, rome.position, latent=False))
+        self.assertGreater(defence.war_pressure(on(ending), rome.position), defence.war_pressure(on(signed), rome.position))
+        self.assertEqual(defence.war_pressure(on(at_peace), rome.position), defence.war_pressure(at_peace, rome.position))
+
     def test_an_army_seen_and_the_barbarians_about_raise_the_pressure(self) -> None:
         from civ2bot.bots.strategist import defence
         rome = City("Rome", Position(10, 10), 4, T("Warriors"), 0, 0)
