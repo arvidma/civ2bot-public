@@ -17667,6 +17667,44 @@ class ProvokedWarTest(unittest.TestCase):
         self.assertIs(jump.refusal_class, RefusalClass.HOSTILE)
         self.assertEqual(bot._war_chance(VIKINGS), jump.averts)
 
+    def test_h205_a_repeat_demand_soon_after_a_gift_is_priced_as_a_stream(self):
+        """H205 (L129, the second machine): a gift at war bought the game's AI's cease-fire, but the Persians then
+        asked every 3-4 turns of it and were given each time, 7 advances in 29 turns. On, a repeat demand of the AI's
+        within a cease-fire's span of a gift, not at war, prices the advance with the demands it teaches to come;
+        nothing at war, for a player, past the span, with their attackers in reach, or with the experiment off."""
+        from types import MethodType
+        from civ2bot.bots.strategist import negotiation
+        from civ2bot.bots.strategist.experiments import Arms, Experiment
+        self.assertEqual(negotiation.demand_stream(4, 12), 3.0)
+        self.assertEqual(negotiation.demand_stream(0, 16), negotiation.STREAM_DEMANDS_CAP)    # two the same turn
+        self.assertEqual(negotiation.demand_stream(4, 0), 0.0)                               # the pause is out
+        self.assertFalse(negotiation.give_in(1064.0 * (1.0 + negotiation.demand_stream(4, 12)), 2339.0, 0.65))
+        self.assertTrue(negotiation.give_in(1064.0, 2339.0, 0.65))                           # b071 s1 t331: given
+        bot = self.bot(set())
+        assert bot.belief is not None
+        truce = ForeignPower(3, VIKINGS, frozenset({Treaty.CEASE_FIRE}), None)
+        bot.belief = replace(bot.belief, world=replace(bot.belief.world, powers=(truce,)),
+                             truces={3: bot.belief.turn - 4})
+        bot.experiments = Arms(frozenset({Experiment.H205}))
+        self.assertEqual(bot._demand_stream(VIKINGS), 0.0)                 # nothing given yet: the first demand
+        bot.demands_given[3] = [bot.belief.turn - 4]
+        self.assertEqual(bot._demand_stream(VIKINGS), 12 / 4)              # 12 turns of the cease-fire left
+        bot.players = frozenset({VIKINGS})
+        self.assertEqual(bot._demand_stream(VIKINGS), 0.0)                 # a player's: the generic price
+        bot.players = frozenset()
+        bot.truce_exposure = MethodType(lambda self, civ: 500.0, bot)      # type: ignore[method-assign]
+        self.assertEqual(bot._demand_stream(VIKINGS), 0.0)                 # their attackers in reach: the threat is real
+        del bot.truce_exposure
+        bot.demands_given[3] = [bot.belief.turn - 20]
+        self.assertEqual(bot._demand_stream(VIKINGS), 0.0)                 # past a cease-fire's span
+        bot.demands_given[3] = [bot.belief.turn - 4]
+        bot.experiments = Arms(frozenset())
+        self.assertEqual(bot._demand_stream(VIKINGS), 0.0)                 # off
+        bot.experiments = Arms(frozenset({Experiment.H205}))
+        war = ForeignPower(3, VIKINGS, frozenset({Treaty.WAR}), None)
+        bot.belief = replace(bot.belief, world=replace(bot.belief.world, powers=(war,)))
+        self.assertEqual(bot._demand_stream(VIKINGS), 0.0)                 # at war: the first-demand pricing stands
+
     def test_an_ais_refused_demand_is_priced_by_its_temperament_not_its_attitude(self):
         """Pass 142 (L61): bk1210w3 t102 refused the Japanese (aggressive 1, warm) 200 of 203 gold at "a refusal risks
         0.00"; they declared war that turn and took three cities. Over the bulk logs an AI's refused peacetime demand

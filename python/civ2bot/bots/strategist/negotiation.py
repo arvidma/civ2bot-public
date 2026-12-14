@@ -462,6 +462,17 @@ def refusal_adds(refused: float, word: float) -> float:
     return max(0.0, refused - (1.0 - min(1.0, max(0.0, word))))
 
 
+STREAM_DEMANDS_CAP = 4.0              # H205: the most further demands a gift is priced as teaching (L129's b079: the
+                                     # Persians asked every 3-4 turns of a cease-fire, 7 advances in 29 turns)
+
+
+def demand_stream(gap: int, horizon: int) -> float:
+    """H205: the further demands an advance given now is expected to bring, where the same asker was given one `gap`
+    turns ago (the game's AI asks again and again while it is given - L129's b079, a tribute stream): one every `gap`
+    turns over the `horizon` the pause has left, at most STREAM_DEMANDS_CAP; nothing beyond the horizon."""
+    return min(STREAM_DEMANDS_CAP, max(0, horizon) / max(1, gap))
+
+
 def give_in(worth: float | None, war_cost: float, war_chance: float = P_WAR_IF_REFUSED, deferred: float = 0.0) -> bool:
     """Whether to hand over an advance an emissary demands ("... or face the consequences!"): when the war a refusal
     risks (`war_cost` times its chance) is dearer than what the advance gives them (`worth`: advance_worth; None, no
