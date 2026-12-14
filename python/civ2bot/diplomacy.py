@@ -442,8 +442,10 @@ class Parley:
 
     @property
     def waiting(self) -> bool:
-        """The other side is building an offer, or answering ours ("Waiting for Roman offer...")."""
-        return any(s.strip().startswith(Phrase.WAITING_FOR) for s in self.status)
+        """The other side is building an offer ("Waiting for Roman offer..."), or answering ours ("Our offer has been
+        transmitted. We await a reply.", where the page names no one)."""
+        return any(s.strip().startswith((Phrase.WAITING_FOR, Phrase.OUR_OFFER_TRANSMITTED)) for s in self.status) \
+            or self.message.startswith(Phrase.OUR_OFFER_TRANSMITTED)
 
     def offers(self, choice: "ParleyChoice") -> bool:
         """Whether a round button on the page means the choice."""

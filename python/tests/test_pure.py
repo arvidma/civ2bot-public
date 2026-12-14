@@ -905,6 +905,24 @@ class KitTest(unittest.TestCase):
         self.assertEqual(kit.remember_sightings(first, seen(4, (), (scout,)), lambda kind: 1), ())  # we look: gone
         self.assertEqual(kit.remember_sightings(first, seen(3 + kit.MEMORY_TURNS + 1, ()), lambda kind: 1), ())
 
+    def test_a_lone_unit_on_a_remembered_tile_leaves_nothing_under_it(self):
+        """L83 t115: the Mech. Inf. seen on top of a stack at (20,24) on t114 is not remembered under the Howitzer the
+        map draws alone there on t115 (one shield); under a doubled shield it may still stand. The fresh sighting's
+        stack flag is the map's now, never the earlier sighting's."""
+        from civ2bot import kit
+        from civ2bot.world import Clock, SightedUnit, World
+
+        def seen(turn: int, sighted: tuple[SightedUnit, ...]) -> World:
+            return World(Clock(turn, 0), 1, WorldMap(40, 20, {}), (), (), sighted, (), ())
+        at = Position(20, 14)
+        mech = SightedUnit(U("Mech. Inf."), at, 7, False, 0, stacked=True)
+        first = kit.remember_sightings((), seen(114, (mech,)), lambda kind: 3)
+        alone = SightedUnit(U("Howitzer"), at, 7, False, 9, stacked=False)
+        now = kit.remember_sightings(first, seen(115, (alone,)), lambda kind: 3)
+        self.assertEqual([(s.kind, s.stacked, s.seen_turn) for s in now], [(U("Howitzer"), False, 115)])
+        still = kit.remember_sightings(first, seen(115, (replace(alone, stacked=True),)), lambda kind: 3)
+        self.assertEqual({(s.kind, s.stacked) for s in still}, {(U("Howitzer"), True), (U("Mech. Inf."), True)})
+
 
 class CivilopediaTest(unittest.TestCase):
     def test_tile_yields(self):

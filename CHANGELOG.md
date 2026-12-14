@@ -3,6 +3,36 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The library's version is in `pyproject.toml`;
 the bot packages' API version (`api` in `bot.toml`) is **2**.
 
+## 0.10.1 - 2026-12-14: bug fixes
+
+### The API
+- A negotiation page that has sent our offer ("Our offer has been transmitted. We await a reply.") reads as waiting
+  for the other side (`Parley.waiting`), not as our move.
+- A tile's stack order follows the links through units that stand off the map for a moment while they move, so the
+  top unit of a large stack is read right and no unit is offered for orders the game then refuses.
+- `kit.remember_sightings` forgets the units remembered on a tile that the map now draws with a lone foreign unit.
+
+### The Strategist
+- It no longer ends a negotiation a second after its own offer: it waits for the answer as long as it waits for any.
+- It no longer fails pricing a senate when it holds a government without knowing its advance (the Statue of
+  Liberty offers every government), and it values the government it holds among those it can choose.
+- A campaign's full strike is read over the force it wants built, so the floor of attackers it asks for no longer
+  falls to nothing on every other turn, whether the attackers already tagged add nothing or are not tagged yet.
+- No unit is bought in a city that was in disorder as the turn began, which the game refuses for the whole turn;
+  an empty such city has its guard bought in a neighbour and walked in.
+- A city taken between two other peoples is no longer read as a city of ours lost when one of ours bears its name.
+- A city's mood is kept with the government it was read under, so moods read before a revolution on the same turn
+  no longer speak for the new government.
+- The campaign reviews' trial allocations are faster on late turns, with the same decisions.
+- Ferries' landings are faster to plan on late turns: the way from a landing to its target is searched once a
+  turn, not for every ocean tile beside it, every sea and every ferry.
+
+### Tools
+- `tools/arena.py start` writes every line of a match's terminal with a time, a level and a source, and Ctrl-C
+  stops the match cleanly.
+- `tools/api_test.py -j` slots use ports of their own, clear of a match in progress.
+- The game container starts without warnings of its own making.
+
 ## 0.10.0 - 2026-12-11: a seat for a person among the bots
 
 ### Play against the bots

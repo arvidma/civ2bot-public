@@ -44,12 +44,16 @@ def remember_sightings(previous: Iterable[Sighting], world: World, moves: Callab
 
     A remembered unit is forgotten when it is older than `memory_turns`, when a unit of the same owner and kind is
     seen again within the distance it could have covered since (`moves(kind)` per turn - it is taken to be the same
-    unit), when something of ours stands next to where it was (we would see it), or when the city it stood in has
-    become ours. The fresh sightings come first."""
+    unit), when something of ours stands next to where it was (we would see it), when the city it stood in has
+    become ours, or when its tile now shows a lone foreign unit (one shield, not the doubled shield of a stack: the
+    tile holds that unit and nothing under it - L83 t115, a Mech. Inf. seen at (20,24) on t114 stood "remembered"
+    under a Howitzer drawn alone there). The fresh sightings come first; each carries the stack's shield as the map
+    draws it now, never an earlier sighting's."""
     turn = world.clock.turn
     fresh = [Sighting(s.kind, s.owner, s.position, s.veteran, turn, s.damage, s.fortified, s.stacked)
              for s in world.sighted_units
              if s.owner != world.my_civ]
+    alone = {f.position for f in fresh if not f.stacked}
     # tiles we see right now: next to our units and cities (the game reveals at least one tile around them)
     watched = {u.position for u in world.units} | {c.position for c in world.cities}
     width = world.map.wrap
@@ -65,6 +69,8 @@ def remember_sightings(previous: Iterable[Sighting], world: World, moves: Callab
         if any(distance(w, old.position, width) <= 1 for w in watched):
             continue
         if any(c.position == old.position for c in world.cities):
+            continue
+        if old.position in alone:
             continue
         kept.append(old)
     return tuple(fresh + kept)

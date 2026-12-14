@@ -386,6 +386,12 @@ class Belief:
         thousands of times by the settlement plan alone (profiled: two thirds of its time)."""
         return {}
 
+    def kept(self, key: tuple[str, object], make: Callable[[], float]) -> float:
+        """An answer that holds for the whole of this belief, worked out once (`_memo`): `make` on the first ask."""
+        if key not in self._memo:
+            self._memo[key] = make()
+        return self._memo[key]
+
     def hostility(self, owner: int) -> float:
         """How much a power's units count as a threat: 1 at war or barbarian, less under a treaty."""
         key = ("hostility", owner)
@@ -1502,9 +1508,19 @@ class Belief:
         return min((n for p, n in self.sea_reach(frozenset({start})).items() if goal(p)), default=None)
 
     def sea_frontier(self, sea: int) -> tuple[Position, ...]:
-        """Known ocean tiles of the sea that border unexplored tiles."""
-        return tuple(sorted(p for p, c in self.seas.items() if c == sea
-                            and any(self.tile(n) is None for n in self.world.map.adjacent(p))))
+        """Known ocean tiles of the sea that border unexplored tiles - made once a sea for this belief (each trial
+        allocation asks it for every ship and explorer)."""
+        known = self._sea_frontiers.get(sea)
+        if known is None:
+            known = self._sea_frontiers[sea] = tuple(sorted(
+                p for p, c in self.seas.items() if c == sea
+                and any(self.tile(n) is None for n in self.world.map.adjacent(p))))
+        return known
+
+    @cached_property
+    def _sea_frontiers(self) -> dict[int, tuple[Position, ...]]:
+        """sea_frontier's answers by sea."""
+        return {}
 
     @cached_property
     def isolated(self) -> bool:

@@ -983,7 +983,8 @@ class StrategistBot(BotBase[Topic]):
                                                "siege_want", "siege_wrecked", "siege_looks", "asks_read",
                                                "siege_save_read", "dear_size",
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
-                                               "steal_read", "level_read", "h182_said", "riots_noted"}
+                                               "steal_read", "level_read", "h182_said", "riots_noted",
+                                               "disorder_at_start"}
 
     def __init__(self, player: Player, name: str = "strategist"):
         super().__init__(player, name, Topic)
@@ -1069,6 +1070,11 @@ class StrategistBot(BotBase[Topic]):
         self.review_now: set[Position] = set()
         self.unhappy: set[Position] = set()
         self.rioting: set[Position] = set()              # cities the game reported in disorder, not yet calmed
+        # cities the game reported in disorder as our turn began ("Civil disorder in X"), kept to the turn's end
+        # whatever is done meanwhile: such a city is refused a unit's purchase the whole turn, calmed or not
+        # (COMPLETE2 "CIVIL DISORDER."; entertainers calming it change nothing, a Temple is still bought, a riot
+        # begun in our turn refuses nothing). The turn's news only, never the city's flag
+        self.disorder_at_start: set[Position] = set()
         self.entertained: set[Position] = set()          # cities calmed with entertainers, to be put back to work
         self.calmed_turn: set[Position] = set()          # cities calmed this turn (govern_cities): looked at again at its end
         self.left_to_rate: set[Position] = set()         # cities whose margin calm left to the luxury rate (secure_peace)
@@ -2346,6 +2352,7 @@ class StrategistBot(BotBase[Topic]):
 
     def on_end_of_turn(self) -> None:
         self.recheck_moods()
+        self.disorder_at_start = set()                     # the next turn's news says afresh which cities riot
         self.watch_hunting()
         self.note_ferry_ships()
         self.plan_record()
@@ -8982,17 +8989,34 @@ class StrategistBot(BotBase[Topic]):
             # while Lisbon bought Artillery toward it
             war = 0.0 if self.berserk_people is not None and side is None else c.war
             full = 0.0
+            # the full strike (`full_strikes`, the floor's reading) is the force wanted's, built: k is the yards' ask,
+            # net of the attackers the floor brings (_released_to), and those are not in `force` until they are
+            # tagged - over k alone the reading fell to the bare few tagged, the next turn's floor offered nothing,
+            # the ask came back whole and so did the reading: full 0 on alternate turns (the second machine's L90,
+            # l85c1 Pompeii t210-229: "offers 0, tagged 1" every other turn). The side campaigns' refresh reads the
+            # same shortfall.
+            k_full = max(k, min(STRIKE_GAIN_SPAN, c.force - len(force)))
+            # ... and the tagged that add nothing must not stand in for the built (the second machine's L96b, Paris
+            # t202-208): ten Horsemen tagged against walled Musketeers (chance 0) filled the force wanted, k_full fell
+            # to one, and the full strike read 0 on the turns they were tagged while twelve Cannons read 2890 on the
+            # others. The force wanted all built of a kind is a reading of the full strike as well; the better one
+            # stands.
+            bare = max(k_full, min(STRIKE_GAIN_SPAN, c.force)) if force else 0
             # H58 item 5: at no more than the allocator would offer the one built (operation.build_offer)
             fl = self.floors.get(c.target)
             fresh = fl is not None and fl[0] >= self.belief.turn - 1
             for st in kinds:
                 extra = [strike.Attacker(0, st)] * k        # the k built, k attackers (strike.order)
                 more = strike.chance(g, force + extra, runs=campaign.PLAN_RUNS)
+                whole = more if k_full == k else \
+                    strike.chance(g, force + [strike.Attacker(0, st)] * k_full, runs=campaign.PLAN_RUNS)
+                if bare:
+                    whole = max(whole, strike.chance(g, [strike.Attacker(0, st)] * bare, runs=campaign.PLAN_RUNS))
                 out[st.kind] = operation.built_gain(base, more, worth, war, k)
                 if fl is not None and fresh:
                     out[st.kind] = operation.build_offer(out[st.kind], fl[2], fl[1],
-                                                         max(0.0, more * worth - war) / max(1, c.force))
-                full = max(full, more * worth - war)
+                                                         max(0.0, whole * worth - war) / max(1, c.force))
+                full = max(full, whole * worth - war)
             spy = self.wall_spy_gain(c, g, force, kinds, k, worth, war) if side is None else None
             if spy is not None:                           # (the slot's campaign: its spies walk with it, operations)
                 out[spy[0]] = spy[1]
@@ -14171,7 +14195,7 @@ class StrategistBot(BotBase[Topic]):
         if self.allocation is not None and not purpose_holds(purpose, self.allocation.needs, city.position):
             return None                                # a caravan or an agent with nothing left to do
         if purpose is Purpose.ATTACK and empty and threatened and isinstance(city.building, UnitType) \
-                and st is not None and self.berserk_people is None:
+                and st is not None and self.berserk_people is None and city.position not in self.disorder_at_start:
             # a campaign's attacker in a city nobody holds: its guard is bought in its stead where the risk the city
             # runs while it waits for one is worth more than the attacker had now (a unit for a unit: the box stays).
             # b716 s1 lost 11 cities "empty at risk with no purchase" (Nicopolis, Sirmium, Syracuse ... building
@@ -14207,6 +14231,13 @@ class StrategistBot(BotBase[Topic]):
         if urgency is Urgency.EMERGENCY and purpose is Purpose.DEFEND and isinstance(city.building, UnitType) \
                 and st is not None:
             item, why = self.cheapest_adequate(city, st)
+        if isinstance(item, UnitType) and city.position in self.disorder_at_start:
+            # the game refuses a unit's purchase in a city reported in disorder as the turn began, calmed this turn or
+            # not (COMPLETE2 "CIVIL DISORDER."): no gold planned on it - its guard is bought in a neighbour and walked
+            # in (`relay_candidates`), and a building it builds stays buyable
+            self.log.debug(Topic.BUILD, f"{city.name}: {item} not to be bought - the city was in disorder as the "
+                                        f"turn began", city=city.name)
+            return None
         cost = self.knowledge.cost_of(item)
         remaining = cost - city.shields_stored
         if remaining <= 0 or (item == city.building and remaining <= self.turn_shields_at_least(city)):
@@ -14494,24 +14525,31 @@ class StrategistBot(BotBase[Topic]):
         Its gain is the empty city's risk the guard takes off less what is lost while it walks
         (`Standing.relay_worth`), less the neighbour's own build put back by the shields the guard takes from its box.
         The allocator then walks it in as it would any spare guard: the empty city's first place is worth most.
-        `taken`: the cities with a purchase of their own this turn."""
-        if self.belief is None or self.knowledge is None or self.strategy is None or not self.room:
+        A city reported in disorder as the turn began is one too: the game refuses it a unit's purchase this turn
+        (`disorder_at_start`), and it cannot be the neighbour either. `taken`: the cities with a purchase of their
+        own this turn."""
+        targets = dict(self.room)
+        for at in self.disorder_at_start:
+            targets.setdefault(at, 0.0)
+        if self.belief is None or self.knowledge is None or self.strategy is None or not targets:
             return []
         belief, knowledge, turn = self.belief, self.knowledge, world.clock.turn
         discount = self.strategy.weights.discount
         worth_of_gold = max(self.guard_gold_worth, EMERGENCY_GOLD_FLOOR)
         out: list[PurchaseCandidate] = []
         used: set[Position] = set(taken)
-        for at in sorted(self.room, key=lambda p: (-self.room[p], p)):
+        for at in sorted(targets, key=lambda p: (-targets[p], p)):
             st = self.standings.get(at)
-            if st is None or guarded(belief, self.assignments, at, self.guard_reach(at)) or self._released_from(at) is not None \
+            # (a unit of its own given up opens the room for a purchase there - not where the disorder refuses it)
+            if st is None or guarded(belief, self.assignments, at, self.guard_reach(at)) \
+                    or (at not in self.disorder_at_start and self._released_from(at) is not None) \
                     or turn - self.relayed.get(at, -RELAY_TURNS - 1) <= RELAY_TURNS:
                 continue
             land = belief.continent(at)
             best: tuple[float, PurchaseCandidate] | None = None
             for n in world.cities:
                 if n.position == at or n.position in used or belief.continent(n.position) != land \
-                        or n.position in self.unhappy or not self.can_support(n) \
+                        or n.position in self.unhappy or n.position in self.disorder_at_start or not self.can_support(n) \
                         or not guarded(belief, self.assignments, n.position, self.guard_reach(n.position)) \
                         or (n.shields_stored > 0 and not isinstance(n.building, UnitType)):
                     continue
@@ -14676,7 +14714,7 @@ class StrategistBot(BotBase[Topic]):
             from_units=max(0, units_row),
             martial=max(0, -units_row), feedable=feedable_entertainers(detail, w),
             reach=works.unhappy + 2 * works.angry + len(detail.specialists),
-            never_unhappy=self.government_now is Government.FUNDAMENTALISM))
+            never_unhappy=self.government_now is Government.FUNDAMENTALISM, government=self.government_now))
 
     def martial_law(self) -> dict[Position, tuple[float, ...]]:
         """What each unit standing in each city is worth for its martial law, the units inside first: under the
@@ -14753,12 +14791,15 @@ class StrategistBot(BotBase[Topic]):
         turn = self.belief.turn
         ours = {c.position for c in self.belief.world.cities}
         self.moods = {at: v for at, v in self.moods.items() if at in ours}   # cities lost or gone since
-        fresh = [m for _, m in mood.current(self.moods, turn, self.government_turn, MOOD_FRESH).values()]
+        fresh = [m for _, m in mood.current(self.moods, turn, self.government_turn, MOOD_FRESH,
+                                            self.government_now).values()]
         if not fresh:
             # a new government with every window read under the one before: the plan cuts to its floor so that
             # read_unseen_moods reads them all under the rule in force (not in anarchy, which sets no rate)
             if self.moods and self.government_now is not Government.ANARCHY and self.luxury > self.rapture.rate \
-                    and all(t < self.government_turn for t, _ in self.moods.values()):
+                    and all(t < self.government_turn or (m.government is not None
+                                                         and m.government is not self.government_now)
+                            for t, m in self.moods.values()):
                 self.peace = Peace(self.rapture.rate)
             return
         # a city's trade as its window last gave it; a window read without the trade row (None) or a city never read
@@ -14813,7 +14854,7 @@ class StrategistBot(BotBase[Topic]):
             return
         cities = [c.position for c in self.belief.world.cities]
         seen = {at: t for at, (t, _) in mood.current(self.moods, self.belief.turn, self.government_turn,
-                                                     MOOD_FRESH).items()}
+                                                     MOOD_FRESH, self.government_now).items()}
         unseen = unseen_at_cut(cities, seen, self.belief.turn, MOOD_FRESH, self.luxury, self.peace.rate)
         if not unseen:
             return
@@ -14827,7 +14868,8 @@ class StrategistBot(BotBase[Topic]):
                 self.log.debug(Topic.ECONOMY, f"{self._label(at)}: its mood could not be read before the rate's cut ({e})")
         self.p.turn.close_city()
         self.review_mood()
-        if not mood.current(self.moods, self.belief.turn, self.government_turn, MOOD_FRESH):
+        if not mood.current(self.moods, self.belief.turn, self.government_turn, MOOD_FRESH,
+                            self.government_now):
             self.peace = Peace(self.luxury)      # a new government's windows not read: no cut on nothing seen
         self.log.info(Topic.ECONOMY, f"peace plan: luxury {self.luxury} → {rate} % left {len(unseen)} cities unseen; "
                                      f"{read} read in {time.time() - t0:.0f} s, the plan now {self.peace.rate} %",
@@ -14957,7 +14999,8 @@ class StrategistBot(BotBase[Topic]):
         """The city's mood as its window showed it within MOOD_FRESH turns, for the build review."""
         seen = self.moods.get(at)
         if seen is None or self.belief is None or self.belief.turn - seen[0] > MOOD_FRESH \
-                or seen[0] < self.government_turn:
+                or seen[0] < self.government_turn or (seen[1].government is not None
+                                                      and seen[1].government is not self.government_now):
             return None
         return replace(seen[1], held_worth=self.held_worth()) if seen[1].martial else seen[1]
 
@@ -16507,7 +16550,7 @@ class StrategistBot(BotBase[Topic]):
         trade = sum(t if c.position in self.yields and (t := self.yields[c.position][1].trade) is not None
                     else 1.0 + c.size * 1.2 for c in self.belief.world.cities)
         moods = {at: m for at, (_, m) in mood.current(self.moods, self.belief.turn, self.government_turn,
-                                                      MOOD_FRESH).items()}
+                                                      MOOD_FRESH, self.government_now).items()}
         # the rate the peace takes anyway is paid whether or not a burst runs (the rates review sets the higher)
         paid = self.peace_rate
         worth = rapture.burst_worth(growing, *self.size_caps, trade, self.strategy.weights, moods,
@@ -16758,7 +16801,8 @@ class StrategistBot(BotBase[Topic]):
             return {}
         b = self.belief
         # (the moods read under the government in force alone: the peace plan's last inputs may be the one before's)
-        fresh = [m for _, m in mood.current(self.moods, b.turn, self.government_turn, MOOD_FRESH).values()]
+        fresh = [m for _, m in mood.current(self.moods, b.turn, self.government_turn, MOOD_FRESH,
+                                            self.government_now).values()]
         if not fresh:
             return {}
         realm_trade = sum(t if c.position in self.yields and (t := self.yields[c.position][1].trade) is not None
@@ -20983,6 +21027,7 @@ class StrategistBot(BotBase[Topic]):
         elif at is not None and isinstance(e, CivilDisorder):
             self.unhappy.add(at)
             self.rioting.add(at)
+            self.disorder_at_start.add(at)
             self.review_now.add(at)
             if self.belief is not None:
                 self.last_riot_turn = self.belief.turn
@@ -20994,6 +21039,7 @@ class StrategistBot(BotBase[Topic]):
                     self.riot_turns = [t for t in self.riot_turns if self.belief.turn - t <= RIOT_WINDOW] + [self.belief.turn]
         elif at is not None and isinstance(e, OrderRestored):
             self.rioting.discard(at)
+            self.disorder_at_start.discard(at)             # the news of the turn's change: in order as the turn began
         elif at is not None and isinstance(e, Pollution):
             self.review_now.add(at)                        # "Pollution near Rome": its Mass Transit or plant weighed now
         elif isinstance(e, WithdrawalDemanded) and self.belief is not None:
@@ -21037,9 +21083,14 @@ class StrategistBot(BotBase[Topic]):
                           instigator=str(e.instigator))
         elif isinstance(e, CityCaptured):
             self.triggered = True
-            # ours when the turn began, or the notice names no former owner (the game says "our city" by leaving it out)
+            # ours when the turn began, or the notice names no former owner (the game says "our city" by leaving it out).
+            # A former owner named that is not us (the Spies' report, CITYCAPTURE2) says it was another's, whatever
+            # city of ours bears the name: b049 s1 t461 read the Zulus' capture of the Indians' Naples as our Naples
+            # lost (the notice's town found by its name among ours) - a war believed at peace
             lost = (self.belief.world.city_at(e.city.position) if e.city.position is not None
                     else self.belief.world.city(e.city.name)) if self.belief is not None else None
+            if e.former_owner is not None and not self._ours(e.former_owner):
+                lost = None
             ours = lost is not None or e.former_owner is None
             if e.captor == BARBARIANS:
                 pass                                       # no power to hold it against

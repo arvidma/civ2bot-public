@@ -185,9 +185,12 @@ def _way_from(belief: Belief, landing: Position, target: Position, passengers: "
         fighter = max((u for u in passengers if belief.role(u) is Role.ATTACKER),
                       key=lambda u: (st.attack_value if (st := belief.stats(u)) is not None else 0.0), default=None)
         if fighter is not None:
-            way = tactics.way_cost(replace(fighter, position=landing), target, belief)
-            if way is not None:
-                return way[1]
+            # (kept for the turn: each landing is asked once for every ocean tile beside it, every sea and every
+            # ferry re-planned - t195p001a t469-476 spent its turns' watchdog stalls in these searches)
+            def walk() -> float:
+                way = tactics.way_cost(replace(fighter, position=landing), target, belief)
+                return way[1] if way is not None else float(belief.distance(landing, target))
+            return belief.kept(("ferry way", (landing, target, fighter.id, fighter.kind, fighter.veteran, fighter.damage)), walk)
     return float(belief.distance(landing, target))
 
 

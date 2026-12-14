@@ -2707,6 +2707,23 @@ SETTLE_HERE = {UnitAction.FOUND_CITY, UnitAction.FORTIFY}
 
 class FerryTest(unittest.TestCase):
 
+    def test_a_landings_way_is_searched_once_a_belief(self) -> None:
+        """t195p001a t469-476: the watchdog caught every turn's stall in the landings' way searches of the ferries
+        re-planned (ferry._way_from, one tactics.way_cost for each ocean tile beside a landing, each sea, each
+        ferry). The way from a landing to a target, for one fighter, is searched once a belief."""
+        from civ2bot.bots.strategist import tactics
+        b = belief(world(units=[unit(1, "Legion", 20, 20)]))
+        legion = b.world.units[0]
+        with mock.patch.object(tactics, "way_cost", wraps=tactics.way_cost) as searched:
+            first = ferry._way_from(b, Position(22, 20), Position(26, 20), [legion], "war")
+            again = ferry._way_from(b, Position(22, 20), Position(26, 20), [legion], "war")
+            self.assertEqual(first, again)
+            self.assertEqual(searched.call_count, 1)
+            ferry._way_from(b, Position(22, 22), Position(26, 20), [legion], "war")
+            self.assertEqual(searched.call_count, 2)
+            ferry._way_from(belief(world(units=[legion])), Position(22, 20), Position(26, 20), [legion], "war")
+            self.assertEqual(searched.call_count, 3)                 # a new belief searches anew
+
     def test_a_held_ship_sleeps_in_port_and_skips_at_sea(self):
         """At sea the game refuses Sleep ("That function cannot be performed here", h290b's Triremes): Skip Turn."""
         wmap = land(water_x=[*range(28, 40)])
@@ -3322,6 +3339,32 @@ class StackTest(unittest.TestCase):
         raw = [SimpleNamespace(index=i, x=x, y=0, prev_in_stack=p, next_in_stack=n)
                for i, x, p, n in [(7, 4, 3, -1), (3, 4, -1, 7), (5, 2, -1, -1)]]
         self.assertEqual(_stack_places(raw), {3: 0, 7: 1, 5: 0})   # type: ignore[arg-type]
+
+    @staticmethod
+    def raw(*rows: tuple[int, int, int, int]) -> list[object]:
+        from types import SimpleNamespace
+        return [SimpleNamespace(index=i, x=x, y=0, prev_in_stack=p, next_in_stack=n) for i, x, p, n in rows]
+
+    def test_a_unit_off_the_map_mid_move_does_not_split_the_stack(self):
+        from civ2bot.world import stack_orders
+        # 9 -> 2 -> 6 (at -400, moving) -> 1 -> 4: still linked through 6
+        raw = self.raw((9, 4, -1, 2), (2, 4, 9, 6), (6, -400, 2, 1), (1, 4, 6, 4), (4, 4, 1, -1))
+        self.assertEqual(stack_orders(raw), {(4, 0): [9, 2, 1, 4]})                 # type: ignore[arg-type]
+
+    def test_a_fragment_off_the_chain_comes_after_the_top_the_game_draws(self):
+        from civ2bot.world import _stack_places, stack_orders
+        # the game's chain 8 -> 5; 1 -> 3 hangs from slot 30, gone: 1 was read as the top (b057 s1 t413-422)
+        raw = self.raw((8, 4, -1, 5), (5, 4, 8, -1), (1, 4, 30, 3), (3, 4, 1, -1))
+        self.assertEqual(stack_orders(raw), {(4, 0): [8, 5, 1, 3]})                 # type: ignore[arg-type]
+        self.assertEqual(_stack_places(raw)[1], 2)                                  # type: ignore[arg-type]
+
+    def test_a_cycle_and_disagreeing_links_still_place_every_unit(self):
+        from civ2bot.world import stack_orders
+        # 7 is the top; 2 <-> 3 a cycle with no top; 4 names 7 as prev but 7's next is -1
+        raw = self.raw((7, 4, -1, -1), (2, 4, 3, 3), (3, 4, 2, 2), (4, 4, 7, -1))
+        order = stack_orders(raw)[(4, 0)]                                            # type: ignore[arg-type]
+        self.assertEqual(order[0], 7)
+        self.assertEqual(sorted(order), [2, 3, 4, 7])
 
 
 
@@ -5448,6 +5491,38 @@ class GovernmentChoiceTest(unittest.TestCase):
         self.assertIs(self.choose({self.M, self.R, self.D}, now=self.R, cities=20, trade=150, shields=75, units=25,
                                   luxury_seen={self.D: 0.0}, fragility=1.5), self.R)
 
+    def test_a_government_held_without_its_advance_is_valued(self):
+        from civ2bot.bots.strategist import government
+        P, w = government.Polity, Weights()
+        # a Democracy held (the Statue of Liberty offers every government) by a realm that knows only
+        # Monarchy and The Republic - valued with the rest, so its senate's price finds it
+        p = P(now=self.D, cities=20, trade=150, shields=75, units=25, luxury_seen={self.D: 0.0})   # type: ignore[arg-type]
+        known = {self.M, self.R}
+        worth = government.values(known, p, w)
+        self.assertEqual(set(worth), {Government.DESPOTISM, self.M, self.R, self.D})
+        self.assertIs(government.choose(known, p, w)[0], self.D)
+        # ... the anarchy is never valued as a government to have
+        self.assertNotIn(Government.ANARCHY, government.values(known, replace(p, now=Government.ANARCHY), w))
+        # ... and no advance is wanted for the government held
+        self.assertEqual(government.gains({"Democracy": self.D}, known, p, w), {})
+
+    def test_the_senate_s_price_under_a_government_whose_advance_is_not_known(self):
+        from civ2bot.bots.strategist import government
+        from civ2bot.bots.strategist.bot import StrategistBot
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.belief = belief(world())
+        bot.strategy = GrandStrategy(Posture.EXPAND, 0)
+        bot.government_now = self.D
+        bot.known = frozenset({A["Monarchy"], A["The Republic"]})   # Democracy held by the Statue alone
+        bot.p = mock.MagicMock()
+        bot.p.rulebook = RULES
+        realm = government.Polity(now=self.D, cities=20, trade=150, shields=75, units=25,   # type: ignore[arg-type]
+                                  luxury_seen={self.D: 0.0})
+        with mock.patch.object(bot, "polity", return_value=realm), \
+                mock.patch.object(bot, "government_weights", return_value=Weights()):
+            price = bot.senate_price()                # was KeyError: Government.DEMOCRACY
+        self.assertGreater(price, 0.0)
+
     def test_a_democracy_keeps_itself_for_a_war_under_way_and_gives_itself_up_for_a_dear_war_of_choice(self):
         known = {self.M, self.R, self.D, self.F}
         realm = dict(now=self.D, cities=20, trade=400, shields=150)
@@ -6993,6 +7068,20 @@ class MoodTest(unittest.TestCase):
         seen = {at: t for at, (t, _) in current(moods, 295, 289, 16).items()}
         self.assertEqual(unseen_at_cut([a, b, c], seen, 295, 16, rate_now=50, rate_planned=0), [a, c])
 
+    def test_a_mood_read_earlier_on_the_changes_own_turn_speaks_for_the_old_government(self) -> None:
+        # the revolution's turn: the monarchy's windows read that turn passed `t >= government_turn` and spoke for
+        # the republic
+        from civ2bot.bots.strategist.mood import current
+        from civ2bot.world import Government
+        a, b = Position(1, 1), Position(2, 2)
+        monarchy = replace(self.city((1, 1), 0, trade=40), government=Government.MONARCHY)
+        republic = replace(self.city((2, 2), 0, trade=40), government=Government.REPUBLIC)
+        moods = {a: (300, monarchy), b: (300, republic)}
+        self.assertEqual(set(current(moods, 300, 300, 16, Government.REPUBLIC)), {b})
+        self.assertEqual(set(current(moods, 300, 300, 16)), {a, b})                  # no government asked: the turn alone
+        unknown = {a: (300, self.city((1, 1), 0, trade=40))}                          # read before the field: kept
+        self.assertEqual(set(current(unknown, 300, 300, 16, Government.REPUBLIC)), {a})
+
     def test_the_required_margin_grows_with_units_out_and_growth(self) -> None:
         c = self.city((1, 1), 0, trade=10, units_out_risk=True, growing=True)
         self.assertEqual(c.required, 2)
@@ -7382,6 +7471,16 @@ class NegotiationTest(unittest.TestCase):
     def test_while_the_other_side_builds_it_waits(self):
         self.assertIsNone(next_move(self.talk(status=("Waiting for Roman offer...",), choices=(),
                                               actions=("End Negotiations",)), False, False))
+
+    def test_our_offer_sent_it_waits_for_the_answer(self):
+        """Once our offer is transmitted the page reads "Our offer has been transmitted. We await a reply." and names
+        no one: the offer made this turn (`done`) does not end the negotiation, it waits for the answer (a person
+        took longer than the one second the Strategist gave them before End Negotiations)."""
+        sent = self.talk(status=("Our offer has been transmitted. We await a reply. The offer is echoed below.",),
+                         choices=(), actions=("End Negotiations",))
+        self.assertTrue(sent.waiting)
+        self.assertIsNone(next_move(sent, False, True))
+        self.assertEqual(next_move(sent, False, True, patient=False), Move("press", ParleyButton.END))
 
     def test_waiting_too_long_ends_the_negotiation(self):
         waiting = self.talk(status=("Waiting for German offer...",), choices=(), actions=("End Negotiations",))
@@ -9251,8 +9350,28 @@ class PeaceTest(unittest.TestCase):
         vikings = People(3, "Vikings", "Viking", "Gunnhild")
         took = SimpleNamespace(topic="CITYCAPTURE2",
                                event=CityCaptured("CITYCAPTURE2", Town("Calcutta"), EGYPTIANS, vikings, None))
-        bot._note(took)  # type: ignore[arg-type]
+        with mock.patch.object(bot, "_ours", return_value=False):
+            bot._note(took)  # type: ignore[arg-type]
         self.assertEqual(bot.took_from_us, {})
+        self.assertEqual(bot._menace(EGYPTIANS), 0.0)
+
+    def test_a_city_taken_between_others_is_no_loss_of_ours_though_one_of_ours_bears_its_name(self):
+        """b049 s1 t461: the Zulus took the Indians' Naples (the Spies' report, CITYCAPTURE2); the notice's town was
+        found by its name among ours - our Naples - and read as a loss of ours: a war believed at peace."""
+        from types import SimpleNamespace
+        from civ2bot.events import CityCaptured
+        bot, _, _ = self.bot([])
+        egypt = ForeignPower(2, EGYPTIANS, frozenset({Treaty.PEACE}), None)
+        bot.belief = replace(bot.belief, world=replace(bot.belief.world, powers=(egypt,)))
+        vikings = People(3, "Vikings", "Viking", "Gunnhild")
+        rome = bot.belief.world.cities[0]
+        took = SimpleNamespace(topic="CITYCAPTURE2", event=CityCaptured(
+            "CITYCAPTURE2", Town(rome.name, rome.position, bot.belief.world.my_civ), EGYPTIANS, vikings, None))
+        us = People(1, "Romans", "Roman", "")
+        with mock.patch.object(bot, "_ours", side_effect=lambda p: p == us):
+            bot._note(took)  # type: ignore[arg-type]
+        self.assertEqual(bot.took_from_us, {})
+        self.assertFalse(bot.belief.at_war_with(2))
         self.assertEqual(bot._menace(EGYPTIANS), 0.0)
 
     def test_an_audience_asked_at_peace_is_a_wager_against_the_war_it_may_bring(self):
@@ -9608,6 +9727,51 @@ class GuardRoomTest(unittest.TestCase):
         bot.relayed[empty] = 103
         self.assertEqual(bot.relay_candidates(w, set()), [])           # bought last turn: on its way
 
+    def test_a_city_in_disorder_as_the_turn_began_is_guarded_from_a_neighbour(self):
+        """A city the game reported in disorder as our turn began is refused a unit's purchase the whole
+        turn (COMPLETE2), calmed or not - the news of the turn's change is kept to the turn's end, an empty such city
+        is guarded from a neighbour, and a neighbour in that disorder buys no guard for another."""
+        from types import SimpleNamespace
+        from civ2bot.events import CivilDisorder, OrderRestored
+        from civ2bot.bots.strategist import defence
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.production import BuildOption
+        player = SimpleNamespace(world=SimpleNamespace(clock=lambda: Clock(104, -1000)))
+        bot = StrategistBot(player)  # type: ignore[arg-type]
+        bot.knowledge = replace(KNOWLEDGE, units={**KNOWLEDGE.units, U("Phalanx"): _stats("Phalanx", 1, 2, cost=20)})
+        bot.strategy = GrandStrategy(Posture.EXPAND, 0, max_cities=10)
+        empty, near, far = Position(28, 20), Position(29, 21), Position(30, 20)
+        antium = City("Antium", empty, 3, T("Phalanx"), 0, 1)
+        rome = City("Rome", near, 5, T("Warriors"), 0, 5)
+        veii = City("Veii", far, 5, T("Warriors"), 0, 5)
+        w = world(turn=104, units=[unit(7, "Phalanx", 29, 21), unit(8, "Phalanx", 30, 20)], cities=[antium, rome, veii])
+        bot.belief = belief(w)
+        bot.knowledge = replace(bot.belief.knowledge, units=bot.knowledge.units)
+        bot.standings[empty] = defence.Standing("Antium", empty, 0.0, 0.0, 6.0, 6.0, 300.0, 1.0, False)
+        for at in (near, far):
+            bot.build_lists[at] = (0, (BuildOption(T("Phalanx"), None, ""), BuildOption(T("Warriors"), None, "")))
+        mine = w.my_civ
+        self.assertEqual(bot.relay_candidates(w, set()), [])           # no room asked, no disorder: its own purchase
+        bot._note(SimpleNamespace(topic="DISORDER", event=CivilDisorder("DISORDER", Town("Antium", empty, mine))))  # type: ignore[arg-type]
+        self.assertIn(empty, bot.disorder_at_start)
+        [c] = bot.relay_candidates(w, set())
+        self.assertEqual((c.city, c.relay_to), (near, empty))       # the nearer neighbour buys it
+        bot.unhappy.discard(empty)
+        bot.rioting.discard(empty)                                  # calmed by entertainers: still refused this turn
+        self.assertIn(empty, bot.disorder_at_start)
+        bot._note(SimpleNamespace(topic="DISORDER", event=CivilDisorder("DISORDER", Town("Rome", near, mine))))  # type: ignore[arg-type]
+        [c] = bot.relay_candidates(w, set())
+        self.assertEqual(c.city, far)                               # Rome refused a unit's purchase too
+        bot._note(SimpleNamespace(topic="ORDER", event=OrderRestored("ORDER", Town("Rome", near, mine))))  # type: ignore[arg-type]
+        self.assertNotIn(near, bot.disorder_at_start)
+        bot.purposes[empty] = Purpose.DEFEND                        # its own guard: planned where no disorder refuses it
+        self.assertIsNone(bot.purchase_candidate(antium, False))
+        bot.disorder_at_start = set()                               # what on_end_of_turn leaves for the next turn's news
+        self.assertEqual(bot.relay_candidates(w, set()), [])
+        own = bot.purchase_candidate(antium, False)
+        self.assertIsNotNone(own)
+        assert own is not None
+        self.assertEqual(own.item, T("Phalanx"))
     def test_a_relay_is_worth_the_risk_less_the_walk(self):
         from civ2bot.bots.strategist import defence
         st = defence.Standing("Antium", Position(20, 20), 0.0, 0.0, 6.0, 6.0, 300.0, 1.0, False)
@@ -18988,6 +19152,67 @@ class FollowThroughTest(unittest.TestCase):
         self.assertEqual(bot._released_to(target, fl), 4)
         need = bot._net_need(CampaignNeed(target, 4, here, 500.0, force=4))
         self.assertEqual((need.attackers, need.ready_in), (0, fl.ready_in))
+
+    def test_the_slot_full_strike_is_the_force_wanted_while_the_floor_brings_it(self) -> None:
+        """The second machine's L90 (l85c1 Pompeii t210-229): the slot campaign's full strike read 0 on alternate turns. The yards'
+        ask is net of the attackers the floor brings (`_released_to`), and those are not tagged yet: over that ask
+        (one) the reading was the strike of the few tagged plus one - nothing - so the next turn's floor offered
+        nothing, the ask came back whole, and so did the reading. The full strike is the force wanted's, built,
+        whatever the ask."""
+        from civ2bot.bots.strategist import strike
+        from civ2bot.bots.strategist.operations import Allocation
+        bot = WarCostTest().bot(set())
+        assert bot.belief is not None
+        bot.buildable = {T("Legion")}
+        here, target = Position(20, 20), Position(26, 20)
+        bot.belief = belief(replace(bot.belief.world, map=land(Terrain.GRASSLAND),
+                                    powers=[ForeignPower(3, VIKINGS, frozenset({Treaty.WAR}), None)]))
+        g = strike.Garrison((strike.Defender(_stats("Warriors", 1, 1, hp=1, cost=10)),) * 2)
+        bot.garrisons = lambda: {target: g}       # type: ignore[method-assign]
+        c = campaign.Campaign("Trondheim", target, 3, here, Position(25, 20), 4, campaign.Stage.GATHER, 90, 95,
+                              value=500.0)
+        bot.campaign = c
+        full = {}
+        for ask in (4, 0):                        # the floor's release takes the ask to 0: the reading stands
+            bot.allocation = Allocation({}, Needs({}, 0, 0, 0, attackers=ask))
+            bot.strike_gain_cache = None
+            bot.strike_gains()
+            full[ask] = bot.full_strikes[target][1]
+        self.assertGreater(full[4], 0.0)
+        self.assertAlmostEqual(full[0], full[4], delta=0.15 * full[4])
+
+    def test_the_tagged_that_add_nothing_do_not_stand_in_for_the_force_wanted(self) -> None:
+        """The second machine's L96b (Paris t202-208): ten Horsemen tagged against walled Musketeers (chance 0) were the whole force
+        wanted (10), so the full strike was read over them and one Cannon - 0 - on the turns they were tagged, and
+        2890 over twelve Cannons on the others. The force wanted built of the best kind is read as well."""
+        from civ2bot.bots.strategist import strike
+        from civ2bot.bots.strategist.operations import Allocation
+        bot = WarCostTest().bot(set())
+        assert bot.belief is not None and bot.knowledge is not None
+        bot.buildable = {T("Catapult")}        # the fixture's rules have no Cannon
+        here, target = Position(20, 20), Position(26, 20)
+        horsemen = tuple(unit(i, "Horsemen", 25, 20) for i in range(2, 12))
+        bot.belief = belief(replace(bot.belief.world, map=land(Terrain.GRASSLAND),
+                                    units=bot.belief.world.units + horsemen,
+                                    powers=[ForeignPower(3, VIKINGS, frozenset({Treaty.WAR}), None)]))
+        g = strike.Garrison((strike.Defender(_stats("Musketeers", 1, 2, hp=2, cost=20)),) * 3, walls=1.0)
+        bot.garrisons = lambda: {target: g}       # type: ignore[method-assign]
+        c = campaign.Campaign("Paris", target, 3, here, Position(25, 20), 10, campaign.Stage.GATHER, 90, 95,
+                              value=2900.0)
+        bot.campaign = c
+        bot.allocation = Allocation({}, Needs({}, 0, 0, 0, attackers=1))
+        tagged = {i: Assignment(i, U("Horsemen"), Task(TaskKind.ATTACK, target, aim=target), 10.0, 100, here)
+                  for i in range(2, 12)}
+        self.assertEqual(strike.chance(g, [strike.Attacker(i, bot.knowledge.unit(U("Horsemen")))  # type: ignore[arg-type]
+                                           for i in range(2, 12)], runs=campaign.PLAN_RUNS), 0.0)
+        full = {}
+        for name, assignments in (("tagged", tagged), ("untagged", {})):
+            bot.assignments = dict(assignments)
+            bot.strike_gain_cache = None
+            bot.strike_gains()
+            full[name] = bot.full_strikes[target][1]
+        self.assertGreater(full["untagged"], 0.0)
+        self.assertAlmostEqual(full["tagged"], full["untagged"], delta=0.15 * full["untagged"])
 
     def test_an_attacker_built_for_a_campaign_and_broken_up_at_once_is_counted(self) -> None:
         """H58's measure (METRICS `built_retired`): h201a's Cannons bought for Izibia and broken up the turn they came

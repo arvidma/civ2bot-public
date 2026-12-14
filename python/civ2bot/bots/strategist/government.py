@@ -568,9 +568,17 @@ def way_back(p: Polity, w: Weights) -> float:
     return revolution_cost(p, w) / HORIZON
 
 
+def available(known: Iterable[Government], p: Polity) -> set[Government]:
+    """The governments the realm can have: those its advances open, despotism always, and the one it holds (not the
+    anarchy) - held without its advance known under the Statue of Liberty, which offers every government. The second
+    machine's L79 forced a Democracy on a realm that did not know it: `values` left it out, the senate's price
+    (bot.senate_price) looked it up and failed, and `choose` found the government held unvalued."""
+    return set(known) | {Government.DESPOTISM} | ({p.now} if p.now is not Government.ANARCHY else set())
+
+
 def values(known: Iterable[Government], p: Polity, w: Weights) -> dict[Government, float]:
-    """Every government the realm can have (despotism always), with what it is worth a turn."""
-    return {g: value(g, p, w) for g in sorted(set(known) | {Government.DESPOTISM}, key=lambda g: g.value)}
+    """Every government the realm can have (`available`), with what it is worth a turn."""
+    return {g: value(g, p, w) for g in sorted(available(known, p), key=lambda g: g.value)}
 
 
 A = TypeVar("A")
@@ -580,7 +588,7 @@ def gains(opened: Mapping[A, Government], known: Iterable[Government], p: Polity
     """What each advance not yet known (`opened`: the advance → the government it opens) would add a turn, as a
     share of what the best government the realm can have now makes - only those that add anything, and not a
     government it can have already."""
-    have = set(known) | {Government.DESPOTISM}
+    have = available(known, p)
     now = max(values(have, p, w).values())
     out: dict[A, float] = {}
     for advance, g in opened.items():
