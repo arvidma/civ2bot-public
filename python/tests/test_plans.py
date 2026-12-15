@@ -139,6 +139,31 @@ class BattleReadTest(unittest.TestCase):
         self.assertFalse(fight.attacker_survived)                    # type: ignore[attr-defined]
 
 
+class RestoreContextTest(unittest.TestCase):
+    """A failed undo says what it stood on: the record's citizens against the size, the plan's stop, the city as the
+    undo left it, and the units the map shows on a tile the game would not give back (b089's late restores)."""
+
+    def test_context(self) -> None:
+        from types import SimpleNamespace
+        from civ2bot.city import Arrangement, CityGovernor, NoFreeCitizen, Specialist, TileOffset, TileTaken
+        from civ2bot.view import ForeignUnit
+        E = Specialist.ENTERTAINER
+        governor = CityGovernor.__new__(CityGovernor)
+        governor._p = SimpleNamespace(view=SimpleNamespace(                              # type: ignore[attr-defined]
+            map_size=lambda: (120, 80),
+            visible_units=lambda: [ForeignUnit(1, 43, 3, 2, False, 0, "", False),
+                                   ForeignUnit(5, 5, 3, 2, False, 0, "", False)]))
+        governor._arrangement = lambda index: (frozenset({TileOffset(-1, 1)}), (E,), b"")  # type: ignore[method-assign]
+        before = SimpleNamespace(index=0, x=119, y=45, size=2,
+                                 arrangement=Arrangement(frozenset({TileOffset(-1, 1), TileOffset(2, -2)}), ()))
+        text = governor._restore_context(before, None, TileTaken(TileOffset(2, -2)))  # type: ignore[arg-type]
+        self.assertEqual(text, "size 2, before 2 worked + 0 specialists, now 1 + 1, the plan done, "
+                               "foreign units on it [(2, 3)]")
+        text = governor._restore_context(before, TileTaken(TileOffset(2, 2)), NoFreeCitizen(TileOffset(2, -2)))  # type: ignore[arg-type]
+        self.assertEqual(text, "size 2, before 2 worked + 0 specialists, now 1 + 1, "
+                               "the plan (+2,+2) cannot be worked (occupied by another city or an enemy?)")
+
+
 class SmallCityRestoreTest(unittest.TestCase):
     """A city under size 5 keeps the taxmen it had, but a click makes none (b071-auto-t325's Artaxata at size 4,
     pass 243's lab): the undo of a plan that took one onto the land stands with an entertainer in its place."""

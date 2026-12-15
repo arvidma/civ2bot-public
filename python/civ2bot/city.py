@@ -938,8 +938,24 @@ class CityGovernor:
         if not keep:
             undo = self._arrange(before.index, before.size, before.arrangement)
             if undo:
-                raise Civ2Error(f"{plan.city.name}: could not restore the arrangement ({undo})")
+                raise Civ2Error(f"{plan.city.name}: could not restore the arrangement ({undo}; "
+                                f"{self._restore_context(before, failure, undo)})")
         return Outcome(before, after if not failure else before, committed=keep, why=failure)
+
+    def _restore_context(self, before: CityDetail, failure: CityStop | None, undo: CityStop) -> str:
+        """What a failed undo stood on, for the log: the citizens the record held before against the size (a record
+        that does not add up loses a citizen to a release), the plan's own stop, the city as the undo left it, and
+        the units the map shows on a tile the game would not give back."""
+        worked, roles, _ = self._arrangement(before.index)
+        a = before.arrangement
+        parts = [f"size {before.size}, before {len(a.worked)} worked + {len(a.specialists)} specialists, "
+                 f"now {len(worked)} + {len(roles)}", f"the plan {failure or 'done'}"]
+        if isinstance(undo, TileTaken):
+            width, _ = self._p.view.map_size()
+            at = ((before.x + undo.tile.dx) % width, before.y + undo.tile.dy)
+            units = [u for u in self._p.view.visible_units() if (u.x, u.y) == at]
+            parts.append(f"foreign units on it {[(u.owner, u.type) for u in units]}" if units else "no foreign unit on it")
+        return ", ".join(parts)
 
     @action(ActionKind.CITY_ARRANGE)
     def attempt(self, plan: CityPlan, keep_if: "Callable[[Outcome], bool]") -> Outcome:
