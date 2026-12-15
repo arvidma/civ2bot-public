@@ -527,7 +527,7 @@ assaults of the strongest attacker the city may meet - the strongest a hostile p
 game fights (`civilopedia.attack_odds`) against the best defender left, `ASSAULTS_PER_ATTACKER` assaults for each
 attacker's worth of evidence, so a strong guard outlasts several assaults and a Warriors in the age of Cannon none
 (the evidence is bare attack and the attacker its attack value, times hit points and firepower, so a Howitzer
-seen stands for a sixth of an assault; the experiment `CIV2BOT_FRONT_UNITS` (H195, drawn by match) fights the
+seen stands for a sixth of an assault; the experiment `CIV2BOT_FRONT_UNITS` (H195, off unless set on) fights the
 duel in the attacker's own terms where that attacker is a power's at war with us - the attackers the evidence stands
 for, each making up to its moves' fights in a turn at its own combat hit points, firepower and veterancy, every
 round by the game's draw (`civilopedia.draw_chance`), a won fight's wear carried into the next and a lost one's into

@@ -234,6 +234,10 @@ class Experiment(Enum):
 # war within ten turns, but the losses are spread across the war, not bunched at its start; drawn in bulk, the arm's
 # reach was at most 0.04 cities a hundred turns against a spread of 1.7, and its calibrated form sized about a twentieth
 # of a guard in a lab - no effect seen
+# H195 (the front's fall in the attacker's own units) retired off as a bulk arm: two save pairs lost 1.8 cities a hundred
+# turns fewer after t400, inside the A/A spread of 2.5; at its bulk checkpoint the matched Prince cell, 5 seats a side
+# past t450, lost 1.3 / 2.2 after t400 with the guards' gold 2358 / 1019 a hundred turns - no effect seen, the cost no
+# lower; the King cell held one seat on. The switch stays for labs
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
@@ -247,7 +251,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H182: "off", Experiment.H184: "on",
                                      Experiment.H185: "on", Experiment.H179: "off", Experiment.H183: "off",
                                      Experiment.H187: "on", Experiment.H190: "off", Experiment.H202: "off",
-                                     Experiment.H200: "off"}
+                                     Experiment.H200: "off", Experiment.H195: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 
