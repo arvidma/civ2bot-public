@@ -19982,11 +19982,11 @@ class ActiveDefenceTest(unittest.TestCase):
                       _FULL)
         self.assertGreater(defence.one_turn_evidence(near, valencia.position, at), 0.0)
 
-    def test_stage_a_is_drawn_and_the_pool_is_off_unless_set(self) -> None:
+    def test_stage_a_and_the_pool_are_off_unless_set(self) -> None:
         from civ2bot.bots.strategist.experiments import Experiment, arm_of
-        self.assertTrue(arm_of(Experiment.H198, {}))                  # written: on without a salt
-        drawn = {arm_of(Experiment.H198, {"CIV2BOT_AB_SALT": str(n)}) for n in range(20)}
-        self.assertEqual(drawn, {True, False})                        # drawn by match
+        self.assertFalse(arm_of(Experiment.H198, {}))                 # retired off as a bulk arm: a lab switch
+        self.assertEqual({arm_of(Experiment.H198, {"CIV2BOT_AB_SALT": str(n)}) for n in range(20)}, {False})
+        self.assertTrue(arm_of(Experiment.H198, {"CIV2BOT_ACTIVE_DEFENCE": "on"}))
         self.assertFalse(arm_of(Experiment.H202, {}))                 # the pool (stage B): a lab switch
         self.assertFalse(arm_of(Experiment.H202, {"CIV2BOT_AB_SALT": "x"}))
         self.assertTrue(arm_of(Experiment.H202, {"CIV2BOT_ACTIVE_POOL": "on"}))

@@ -222,8 +222,11 @@ class Experiment(Enum):
 # King or Prince; H192 (the founding hazard by reach) reverted - the off arm's empty front foundings were lost in 1 %
 # where its base hazard priced a fifth and more, and its step never acted in bulk; H193 (a pause's victory counts
 # nothing where fighting has shown nothing) folded in - no difference in cities lost, signed where a war is shown lost
-# H198 (stage A of the active defence) is drawn by match since its labs (the second machine's L103: the tracked city
-# lost 6 / 144 against v6's 20) - with H200's share, which those labs measured it with
+# H198 (stage A of the active defence) retired off as a bulk arm: drawn by match since its labs (the second machine's
+# L103: the tracked city lost 6 / 144 against v6's 20), at its bulk checkpoint the matched Prince cell, 5 seats on and
+# 9 off, lost 2.8 / 1.6 cities a hundred war turns and took 0.4 / 2.6 - inside the A/A spread of 2.5, both leaning
+# against it - and the King cell held two seats off: no effect seen, retired on its cost. The switch stays for labs
+# (with H200's share; H202's pool, its stage B, is a lab switch on it)
 # H202 (stage B, the pool) is a lab switch: off unless set on, never a bulk arm before its labs
 # H200 (an AI stack's hidden unit at its share in the counterstrike) retired off as a bulk arm: two save pairs saw no
 # effect on cities lost, its covered fights are a few a match (1 and 3 in 104 turns) - its share is H198's, on with it
@@ -254,7 +257,8 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H182: "off", Experiment.H184: "on",
                                      Experiment.H185: "on", Experiment.H179: "off", Experiment.H183: "off",
                                      Experiment.H187: "on", Experiment.H190: "off", Experiment.H202: "off",
-                                     Experiment.H200: "off", Experiment.H195: "off"}
+                                     Experiment.H200: "off", Experiment.H195: "off",
+                                     Experiment.H198: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 

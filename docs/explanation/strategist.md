@@ -1474,7 +1474,7 @@ unless set on; on with `CIV2BOT_ACTIVE_DEFENCE`) weighs an AI's hidden unit at t
 `COVER_SHARE_AI_MODERN` for a cover as strong as the Mech. Inf.), in the other runs a unit no stronger than the top;
 a player's stack keeps its cover for certain. Another player's units massed beside a city of ours
 (`MASSED_UNITS` within `MASSED_REACH`) count as a threat whatever its record (`MASSED_HOSTILITY`). A counterstrike breaks no treaty: where the game asks whether its attack may break one (a stack the snapshot still shows at war after a pause), it cancels - the break is the campaign's own strike's to make, on the campaign's worth.
-Behind the experiment `CIV2BOT_ACTIVE_DEFENCE` (H198, drawn by match) the counterstrike reaches further: a stack
+Behind the experiment `CIV2BOT_ACTIVE_DEFENCE` (H198, off unless set on) the counterstrike reaches further: a stack
 also counts where its slowest attacker's walk reaches a city of ours within `ARRIVAL_TURNS` turns
 (`tactics.stack_arrives`), the line is drawn from every ground unit that can walk beside the stack this turn with a
 whole move left (`tactics.counter_walk`: our own steps, round the zones of control, to a tile with no other enemy
