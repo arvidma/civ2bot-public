@@ -1750,12 +1750,12 @@ attackers beside our cities strike at once (`truce_exposure`) and added to the r
 the demand line's `class`, `averts`, `now`, `deferred`, `blow`)), and in a cease-fire the likelier the nearer its end, `_war_chance`: peace bought is the war its
 expiry brings averted - as far as the asker's word holds, `negotiation.refusal_adds`, `_truce_word`: given, a
 cease-fire with a power that breaks its treaties ends in war all the same; infinite at war with them or while a city of ours taken lately rankles, `GRUDGE_TURNS`).
-The experiment `CIV2BOT_DEMAND_STREAM` (H205, drawn by match) prices a repeat advance demand of the game's AI - within a
-cease-fire's span of a gift to the same people, not at war - with the demands a gift teaches to come: one every
-turns-since-the-gift over what the pause has left (`_demand_stream`, `negotiation.demand_stream`, at most
-`STREAM_DEMANDS_CAP`; the demand line's `stream`), since the AI asks again every few turns while it is given and the
-gift buys no more than the pause the first one bought. A refusal's war is priced as before; nothing is added where an
-attacker of theirs stands within reach of our cities (`truce_exposure`), nor for a player's demand. A
+The experiment `CIV2BOT_DEMAND_STREAM` (H205, drawn by match) prices the war a refused demand of the game's AI adds
+in a cease-fire by what the map shows (`negotiation.refusal_by_reach`): with none of their attackers within reach of
+our cities (`truce_exposure` 0) a refusal brought war hardly more often than a gift did (`REFUSAL_WAR_FAR`); with
+some it brought war at once about four times in ten (`REFUSAL_WAR_NEAR`, never under the cease-fire's own
+reckoning). Each such pricing is logged as an "H205:" line with the exposure read. A player's demand keeps the generic
+price. A
 cease-fire or peace is weighed by expected loss (`worth_signing`): unsigned, the war goes on with `WAR_GOES_ON`
 (`WAR_GOES_ON_LOSING` while that people takes our cities, `TRUCE_ENDS_IN_WAR` for a peace offered in a cease-fire,
 which expires into war) and costs what the pause would spare (`_pause_worth`, never less than the cities that

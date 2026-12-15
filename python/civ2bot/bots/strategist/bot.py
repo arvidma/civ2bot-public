@@ -20824,41 +20824,6 @@ class StrategistBot(BotBase[Topic]):
                                        f"the gift bought no lasting peace", civ=civ, given=max(gifts),
                       after=turn - max(gifts), gifts=len(gifts))
 
-    def _last_gift_gap(self, people: People | None) -> int | None:
-        """The turns since we last gave in to a demand of the people (None: never, or not placed)."""
-        if self.belief is None or (civ := self._civ(people)) < 0 or not (gifts := self.demands_given.get(civ)):
-            return None
-        return self.belief.turn - max(gifts)
-
-    def _demand_stream(self, people: People | None) -> float:
-        """H205: the further demands an advance given to the game's AI now is expected to bring (negotiation.
-        demand_stream) - where we gave in to a demand of theirs within a cease-fire's span (CEASE_FIRE_TURNS) and
-        are not at war with them, one every turns-since-that-gift over what the pause has left (a cease-fire's
-        clock, Belief.truce_left; a peace's, the span). L129 (the second machine's lab, b079 / b073 / fx-P1): a gift
-        at war buys a cease-fire the same turn, and the bot's own pricing of the first demand stands; but the
-        Persians then asked again every 3-4 turns of the cease-fire and were given each time, 7 advances in 29 turns,
-        and the bulk logs hold the same streams (b071 s1: the Indians given 9 advances in 50 turns). A refusal is
-        priced as before - the war it may bring back, by the cease-fire's own hazard (_war_chance) - and the gift
-        buys no more than the pause it already bought, which runs out after CEASE_FIRE_TURNS anyway. Nothing where
-        their threat is real: an attacker of theirs seen within reach of a city of ours (truce_exposure, what the
-        map shows) strikes the turn a refusal brings the war back. A player's demand keeps the generic price (the
-        stream is the AI's habit, measured on it alone); nothing with the experiment off."""
-        if not self.experiments.plays(Experiment.H205) or self.belief is None:
-            return 0.0
-        power = self.belief.world.power_of(people)
-        gap = self._last_gift_gap(people)
-        if power is None or gap is None or gap > civilopedia.CEASE_FIRE_TURNS \
-                or self.belief.at_war_with(power.civ) or self.opponent(power.people) is Opponent.PLAYER:
-            return 0.0
-        horizon = self.belief.truce_left(power.civ) if self._in_truce(power.treaties) \
-            else civilopedia.CEASE_FIRE_TURNS - gap
-        if (blow := self.truce_exposure(power.civ)) > 0.0:
-            self.log.info(Topic.DIPLOMACY, f"H205: the {power.people.plural} were given an advance {gap} turns ago, but "
-                                           f"their attackers stand within reach of our cities (the blow {blow:.0f}) - "
-                                           f"no stream priced", civ=power.civ, gap=gap, blow=round(blow))
-            return 0.0
-        return negotiation.demand_stream(gap, horizon)
-
     def _warned_since(self, civ: int) -> int | None:
         """The turns since the people's emissary last warned us at a refusal of ours (None: never)."""
         turn = getattr(self, "warnings", {}).get(civ)
@@ -20898,7 +20863,8 @@ class StrategistBot(BotBase[Topic]):
 
     def _war_chance(self, people: People | None, tribute: bool = False) -> float:
         """How likely a refusal is to bring war: P_WAR_IF_REFUSED, and in a cease-fire the war its expiry brings, the
-        nearer the more (Belief.truce_hostility) - peace bought is that war averted."""
+        nearer the more (Belief.truce_hostility) - peace bought is that war averted; the game's AI's by reach under
+        H205 rev 2 (negotiation.refusal_by_reach)."""
         power = self.belief.world.power_of(people) if self.belief is not None else None
         if power is not None and self.belief is not None and self.belief.at_war_with(power.civ):
             return 1.0                                   # the war goes on: the price is that of the pause
@@ -20916,7 +20882,18 @@ class StrategistBot(BotBase[Topic]):
         # were at war with us within 30 turns in 61 of 83 gifts, after 8 of 11 refusals; their word 0.39 (bloodlust)
         # and 0.56 at the median, while each refusal was priced at 0.9 x the war
         refused = max(negotiation.P_WAR_IF_REFUSED, self.belief.truce_hostility(power.civ))
-        return negotiation.refusal_adds(refused, self._truce_word(power.civ))
+        present = negotiation.refusal_adds(refused, self._truce_word(power.civ))
+        if not self.experiments.plays(Experiment.H205) or self.opponent(power.people) is Opponent.PLAYER:
+            return present
+        # H205 rev 2: the game's AI's refusal priced by reach - what the map shows of their attackers beside our
+        # cities (truce_exposure); a player's keeps the generic price
+        exposure = self.truce_exposure(power.civ)
+        chance = negotiation.refusal_by_reach(exposure, present)
+        self.log.info(Topic.DIPLOMACY, f"H205: the {power.people.plural}' demand in a cease-fire: their attackers "
+                                       f"{'expose' if exposure > 0.0 else 'expose nothing of'} ours ({exposure:.0f}) - "
+                                       f"a refusal priced {chance:.2f}, the cease-fire's own reckoning {present:.2f}",
+                      civ=power.civ, exposure=round(exposure), chance=round(chance, 2), present=round(present, 2))
+        return chance
 
     @staticmethod
     def _in_truce(treaties: frozenset[Treaty]) -> bool:
@@ -21268,19 +21245,12 @@ class StrategistBot(BotBase[Topic]):
             deferred = jump.deferred * blow if jump is not None else 0.0
             gold = self.p.realm.inspect().gold
             hostility = self._demand_hostility(speaker)
-            race_term, stream = None, 0.0
+            race_term = None
             if kind is ProposalKind.ADVANCE_DEMAND:
                 race_term = self._race_gift_term(proposal.we_teach, speaker)
                 worth = self._advance_given_worth(proposal.we_teach, speaker, hostility, race_term)
-                # H205: a repeat demand of the game's AI soon after a gift is a tribute stream - the gift priced with
-                # the demands it teaches to come (_demand_stream), the refusal's war as before
-                stream = self._demand_stream(speaker)
-                priced = worth * (1.0 + stream) if worth is not None else None
-                given = negotiation.give_in(priced, cost, chance, deferred)
+                given = negotiation.give_in(worth, cost, chance, deferred)
                 what = f"{proposal.we_teach} worth {worth:.0f}" if worth is not None else "an advance"
-                if stream > 0.0:
-                    what += f" (H205: given {self._last_gift_gap(speaker)} turns ago, {stream:.1f} more to come, " \
-                            f"priced {priced:.0f})" if priced is not None else f" (H205: {stream:.1f} more to come)"
                 if race_term is not None:
                     what += f" (the race {race_term:.0f})"
             else:
@@ -21328,7 +21298,7 @@ class StrategistBot(BotBase[Topic]):
                           hold=round(self.front_hold(civ), 2) if self.belief is not None and civ >= 0 else -1,
                           load_charge=round(self.new_front_charge(civ))
                           if self.belief is not None and civ >= 0 and not self.belief.at_war_with(civ) else -1,
-                          menace_share=round(share, 3), load_arms=round(load_arms), stream=round(stream, 2),
+                          menace_share=round(share, 3), load_arms=round(load_arms),
                           warned=warned if warned is not None else -1,
                           averts=round(jump.averts, 3) if jump is not None else -1.0,
                           now=round(jump.now, 3) if jump is not None else -1.0,

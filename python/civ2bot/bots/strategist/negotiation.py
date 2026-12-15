@@ -462,15 +462,20 @@ def refusal_adds(refused: float, word: float) -> float:
     return max(0.0, refused - (1.0 - min(1.0, max(0.0, word))))
 
 
-STREAM_DEMANDS_CAP = 4.0              # H205: the most further demands a gift is priced as teaching (L129's b079: the
-                                     # Persians asked every 3-4 turns of a cease-fire, 7 advances in 29 turns)
+REFUSAL_WAR_FAR = 0.06               # H205 rev 2: the war a refused demand of the game's AI adds in a cease-fire where
+                                     # no attacker of theirs is seen within reach of our cities - b001-b100 and the
+                                     # bench (pass 248): war within a turn of the refusal 1 of 16, of a gift 0 of 10;
+                                     # within 16 turns 0.31 refused against 0.30 given
+REFUSAL_WAR_NEAR = 0.40              # ... and where one is: war within a turn 13 of 32 refused, 0 of 18 given; within
+                                     # 16 turns 0.88 refused against 0.50 given
 
 
-def demand_stream(gap: int, horizon: int) -> float:
-    """H205: the further demands an advance given now is expected to bring, where the same asker was given one `gap`
-    turns ago (the game's AI asks again and again while it is given - L129's b079, a tribute stream): one every `gap`
-    turns over the `horizon` the pause has left, at most STREAM_DEMANDS_CAP; nothing beyond the horizon."""
-    return min(STREAM_DEMANDS_CAP, max(0, horizon) / max(1, gap))
+def refusal_by_reach(exposure: float, present: float) -> float:
+    """H205 rev 2: the war a refused demand of the game's AI adds in a cease-fire, by what the map shows - their
+    attackers within reach of our cities (`exposure`, bot.truce_exposure) or not. Out of reach a refusal brought war
+    hardly more often than a gift (REFUSAL_WAR_FAR); in reach it brought it at once four times in ten
+    (REFUSAL_WAR_NEAR), never less than the cease-fire's own reckoning (`present`, refusal_adds)."""
+    return REFUSAL_WAR_FAR if exposure <= 0.0 else max(present, REFUSAL_WAR_NEAR)
 
 
 def give_in(worth: float | None, war_cost: float, war_chance: float = P_WAR_IF_REFUSED, deferred: float = 0.0) -> bool:

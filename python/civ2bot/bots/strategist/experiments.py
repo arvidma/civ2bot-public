@@ -137,10 +137,10 @@ class Experiment(Enum):
     H208 = "CIV2BOT_WAR_FORESEEN"        # a cease-fire is a war paused: its cities press ours at war's pressure by
                                          # the chance the war is back within PAUSE_RECALL turns - its break, and the
                                          # AI's clock running out (Belief.war_foreseen, defence.war_pressure_parts)
-    H205 = "CIV2BOT_DEMAND_STREAM"       # an advance the game's AI demands again within a cease-fire's span of a gift
-                                         # of ours, not at war, is priced with the demands it teaches to come - one
-                                         # every turns-since-the-gift over the pause left - unless an attacker of
-                                         # theirs is seen within reach of our cities (bot._demand_stream)
+    H205 = "CIV2BOT_DEMAND_STREAM"       # rev 2, the refusal's war by reach: a demand of the game's AI in a
+                                         # cease-fire, refused, adds war by what the map shows - none of their
+                                         # attackers within reach of our cities REFUSAL_WAR_FAR, some at least
+                                         # REFUSAL_WAR_NEAR (bot._war_chance, negotiation.refusal_by_reach)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
