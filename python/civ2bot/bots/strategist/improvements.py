@@ -23,7 +23,7 @@ from ... import civilopedia
 from ...units import UnitAction, changed_to, terrain_change as terrain_change
 from ...civilopedia import (IRRIGATION_BONUS, IRRIGATION_TURNS, MINE_BONUS, MINE_TURNS, ROAD_TRADE, Yield, railroad_turns,
                             road_turns)
-from ...world import Direction, Government, Improvement, MapTile, Position, Terrain
+from ...world import Direction, Government, Improvement, MapTile, Position, Terrain, Unit, UnitOrders
 from .belief import Belief
 from .defence import REINFORCE
 from .knowledge import best_developed
@@ -58,6 +58,57 @@ POLLUTION_WORTH = 8.0                 # a polluted tile's share in global warmin
 CLEAN_TURNS = 3
 IRRIGATE, MINE, ROAD = UnitAction.IRRIGATE.value, UnitAction.MINE.value, UnitAction.BUILD_ROAD.value   # as the
                                                                              # menu writes them: kept in the memory
+
+#: the works that remake the tile's land - its terrain, or the irrigation, farmland or mine on it - and so undo one
+#: another: a tile takes one of them at a time (`reshapes`). Several workers may share that one (the game's joint
+#: work); a road, a railroad, a fortress, an airbase or a clean-up goes beside it. (b099 s1 t341: five settlers on
+#: one tile took Change to Forest, Build Irrigation and Build Road, and an Engineer was sent to Transform it the
+#: next turn; the forest made, the next "Change to Forest" was refused.)
+RESHAPING = frozenset({UnitAction.IRRIGATE, UnitAction.MINE, UnitAction.BUILD_FARMLAND, UnitAction.TRANSFORM,
+                       UnitAction.CHANGE_TERRAIN})
+#: ... and the letters on a unit's shield that show one of them under way on its tile (the Irrigate key, the Mine
+#: key, Transform): what the map shows of a work in progress
+RESHAPING_SHOWN = frozenset({UnitOrders.IRRIGATING, UnitOrders.MINING, UnitOrders.TRANSFORMING})
+
+
+def reshapes(order: str) -> bool:
+    """Whether a job's order (the menu's line) remakes the tile's land (RESHAPING)."""
+    return UnitAction.of(order) in RESHAPING
+
+
+class Reshaping:
+    """The one remaking of the land (RESHAPING) each tile has in a turn's assignment of the workers: a job that
+    remakes a tile is taken only where none other is under way or taken already. None for a tile where the map shows
+    one under way that the plan does not know (a unit it does not move, at work by the Irrigate or Mine key or
+    Transform): no other is given there."""
+
+    def __init__(self, orders: "Mapping[Position, str | None] | None" = None) -> None:
+        self._orders: dict[Position, str | None] = dict(orders or {})
+
+    def admits(self, p: Position, order: str) -> bool:
+        """Whether `order` may be taken on tile `p`: it does not remake the land, or it is the remaking there."""
+        if not reshapes(order) or p not in self._orders:
+            return True
+        return self._orders[p] == order
+
+    def take(self, p: Position, order: str) -> None:
+        """`order` taken on tile `p`: the tile's remaking, if it is one and the tile had none."""
+        if reshapes(order):
+            self._orders.setdefault(p, order)
+
+
+def reshaping_under_way(crews: "Iterable[tuple[Position, str]]", others: "Iterable[Unit]") -> Reshaping:
+    """The tiles' remakings under way as a turn's assignment starts: the jobs of the workers kept at their work
+    (`crews`: tile and order), and the tiles where a unit the plan does not move shows one by the letter on its
+    shield (RESHAPING_SHOWN) - which of them the letter does not tell, so the tile takes no other."""
+    orders: dict[Position, str | None] = {}
+    for p, order in crews:
+        if reshapes(order):
+            orders.setdefault(p, order)
+    for u in others:
+        if u.orders in RESHAPING_SHOWN and u.position not in orders:
+            orders[u.position] = None
+    return Reshaping(orders)
 
 
 LINK_REACH = 6                        # own cities this many tiles apart are linked by road (railroad once known)

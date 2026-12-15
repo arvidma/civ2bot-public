@@ -3303,6 +3303,12 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     for a in at_work.values():                  # their places in the crews are taken
         assert a.task.target is not None
         taken_slots.add((f"work:{a.task.target.x},{a.task.target.y}:{a.task.leg}", a.task.slot))
+    # one remaking of the land a tile (improvements.RESHAPING): the one under way - a crew's, or one the map shows
+    # by a unit this plan does not move - or else the first taken below
+    planned = {u.id for u in units}
+    reshaping = improvements.reshaping_under_way(
+        ((a.task.target, a.task.leg) for a in at_work.values() if a.task.target is not None and a.task.leg),
+        (u for u in belief.world.units if u.id not in at_work and u.id not in planned))
     by_id = {u.id: u for u in units}
     # A city's last guard leaves it only for more than the city loses standing bare (`leave_cost`, above) - but each
     # guard's offers were priced with the others inside, and two guards of one city went out together, each charged
@@ -3380,9 +3386,10 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         elif task.kind is TaskKind.WORK:
             assert task.target is not None
             key = (f"work:{task.target.x},{task.target.y}:{task.leg}", task.slot)
-            if key in taken_slots:
+            if key in taken_slots or not reshaping.admits(task.target, task.leg):
                 continue
             taken_slots.add(key)
+            reshaping.take(task.target, task.leg)
         elif task.kind is TaskKind.INTERCEPT:
             assert task.aim is not None
             key = (f"intercept:{task.aim.x},{task.aim.y}", task.slot)

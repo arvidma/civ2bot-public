@@ -789,6 +789,69 @@ class ImprovementTest(unittest.TestCase):
         self.assertIs(a[2].task.kind, TaskKind.WORK)
         self.assertIn(a[2].task.leg, (improvements.IRRIGATE, improvements.ROAD, improvements.MINE))
 
+    def test_a_tile_takes_one_remaking_of_its_land_at_a_time(self) -> None:
+        """b099 s1 t341: five settlers on one tile took Change to Forest twice, Build Irrigation twice and a road, and
+        an Engineer was sent to Transform it the next turn - works that undo one another. A tile takes one of them,
+        shared by a crew; a road goes beside it."""
+        from collections import Counter
+        from civ2bot.bots.strategist.settlement import SettlementPlan
+        from civ2bot.units import terrain_change
+        city = replace(self.rome, position=Position(28, 20))
+        tile = Position(29, 21)
+        settlers = [unit(i, "Settlers", 28, 20) for i in range(2, 8)]
+        b = belief(world(units=settlers, cities=[city], wmap=self.wet))
+        forest = terrain_change(Terrain.FOREST)
+        work = tuple(improvements.Job(tile, order, value, 5, gain=gain, discount=0.95)
+                     for order, value, gain in ((forest, 60.0, 6.0), (improvements.IRRIGATE, 58.0, 5.8),
+                                                (improvements.MINE, 55.0, 5.5), (improvements.ROAD, 40.0, 4.0)))
+        full = GrandStrategy(Posture.BUILD_UP, 0, max_cities=1)
+        a = allocate(b, full, {}, work=work, settlement=SettlementPlan(())).assignments
+        legs = Counter(x.task.leg for x in a.values() if x.task.kind is TaskKind.WORK and x.task.target == tile)
+        remaking = [leg for leg in legs if improvements.reshapes(leg)]
+        self.assertEqual(remaking, [forest], legs)                 # the best one, by a crew ...
+        self.assertGreater(legs[improvements.ROAD], 0, legs)      # ... and the road beside it
+
+    def test_a_remaking_under_way_bars_another_on_its_tile(self) -> None:
+        """A tile a crew irrigates (the letter on its shield) is not given a Transform or a change of terrain; the
+        crew's own job may be joined."""
+        from civ2bot.bots.strategist.settlement import SettlementPlan
+        from civ2bot.units import terrain_change
+        city = replace(self.rome, position=Position(28, 20))
+        tile = Position(29, 21)
+        busy = unit(2, "Settlers", tile.x, tile.y, UnitOrders.IRRIGATING)
+        engineer = unit(3, "Engineers", 28, 20)
+        b = belief(world(units=[busy, engineer], cities=[city], wmap=self.wet))
+        previous = {2: Assignment(2, busy.kind, Task(TaskKind.WORK, tile, leg=improvements.IRRIGATE), 50.0, 9, tile)}
+        work = (improvements.Job(tile, improvements.TRANSFORM, 90.0, 10, gain=9.0, discount=0.95),
+                improvements.Job(tile, terrain_change(Terrain.FOREST), 80.0, 5, gain=8.0, discount=0.95),
+                improvements.Job(tile, improvements.IRRIGATE, 30.0, 5, gain=3.0, discount=0.95))
+        full = GrandStrategy(Posture.BUILD_UP, 0, max_cities=1)
+        a = allocate(b, full, previous, work=work, settlement=SettlementPlan(())).assignments
+        self.assertEqual(a[2].task.leg, improvements.IRRIGATE)
+        if a[3].task.kind is TaskKind.WORK and a[3].task.target == tile:
+            self.assertEqual(a[3].task.leg, improvements.IRRIGATE, a[3].task)
+
+    def test_the_remakings_of_the_land_are_named(self) -> None:
+        from civ2bot.units import terrain_change
+        self.assertTrue(all(improvements.reshapes(o) for o in (improvements.IRRIGATE, improvements.MINE,
+                                                                improvements.FARMLAND, improvements.TRANSFORM,
+                                                                "Transform to Hills", terrain_change(Terrain.PLAINS))))
+        self.assertFalse(any(improvements.reshapes(o) for o in (improvements.ROAD, improvements.RAILROAD,
+                                                                 improvements.FORTRESS, improvements.AIRBASE,
+                                                                 improvements.CLEAN)))
+        p, q = Position(3, 3), Position(4, 4)
+        shown = improvements.reshaping_under_way(((p, improvements.MINE),),
+                                                 (unit(9, "Settlers", q.x, q.y, UnitOrders.TRANSFORMING),
+                                                  unit(10, "Settlers", 5, 5, UnitOrders.BUILDING_ROAD)))
+        self.assertTrue(shown.admits(p, improvements.MINE))          # the crew's own job, joined
+        self.assertFalse(shown.admits(p, improvements.IRRIGATE))
+        self.assertTrue(shown.admits(p, improvements.ROAD))
+        self.assertFalse(shown.admits(q, improvements.TRANSFORM))    # under way, the job unknown: none other
+        self.assertTrue(shown.admits(Position(5, 5), improvements.IRRIGATE))
+        shown.take(Position(5, 5), improvements.ROAD)
+        shown.take(Position(5, 5), improvements.IRRIGATE)
+        self.assertFalse(shown.admits(Position(5, 5), improvements.MINE))
+
 
 class DefenceTest(unittest.TestCase):
     def test_a_river_counts_as_the_combat_model_reads_it(self) -> None:
