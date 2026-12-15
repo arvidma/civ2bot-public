@@ -1148,11 +1148,11 @@ campaign, or a people a war on can be won: `bot.senate_forecloses`): it costs wh
 (`government.conquest_overruled`), so the realm leaves it and does not go back to one between two wars. Behind the
 experiment `CIV2BOT_SENATE_DELIVERY` (H209, drawn by match) that price, the victory shares foreclosed and the slot
 campaign's worth are charged at the share the war has earned by what it delivers (`campaign.senate_delivery`,
-`bot.senate_delivery`): the cities we took over our last `DELIVERY_TURNS` turns with a campaign under way (within
+`bot.senate_delivery`): the cities we took - captured, or a revolt our agent bought - over our last `DELIVERY_TURNS` turns with a campaign under way (within
 `DELIVERY_REACH` turns) against one each `CAMPAIGN_TURNS`, both with `DELIVERY_PRIOR` added, at most the whole -
 and the whole where no campaign has been under way of late. A running campaign's own loss to a senate
 (`campaigns.senate_breaks`) carries its odds already and is charged as it is. The `GOVERNMENT` line's `delivery`
-gives the share. Each turn the decision is logged as
+gives the share, and the `METRICS` line's every turn. Each turn the decision is logged as
 `BLOODLUST WAR` with its `decision` (`campaign.ConquestWar`: begun, kept, busy, none winnable, not fielded), our
 cities (`ours`) and each winnable people with the test that held (`winnable`: `campaign.WinnableBy`, cities or arms),
 its known cities and its lead in advances.
@@ -2158,7 +2158,7 @@ The Strategist writes its records with `self.log` (stream BOT, `civ2bot.logs`), 
 | RESEARCH | the research goal, the advances chosen |
 | GOVERNMENT | the government wanted, revolutions |
 | EVENTS | the game's notices that called for no decision |
-| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn; `explored`: the share of the map known, `met`: the peoples met, `agents_out` and `explorers_out`: the agents and Explorers that came out, `land_exploring`: the land units exploring, `explorers_wanted`: the explorer need) |
+| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn; `explored`: the share of the map known, `met`: the peoples met, `agents_out` and `explorers_out`: the agents and Explorers that came out, `land_exploring`: the land units exploring, `explorers_wanted`: the explorer need; `delivery`: the share of the senate's war price charged, 1 off H209's arm) |
 | STANDING | how we stand as the World menu shows it, every `STANDING_EVERY` (10) turns and at the first: `difficulty`, `civs` (the peoples known), `score`, `score_parts` (by `ScoreItem`), `ranks` and `values` (by `Measure`), `top_cities` and `wonders` (by people), `top_cities_ours`, `wonders_ours`, `cities_seen` (the cities of each people met we know of, by people) and `cities_ours`, `seconds`; and each historian's list (`historian`, `ranking`, `order`, our `place` and `of`). `tools/logs.py standing` follows them |
 | ADVISORS | the other advisors' reports (city status, defence, trade goods), every `ADVISORS_EVERY` (25) turns, read so that each is exercised |
 | TURN | the turn's end, its time, the moves tally, reads that failed |

@@ -3087,6 +3087,7 @@ class StrategistBot(BotBase[Topic]):
         figures["land_exploring"] = sum(1 for u in world.units if (a := self.assignments.get(u.id)) is not None
                                         and a.task.kind is TaskKind.EXPLORE and self.knowledge.role(u.kind) is not Role.SHIP)
         figures["explorers_wanted"] = self.allocation.needs.explorers if self.allocation else 0
+        figures["delivery"] = round(self.senate_delivery(), 3)   # H209: the senate's war price's share (1 off the arm)
         self.log.info(Topic.METRICS, "metrics: " + " ".join(f"{k}={v}" for k, v in figures.items()), **figures)
         if world.clock.turn <= EARLY_TRACE_TURNS or world.clock.turn % CITY_TRACE_EVERY == 0:
             # the young cities' pace, a line a turn while the realm is young (how fast it compounds: tools/bench.py early-*),
@@ -13187,6 +13188,16 @@ class StrategistBot(BotBase[Topic]):
             return 1.0
         return campaign.senate_delivery(self.campaign_turns, self.taken_turns, self.belief.turn, CAMPAIGN_TURNS)
 
+    def took_city(self, at: Position | None) -> None:
+        """A city became ours by a capture or a revolt we bought: a city taken rather than founded, and a capture
+        H209's `senate_delivery` counts. A revolt is not a notice of the turn: its CITYCAPTURE ("Babylonians liberate
+        Telloh.") is one of the agent's reports (b099 s2 t282: the city incited, no capture counted)."""
+        if at is not None:
+            self.taken_by_us.add(at)
+        if self.belief is not None:
+            turn = self.belief.turn
+            self.taken_turns = [t for t in self.taken_turns if turn - t < campaign.DELIVERY_REACH] + [turn]
+
     def senate_overrules(self, running: list[Campaign]) -> bool:
         """Under conquest pricing, whether a senate overrules a war of ours (the polity's `breaking`): only where a
         campaign running goes for a power the senate holds us to (a treaty partner, or one it has overruled an attack
@@ -18927,6 +18938,8 @@ class StrategistBot(BotBase[Topic]):
             try:
                 result = self.p.espionage.accept(price, choice)
                 self.treasury -= cost
+                if Section.CITYCAPTURE in result.reports:
+                    self.took_city(task.target)
                 if partner is not None and self.belief is not None and target is not None:
                     # H140: a city bought from a treaty partner - a betrayal in our own ledger, its reprisal expected
                     self.bought_from[target.owner] = self.belief.turn
@@ -21781,11 +21794,7 @@ class StrategistBot(BotBase[Topic]):
             if e.captor == BARBARIANS:
                 pass                                       # no power to hold it against
             elif self.belief is not None and self.belief.world.power_of(e.captor) is None:
-                if e.city.position is not None:
-                    self.taken_by_us.add(e.city.position)      # no other power took it: we did
-                turn = self.belief.turn
-                self.taken_turns = [t for t in self.taken_turns
-                                    if turn - t < campaign.DELIVERY_REACH] + [turn]
+                self.took_city(e.city.position)            # no other power took it: we did
             elif ours and (bought := self.bought_under_treaty(e)) is not None:
                 # H140: a treaty partner bought it - a betrayal kept on its record as a breach, not a war (below)
                 self._handed_over(e.captor)

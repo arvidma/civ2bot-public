@@ -2356,6 +2356,51 @@ class BloodlustWarTest(unittest.TestCase):
         bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H209}))
         self.assertAlmostEqual(bot.senate_delivery(), share)
 
+    def test_h209_every_city_we_take_counts_toward_the_delivery(self) -> None:
+        """H209: a capture of ours (CITYCAPTURE naming no power we know as the captor) and a revolt our agent bought -
+        whose CITYCAPTURE ("Babylonians liberate Telloh.", b099 s2 t282) is one of the agent's reports, never a notice
+        of the turn - both raise the share the senate's war price is charged at."""
+        from types import SimpleNamespace
+        from civ2bot.bots.strategist import experiments
+        from civ2bot.espionage import Mission, MissionResult, Payment, Price, PriceChoice
+        from civ2bot.events import CityCaptured
+        from civ2bot.world import Town
+        from civ2bot.words import Section
+        prior = campaign.DELIVERY_PRIOR
+        bot = self.bot()
+        bot.log = mock.MagicMock()
+        turn = bot.belief.turn
+        bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H209}))
+        bot.campaign_turns, bot.taken_turns = list(range(turn - 50, turn)), []
+        self.assertAlmostEqual(bot.senate_delivery(), prior / (2.5 + prior))
+        us = People(21, "Babylonians", "Babylonian", "Hammurabi", 0, 0, 0)
+        self.assertIsNone(bot.belief.world.power_of(us))
+        bot._note(SimpleNamespace(topic="CITYCAPTURE",                    # type: ignore[arg-type]
+                                  event=CityCaptured("CITYCAPTURE", Town("Larsa", Position(40, 40)), us, None, 177)))
+        self.assertEqual(bot.taken_turns, [turn])
+        self.assertIn(Position(40, 40), bot.taken_by_us)
+        self.assertAlmostEqual(bot.senate_delivery(), (1 + prior) / (2.5 + prior))
+        # the revolt bought: the city's capture comes among the agent's reports
+        city = bot.belief.world.known_cities[0]
+        agent = unit(7, "Diplomat", city.position.x - 1, city.position.y)
+        bot.treasury = 5000
+        bot.answer_pending = lambda: None                                  # type: ignore[method-assign]
+        bot.betrayal_partner = lambda civ: None                            # type: ignore[method-assign]
+        bot.riot_before_buy = lambda a, t, cost: False                     # type: ignore[method-assign]
+        price = Price(Town(city.name, city.position), None, None, 68, (PriceChoice(Payment.INCITE, "Incite revolt"),))
+        liberated = MissionResult(Mission.INCITE, "Babylonians liberate Telloh.  19 gold pieces plundered.", False, False,
+                                  reports=(Section.CITYCAPTURE,))
+        failed = replace(liberated, outcome="", reports=())
+        task = Task(TaskKind.SUBVERT, city.position)
+        with mock.patch.object(type(bot.belief), "at_war_with", return_value=True):
+            for result in (failed, liberated):
+                bot.p.espionage = mock.MagicMock(price_of=mock.MagicMock(return_value=price),
+                                                 accept=mock.MagicMock(return_value=result))
+                bot._subvert(agent, task)
+        self.assertEqual(bot.taken_turns, [turn, turn])                    # the failed revolt took nothing
+        self.assertIn(city.position, bot.taken_by_us)
+        self.assertAlmostEqual(bot.senate_delivery(), (2 + prior) / (2.5 + prior))
+
     def test_b910_a_senate_forecloses_the_conquest_at_war_and_between_wars(self) -> None:
         """b910: Democracy taken mid-war at "war 24" and again between campaigns at "war 25" - four anarchies in 80
         turns. Under bloodlust a senate is charged the conquest whenever the realm has a war to fight."""
