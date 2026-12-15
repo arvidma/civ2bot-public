@@ -18387,8 +18387,11 @@ class StrategistBot(BotBase[Topic]):
             return
         expected = UnitAction.of(a.task.leg) if working else \
             UnitAction.FOUND_CITY if a.task.doing is TaskKind.SETTLE and u.position == a.task.where else None
-        if expected is not None and expected not in offered:
-            # the menu may still be the last unit's: the game puts this one up a moment before it rebuilds it
+        if expected is not None and (expected not in offered or (working and not tactics.work_shown(
+                a.task.leg, offered, frozenset(o.label for o in active.orders)))):
+            # the menu may still be the last unit's: the game puts this one up a moment before it rebuilds it (a
+            # change of terrain by its whole label: the last unit's "Change to Plains" is not this one's "Change to
+            # Forest", and the refusal struck a job the tile did offer - b102 s1 t253-267)
             again = self.p.units.rebuilt(active)
             if again is active:
                 # another unit is up by then: the game passed over this one, and its menu is another's - nothing is

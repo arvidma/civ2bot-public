@@ -21346,6 +21346,17 @@ class ProgramB1113Test(unittest.TestCase):
         self.assertTrue(refused and type(refused[0]).__name__ == "Failed")
         self.assertIn("Change to Grassland", getattr(refused[0], "reason", ""))   # the refusal names the change the game offers
 
+    def test_a_terrain_change_missing_from_the_menu_waits_for_its_rebuild(self) -> None:
+        """b102 s1 t253-267: "Change to Forest" refused on Plains with "Change to Plains" offered - the menu still the
+        last unit's (a forest's): its action CHANGE_TERRAIN was offered, so the bot never waited for the rebuild.
+        `work_shown` reads a change of terrain by its whole label, any other work by its action."""
+        from civ2bot.bots.strategist.tactics import work_shown
+        offered = frozenset({UnitAction.CHANGE_TERRAIN, UnitAction.BUILD_ROAD, UnitAction.SLEEP})
+        self.assertFalse(work_shown("Change to Forest", offered, ("Change to Plains", "Build Road", "Sleep")))
+        self.assertTrue(work_shown("Change to Forest", offered, ("Change to Forest", "Build Road", "Sleep")))
+        self.assertTrue(work_shown(UnitAction.BUILD_ROAD.value, offered, ("Change to Plains", "Build Road", "Sleep")))
+        self.assertFalse(work_shown(UnitAction.IRRIGATE.value, offered, ("Change to Plains", "Build Road", "Sleep")))
+
     def test_a_harbour_is_worth_the_ocean_tiles_worked(self) -> None:
         """F1: a Harbour adds a food on each ocean tile worked - nothing where the city has no ocean to work."""
         from civ2bot.bots.strategist.broker import _improvement_candidates

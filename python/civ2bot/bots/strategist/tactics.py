@@ -78,6 +78,17 @@ def _hold(offered: Offered) -> tuple[Action, ...]:
     return tuple(Order(o) for o in HOLD_ORDERS if o in offered) or (Order(UnitAction.SKIP_TURN),)
 
 
+def work_shown(leg: str, offered: Offered, labels: Collection[str]) -> bool:
+    """Whether the Orders menu shows the line a WORK task's leg orders: a change of terrain by its whole label (the
+    menu read a moment before the game rebuilt it for this unit is the last unit's, and a "Change to Plains" there
+    is no "Change to Forest" here - b102 s1 t253-267: three refused on Plains while the menu was a forest's), any
+    other work by its action."""
+    job = UnitAction.of(leg)
+    if job is UnitAction.CHANGE_TERRAIN:
+        return leg in labels
+    return job is not None and job in offered
+
+
 PILLAGED = frozenset({Improvement.FARMLAND, Improvement.IRRIGATION, Improvement.MINING, Improvement.RAILROAD,
                       Improvement.ROAD, Improvement.AIRBASE})
 
@@ -1310,11 +1321,9 @@ def act(task: Task, unit: Unit, offered: Offered, belief: Belief, moves_left: in
         assert task.target is not None
         if unit.position == task.target:
             job = UnitAction.of(task.leg)                  # the leg is the menu's word, kept as it is written
-            if job is UnitAction.CHANGE_TERRAIN:             # one of two such lines on a jungle: by its whole label
-                if task.leg in labels:
-                    return (Order(job, task.leg),)
-            elif job is not None and job in offered:
-                return (Order(job),)
+            if job is not None and work_shown(task.leg, offered, labels):
+                # (a change of terrain by its whole label: one of two such lines on a jungle)
+                return (Order(job, task.leg) if job is UnitAction.CHANGE_TERRAIN else Order(job),)
             # said with what the menu does offer: 3,200 railroads and farmlands a week were refused on their tile,
             # and the line did not say why (a road or irrigation missing after all, the river without a bridge ...)
             orders = sorted(o.value for o in offered)
