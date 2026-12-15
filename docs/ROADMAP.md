@@ -55,7 +55,7 @@ measured with `tools/bench.py` and long series of matches (`tools/bulk.py`). Gap
   `-v`'s `src:dst`), `caffeinate`'s equivalent.
 - **Docker on Linux** tested, with the compose file's hardening (`internal` network, `pids_limit`).
 - **Published images**, so that nobody has to build them, and **smaller ones**: the Hangover package drags in x86_64
-  support we do not need, and on amd64 Wine's recommended libraries beyond X and fonts could be left out.
+  support we do not need, and the baked Wine prefix (about 1.5 GB) could be trimmed.
 - **Tight game container:** remove the bridge network `view` when nobody is watching (e.g. a profile without noVNC),
   and fuzz-test the bot server's command parser.
 
