@@ -19,7 +19,7 @@ import struct
 import time
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import TYPE_CHECKING, Callable, Iterator
+from typing import TYPE_CHECKING, Callable, Iterator, Sequence
 
 from .logs import ActionKind, action
 from .screen import ControlKind
@@ -49,6 +49,27 @@ class Specialist(Enum):
         """The role after a click on the citizen (the GUI cycles in this order)."""
         return {Specialist.ENTERTAINER: Specialist.TAXMAN, Specialist.TAXMAN: Specialist.SCIENTIST,
                 Specialist.SCIENTIST: Specialist.ENTERTAINER}[self]
+
+
+SPECIALIST_SIZE = 5         # the game makes taxmen and scientists only in a city of this size or more
+
+
+def role_holds(wanted: Specialist, seen: Specialist, size: int) -> bool:
+    """Whether a specialist seen as `seen` stands as `wanted`. In a city under SPECIALIST_SIZE the game keeps the
+    taxmen and scientists it had (a city that shrank), but a click makes none: one taken onto the land comes back
+    an entertainer, and no click on it gives the old role again (b071-auto-t325's Artaxata at size 4, pass 243) -
+    so there an entertainer stands for the taxman or scientist it was."""
+    return seen is wanted or (size < SPECIALIST_SIZE and wanted is not Specialist.ENTERTAINER
+                              and seen is Specialist.ENTERTAINER)
+
+
+def roles_hold(wanted: Sequence[Specialist], seen: Sequence[Specialist], size: int) -> bool:
+    """`role_holds` for the city's specialists in any order: the same number, and every role the game can give
+    where it was wanted."""
+    if sorted(r.value for r in seen) == sorted(r.value for r in wanted):
+        return True
+    return (size < SPECIALIST_SIZE and len(seen) == len(wanted)
+            and all(seen.count(r) <= wanted.count(r) for r in (Specialist.TAXMAN, Specialist.SCIENTIST)))
 
 
 class Mood(Enum):
@@ -443,7 +464,7 @@ class CityPlan:
             else:
                 if not 0 <= ch.specialist < len(roles):
                     problems.append(f"there is no specialist number {ch.specialist}")
-                elif ch.role is not Specialist.ENTERTAINER and self.city.size < 5:
+                elif ch.role is not Specialist.ENTERTAINER and self.city.size < SPECIALIST_SIZE:
                     problems.append("taxmen and scientists require a city of size 5 or more")
                 else:
                     roles[ch.specialist] = ch.role
@@ -492,6 +513,14 @@ _TOTAL_LABELS: dict[str, str] = {Line.FOOD: "food", Line.SURPLUS: "food_surplus"
                                  Line.TRADE: "trade", Line.CORRUPTION: "corruption", Line.TAX: "tax",
                                  Line.LUX: "luxury", Line.SCI: "science", Line.SUPPORT: "support",
                                  Line.PRODUCTION: "production", Line.SHORTAGE: "production_shortage"}
+
+
+def _arrangement_holds(planned: Arrangement, seen: Arrangement, size: int) -> bool:
+    """Whether the city still stands as the plan's snapshot read it: the same tiles, and each specialist as it was
+    (`role_holds` - in a city under SPECIALIST_SIZE an evaluation that took a taxman onto the land leaves an
+    entertainer in its place, and the plan read before it still holds)."""
+    return (planned.worked == seen.worked and len(planned.specialists) == len(seen.specialists)
+            and all(role_holds(w, r, size) for w, r in zip(planned.specialists, seen.specialists)))
 
 
 class CityGovernor:
@@ -875,7 +904,7 @@ class CityGovernor:
                 current = seen[1]
                 if i >= len(current):
                     return SpecialistRefused(i, None)
-                if current[i] is role:
+                if role_holds(role, current[i], size):
                     break
                 handled = self._click_citizen(window, size - len(current) + i)
                 ok, seen = self._until_seen(index, lambda w, r, i=i, c=current[i]: i < len(r) and r[i] is not c,
@@ -885,7 +914,7 @@ class CityGovernor:
             else:
                 return SpecialistRefused(i, role)
         worked, roles = seen
-        if worked != target.worked or sorted(r.value for r in roles) != sorted(r.value for r in target.specialists):
+        if worked != target.worked or not roles_hold(target.specialists, roles, size):
             return Mismatch()
         return None
 
@@ -894,7 +923,7 @@ class CityGovernor:
         if plan.problems:
             raise PlanRejected("; ".join(plan.problems))
         before = self.inspect(plan.city.position)
-        if before.arrangement != plan.city.arrangement or before.size != plan.city.size:
+        if not _arrangement_holds(plan.city.arrangement, before.arrangement, before.size) or before.size != plan.city.size:
             raise StaleSnapshot(f"{plan.city.name}: the state changed between reading and acting; read again")
         try:
             failure = self._arrange(before.index, before.size, plan.target)
@@ -921,7 +950,9 @@ class CityGovernor:
 
     @action(ActionKind.CITY_EVALUATE)
     def evaluate(self, plan: CityPlan) -> Outcome:
-        """Tries the plan in the city window, reads the result and puts everything back."""
+        """Tries the plan in the city window, reads the result and puts everything back - as far as the game lets a
+        player: in a city under SPECIALIST_SIZE a taxman or scientist the plan took onto the land comes back an
+        entertainer (`role_holds`)."""
         return self._run(plan, lambda outcome: False)
 
     @action(ActionKind.CITY_ARRANGE)

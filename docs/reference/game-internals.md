@@ -885,6 +885,12 @@ standard rules, normal combat.
   entertainer goes and the tiles worked stay as they were (senate.sav: three cities of six, one tile worked and five
   entertainers each, starved to the famine). A city supporting Settlers loses the unit first (`FAMINE0`).
   Entertainers that starve a city are not put back on the land by the game.
+- **Under size 5 a click makes no taxman or scientist, but the game keeps those it had.** A city that shrank below
+  5 keeps its taxmen and scientists (the famine takes the last specialist). A tile clicked takes the last specialist
+  onto the land, and a release puts an entertainer at the end. A click on an entertainer there changes nothing, so a
+  taxman taken onto the land cannot be made again (a city of size 4 with two taxmen and two entertainers, three
+  tiles worked and released: one taxman and three entertainers). `city.role_holds` lets an entertainer stand for it
+  there.
 - **A calming work bought in disorder stands before the mood is reckoned.** On the turn after a city's riot (its
   disorder bit `0x01` of the city's attributes set, `CIVILDISORDER` told) the game takes a purchase as on any
   other turn - no `COMPLETE2` - and at the next turn's change it builds the work first (`CityBuilt`) and then
