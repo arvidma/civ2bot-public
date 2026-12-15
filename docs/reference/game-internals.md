@@ -655,7 +655,14 @@ turns (tools/fixtures/history.sav is a turn before one).
   and empty the moment the reports were through). A city read or changed during the wait is the previous turn's: a
   full box changed then delivers the new build instead. Until the word no unit is up and the status
   panel shows "Viewing Pieces" without its "End of Turn (Press ENTER)" lines (in our move one or the other shows; the
-  menu offers Activate Unit from when the turn is ours, some seconds before the first unit), and a unit clicked can come up with Moves: 0 (b821; `BotBase.await_our_move` waits for the move). The host's pass through its cities follows its word exactly as a client's does (pass 686, duel.sav hosted; `BotBase.await_city_pass` waits it out). After our End press a unit with no
+  menu offers Activate Unit from when the turn is ours, some seconds before the first unit), and a unit clicked can come up with Moves: 0 (b821; `BotBase.await_our_move` waits for the move). The host's pass through its cities follows its word exactly as a client's does (pass 686, duel.sav hosted; `BotBase.await_city_pass` waits it out). That pass also rearranges a city where it
+  sees fit - a worker off a tile a foreign unit bars, a city grown, starved or celebrating - and it does so while a
+  plan of ours is half done in the city if one is (b081-auto-t350, seat 2: the cities governed before the word and
+  the undo of a plan meeting the game's arrangement in the second of the word and 8 s after it). A city window open
+  defers the game's start of our turn (it asks for the window to be closed, CITYMODAL1), so governing cities before
+  the word lengthens the very wait it races; `BotBase.await_turn_begun` holds the city plans until the pass is
+  through. Seen from the seat, the gap before the word reads as Attention END_OF_TURN with no dialog and every unit
+  spent, without the End of Turn prompt. After our End press a unit with no
   moves can stay up until every other player has ended.
 - `End Player Turn` also skips units with a Go To in progress. Go To continues only if the units get their turn (orders,
   `Skip Turn` or `Wait`) and the turn is ended at the End of Turn prompt.
@@ -880,18 +887,26 @@ standard rules, normal combat.
   again). `CityScreen.builds_on_its_own` says so, and "Change" presses it under either name.
 - The click areas come from the game's own hit table `TCitySprites` (see above), not from fixed coordinates.
 - **A click on a free city tile with no idle citizen triggers the game's auto-arrange.**
-- **A foreign unit on a city's tile, and a worked tile under one.** A land tile with a foreign unit that can attack
-  on it (or a stack: the map draws only its top unit) cannot be taken by a citizen; a Diplomat, Settlers or an
-  Explorer alone leaves the tile to the city, worked or free, and so does a ship on the ocean. When such a unit
-  steps onto a worked tile, the game moves the worker to another tile of its own choosing at once - but only in the
-  game that makes the move. In a network game each human seat's game is its own process: another seat's unit
-  reaches ours as a unit position, and our city keeps its worker on the tile, under the unit. The host's game makes
-  the AIs' moves, so there only the other human seats leave such workers; in every other seat the AIs' units do
-  too. The worker can be released, but the game will not let a citizen back onto the tile while the unit stands
-  there (b089-auto-t395, four seats: a Cannon of seat 1 moved onto Buhen's worked tile, and in seat 4's game the tile
+- **A foreign unit on a city's tile, and a worked tile under one.** A land tile cannot be taken by a citizen when
+  the unit the map draws on it (a stack's top unit) can attack and belongs to a people we are not allied with - at
+  peace, in a cease-fire, at contact or at war. An ally's units bar nothing, military or not; Diplomats, Settlers or
+  an Explorer, alone or stacked, leave the tile to the city, worked or free; and so does a ship on the ocean
+  (b081-auto-t350, measured in the city's own game: Riflemen alone or on top of a mixed stack bar at peace and at
+  contact and not when allied, a stack of four Diplomats bars at no treaty level). Air units have not been measured;
+  one that can attack is taken to bar like a land unit. Cancelling an alliance moves no unit out, whatever
+  `CANCELALLIANCE0` says: the former ally's units stay where they stand and from then on bar. When such a unit steps
+  onto a worked tile, the game moves the worker to another tile of its own choosing at once - but only in the game
+  that makes the move. In a network game each human seat's game is its own process: another seat's unit reaches
+  ours as a unit position, and our city keeps its worker on the tile, under the unit. The host's game makes the AIs'
+  moves, so there only the other human seats leave such workers; in every other seat the AIs' units do too. The
+  worker can be released, but the game will not let a citizen back onto the tile while the unit stands there
+  (b089-auto-t395, four seats: a Cannon of seat 1 moved onto Buhen's worked tile, and in seat 4's game the tile
   stayed worked; released, it "cannot be worked"). The player sees both: the map draws the unit on the tile, and the
-  city window shows the tile worked. `CityDetail.stale_tiles` names such tiles; a trial (`evaluate`, `attempt`) does not
-  release them, and an undo that meets one leaves its citizen an entertainer (`Outcome.evicted`).
+  city window shows the tile worked. Such a worker yields nothing for long: the city's own game moves it off at the
+  start of its turn (with the production following the new tile), and opening the city window during its own turn
+  moves it at once. A window opened while another seat moves leaves it. `CityDetail.stale_tiles` names such tiles;
+  a trial (`evaluate`, `attempt`) does not release them, and an undo that meets one leaves its citizen an
+  entertainer (`Outcome.evicted`).
 - **A famine takes a specialist, not a worked tile.** A starving city's food box runs below zero first (the window
   shows the negative store, `FOODSHORTAGE` warns), and at the next turn's change `FAMINE1` shrinks it by one: an
   entertainer goes and the tiles worked stay as they were (senate.sav: three cities of six, one tile worked and five

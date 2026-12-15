@@ -210,6 +210,26 @@ class AwaitOurMoveTest(unittest.TestCase):
                 self.assertFalse(bot.waiting_for_move())                 # a unit up after the pass: our move
                 self.assertEqual(bot.await_city_pass(), "none")          # once per word
 
+    def test_city_plans_wait_for_the_move_and_the_city_pass(self) -> None:
+        """L132 (b081 s2): the cities were governed before the word, and the game's pass through them rearranged a
+        city under a plan half done. The turn's city plans wait for the move and for the pass after it."""
+        import itertools
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            clock = itertools.count(0.0, 0.5)
+            with mock.patch("civ2bot.botkit.time.monotonic", side_effect=lambda: next(clock)), \
+                    mock.patch("civ2bot.botkit.time.sleep"):
+                # before the move: End of Turn with no prompt, then the word, a unit up, a report, a unit staying up
+                bot = self.bot(folder, ["end of turn", "waiting", "decision", "unit", "decision"] + ["unit"] * 12,
+                               [False, False])
+                bot.answer_pending.side_effect = lambda: self._word(bot)  # type: ignore[attr-defined]
+                self.assertTrue(bot.await_turn_begun())
+                self.assertTrue(bot.city_pass_through)
+                self.assertFalse(bot.await_turn_begun())                # our move: nothing to wait for
+                single = self.bot(folder, [])
+                single.network_game = False
+                self.assertFalse(single.await_turn_begun())
+
     def test_a_city_pass_never_seen_through_ends_in_time_read_as_before_the_move(self) -> None:
         import itertools
         from unittest import mock

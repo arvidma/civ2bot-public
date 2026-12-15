@@ -812,11 +812,16 @@ p.cities.auto_arrange("Madrid")             # the game's own arrangement
 
 The yield of a tile nobody is working is never shown in the GUI; `survey()` finds it out the only way
 the game offers. That a free tile is occupied by a neighbouring city or an enemy is only discovered on attempt
-(`Outcome.why`: `TileTaken` and the other `CityStop`s), unless the map draws the enemy on it (`CityTile.barred`).
+(`Outcome.why`: `TileTaken` and the other `CityStop`s), unless the map draws on it a unit that bars it
+(`CityTile.barred`: on land, a unit that can attack, of a people we are not allied with).
 In a network game a city may keep a worker on a tile another player's unit has stepped onto (`city.stale_tiles`):
 released, the game will not let the citizen back, so `evaluate` and `attempt` do not release it (`why`
 `StaleWorker`, nothing clicked) and `commit` releases it for good. A tile a foreign unit steps onto while a plan
-is tried is left to an entertainer by the undo (`Outcome.evicted`).
+is tried is left to an entertainer by the undo (`Outcome.evicted`). The game's own pass through our cities at
+the start of our move rearranges a city as it sees fit; an undo that meets such an arrangement stops with `why`
+`ChangedByGame` (where the undo stopped, and the plan's own stop) and the city stands as the game left it, to be
+read again. City plans are best made once the game has given us our move and gone through our cities
+(`BotBase.await_turn_begun`).
 Use `totals.food_surplus`, not `totals.food` (the game does not redraw that line in an open window).
 
 `happiness` is the Happy panel in numbers: the citizens' moods after the base contentment, the luxuries, the city's
@@ -934,7 +939,8 @@ with a casualty report - the `OurTurn` event; a hosted game with one human seat 
 cities, a report at a time, and a unit can read as up between two reports: the turn's start (`await_city_pass()`)
 waits until a unit stays up, or the End of Turn prompt shows, for `CITY_PASS_QUIET` with no new report, the reports
 answered as they come (at most `CITY_PASS_WAIT`). Where that wait ran out, `waiting_for_move()` reads the turn as
-before the move.
+before the move. `await_turn_begun()` waits for both before a turn's first city plan: the game's pass rearranges a
+city under a plan half done, and a city window open while the word is due holds the game's start of the turn back.
 
 **The unit loop.** The game brings a unit up again and again where an order does not hold (Sleep on a ship's deck, a
 unit with no moves left, End Player Turn unheard). `BotBase` keeps that bounded, in pieces a bot's own `on_unit` can

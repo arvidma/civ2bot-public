@@ -21,13 +21,13 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Callable, Iterator, Sequence
 
-from .logs import ActionKind, action
+from .logs import ActionKind, ApiTopic, Log, Stream, action
 from .screen import ControlKind
 from .client import Civ2Error, QuestionPending
 from .plans import Outcome as _Outcome, PlanRejected, StaleSnapshot
 from . import layout as _L
 from .rulebook import Domain, ImprovementType, UnitType
-from .world import AnyGood, CityRef, Improvement, Position, Terrain, Town, TownLookup, decode_improvements, good_of
+from .world import AnyGood, CityRef, Improvement, Position, Terrain, Town, TownLookup, Treaty, decode_improvements, good_of
 from .civilopedia import in_disorder
 from .words import Line, Section
 
@@ -35,6 +35,8 @@ if TYPE_CHECKING:
     from .player import GameWindow, Player
     from .view import ForeignUnit
     from .world import Unit
+
+_log = Log(Stream.API, ApiTopic)
 
 
 # ----------------------------------------------------------------------------- concepts
@@ -73,12 +75,13 @@ def roles_hold(wanted: Sequence[Specialist], seen: Sequence[Specialist], size: i
             and all(seen.count(r) <= wanted.count(r) for r in (Specialist.TAXMAN, Specialist.SCIENTIST)))
 
 
-def bars_tile(unit: UnitType, stacked: bool, land: bool) -> bool:
+def bars_tile(unit: UnitType, land: bool, allied: bool) -> bool:
     """Whether a foreign unit the map draws on a tile of the city's keeps citizens off it, as far as the player can
-    tell: on land, a unit that can attack, or a stack (the map draws only its top unit). A Diplomat, Settlers, a
-    Caravan or an Explorer alone leaves a worked tile worked and a free one free to take, and a ship on the ocean
-    leaves its tile to the city (game-internals, "The city screen")."""
-    return land and unit.domain is not Domain.SEA and (unit.attack > 0 or stacked)
+    tell: on land, the unit drawn (a stack's top unit) can attack, and its people is not allied with us. A Diplomat,
+    Settlers, a Caravan or an Explorer - alone or stacked - leaves a worked tile worked and a free one free to take,
+    an ally's units bar nothing, and a ship on the ocean leaves its tile to the city (game-internals, "The city
+    screen"). An air unit that can attack is taken to bar like a land unit (not yet measured)."""
+    return land and not allied and unit.domain is not Domain.SEA and unit.attack > 0
 
 
 class Mood(Enum):
@@ -311,7 +314,22 @@ class Mismatch:
         return "the final state does not match the plan"
 
 
-CityStop = NotReleased | NoFreeCitizen | TileTaken | StaleWorker | SpecialistRefused | Mismatch
+@dataclass(frozen=True)
+class ChangedByGame:
+    """The plan's undo met an arrangement neither the plan nor the city before it had made: the game's own pass
+    through the city at the start of our turn (a worker moved off a tile a foreign unit stands on, the city grown,
+    starved or celebrating) rearranged it while the plan was carried out or put back. There is nothing to put back:
+    the city stands as the game left it, to be read again. `undo` is where the undo stopped, `plan` the plan's own
+    stop (None: it was carried out). A role the game would not give (`SpecialistRefused` with a role) is no such
+    change: that stays an error."""
+    undo: "NotReleased | NoFreeCitizen | TileTaken | SpecialistRefused"
+    plan: "CityStop | None" = None
+
+    def __str__(self) -> str:
+        return f"the game rearranged the city during the plan ({self.undo})"
+
+
+CityStop = NotReleased | NoFreeCitizen | TileTaken | StaleWorker | SpecialistRefused | Mismatch | ChangedByGame
 
 
 @dataclass(frozen=True)
@@ -808,13 +826,14 @@ class CityGovernor:
         # the city's own tiles only: the whole known world made for each city read was most of a turn's processor
         known = self._p.view.known_tiles(((x + o.dx) % width, y + o.dy) for o in offsets)
         drawn = self._foreign_units_on(x, y)
+        allied = self._allies() if drawn else frozenset()
         tiles = []
         for o in offsets:
             tx, ty = (x + o.dx) % width, y + o.dy
             t = known.get((tx, ty))
             terrain = Terrain(_L.TERRAIN[t.terrain]) if t and t.terrain < len(_L.TERRAIN) else None
-            barred = any(bars_tile(self._p.rulebook.unit_of(u.type), u.stacked, terrain is not None and terrain.is_land)
-                         for u in drawn.get(o, ()))
+            barred = any(bars_tile(self._p.rulebook.unit_of(u.type), terrain is not None and terrain.is_land,
+                                   u.owner in allied) for u in drawn.get(o, ()))
             tiles.append(CityTile(o, tx, ty, terrain, bool(t and t.river),
                                   decode_improvements(t.features) if t else frozenset(), o.is_center or o in worked,
                                   t.special if t else 0, barred))
@@ -841,8 +860,15 @@ class CityGovernor:
     def _barred_now(self, city: CityDetail, tile: TileOffset) -> bool:
         """Whether a foreign unit the map draws now keeps citizens off the city's tile (`bars_tile`)."""
         land = city.tile(tile).terrain
-        return any(bars_tile(self._p.rulebook.unit_of(u.type), u.stacked, land is not None and land.is_land)
-                   for u in self._foreign_units_on(city.x, city.y).get(tile, ()))
+        drawn = self._foreign_units_on(city.x, city.y).get(tile, ())
+        allied = self._allies() if drawn else frozenset()
+        return any(bars_tile(self._p.rulebook.unit_of(u.type), land is not None and land.is_land, u.owner in allied)
+                   for u in drawn)
+
+    def _allies(self) -> frozenset[int]:
+        """The peoples we are allied with, as the Foreign Minister lists the treaties: their units bar no tile."""
+        return frozenset(f.index for f in self._p.view.foreign_civs()
+                         if Treaty.ALLIANCE in {Treaty(t) for t in f.treaties})
 
     def _settled_totals(self, index: int, timeout: float = 1.0) -> CityTotals:
         """The totals once the window has caught up with the arrangement.
@@ -991,6 +1017,13 @@ class CityGovernor:
         evicted: tuple[TileOffset, ...] = ()
         if not keep:
             evicted, undo = self._restore(before)
+            if isinstance(undo, (NotReleased, NoFreeCitizen, TileTaken)) \
+                    or (isinstance(undo, SpecialistRefused) and undo.role is None):
+                # a tile the undo could not release or take back, a specialist gone: the game's pass through the city
+                # went over the plan (L132, b081 s2) - its own arrangement stands; what the undo stood on is recorded
+                _log.debug(ApiTopic.CITY, f"{plan.city.name}: the undo met the game's arrangement ({undo}; "
+                                          f"{self._restore_context(before, failure, undo)})", city=plan.city.name)
+                return Outcome(before, before, committed=False, why=ChangedByGame(undo, failure), evicted=evicted)
             if undo:
                 raise Civ2Error(f"{plan.city.name}: could not restore the arrangement ({undo}; "
                                 f"{self._restore_context(before, failure, undo)})")

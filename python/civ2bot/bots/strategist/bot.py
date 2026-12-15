@@ -3097,6 +3097,12 @@ class StrategistBot(BotBase[Topic]):
         self.read_upkeep()
         self.space_program(world)
         self.place_pool_offers()
+        # the citizens' plans from here on: in a network game only once the game has given us our move and gone
+        # through our cities - its pass rearranges a city under a plan half done (L132, b081 s2). The world is read
+        # again after the wait: the boxes filled, the bought builds delivered
+        if self.await_turn_begun() and self.belief is not None:
+            world = self._refresh().world
+            self.read_before_move = self.waiting_for_move()     # a pass never seen through: read as before it
         self.review_rapture()
         self.govern_cities(world, starving)
         self.review_mood()

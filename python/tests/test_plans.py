@@ -289,9 +289,12 @@ class StaleWorkerTest(unittest.TestCase):
             return UnitType(0, "u", domain, 1, 0, attack, 1, 1, 1, 10, 0, None, None, frozenset(), True)
         cannon, diplomat, ship, bomber = (kind(Domain.GROUND, 8), kind(Domain.GROUND, 0), kind(Domain.SEA, 4),
                                           kind(Domain.AIR, 12))
-        self.assertTrue(bars_tile(cannon, False, True) and bars_tile(bomber, False, True))
-        self.assertTrue(bars_tile(diplomat, True, True))                 # a stack: what is under it is not drawn
-        self.assertFalse(bars_tile(diplomat, False, True) or bars_tile(ship, False, False) or bars_tile(cannon, False, False))
+        # L132 (b081-auto-t350, the victim's own game): a unit that can attack bars, alone or on top of a stack; an
+        # ally's units bar nothing; non-combat units (stacked or not) and a ship on the ocean leave the tile
+        self.assertTrue(bars_tile(cannon, True, False) and bars_tile(bomber, True, False))
+        self.assertFalse(bars_tile(cannon, True, True) or bars_tile(bomber, True, True))      # allied
+        self.assertFalse(bars_tile(diplomat, True, False))              # a Diplomat, or a stack of them, on top
+        self.assertFalse(bars_tile(ship, False, False) or bars_tile(cannon, False, False))
 
     def test_trial_not_made_commit_made(self) -> None:
         from civ2bot.city import Specialist, StaleWorker, TileOffset
@@ -312,8 +315,7 @@ class StaleWorkerTest(unittest.TestCase):
         self.assertEqual((game.worked, game.roles), ({other}, [E, E]))                  # type: ignore[attr-defined]
 
     def test_undo_leaves_an_entertainer(self) -> None:
-        from civ2bot.city import Specialist, TileOffset, TileTaken
-        from civ2bot.client import Civ2Error
+        from civ2bot.city import ChangedByGame, Specialist, TileOffset, TileTaken
         E, T = Specialist.ENTERTAINER, Specialist.TAXMAN
         stepped, other, free = TileOffset(2, 2), TileOffset(1, 1), TileOffset(-1, -1)
         game = self._game({stepped, other}, [T], set())
@@ -322,12 +324,36 @@ class StaleWorkerTest(unittest.TestCase):
         out = game.evaluate(city.plan().move(stepped, free))                            # type: ignore[attr-defined]
         self.assertEqual((out.evicted, out.committed), ((stepped,), False))
         self.assertEqual((game.worked, game.roles), ({other}, [T, E]))                  # type: ignore[attr-defined]
-        # a tile refused with no foreign unit drawn on it stays an error, with its context
+        # a tile refused with no foreign unit drawn on it: the game's own arrangement went over the plan (L132) - a
+        # typed stop, the city to be read again, no error
         game = self._game({stepped, other}, [T], set())
         city = game.inspect(None)                                                       # type: ignore[attr-defined]
         game._barred_now = lambda c, t: False                       # type: ignore[attr-defined]
         game.arriving = {stepped}                                   # type: ignore[attr-defined]
         game._restore_context = lambda b, f, u: str(u)              # type: ignore[attr-defined]
-        with self.assertRaisesRegex(Civ2Error, "could not restore"):
-            game.evaluate(city.plan().move(stepped, free))                              # type: ignore[attr-defined]
-        self.assertIsInstance(TileTaken(stepped), TileTaken)
+        out = game.evaluate(city.plan().move(stepped, free))                            # type: ignore[attr-defined]
+        self.assertEqual((out.why, out.committed, out.stopped), (ChangedByGame(TileTaken(stepped)), False, True))
+        self.assertIs(out.after, out.before)                        # nothing the plan measured is handed out
+
+    def test_the_games_pass_over_a_plan_is_a_typed_stop(self) -> None:
+        """b081 s2 (L132): the game's start-of-turn pass puts the city's last specialist onto a tile of its choosing
+        while a trial is out; the undo has no free citizen to take the released tile back with."""
+        from civ2bot.city import ChangedByGame, NoFreeCitizen, Specialist, SpecialistRefused, TileOffset
+        E = Specialist.ENTERTAINER
+        a, b, free, chosen = TileOffset(2, 2), TileOffset(1, 1), TileOffset(-1, -1), TileOffset(0, 2)
+        game = self._game({a, b}, [E], set())
+        city = game.inspect(None)                                                       # type: ignore[attr-defined]
+        game._restore_context = lambda b, f, u: str(u)              # type: ignore[attr-defined]
+        click = type(game)._click_tile
+
+        def pass_through(window, o, wait=1.0, area=None):           # type: ignore[no-untyped-def]
+            done = click(game, window, o, wait, area)
+            if game.clicks == 3 and game.roles:                     # type: ignore[attr-defined]  # in the undo
+                game.roles.pop()                                    # type: ignore[attr-defined]
+                game.worked.add(chosen)                             # type: ignore[attr-defined]
+            return done
+        game._click_tile = pass_through                             # type: ignore[attr-defined]
+        out = game.evaluate(city.plan().move(a, free))                                  # type: ignore[attr-defined]
+        self.assertIsInstance(out.why, ChangedByGame)
+        self.assertIsInstance(out.why.undo, (NoFreeCitizen, SpecialistRefused))  # type: ignore[union-attr]
+        self.assertFalse(out.committed)

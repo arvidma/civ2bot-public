@@ -988,6 +988,21 @@ class BotBase(Generic[T]):
                       "reports answered)", waited=round(seconds, 1), reports=reports, ending="through")
         return "through"
 
+    def await_turn_begun(self) -> bool:
+        """Before the turn's first city plan (citizens moved, a specialist's role set): in a network game whose move is
+        not yet given, waits for the move (await_our_move) and for the game's pass through our cities after it
+        (await_city_pass). That pass rearranges a city as the game sees fit - a worker off a tile a foreign unit
+        stands on, a city grown, starved or celebrating - and a plan or its undo half done in a city it reaches is
+        left standing on an arrangement it did not make (b081 s2 t355-t363: the cities governed 6-26 s before the
+        word, "could not release" in the second of the word and 8 s after it). A city window open defers the game's
+        start of the turn (CITYMODAL1), so governing first lengthens the wait it races. Says whether it waited: the
+        world read before is then the one before the pass."""
+        if not self.waiting_for_move():
+            return False
+        self.await_our_move()
+        self.await_city_pass()
+        return True
+
     def waiting_for_move(self) -> bool:
         """Whether a network game has not yet given us our move (await_our_move's test, once): the game has not gone
         through our cities - a bought box is delivered, and the turn's shields added, only after "It is our turn to
