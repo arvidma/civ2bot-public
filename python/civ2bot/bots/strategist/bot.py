@@ -20848,8 +20848,7 @@ class StrategistBot(BotBase[Topic]):
 
     def _war_chance(self, people: People | None, tribute: bool = False) -> float:
         """How likely a refusal is to bring war: P_WAR_IF_REFUSED, and in a cease-fire the war its expiry brings, the
-        nearer the more (Belief.truce_hostility) - peace bought is that war averted; the game's AI's by reach under
-        H205 rev 2 (negotiation.refusal_by_reach)."""
+        nearer the more (Belief.truce_hostility) - peace bought is that war averted."""
         power = self.belief.world.power_of(people) if self.belief is not None else None
         if power is not None and self.belief is not None and self.belief.at_war_with(power.civ):
             return 1.0                                   # the war goes on: the price is that of the pause
@@ -20867,18 +20866,7 @@ class StrategistBot(BotBase[Topic]):
         # were at war with us within 30 turns in 61 of 83 gifts, after 8 of 11 refusals; their word 0.39 (bloodlust)
         # and 0.56 at the median, while each refusal was priced at 0.9 x the war
         refused = max(negotiation.P_WAR_IF_REFUSED, self.belief.truce_hostility(power.civ))
-        present = negotiation.refusal_adds(refused, self._truce_word(power.civ))
-        if not self.experiments.plays(Experiment.H205) or self.opponent(power.people) is Opponent.PLAYER:
-            return present
-        # H205 rev 2: the game's AI's refusal priced by reach - what the map shows of their attackers beside our
-        # cities (truce_exposure); a player's keeps the generic price
-        exposure = self.truce_exposure(power.civ)
-        chance = negotiation.refusal_by_reach(exposure, present)
-        self.log.info(Topic.DIPLOMACY, f"H205: the {power.people.plural}' demand in a cease-fire: their attackers "
-                                       f"{'expose' if exposure > 0.0 else 'expose nothing of'} ours ({exposure:.0f}) - "
-                                       f"a refusal priced {chance:.2f}, the cease-fire's own reckoning {present:.2f}",
-                      civ=power.civ, exposure=round(exposure), chance=round(chance, 2), present=round(present, 2))
-        return chance
+        return negotiation.refusal_adds(refused, self._truce_word(power.civ))
 
     @staticmethod
     def _in_truce(treaties: frozenset[Treaty]) -> bool:

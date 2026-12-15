@@ -134,10 +134,6 @@ class Experiment(Enum):
                                          # (AI_PRESS_MARGIN, rev 5; L105, L113; exactly at the line AI_PRESS_TIE,
                                          # rev 6, L120) - and, against one City Walls do not stop (the Howitzer), the
                                          # guards without the walls (defence.standings front_units)
-    H205 = "CIV2BOT_DEMAND_STREAM"       # rev 2, the refusal's war by reach: a demand of the game's AI in a
-                                         # cease-fire, refused, adds war by what the map shows - none of their
-                                         # attackers within reach of our cities REFUSAL_WAR_FAR, some at least
-                                         # REFUSAL_WAR_NEAR (bot._war_chance, negotiation.refusal_by_reach)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
@@ -238,6 +234,9 @@ class Experiment(Enum):
 # turns fewer after t400, inside the A/A spread of 2.5; at its bulk checkpoint the matched Prince cell, 5 seats a side
 # past t450, lost 1.3 / 2.2 after t400 with the guards' gold 2358 / 1019 a hundred turns - no effect seen, the cost no
 # lower; the King cell held one seat on. The switch stays for labs
+# H205 (an AI's demand refused in a cease-fire priced by the reach of its attackers) is retired and removed: in a lab
+# the refusals out of reach brought war at once 7 times in 8, so reach does not foretell the war's chance; over the
+# campaign's logs it does not foretell its cost either - too few such wars to tell, and they cost us as many cities
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",

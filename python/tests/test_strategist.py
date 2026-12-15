@@ -9713,7 +9713,7 @@ class TruceDemandTest(unittest.TestCase):
         from civ2bot.bots.strategist.bot import StrategistBot
         from civ2bot.bots.strategist.experiments import Arms
         bot = StrategistBot(None)  # type: ignore[arg-type]
-        bot.experiments = Arms(frozenset())                                      # H205 rev 2 off: the reckoning itself
+        bot.experiments = Arms(frozenset())
         truce = ForeignPower(2, EGYPTIANS, frozenset({Treaty.CEASE_FIRE}), None)
         rome = City("Rome", Position(20, 20), 3, T("Warriors"), 0, 0)
         bot.belief = belief(world(cities=[rome], powers=[truce]))
@@ -17697,38 +17697,6 @@ class ProvokedWarTest(unittest.TestCase):
         assert jump is not None
         self.assertIs(jump.refusal_class, RefusalClass.HOSTILE)
         self.assertEqual(bot._war_chance(VIKINGS), jump.averts)
-
-    def test_h205_rev2_a_refusal_in_a_cease_fire_is_priced_by_reach(self):
-        """H205 rev 2 (pass 248, the premise review's step 0): over b001-b100 and the bench, an AI's demand refused in
-        a cease-fire brought war within a turn 1 of 16 times with none of their attackers within reach of our cities,
-        13 of 32 with some. On, the game's AI's refusal is priced by that reach; a player's keeps the cease-fire's own
-        reckoning, as does everything with the experiment off. The gift's worth is never multiplied (rev 1's stream
-        counted later demands twice: the AI asks again as often after a refusal)."""
-        from types import MethodType
-        from civ2bot.bots.strategist import negotiation
-        from civ2bot.bots.strategist.experiments import Arms, Experiment
-        self.assertEqual(negotiation.refusal_by_reach(0.0, 0.59), negotiation.REFUSAL_WAR_FAR)
-        self.assertEqual(negotiation.refusal_by_reach(500.0, 0.06), negotiation.REFUSAL_WAR_NEAR)
-        self.assertEqual(negotiation.refusal_by_reach(500.0, 0.9), 0.9)            # never under its own reckoning
-        self.assertFalse(hasattr(negotiation, "demand_stream"))
-        bot = self.bot(set())
-        assert bot.belief is not None
-        truce = ForeignPower(3, VIKINGS, frozenset({Treaty.CEASE_FIRE}), None)
-        bot.belief = replace(bot.belief, world=replace(bot.belief.world, powers=(truce,)),
-                             truces={3: bot.belief.turn - 4})
-        bot.experiments = Arms(frozenset())
-        present = bot._war_chance(VIKINGS)
-        bot.experiments = Arms(frozenset({Experiment.H205}))
-        self.assertEqual(bot._war_chance(VIKINGS), negotiation.REFUSAL_WAR_FAR)   # nothing of theirs in reach
-        bot.truce_exposure = MethodType(lambda self, civ: 500.0, bot)            # type: ignore[method-assign]
-        self.assertEqual(bot._war_chance(VIKINGS), max(present, negotiation.REFUSAL_WAR_NEAR))
-        del bot.truce_exposure
-        bot.players = frozenset({VIKINGS})
-        self.assertEqual(bot._war_chance(VIKINGS), present)                        # a player's: the generic price
-        bot.players = frozenset()
-        war = ForeignPower(3, VIKINGS, frozenset({Treaty.WAR}), None)
-        bot.belief = replace(bot.belief, world=replace(bot.belief.world, powers=(war,)))
-        self.assertEqual(bot._war_chance(VIKINGS), 1.0)                            # at war: the pause's price stands
 
     def test_an_ais_refused_demand_is_priced_by_its_temperament_not_its_attitude(self):
         """Pass 142 (L61): bk1210w3 t102 refused the Japanese (aggressive 1, warm) 200 of 203 gold at "a refusal risks
