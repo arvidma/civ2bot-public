@@ -110,7 +110,7 @@ MARGIN = 0.3                         # how much better another city must look be
 DELIVERY_TURNS = 50                  # H209: the last turns of ours with a campaign under way the senate's war price
                                      # reads the war's delivery over (senate_delivery) ...
 DELIVERY_REACH = 150                 # ... looking back no further than these turns
-DELIVERY_PRIOR = 0.5                 # ... and the cities counted taken, and expected, before any are read
+DELIVERY_PRIOR = 0.5                 # ... and the cities counted taken, and expected, besides those read
 DROP_TOLL = 0.5                      # the share of a dropped force's shields a begin that goes nowhere loses (H25)
 DROP_FADE = 0.93                     # ... a turn: half gone in ten
 TURN_BACK_FADE = 0.9                 # H163: the swing a turn away claimed, charged to a turn back - a turn: half gone in
@@ -502,21 +502,52 @@ def senate_forgoes(shares: Mapping[Position, float], running: Sequence[Position]
     return max(aimed, max(shares.values())) / turns
 
 
+@dataclass(frozen=True)
+class WarDelivery:
+    """H209: the record the senate's war price is read against - the turns a campaign of ours was under way and the
+    turns we took a city (a capture, or a revolt our agent bought), each kept DELIVERY_REACH turns. Part of the bot's
+    memory, so a bot restarted mid-match reads the share where it left it; a run begun on a save has no memory and
+    begins the record empty (L137's replays read the share from 1 at their first turn)."""
+    campaign_turns: tuple[int, ...] = ()
+    taken_turns: tuple[int, ...] = ()
+
+    def under_way(self, turn: int) -> "WarDelivery":
+        """The record with `turn` counted as a turn a campaign of ours was under way (once a turn)."""
+        if turn in self.campaign_turns:
+            return self
+        return replace(self, campaign_turns=tuple(t for t in self.campaign_turns if turn - t < DELIVERY_REACH)
+                       + (turn,))
+
+    def took(self, turn: int) -> "WarDelivery":
+        """The record with a city taken on `turn` (each city once: two in a turn count two)."""
+        return replace(self, taken_turns=tuple(t for t in self.taken_turns if turn - t < DELIVERY_REACH) + (turn,))
+
+    def share(self, turn: int, turns: float) -> float:
+        """The share of the price earned on `turn` (senate_delivery)."""
+        return senate_delivery(self.campaign_turns, self.taken_turns, turn, turns)
+
+
 def senate_delivery(campaign_turns: Sequence[int], taken_turns: Sequence[int], turn: int, turns: float) -> float:
     """H209: the share of the senate's war price the war has earned by what it delivers - the cities we took over our
     last DELIVERY_TURNS turns with a campaign under way (within DELIVERY_REACH turns of `turn`) against the one city
-    each `turns` a campaign is counted to take (CAMPAIGN_TURNS), both with DELIVERY_PRIOR added; at most 1, and 1
-    where no campaign has been under way of late (nothing read). Only what the player sees: our captures and our own
-    campaigns. The pass-252 reading: 41 seats kept a government without a senate at t300 for a war term of a median
-    401 a turn - on 28 the conquest's mandate charging all the realm makes - and took 0.22 cities each in the next
-    fifty turns; their campaigns struck within thirty turns 3 times in 27."""
+    each `turns` a campaign is counted to take (CAMPAIGN_TURNS), both with DELIVERY_PRIOR added. The window is always
+    the whole DELIVERY_TURNS: the campaign turns not yet read in it (a war just begun) count as delivered, so the
+    share falls from 1 as campaign turns pass without a capture, and each city taken in the window adds one over the
+    window's expectation (1 / (DELIVERY_TURNS / turns + DELIVERY_PRIOR)) - a share, never a reset to the whole (rev 1
+    read a short window against itself: one small city after nine campaign turns made it 1, L137). At most 1 (the
+    whole price, as off the arm); 1 where no campaign has been under way of late (nothing read). Only what the player
+    sees: our captures and our own campaigns. The pass-252 reading: 41 seats kept a government without a senate at
+    t300 for a war term of a median 401 a turn - on 28 the conquest's mandate charging all the realm makes - and took
+    0.22 cities each in the next fifty turns; their campaigns struck within thirty turns 3 times in 27."""
     if turns <= 0:
         return 1.0
     recent = sorted(t for t in set(campaign_turns) if 0 <= turn - t < DELIVERY_REACH)[-DELIVERY_TURNS:]
     if not recent:
         return 1.0
     taken = sum(1 for t in taken_turns if recent[0] <= t <= turn)
-    return min(1.0, (taken + DELIVERY_PRIOR) / (len(recent) / turns + DELIVERY_PRIOR))
+    window = DELIVERY_TURNS / turns
+    unread = (DELIVERY_TURNS - len(recent)) / turns
+    return min(1.0, (taken + unread + DELIVERY_PRIOR) / (window + DELIVERY_PRIOR))
 
 
 def victory_weight(each: float, realm_at_stake: float, cities: int) -> float:

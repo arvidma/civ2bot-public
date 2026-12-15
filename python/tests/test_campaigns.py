@@ -2350,11 +2350,71 @@ class BloodlustWarTest(unittest.TestCase):
         self.assertIs(government.choose(known, overruled, w)[0], Government.DEMOCRACY)
         # the bot: the arm reads its own records; off it, the whole price
         bot = self.bot()
-        bot.campaign_turns, bot.taken_turns = list(range(bot.belief.turn - 50, bot.belief.turn)), []
+        bot.war_delivery = campaign.WarDelivery(tuple(range(bot.belief.turn - 50, bot.belief.turn)))
         bot.experiments = experiments.Arms(frozenset())
         self.assertEqual(bot.senate_delivery(), 1.0)
         bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H209}))
         self.assertAlmostEqual(bot.senate_delivery(), share)
+
+    def test_h209_rev2_a_city_taken_adds_to_the_share_and_the_record_outlives_a_restart(self) -> None:
+        """L137 (rev 1): the record lived in the process alone (a bot started on a save, or restarted, read the share
+        from 1 again), and a short window was read against itself - one small city taken nine campaign turns into a
+        war (Umfolozi, bought) made the share 1 for the rest of the window. Rev 2 always reads the whole window, the
+        campaign turns not yet read in it counted delivered, and keeps the record in the bot's memory."""
+        import tempfile
+        from pathlib import Path
+        from civ2bot.botkit import BotMemory
+        from civ2bot.bots.strategist import experiments
+        d = campaign.senate_delivery
+        prior = campaign.DELIVERY_PRIOR
+        whole = campaign.DELIVERY_TURNS / 20 + prior                        # the window's expectation, with the prior
+        # a war just begun: the share falls from 1 as campaign turns pass with nothing taken ...
+        shares = [d(range(300 - n, 300), [], 300, 20) for n in (1, 10, 25, 50)]
+        self.assertEqual(shares, sorted(shares, reverse=True))
+        self.assertAlmostEqual(d(range(291, 300), [], 300, 20), (0 + 41 / 20 + prior) / whole)
+        # ... and a city taken adds one over the whole window's expectation - not the share made whole
+        nine = d(range(291, 300), [], 300, 20)
+        fifty = d(range(250, 300), [], 300, 20)
+        self.assertAlmostEqual(d(range(250, 300), [299], 300, 20) - fifty, 1 / whole)
+        self.assertLess(d(range(250, 300), [299], 300, 20), 1.0)
+        self.assertAlmostEqual(min(1.0, nine + 1 / whole), d(range(291, 300), [299], 300, 20))
+        self.assertLess(d(range(270, 300), [299], 300, 20), 1.0)           # one city in thirty turns: a share
+        # the typed record: a campaign turn once a turn, kept DELIVERY_REACH turns
+        r = campaign.WarDelivery().under_way(100).under_way(100).took(100).under_way(101)
+        self.assertEqual(r, campaign.WarDelivery((100, 101), (100,)))
+        self.assertEqual(r.under_way(100 + campaign.DELIVERY_REACH).campaign_turns, (101, 100 + campaign.DELIVERY_REACH))
+        self.assertAlmostEqual(r.share(101, 20), d((100, 101), (100,), 101, 20))
+        # the record survives a restart: remembered with the bot, recalled by a new one (the plain fixture: this
+        # class's bot holds lambdas, which a memory cannot keep)
+        bot = fixtures.WarCostTest().bot(set())
+        turn = bot.belief.turn
+        bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H209}))
+        bot.war_delivery = campaign.WarDelivery(tuple(range(turn - 50, turn)), (turn - 3,))
+        share = bot.senate_delivery()
+        self.assertAlmostEqual(share, (1 + prior) / whole)
+        with tempfile.TemporaryDirectory() as folder:
+            bot.memory = BotMemory(Path(folder) / "memory.pickle")
+            bot.remember()
+            self.assertTrue((Path(folder) / "memory.pickle").is_file())
+            again = fixtures.WarCostTest().bot(set())
+            again.experiments = bot.experiments
+            again.memory = BotMemory(Path(folder) / "memory.pickle")
+            self.assertAlmostEqual(again.senate_delivery(), 1.0)          # nothing read yet
+            again.recall()
+            self.assertEqual(again.war_delivery, bot.war_delivery)
+            self.assertAlmostEqual(again.senate_delivery(), share)
+            # a memory rev 1 wrote: its two lists read into the record
+            state = BotMemory(Path(folder) / "memory.pickle").recall()
+            assert isinstance(state, dict)
+            del state["war_delivery"]
+            state["campaign_turns"], state["taken_turns"] = list(range(turn - 50, turn)), [turn - 3]
+            BotMemory(Path(folder) / "memory.pickle").remember(state)
+            old = fixtures.WarCostTest().bot(set())
+            old.experiments = bot.experiments
+            old.memory = BotMemory(Path(folder) / "memory.pickle")
+            old.recall()
+            self.assertEqual(old.war_delivery, bot.war_delivery)
+            self.assertFalse(hasattr(old, "taken_turns"))
 
     def test_h209_every_city_we_take_counts_toward_the_delivery(self) -> None:
         """H209: a capture of ours (CITYCAPTURE naming no power we know as the captor) and a revolt our agent bought -
@@ -2371,13 +2431,13 @@ class BloodlustWarTest(unittest.TestCase):
         bot.log = mock.MagicMock()
         turn = bot.belief.turn
         bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H209}))
-        bot.campaign_turns, bot.taken_turns = list(range(turn - 50, turn)), []
+        bot.war_delivery = campaign.WarDelivery(tuple(range(turn - 50, turn)))
         self.assertAlmostEqual(bot.senate_delivery(), prior / (2.5 + prior))
         us = People(21, "Babylonians", "Babylonian", "Hammurabi", 0, 0, 0)
         self.assertIsNone(bot.belief.world.power_of(us))
         bot._note(SimpleNamespace(topic="CITYCAPTURE",                    # type: ignore[arg-type]
                                   event=CityCaptured("CITYCAPTURE", Town("Larsa", Position(40, 40)), us, None, 177)))
-        self.assertEqual(bot.taken_turns, [turn])
+        self.assertEqual(bot.war_delivery.taken_turns, (turn,))
         self.assertIn(Position(40, 40), bot.taken_by_us)
         self.assertAlmostEqual(bot.senate_delivery(), (1 + prior) / (2.5 + prior))
         # the revolt bought: the city's capture comes among the agent's reports
@@ -2397,7 +2457,7 @@ class BloodlustWarTest(unittest.TestCase):
                 bot.p.espionage = mock.MagicMock(price_of=mock.MagicMock(return_value=price),
                                                  accept=mock.MagicMock(return_value=result))
                 bot._subvert(agent, task)
-        self.assertEqual(bot.taken_turns, [turn, turn])                    # the failed revolt took nothing
+        self.assertEqual(bot.war_delivery.taken_turns, (turn, turn))       # the failed revolt took nothing
         self.assertIn(city.position, bot.taken_by_us)
         self.assertAlmostEqual(bot.senate_delivery(), (2 + prior) / (2.5 + prior))
 

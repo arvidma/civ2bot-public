@@ -1448,8 +1448,8 @@ class StrategistBot(BotBase[Topic]):
         self.build_lists: dict[Position, tuple[int, tuple[BuildOption, ...]]] = {}   # city → (advances, its list)
         self.city_held: dict[Position, int] = {}         # our city → the turns we have held it, over the whole game
         self.taken_by_us: set[Position] = set()          # cities we took rather than founded, by their tile
-        self.taken_turns: list[int] = []                 # H209: the turns we took a city, lately (senate_delivery)
-        self.campaign_turns: list[int] = []              # ... and the turns a campaign of ours was under way
+        self.war_delivery = campaign.WarDelivery()       # H209: the turns we took a city and a campaign of ours was
+                                                         # under way, lately (senate_delivery; remembered)
         self.capital_at: Position | None = None          # where the Palace is: the one city whose list lacks it
         self._palace_read: tuple[int, bool] = (-2, False)  # (turn, no city of ours with a Palace) - palace_missing
         self._palace_where: tuple[int, Position | None] = (-2, None)   # (turn, the city of ours with it) - palace_at
@@ -1642,6 +1642,12 @@ class StrategistBot(BotBase[Topic]):
             # another unit's menu (a click beside the active unit moved it, and its menu came back as the worker's)
             self.bad_jobs = Recent(BAD_JOB_TURNS)
         self._migrate_campaigns()
+        # H209 rev 1 kept its record as two loose lists: read into the typed record
+        taken, under_way = self.__dict__.pop("taken_turns", None), self.__dict__.pop("campaign_turns", None)
+        if taken is not None or under_way is not None or not isinstance(getattr(self, "war_delivery", None),
+                                                                        campaign.WarDelivery):
+            self.war_delivery = campaign.WarDelivery(
+                tuple(t for t in under_way or () if isinstance(t, int)), tuple(t for t in taken or () if isinstance(t, int)))
         # peoples and unit kinds remembered by their names before they were kept as the rules' objects (a tribe's name
         # may be blank or given twice): read anew
         if any(not isinstance(p, People) for p in self.top_city_peoples):
@@ -2263,8 +2269,8 @@ class StrategistBot(BotBase[Topic]):
         self._adapt_slot(turn)
         # (H209: the turns a campaign of ours was under way, the senate's war price read against what they took)
         if (self.campaign is not None or any(c.operation is not None and c.phase is not campaigns.Phase.DONE
-                                             for c in self.campaigns.values())) and turn not in self.campaign_turns:
-            self.campaign_turns = [t for t in self.campaign_turns if turn - t < campaign.DELIVERY_REACH] + [turn]
+                                             for c in self.campaigns.values())):
+            self.war_delivery = self.war_delivery.under_way(turn)
         alive = frozenset(u.id for u in self.belief.world.units)
         for cid, c in list(self.campaigns.items()):
             before = c.unit_ids
@@ -13186,7 +13192,7 @@ class StrategistBot(BotBase[Topic]):
         odds."""
         if self.belief is None or not self.experiments.plays(Experiment.H209):
             return 1.0
-        return campaign.senate_delivery(self.campaign_turns, self.taken_turns, self.belief.turn, CAMPAIGN_TURNS)
+        return self.war_delivery.share(self.belief.turn, CAMPAIGN_TURNS)
 
     def took_city(self, at: Position | None) -> None:
         """A city became ours by a capture or a revolt we bought: a city taken rather than founded, and a capture
@@ -13195,8 +13201,7 @@ class StrategistBot(BotBase[Topic]):
         if at is not None:
             self.taken_by_us.add(at)
         if self.belief is not None:
-            turn = self.belief.turn
-            self.taken_turns = [t for t in self.taken_turns if turn - t < campaign.DELIVERY_REACH] + [turn]
+            self.war_delivery = self.war_delivery.took(self.belief.turn)
 
     def senate_overrules(self, running: list[Campaign]) -> bool:
         """Under conquest pricing, whether a senate overrules a war of ours (the polity's `breaking`): only where a

@@ -1150,7 +1150,11 @@ experiment `CIV2BOT_SENATE_DELIVERY` (H209, drawn by match) that price, the vict
 campaign's worth are charged at the share the war has earned by what it delivers (`campaign.senate_delivery`,
 `bot.senate_delivery`): the cities we took - captured, or a revolt our agent bought - over our last `DELIVERY_TURNS` turns with a campaign under way (within
 `DELIVERY_REACH` turns) against one each `CAMPAIGN_TURNS`, both with `DELIVERY_PRIOR` added, at most the whole -
-and the whole where no campaign has been under way of late. A running campaign's own loss to a senate
+and the whole where no campaign has been under way of late. The window is always the whole `DELIVERY_TURNS`: its
+campaign turns not yet read (a war just begun) count as delivered, so the share falls from the whole as campaign
+turns pass with nothing taken, and each city taken adds one over the window's expectation rather than making the share
+whole again. The record (`campaign.WarDelivery`, `bot.war_delivery`) is part of the bot's memory, so a restarted bot
+reads the share where it left it. A running campaign's own loss to a senate
 (`campaigns.senate_breaks`) carries its odds already and is charged as it is. The `GOVERNMENT` line's `delivery`
 gives the share, and the `METRICS` line's every turn. Each turn the decision is logged as
 `BLOODLUST WAR` with its `decision` (`campaign.ConquestWar`: begun, kept, busy, none winnable, not fielded), our
