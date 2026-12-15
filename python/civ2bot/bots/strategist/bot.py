@@ -15274,6 +15274,23 @@ class StrategistBot(BotBase[Topic]):
         others = set().union(*(tiles for c, tiles in self.worked_by.items() if c != at))
         return frozenset(t.offset for t in detail.tiles if not t.worked and (t.x, t.y) in others)
 
+    def _city_to_plan(self, at: Position) -> CityDetail:
+        """The city window's look a plan is built on. A worker the window shows on a tile a foreign unit stands on
+        (`CityDetail.stale_tiles`: another player's move leaves it there in our game, where the game that made the
+        move took it off) is taken off first, for good, as the game does where it sees the move: no plan counts on
+        its yield, and no trial releases a tile it could not take back."""
+        detail = self.p.cities.inspect(at)
+        if not detail.stale_tiles:
+            return detail
+        plan = detail.plan()
+        for t in detail.stale_tiles:
+            plan.release(t.offset)
+        out = self.p.cities.commit(plan)
+        self.log.info(Topic.CITIES, f"{detail.name}: the worker(s) under a foreign unit taken off "
+                                    f"{sorted(t.offset for t in detail.stale_tiles)}"
+                                    + ("" if out.committed else f" - not done ({out.why or out.by})"), city=detail.name)
+        return out.after if out.committed else self.p.cities.inspect(at)
+
     def _note_city(self, at: Position, detail: CityDetail) -> None:
         """What the city window showed: its totals for the build review, its worked tiles (a neighbour's arrangement
         leaves them out), and its mood for the peace plan (mood.py)."""
@@ -16217,7 +16234,7 @@ class StrategistBot(BotBase[Topic]):
         taken: set[TileOffset] = set()
         for _ in range(3):
             try:
-                detail = self.p.cities.inspect(at)
+                detail = self._city_to_plan(at)
                 self._note_city(at, detail)
                 target = choose_tiles(detail, replace(w, food=w.food * HUNGER), w.shields * 0.3,
                                       frozenset(taken) | self.worked_by_others(at, detail), self.government_now)
@@ -16298,7 +16315,7 @@ class StrategistBot(BotBase[Topic]):
                 # democracy down (b057 Pithom: "the game is waiting for WEDONTLOVEKING")
                 self.answer_pending()
                 try:
-                    detail = self.p.cities.inspect(at)
+                    detail = self._city_to_plan(at)
                     self._note_city(at, detail)
                     break
                 except QuestionPending as e:
@@ -16709,7 +16726,7 @@ class StrategistBot(BotBase[Topic]):
             return                                         # tried lately, and nothing has made it likelier since
         self.back_tried[at] = turn
         try:
-            detail = self.p.cities.inspect(at)
+            detail = self._city_to_plan(at)
             self._note_city(at, detail)
             idle = len(detail.specialists)
             h = detail.happiness
@@ -16778,7 +16795,7 @@ class StrategistBot(BotBase[Topic]):
         idle = [i for i, s in enumerate(specialists) if s.specialist is Specialist.ENTERTAINER]
         turned = 0
         for i in idle:
-            detail = self.p.cities.inspect(at)
+            detail = self._city_to_plan(at)
             self._note_city(at, detail)
             if len(detail.specialists) <= i or detail.specialists[i].specialist is not Specialist.ENTERTAINER:
                 break
@@ -16881,7 +16898,7 @@ class StrategistBot(BotBase[Topic]):
         """One attempt; True when there is nothing more to do. `settler_left`: the food and the shields a city of one
         still needs for its settler - its citizen then works where the settler comes soonest (citizens.settler_tiles)."""
         name = self._label(at)
-        detail = self.p.cities.inspect(at)
+        detail = self._city_to_plan(at)
         self._note_city(at, detail)
         # the tiles our other cities work, as their windows last showed them: the game refuses them, and an
         # arrangement built on them was tried tile by tile and dropped (b131's Rome kept two bare grasslands and a

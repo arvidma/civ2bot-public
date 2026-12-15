@@ -880,6 +880,18 @@ standard rules, normal combat.
   again). `CityScreen.builds_on_its_own` says so, and "Change" presses it under either name.
 - The click areas come from the game's own hit table `TCitySprites` (see above), not from fixed coordinates.
 - **A click on a free city tile with no idle citizen triggers the game's auto-arrange.**
+- **A foreign unit on a city's tile, and a worked tile under one.** A land tile with a foreign unit that can attack
+  on it (or a stack: the map draws only its top unit) cannot be taken by a citizen; a Diplomat, Settlers or an
+  Explorer alone leaves the tile to the city, worked or free, and so does a ship on the ocean. When such a unit
+  steps onto a worked tile, the game moves the worker to another tile of its own choosing at once - but only in the
+  game that makes the move. In a network game each human seat's game is its own process: another seat's unit
+  reaches ours as a unit position, and our city keeps its worker on the tile, under the unit. The host's game makes
+  the AIs' moves, so there only the other human seats leave such workers; in every other seat the AIs' units do
+  too. The worker can be released, but the game will not let a citizen back onto the tile while the unit stands
+  there (b089-auto-t395, four seats: a Cannon of seat 1 moved onto Buhen's worked tile, and in seat 4's game the tile
+  stayed worked; released, it "cannot be worked"). The player sees both: the map draws the unit on the tile, and the
+  city window shows the tile worked. `CityDetail.stale_tiles` names such tiles; a trial (`evaluate`, `attempt`) does not
+  release them, and an undo that meets one leaves its citizen an entertainer (`Outcome.evicted`).
 - **A famine takes a specialist, not a worked tile.** A starving city's food box runs below zero first (the window
   shows the negative store, `FOODSHORTAGE` warns), and at the next turn's change `FAMINE1` shrinks it by one: an
   entertainer goes and the tiles worked stay as they were (senate.sav: three cities of six, one tile worked and five

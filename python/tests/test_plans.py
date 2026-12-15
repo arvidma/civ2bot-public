@@ -220,3 +220,114 @@ class SmallCityRestoreTest(unittest.TestCase):
         self.assertFalse(roles_hold((E, E), (T, E), 4) or roles_hold((T,), (E, E), 4))
         self.assertFalse(_arrangement_holds(before, Arrangement(frozenset(), (T, T, T, E)), 4))
         self.assertIsInstance(SpecialistRefused(1, T), SpecialistRefused)
+
+
+class StaleWorkerTest(unittest.TestCase):
+    """A worker on a tile a foreign military unit stands on (another player's move, made in that player's game, leaves
+    it there in ours; the second machine's lab L131 on b089-auto-t395, Buhen's (+2,+2) under a Cannon): the game will
+    not give the tile back once it is released. A trial does not release it, a commit may, and an undo that meets one
+    leaves its citizen an entertainer and says so."""
+
+    def _city(self, worked: set[object], roles: tuple[object, ...], barred: set[object]) -> object:
+        from civ2bot.city import CityDetail, CityTile, CityTotals, Citizen, Mood, TileOffset
+        from civ2bot.world import Terrain
+        offsets = [TileOffset(dx, dy) for dx in range(-3, 4) for dy in range(-3, 4)
+                   if (dx + dy) % 2 == 0 and abs(dx) + abs(dy) <= 4 and (abs(dx), abs(dy)) != (3, 3)]
+        tiles = tuple(CityTile(o, 10 + o.dx, 10 + o.dy, Terrain.PLAINS, False, frozenset(), o.is_center or o in worked,
+                               0, o in barred) for o in offsets)
+        citizens = tuple(Citizen(i, Mood.CONTENT, None) for i in range(len(worked))) + \
+            tuple(Citizen(len(worked) + i, None, s) for i, s in enumerate(roles))     # type: ignore[arg-type]
+        return CityDetail("Buhen", 0, 10, 10, len(worked) + len(roles), tiles, citizens, CityTotals(), 1)
+
+    def _game(self, worked: set[object], roles: list[object], barred: set[object]) -> object:
+        from civ2bot.city import CityGovernor, Specialist
+        test = self
+
+        class Game(CityGovernor):
+            def __init__(self) -> None:                                  # no player: the game's rule played here
+                self.worked, self.roles, self.barred, self.clicks = worked, roles, barred, 0
+                self.arriving: set[object] = set()                       # a unit that steps on at the first click
+
+            def inspect(self, city, with_commerce=False, at=None):       # type: ignore[no-untyped-def]
+                return test._city(self.worked, tuple(self.roles), self.barred)
+
+            def _read(self, index, window):                              # type: ignore[no-untyped-def]
+                return self.inspect(None)
+
+            def _settled_totals(self, index, timeout=1.0):               # type: ignore[no-untyped-def]
+                return None
+
+            def _window(self) -> None:                                   # type: ignore[override]
+                return None
+
+            def _resource_map(self) -> tuple[int, int, int, int]:
+                return (0, 0, 0, 0)
+
+            def _arrangement(self, index: int):                          # type: ignore[no-untyped-def]
+                return frozenset(self.worked), tuple(self.roles), b""
+
+            def _barred_now(self, city, tile):                           # type: ignore[no-untyped-def]
+                return tile in self.barred
+
+            def _click_tile(self, window, o, wait=1.0, area=None):       # type: ignore[no-untyped-def]
+                self.clicks += 1
+                self.barred |= self.arriving
+                if o in self.worked:
+                    self.worked.remove(o)
+                    self.roles.append(Specialist.ENTERTAINER)
+                elif self.roles and o not in self.barred:                # the game will not give a barred tile
+                    self.roles.pop()
+                    self.worked.add(o)
+                return True
+        return Game()
+
+    def test_bars_tile(self) -> None:
+        from civ2bot.city import bars_tile
+        from civ2bot.rulebook import Domain, UnitType
+
+        def kind(domain: Domain, attack: int) -> UnitType:
+            return UnitType(0, "u", domain, 1, 0, attack, 1, 1, 1, 10, 0, None, None, frozenset(), True)
+        cannon, diplomat, ship, bomber = (kind(Domain.GROUND, 8), kind(Domain.GROUND, 0), kind(Domain.SEA, 4),
+                                          kind(Domain.AIR, 12))
+        self.assertTrue(bars_tile(cannon, False, True) and bars_tile(bomber, False, True))
+        self.assertTrue(bars_tile(diplomat, True, True))                 # a stack: what is under it is not drawn
+        self.assertFalse(bars_tile(diplomat, False, True) or bars_tile(ship, False, False) or bars_tile(cannon, False, False))
+
+    def test_trial_not_made_commit_made(self) -> None:
+        from civ2bot.city import Specialist, StaleWorker, TileOffset
+        E = Specialist.ENTERTAINER
+        stale, other, free = TileOffset(2, 2), TileOffset(1, 1), TileOffset(-1, -1)
+        game = self._game({stale, other}, [E], {stale})
+        city = game.inspect(None)                                                       # type: ignore[attr-defined]
+        self.assertEqual([t.offset for t in city.stale_tiles], [stale])
+        out = game.evaluate(city.plan().move(stale, free))                              # type: ignore[attr-defined]
+        self.assertEqual((out.why, out.committed, game.clicks), (StaleWorker(stale), False, 0))  # type: ignore[attr-defined]
+        out = game.attempt(city.plan().move(stale, free), lambda o: True)               # type: ignore[attr-defined]
+        self.assertEqual((out.why, game.clicks), (StaleWorker(stale), 0))               # type: ignore[attr-defined]
+        out = game.evaluate(city.plan().move(other, free))                              # the rest is tried as before
+        self.assertTrue(out.done and not out.evicted)
+        self.assertEqual(game.worked, {stale, other})                                   # type: ignore[attr-defined]
+        out = game.commit(city.plan().release(stale))                                   # type: ignore[attr-defined]
+        self.assertTrue(out.committed and out.done)
+        self.assertEqual((game.worked, game.roles), ({other}, [E, E]))                  # type: ignore[attr-defined]
+
+    def test_undo_leaves_an_entertainer(self) -> None:
+        from civ2bot.city import Specialist, TileOffset, TileTaken
+        from civ2bot.client import Civ2Error
+        E, T = Specialist.ENTERTAINER, Specialist.TAXMAN
+        stepped, other, free = TileOffset(2, 2), TileOffset(1, 1), TileOffset(-1, -1)
+        game = self._game({stepped, other}, [T], set())
+        city = game.inspect(None)                                                       # type: ignore[attr-defined]
+        game.arriving = {stepped}                                   # type: ignore[attr-defined]  # during the trial
+        out = game.evaluate(city.plan().move(stepped, free))                            # type: ignore[attr-defined]
+        self.assertEqual((out.evicted, out.committed), ((stepped,), False))
+        self.assertEqual((game.worked, game.roles), ({other}, [T, E]))                  # type: ignore[attr-defined]
+        # a tile refused with no foreign unit drawn on it stays an error, with its context
+        game = self._game({stepped, other}, [T], set())
+        city = game.inspect(None)                                                       # type: ignore[attr-defined]
+        game._barred_now = lambda c, t: False                       # type: ignore[attr-defined]
+        game.arriving = {stepped}                                   # type: ignore[attr-defined]
+        game._restore_context = lambda b, f, u: str(u)              # type: ignore[attr-defined]
+        with self.assertRaisesRegex(Civ2Error, "could not restore"):
+            game.evaluate(city.plan().move(stepped, free))                              # type: ignore[attr-defined]
+        self.assertIsInstance(TileTaken(stepped), TileTaken)

@@ -26,13 +26,14 @@ from .screen import ControlKind
 from .client import Civ2Error, QuestionPending
 from .plans import Outcome as _Outcome, PlanRejected, StaleSnapshot
 from . import layout as _L
-from .rulebook import ImprovementType
+from .rulebook import Domain, ImprovementType, UnitType
 from .world import AnyGood, CityRef, Improvement, Position, Terrain, Town, TownLookup, decode_improvements, good_of
 from .civilopedia import in_disorder
 from .words import Line, Section
 
 if TYPE_CHECKING:
     from .player import GameWindow, Player
+    from .view import ForeignUnit
     from .world import Unit
 
 
@@ -72,6 +73,14 @@ def roles_hold(wanted: Sequence[Specialist], seen: Sequence[Specialist], size: i
             and all(seen.count(r) <= wanted.count(r) for r in (Specialist.TAXMAN, Specialist.SCIENTIST)))
 
 
+def bars_tile(unit: UnitType, stacked: bool, land: bool) -> bool:
+    """Whether a foreign unit the map draws on a tile of the city's keeps citizens off it, as far as the player can
+    tell: on land, a unit that can attack, or a stack (the map draws only its top unit). A Diplomat, Settlers, a
+    Caravan or an Explorer alone leaves a worked tile worked and a free one free to take, and a ship on the ocean
+    leaves its tile to the city (game-internals, "The city screen")."""
+    return land and unit.domain is not Domain.SEA and (unit.attack > 0 or stacked)
+
+
 class Mood(Enum):
     HAPPY = "happy"
     CONTENT = "content"
@@ -109,6 +118,7 @@ class CityTile:
     improvements: frozenset[Improvement]     # as the player last saw them
     worked: bool                             # a citizen works here (the city's own tile is always worked)
     special: int = 0                         # the special resource the map draws (civilopedia.special_resource)
+    barred: bool = False                     # a foreign unit the map draws here keeps citizens off it (`bars_tile`)
 
     @property
     def is_center(self) -> bool:
@@ -274,6 +284,16 @@ class TileTaken:
 
 
 @dataclass(frozen=True)
+class StaleWorker:
+    """The tile is worked, and a foreign unit stands on it (`CityDetail.stale_tiles`): released, the game would not let
+    the citizen back, so a trial (`evaluate`, `attempt`) that releases it is not made. A commit may release it."""
+    tile: TileOffset
+
+    def __str__(self) -> str:
+        return f"{self.tile} is worked under a foreign unit: a release could not be undone"
+
+
+@dataclass(frozen=True)
 class SpecialistRefused:
     """The specialist could not be made what the plan asked (or there is no such specialist)."""
     index: int
@@ -291,7 +311,7 @@ class Mismatch:
         return "the final state does not match the plan"
 
 
-CityStop = NotReleased | NoFreeCitizen | TileTaken | SpecialistRefused | Mismatch
+CityStop = NotReleased | NoFreeCitizen | TileTaken | StaleWorker | SpecialistRefused | Mismatch
 
 
 @dataclass(frozen=True)
@@ -378,6 +398,13 @@ class CityDetail:
     @property
     def specialists(self) -> tuple[Citizen, ...]:
         return tuple(c for c in self.citizens if c.specialist)
+
+    @property
+    def stale_tiles(self) -> tuple[CityTile, ...]:
+        """Worked tiles a foreign unit stands on. The game moves a worker off a tile as an enemy steps onto it, but
+        only in the game that makes the move: in a network game another player's unit leaves the worker on the tile
+        in ours. The game will not give such a tile back once it is released (game-internals, "The city screen")."""
+        return tuple(t for t in self.worked_tiles if t.barred)
 
     @property
     def arrangement(self) -> Arrangement:
@@ -486,7 +513,10 @@ class CityPlan:
 
 @dataclass(frozen=True)
 class Outcome(_Outcome[CityDetail]):
-    """The result of a city plan: the city before and after, and how the totals changed."""
+    """The result of a city plan: the city before and after, and how the totals changed. `evicted` holds the tiles
+    the undo could not put a citizen back on because a foreign unit stepped onto them meanwhile (`bars_tile`): the
+    city stands as `before` without them, an entertainer at the end of the specialists in each one's place."""
+    evicted: tuple[TileOffset, ...] = ()
 
     @property
     def delta(self) -> dict[str, int]:
@@ -777,13 +807,17 @@ class CityGovernor:
         offsets = sorted(self._offsets())
         # the city's own tiles only: the whole known world made for each city read was most of a turn's processor
         known = self._p.view.known_tiles(((x + o.dx) % width, y + o.dy) for o in offsets)
+        drawn = self._foreign_units_on(x, y)
         tiles = []
         for o in offsets:
             tx, ty = (x + o.dx) % width, y + o.dy
             t = known.get((tx, ty))
-            tiles.append(CityTile(o, tx, ty, Terrain(_L.TERRAIN[t.terrain]) if t and t.terrain < len(_L.TERRAIN) else None, bool(t and t.river),
+            terrain = Terrain(_L.TERRAIN[t.terrain]) if t and t.terrain < len(_L.TERRAIN) else None
+            barred = any(bars_tile(self._p.rulebook.unit_of(u.type), u.stacked, terrain is not None and terrain.is_land)
+                         for u in drawn.get(o, ()))
+            tiles.append(CityTile(o, tx, ty, terrain, bool(t and t.river),
                                   decode_improvements(t.features) if t else frozenset(), o.is_center or o in worked,
-                                  t.special if t else 0))
+                                  t.special if t else 0, barred))
         working = size - len(roles)
         content = max(0, working - happy - unhappy)
         moods = [Mood.HAPPY] * happy + [Mood.CONTENT] * content + [Mood.UNHAPPY] * unhappy
@@ -793,6 +827,22 @@ class CityGovernor:
                           self._totals(window), self._p.view.game().turn,
                           parse_commerce([e["text"] for e in sorted(window.texts, key=lambda e: e["y"])], self._p.town_lookup()),
                           self._happiness(working))
+
+    def _foreign_units_on(self, x: int, y: int) -> dict[TileOffset, list["ForeignUnit"]]:
+        """The foreign units the map draws on the tiles of the city at (x, y), by tile."""
+        width, _ = self._p.view.map_size()
+        out: dict[TileOffset, list[ForeignUnit]] = {}
+        for u in self._p.view.visible_units():
+            dx, dy = (u.x - x + width // 2) % width - width // 2, u.y - y
+            if (dx + dy) % 2 == 0 and abs(dx) <= 3 and abs(dy) <= 3 and abs(dx) + abs(dy) <= 4 and (dx, dy) != (0, 0):
+                out.setdefault(TileOffset(dx, dy), []).append(u)
+        return out
+
+    def _barred_now(self, city: CityDetail, tile: TileOffset) -> bool:
+        """Whether a foreign unit the map draws now keeps citizens off the city's tile (`bars_tile`)."""
+        land = city.tile(tile).terrain
+        return any(bars_tile(self._p.rulebook.unit_of(u.type), u.stacked, land is not None and land.is_land)
+                   for u in self._foreign_units_on(city.x, city.y).get(tile, ()))
 
     def _settled_totals(self, index: int, timeout: float = 1.0) -> CityTotals:
         """The totals once the window has caught up with the arrangement.
@@ -919,12 +969,15 @@ class CityGovernor:
         return None
 
     # --- plans ----------------------------------------------------------------
-    def _run(self, plan: CityPlan, keep_if: "Callable[[Outcome], bool]") -> Outcome:
+    def _run(self, plan: CityPlan, keep_if: "Callable[[Outcome], bool]", trial: bool) -> Outcome:
         if plan.problems:
             raise PlanRejected("; ".join(plan.problems))
         before = self.inspect(plan.city.position)
         if not _arrangement_holds(plan.city.arrangement, before.arrangement, before.size) or before.size != plan.city.size:
             raise StaleSnapshot(f"{plan.city.name}: the state changed between reading and acting; read again")
+        stale = sorted({t.offset for t in before.stale_tiles} - plan.target.worked)
+        if trial and stale:
+            return Outcome(before, before, committed=False, why=StaleWorker(stale[0]))   # nothing clicked
         try:
             failure = self._arrange(before.index, before.size, plan.target)
         except QuestionPending:
@@ -935,12 +988,26 @@ class CityGovernor:
         self._settled_totals(before.index)                   # the window catches up with the arrangement
         after = self._read(before.index, self._window())
         keep = not failure and keep_if(Outcome(before, after, committed=True))
+        evicted: tuple[TileOffset, ...] = ()
         if not keep:
-            undo = self._arrange(before.index, before.size, before.arrangement)
+            evicted, undo = self._restore(before)
             if undo:
                 raise Civ2Error(f"{plan.city.name}: could not restore the arrangement ({undo}; "
                                 f"{self._restore_context(before, failure, undo)})")
-        return Outcome(before, after if not failure else before, committed=keep, why=failure)
+        return Outcome(before, after if not failure else before, committed=keep, why=failure, evicted=evicted)
+
+    def _restore(self, before: CityDetail) -> tuple[tuple[TileOffset, ...], CityStop | None]:
+        """Puts the city back as `before` read it. A tile it worked that a foreign unit has stepped onto since
+        (`bars_tile`; another player's move, which in our game leaves the worker where it stood) the game will not
+        give back: its citizen stays an entertainer, as the game makes one where it moves the worker itself. Returns
+        those tiles, and what else stopped the undo."""
+        target, evicted = before.arrangement, list[TileOffset]()
+        while True:
+            undo = self._arrange(before.index, before.size, target)
+            if not (isinstance(undo, TileTaken) and undo.tile in target.worked and self._barred_now(before, undo.tile)):
+                return tuple(evicted), undo
+            evicted.append(undo.tile)
+            target = Arrangement(target.worked - {undo.tile}, target.specialists + (Specialist.ENTERTAINER,))
 
     def _restore_context(self, before: CityDetail, failure: CityStop | None, undo: CityStop) -> str:
         """What a failed undo stood on, for the log: the citizens the record held before against the size (a record
@@ -961,21 +1028,25 @@ class CityGovernor:
     def attempt(self, plan: CityPlan, keep_if: "Callable[[Outcome], bool]") -> Outcome:
         """Carries the plan out, reads the result, and keeps it where `keep_if` says so - else puts everything back.
         One arrangement less than `evaluate` followed by `commit`: each takes a click per tile and the game's answer
-        to it (a turn of forty cities spent a minute arranging, half of it twice over). `committed` says which."""
-        return self._run(plan, keep_if)
+        to it (a turn of forty cities spent a minute arranging, half of it twice over). `committed` says which. A
+        trial, as `evaluate`: a plan that releases a stale tile is not made (`StaleWorker`)."""
+        return self._run(plan, keep_if, trial=True)
 
     @action(ActionKind.CITY_EVALUATE)
     def evaluate(self, plan: CityPlan) -> Outcome:
         """Tries the plan in the city window, reads the result and puts everything back - as far as the game lets a
         player: in a city under SPECIALIST_SIZE a taxman or scientist the plan took onto the land comes back an
-        entertainer (`role_holds`)."""
-        return self._run(plan, lambda outcome: False)
+        entertainer (`role_holds`). A plan that releases a tile worked under a foreign unit could not be put back, so
+        it is not tried: `stopped` with `why` `StaleWorker`, nothing clicked. A tile a foreign unit steps onto during
+        the trial stays lost (`Outcome.evicted`)."""
+        return self._run(plan, lambda outcome: False, trial=True)
 
     @action(ActionKind.CITY_ARRANGE)
     def commit(self, plan: CityPlan) -> Outcome:
         """Commits the plan. Atomic: a step the game would not take puts the city back and the outcome says why
-        (`stopped`, `why` a CityStop); a question in the middle ends it `interrupted` (`by`)."""
-        return self._run(plan, lambda outcome: True)
+        (`stopped`, `why` a CityStop); a question in the middle ends it `interrupted` (`by`). A stale tile it
+        releases (`CityDetail.stale_tiles`) is gone for good, also when a later step puts the rest back."""
+        return self._run(plan, lambda outcome: True, trial=False)
 
     @action(ActionKind.CITY_AUTO_ARRANGE)
     def auto_arrange(self, city: CityRef) -> Outcome:
@@ -989,22 +1060,25 @@ class CityGovernor:
 
     def survey(self, ref: CityRef) -> dict[TileOffset, TileYield]:
         """Measures what each tile yields by letting a citizen try them one by one – the only way
-        the game offers to learn the yield of a tile that is not worked. The city is left untouched."""
+        the game offers to learn the yield of a tile that is not worked. The city is left untouched, as far as the
+        game lets it be: a tile worked under a foreign unit (`CityDetail.stale_tiles`) is not tried, nor a free one
+        a foreign unit bars, and a worked tile a foreign unit steps onto meanwhile is left to an entertainer."""
         city = self.inspect(ref)
         original = city.arrangement
+        stale = {t.offset for t in city.stale_tiles}
         window = self._window()
         borrowed: TileOffset | None = None
         if not original.specialists:
-            if not original.worked:
+            if not original.worked - stale:
                 return {}
-            borrowed = sorted(original.worked)[0]
+            borrowed = sorted(original.worked - stale)[0]
             self._arrange(city.index, city.size, replace(original, worked=original.worked - {borrowed},
                                                           specialists=(Specialist.ENTERTAINER,)))
         def totals() -> CityTotals:
             return self._settled_totals(city.index)
         base, out = totals(), {}
         idle_arrangement = self._arrangement(city.index)
-        for tile in [t for t in city.tiles if not t.is_center and t.terrain is not None]:
+        for tile in [t for t in city.tiles if not t.is_center and t.terrain is not None and not t.barred]:
             if tile.offset in idle_arrangement[0]:
                 continue                                      # worked by some other citizen: measured below
             handled = self._click_tile(window, tile.offset)
@@ -1015,7 +1089,7 @@ class CityGovernor:
                                          (now.trade or 0) - (base.trade or 0))
             handled = self._click_tile(window, tile.offset, wait=self.RELEASE_WAIT)
             self._until(city.index, lambda w, r, o=tile.offset: o not in w, handled=handled)
-        for o in sorted(idle_arrangement[0]):                 # already worked tiles: release, measure the difference, restore
+        for o in sorted(idle_arrangement[0] - stale):         # already worked tiles: release, measure the difference, restore
             handled = self._click_tile(window, o, wait=self.RELEASE_WAIT)
             if self._until(city.index, lambda w, r, o=o: o not in w, handled=handled):
                 now = totals()
@@ -1023,7 +1097,7 @@ class CityGovernor:
                                    (base.trade or 0) - (now.trade or 0))
                 handled = self._click_tile(window, o)
                 self._until(city.index, lambda w, r, o=o: o in w, timeout=self.CLICK_WAIT, handled=handled)
-        undo = self._arrange(city.index, city.size, original)
+        _, undo = self._restore(city)
         if undo:
             raise Civ2Error(f"{city.name}: could not restore the arrangement after the survey ({undo})")
         return out

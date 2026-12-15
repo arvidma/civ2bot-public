@@ -800,6 +800,7 @@ city.happiness.final                        # Moods(happy, content, unhappy, ang
 city.happiness.after(Step.IMPROVEMENTS)     # ... and after each step of the reckoning (the Happy panel's rows)
 city.happiness.settled(Step.MARTIAL_LAW)    # unhappy citizens that step turns content; cheered(): content turned happy
 city.worked_tiles, city.free_tiles, city.specialists, city.arrangement
+city.stale_tiles                            # worked tiles a foreign unit stands on (network games; see below)
 plan = city.plan().move(TileOffset(1, 1), TileOffset(2, 2)).assign(0, Specialist.SCIENTIST)
 plan.problems                               # () or e.g. "no idle citizen ..."
 p.cities.evaluate(plan).delta               # {'food_surplus': -1, 'trade': +1, ...} – the city is put back
@@ -811,7 +812,11 @@ p.cities.auto_arrange("Madrid")             # the game's own arrangement
 
 The yield of a tile nobody is working is never shown in the GUI; `survey()` finds it out the only way
 the game offers. That a free tile is occupied by a neighbouring city or an enemy is only discovered on attempt
-(`Outcome.why`: `TileTaken` and the other `CityStop`s).
+(`Outcome.why`: `TileTaken` and the other `CityStop`s), unless the map draws the enemy on it (`CityTile.barred`).
+In a network game a city may keep a worker on a tile another player's unit has stepped onto (`city.stale_tiles`):
+released, the game will not let the citizen back, so `evaluate` and `attempt` do not release it (`why`
+`StaleWorker`, nothing clicked) and `commit` releases it for good. A tile a foreign unit steps onto while a plan
+is tried is left to an entertainer by the undo (`Outcome.evicted`).
 Use `totals.food_surplus`, not `totals.food` (the game does not redraw that line in an open window).
 
 `happiness` is the Happy panel in numbers: the citizens' moods after the base contentment, the luxuries, the city's

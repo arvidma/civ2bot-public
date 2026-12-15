@@ -22810,3 +22810,37 @@ class AudienceReadTest(unittest.TestCase):
     def test_the_marker_is_not_remembered(self):
         from civ2bot.bots.strategist.bot import StrategistBot
         self.assertIn("turn_read", StrategistBot.NOT_REMEMBERED)
+
+
+class StaleWorkerEvictionTest(unittest.TestCase):
+    """A worker the city window shows under a foreign unit (another player's move left it there in our game) is taken
+    off for good before a plan is built on the city: no plan counts on its yield, no trial releases it."""
+
+    def test_taken_off_before_the_plan(self):
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.city import Outcome, Specialist
+        from civ2bot.world import Terrain
+        stale, other = TileOffset(2, 2), TileOffset(1, 1)
+
+        def detail(worked: set, barred: set) -> CityDetail:
+            offsets = [TileOffset(dx, dy) for dx in range(-3, 4) for dy in range(-3, 4)
+                       if (dx + dy) % 2 == 0 and abs(dx) + abs(dy) <= 4 and (abs(dx), abs(dy)) != (3, 3)]
+            tiles = tuple(CityTile(o, 10 + o.dx, 10 + o.dy, Terrain.PLAINS, False, frozenset(),
+                                   o.is_center or o in worked, 0, o in barred) for o in offsets)
+            idle = 2 - len(worked)
+            citizens = tuple(Citizen(i, Mood.CONTENT, None) for i in range(len(worked))) + \
+                tuple(Citizen(len(worked) + i, None, Specialist.ENTERTAINER) for i in range(idle))
+            return CityDetail("Buhen", 0, 10, 10, 2, tiles, citizens, CityTotals(), 1)
+        before, after = detail({stale, other}, {stale}), detail({other}, {stale})
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.p = mock.MagicMock()
+        bot.log = mock.MagicMock()
+        bot.p.cities.inspect.return_value = before
+        bot.p.cities.commit.return_value = Outcome(before, after, committed=True)
+        self.assertIs(bot._city_to_plan(Position(10, 10)), after)
+        plan = bot.p.cities.commit.call_args.args[0]
+        self.assertEqual(plan.target.worked, frozenset({other}))
+        bot.p.cities.commit.reset_mock()
+        bot.p.cities.inspect.return_value = after
+        self.assertIs(bot._city_to_plan(Position(10, 10)), after)
+        bot.p.cities.commit.assert_not_called()
