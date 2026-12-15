@@ -81,11 +81,6 @@ EXPEL_NIGHT = 0.17                   # H132 rev 8: the chance a non-combat unit 
 NUCLEAR_HOSTILITY = NO_TREATY_HOSTILITY   # ... and at least, whatever it signed, with a power that has used nuclear weapons
 CEASE_FIRE_TURNS = civilopedia.CEASE_FIRE_TURNS   # turns a cease-fire runs before it expires - into war: the
                                      # game's AI attacks the turn it does (b274 t161, b268 t266 and t334)
-# H208: the chance a cease-fire with us ends in war in any one of its turns before its clock runs out: the treaty
-# reader over the 18 seats with the treaties line (pass 232) read 9 cease-fires broken by them in 108 cease-fire
-# turns - 8 a 100 against 0.1-1 at peace, whatever the attitude. Measured against the game's AI; a player's is
-# taken alike (cautious: a capable opponent's pause is no safer)
-CEASE_FIRE_BREAK = 0.083
 RAID_FADE = 0.95                     # H36: how a power that took a city of ours still counts as at war, per turn since,
                                      # whatever it has signed since (half after ~14 turns: b592's Germans took three
                                      # cities, signed a cease-fire at t464 and broke it by arms at t468)
@@ -244,9 +239,6 @@ class Belief:
     # H183 rev 4: the powers at war that killed a stack of our agents lately (bot.hunt_stack_killed): no agent walks
     # to their cities through a turn's end within reach of the hunters (operations.walk_kept; L25 / L40)
     stack_hunters: frozenset[int] = field(repr=False, default=frozenset())
-    # H208: a cease-fire is a war paused - its cities press ours by the chance the war is back within PAUSE_RECALL
-    # turns (`war_foreseen`, defence.war_pressure_parts), not by the latent guess alone
-    foresee_wars: bool = False
 
     # --- the map ------------------------------------------------------------------------
     @property
@@ -478,23 +470,6 @@ class Belief:
         t296-312: "expected to hold 0 turn(s) ... its end weighs 1.00" held a sneak in assembly for 13 turns)."""
         signed = self.truces.get(owner)
         return signed is not None and self.turn - signed > civilopedia.CEASE_FIRE_TURNS + TRUCE_GRACE
-
-    def war_foreseen(self, owner: int) -> float:
-        """H208: the chance the power not at war with us is at war with us within PAUSE_RECALL turns, as far as a
-        player can foresee it - 0 but under a cease-fire (peace and alliance: no measure tells a war coming; pass
-        232's read of the falls at a war's start: an attitude short of Icy breaks a peace no more often than a warm
-        one). Under a cease-fire: its own break (CEASE_FIRE_BREAK a turn over the turns ahead), and where the game
-        expires it - the AI's; between players it stands until one ends it (`truce_overdue`) - certain once its clock
-        runs out within the turns ahead, by the share of them it no longer covers (truce_hostility's ramp)."""
-        if owner in (self.my_civ, BARBARIANS) or self.at_war_with(owner):
-            return 0.0
-        power = next((p for p in self.world.powers if p.civ == owner), None)
-        if power is None or Treaty.CEASE_FIRE not in power.treaties or power.treaties & {Treaty.PEACE, Treaty.ALLIANCE}:
-            return 0.0
-        broken = 1.0 - (1.0 - CEASE_FIRE_BREAK) ** PAUSE_RECALL
-        if self.ruler(owner) is Opponent.PLAYER or self.truce_overdue(owner):
-            return broken
-        return max(broken, 1.0 - min(PAUSE_RECALL, self.truce_left(owner)) / PAUSE_RECALL)
 
     def truce_hostility(self, owner: int) -> float:
         """A cease-fire's hostility: a treaty with a known end, it protects only for the turns it has left of the

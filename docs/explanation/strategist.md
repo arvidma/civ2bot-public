@@ -546,11 +546,7 @@ counted ahead of it), so a city facing attackers that outclass every guard asks 
 guard (a duel-build log line names the cities where the duel asks more than the curve). The duel's assaults there are counted on the city's threat alone (`Standing.danger`:
 the attackers on the threat map, the powers at war and those that took a city of ours of late, the alarms - not the
 neighbours' latent pressure short of war, `defence.war_pressure_parts`), so a quiet city asks no life more than the
-curve does and the ask grows with the threat. The experiment `CIV2BOT_WAR_FORESEEN` (H208, drawn by match) reads a
-cease-fire as a war paused: the cities of a people at cease-fire with us press ours at war's pressure by the chance
-the war is back within `PAUSE_RECALL` turns (`Belief.war_foreseen`: its break, `CEASE_FIRE_BREAK` a turn, and where
-the game's AI lets it run out, its clock), in the latent part beyond its cap - the garrisons are sized for the war
-ahead of it, the posture's evidence is unchanged. Whether a city is under attack - it then builds for its own defence
+curve does and the ask grows with the threat. Whether a city is under attack - it then builds for its own defence
 only (`broker.UNDER_ATTACK` on `Standing.under_attack`) and its guard is bought as an emergency - is read on the
 greater of the curve and the duel's fall on the threat (`Standing.danger_seen`). The defensive works are weighed in
 the same duel (`Standing.works_worth`): City Walls by what trebling every guard takes off the fall against the strongest attacker

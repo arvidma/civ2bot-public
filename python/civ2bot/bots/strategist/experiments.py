@@ -134,9 +134,6 @@ class Experiment(Enum):
                                          # (AI_PRESS_MARGIN, rev 5; L105, L113; exactly at the line AI_PRESS_TIE,
                                          # rev 6, L120) - and, against one City Walls do not stop (the Howitzer), the
                                          # guards without the walls (defence.standings front_units)
-    H208 = "CIV2BOT_WAR_FORESEEN"        # a cease-fire is a war paused: its cities press ours at war's pressure by
-                                         # the chance the war is back within PAUSE_RECALL turns - its break, and the
-                                         # AI's clock running out (Belief.war_foreseen, defence.war_pressure_parts)
     H205 = "CIV2BOT_DEMAND_STREAM"       # rev 2, the refusal's war by reach: a demand of the game's AI in a
                                          # cease-fire, refused, adds war by what the map shows - none of their
                                          # attackers within reach of our cities REFUSAL_WAR_FAR, some at least
@@ -233,6 +230,10 @@ class Experiment(Enum):
 # H204 (an exposed city leaves the realm's share of a scout to a safe yard) folded in: no effect seen at its bulk
 # checkpoint (its event a few times a match), the peoples met no later, the scout's guard bought never - kept on its
 # logic (broker.realm_share_elsewhere, bot.purchase_candidate)
+# H208 (a cease-fire's cities press ours as a war foreseen) is retired off and removed: a quarter of cease-fires go to
+# war within ten turns, but the losses are spread across the war, not bunched at its start; drawn in bulk, the arm's
+# reach was at most 0.04 cities a hundred turns against a spread of 1.7, and its calibrated form sized about a twentieth
+# of a guard in a lab - no effect seen
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
