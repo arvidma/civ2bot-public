@@ -19,16 +19,19 @@ Only `read_manifest()` is used on the host: the bots' code is never imported her
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import shutil
 import socket
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable
+from typing import IO, Any, Callable
 
 from ..botkit import BotError, BotManifest, read_manifest
 from .host import ROOT, SCREEN
@@ -39,6 +42,7 @@ ARENA_DIR = ROOT / "arena"            # the generated compose file and the seats
 COVERAGE_DIR = ARENA_DIR / "coverage"   # what each bot and referee exercised, kept across matches (tools/coverage.py)
 COMPOSE_FILE = ARENA_DIR / "compose.json"
 LOGS_DIR = ARENA_DIR / "logs"         # the log server's store (civ2bot.dev.logstore): a folder per match
+BUILD_LOCK = ARENA_DIR / ".build.lock"  # held while a start builds the images (build_lock)
 DEFAULT_MATCH = "_default"           # the log's name of the match without a name
 PROJECT = "civ2-arena"
 DEFAULT_PORT_BASE = 6100              # seat i's noVNC: base+i; all seats in one picture: base
@@ -69,6 +73,32 @@ def free_port(port: int) -> bool:
             s.bind((LOCALHOST, port))
         except OSError:
             return False
+    return True
+
+
+@contextmanager
+def build_lock(path: Path = BUILD_LOCK, waiting: Callable[[], None] | None = None) -> Iterator[None]:
+    """Held while a match's start builds its images, so that matches started side by side build one at a time: the
+    first builds what changed (civ2-base after a change to its Dockerfile), the rest find it in the image cache. Each
+    start building at once made as many full builds of the same image, which filled the disk. `waiting` is called
+    once when another start holds the lock."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        if not _try_lock(f):
+            if waiting is not None:
+                waiting()
+            fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _try_lock(f: IO[str]) -> bool:
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
     return True
 
 

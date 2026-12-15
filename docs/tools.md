@@ -75,7 +75,9 @@ tools/bots.py add SOURCE [--ref COMMIT] | list | show NAME | verify [NAME] | rem
 
 `arena.py` checks the count and the paths, creates tokens for the bot servers in `docker/.env`, builds the DLL if it is
 missing, checks the packages against `bots.lock`, empties the seats' data directories (`arena/seatN/`) and starts compose
-with the match's generated compose file (`arena/compose.json`). The bot code is never imported on the host. See [Running matches](guides/running-matches.md),
+with the match's generated compose file (`arena/compose.json`). It builds the match's images first, one start at a time:
+matches started side by side wait for each other's build (a lock, `arena/.build.lock`), so an image whose Dockerfile
+changed is built once and the other starts find it in the cache. The bot code is never imported on the host. See [Running matches](guides/running-matches.md),
 [Using other bots](guides/using-other-bots.md) and [Compose profiles](reference/compose.md). In the containers
 `python -m civ2bot.referee` (the referee: sets up the match through the game's menus) and `python -m civ2bot.run` (loads
 the bot package and lets it play) are run, and `vncgrid` shows every player in one picture at <http://localhost:6100/>

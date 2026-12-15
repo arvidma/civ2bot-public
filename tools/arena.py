@@ -67,8 +67,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "python"))
 
 from civ2bot.dev.arena import (DEFAULT_PORT_BASE, GAME_PORT, HUMAN_WAIT, LIBRARY_IN_IMAGE, LOCALHOST,   # noqa: E402
-                               MAX_SEATS, Arena, ArenaError, Human, MatchSettings, choose_arena, compose_spec,
-                               prepare_data, seats, seats_for_people, token_names)
+                               MAX_SEATS, Arena, ArenaError, Human, MatchSettings, build_lock, choose_arena,
+                               compose_spec, prepare_data, seats, seats_for_people, token_names)
 from civ2bot.dev.host import check_game_dir, compose_env, volume   # noqa: E402  (our code, stdlib only)
 from civ2bot.dev.arena import HEARTBEAT_QUIET, OWN_MOVES_FILE, STATUS_TOKEN, Cure, Look, SeatView, SupervisorTopic, Watch, free_port   # noqa: E402
 from civ2bot.dev import logserver, logstore   # noqa: E402
@@ -957,10 +957,12 @@ def main() -> int:
               "(docs/guides/play-against-the-bots.md)")
     # The images are built once each, one service per image, before anything comes up: `up --build` builds every
     # service's image on its own and in parallel, and six builds of the same civ2-botbox at once raced in the layer
-    # store ("Error: committing container for step ...", b065's start).
+    # store ("Error: committing container for step ...", b065's start). Matches started side by side build one at a
+    # time (build_lock): eight starts after a change to civ2-base's Dockerfile each built it anew and filled the disk.
     one_each = [f"game{match[0].index}", f"bot{match[0].index}", "vncgrid"] + (["scoreboard"] if args.scoreboard else [])
-    if subprocess.call(compose + ["build", *one_each], env=env):
-        return 1
+    with build_lock(waiting=lambda: print("waiting for another match's start to finish building the images ...")):
+        if subprocess.call(compose + ["build", *one_each], env=env):
+            return 1
     if save is not None:
         # The game directories live in the containers: the games come up first and get the file, then the rest
         games = [f"game{seat.index}" for seat in match]

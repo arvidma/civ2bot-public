@@ -265,6 +265,33 @@ class ArenaTest(unittest.TestCase):
         self.assertEqual(arena.choose_arena([one, two], "e", True), two)
         self.assertEqual(arena.choose_arena([one, two], None, True), one)       # --game-name '' names the old one
 
+class BuildLockTest(unittest.TestCase):
+    """Matches started side by side build their images one at a time (arena.build_lock)."""
+
+    def test_a_second_start_waits_for_the_first(self) -> None:
+        import fcntl
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sub" / "build.lock"
+            waited: list[bool] = []
+            with arena.build_lock(path, waiting=lambda: waited.append(True)):
+                self.assertEqual(waited, [])
+                with path.open("a") as other:      # another start's open file: the lock is held
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with path.open("a") as other:          # released when the build is done
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(other, fcntl.LOCK_UN)
+
+    def test_waiting_is_said_once_when_held(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "build.lock"
+            waited: list[bool] = []
+            with mock.patch.object(arena, "_try_lock", return_value=False):
+                with arena.build_lock(path, waiting=lambda: waited.append(True)):
+                    pass
+            self.assertEqual(waited, [True])
+
+
 class MemoryTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
