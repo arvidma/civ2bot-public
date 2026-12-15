@@ -22743,3 +22743,70 @@ class ArrangeAfterQuestionTest(unittest.TestCase):
         bot.answer_pending.assert_called_once()                      # type: ignore[attr-defined]
         bot.log.warning.assert_called_once()                         # type: ignore[attr-defined]
         self.assertNotIn(Position(3, 5), bot.arranged)
+
+
+class AudienceReadTest(unittest.TestCase):
+    """The audience the game opens on a save's load turn comes before the turn's start: answered unread, the first
+    demand met "a war of inf" and was given (t205p003a/b t375). The turn is read in the audience, marked with its turn,
+    and the turn's start then takes the looks the dialog kept out instead of reading again."""
+
+    def _bot(self, turn: int, answers: list[dict[str, object]]):
+        from types import SimpleNamespace
+        from civ2bot.bots.strategist.bot import StrategistBot
+        player = SimpleNamespace(decisions=SimpleNamespace(decide=lambda d, **kw: answers.append(kw)),
+                                 world=SimpleNamespace(clock=lambda: Clock(turn, 1000)), active_unit=lambda: None)
+        return StrategistBot(player)  # type: ignore[arg-type]
+
+    def _read(self, turn: int, in_audience: bool):
+        from collections import Counter
+        from civ2bot.bots.strategist.bot import TurnRead
+        situation = Situation(turn=turn, cities=0, good_sites=0, danger=0.0, max_cities=0)
+        return TurnRead(turn, world(turn=turn), None, Counter(), None, situation, in_audience)
+
+    def test_a_demand_before_the_first_read_reads_the_turn_first(self):
+        from civ2bot.decisions import Decision, DecisionKind
+        answers: list[dict[str, object]] = []
+        bot = self._bot(375, answers)
+        order: list[str] = []
+        bot._read_in_audience = lambda: order.append("read")  # type: ignore[method-assign]
+        bot._accept = lambda proposal, speaker: order.append("priced") or False  # type: ignore[method-assign,func-returns-value]
+        demand = Decision(DecisionKind.CHOICE, "TRIBUTE2", "Foreign Minister", (), ("Give in.", "Refuse."), None, (),
+                          {}, None, {"STRING0": "Hostile German", "NUMBER0": 150}, rules=RULES)
+        bot.on_decision(demand)
+        self.assertEqual(order, ["read", "priced"])
+        order.clear()
+        bot.belief, bot.strategy = mock.Mock(), mock.Mock()          # read this turn: priced on that read
+        bot.place_speaker = lambda speaker: None  # type: ignore[method-assign]
+        bot._renounced = lambda civ, speaker: None  # type: ignore[method-assign]
+        bot.on_decision(demand)
+        self.assertEqual(order, ["priced"])
+
+    def test_the_turn_read_in_an_audience_is_not_read_again_at_its_start(self):
+        answers: list[dict[str, object]] = []
+        bot = self._bot(375, answers)
+        calls: list[str] = []
+        bot._read_turn = lambda before_move, in_audience=False: calls.append("read") or self._read(375, False)  # type: ignore[method-assign,func-returns-value]
+        bot._after_audience_read = lambda read, before_move: calls.append("looks") or read  # type: ignore[method-assign,func-returns-value]
+        bot.turn_read = None                                          # no read yet: the turn is read
+        bot._turn_read(False)
+        bot.turn_read = self._read(375, True)                         # read in this turn's audience: only the looks
+        bot._turn_read(False)
+        bot.turn_read = self._read(374, True)                         # last turn's audience: read anew
+        bot._turn_read(False)
+        bot.turn_read = self._read(375, False)                        # a turn's start again (restarted): read anew
+        bot._turn_read(False)
+        self.assertEqual(calls, ["read", "looks", "read", "read"])
+
+    def test_a_read_that_fails_in_the_audience_leaves_the_demand_answered_unread(self):
+        from civ2bot.client import Civ2Error
+        bot = self._bot(375, [])
+        def fails(before_move: bool, in_audience: bool = False):
+            raise Civ2Error("no world")
+        bot._read_turn = fails  # type: ignore[method-assign,assignment]
+        bot.tune_combat_model = lambda: None  # type: ignore[method-assign]
+        bot._read_in_audience()
+        self.assertIsNone(bot.turn_read)
+
+    def test_the_marker_is_not_remembered(self):
+        from civ2bot.bots.strategist.bot import StrategistBot
+        self.assertIn("turn_read", StrategistBot.NOT_REMEMBERED)

@@ -13,7 +13,7 @@ import re
 import os
 import time
 from collections import Counter, deque
-from dataclasses import MISSING, asdict, fields, replace
+from dataclasses import MISSING, asdict, dataclass, fields, replace
 from contextlib import contextmanager
 from enum import Enum
 from typing import Callable, Iterable, Iterator, Mapping, Sequence, TypeVar, assert_never
@@ -89,7 +89,7 @@ from .moves import own_way_reason
 from .mood import MARGIN_AT_PEACE, RIOT_COST, STEP_LUXURIES, CalmPrices, CalmRemedy, CityMood, Peace, calm_empties, \
     luxury_step_cost, plan_peace, programme_relief, unseen_at_cut, work_relief
 from .rapture import Rapture
-from .strategy import (GOLD_GLUT, anarchy_ends_next_turn, DANGER_ENTER, DANGER_LEAVE, defend_fade, FIRST_GOVERNMENT, GOOD_SITE, MAX_CITIES, RESEARCH_PLAN, planning_government, GrandStrategy, Posture, assess, choose_research, goals_by_weight, reconsider, SPACE_BOOST, SPACE_CLOCK_LEFT, SPACE_CLOCK_TURNS, SPACE_GOALS, space_last, MILITARY_BOOST, RIOT_WINDOW)
+from .strategy import (GOLD_GLUT, anarchy_ends_next_turn, DANGER_ENTER, DANGER_LEAVE, defend_fade, FIRST_GOVERNMENT, GOOD_SITE, MAX_CITIES, RESEARCH_PLAN, planning_government, GrandStrategy, Posture, Situation, assess, choose_research, goals_by_weight, reconsider, SPACE_BOOST, SPACE_CLOCK_LEFT, SPACE_CLOCK_TURNS, SPACE_GOALS, space_last, MILITARY_BOOST, RIOT_WINDOW)
 from . import approach, berserk, broker, campaigns, image, ledger, operations, shelter, space, wonders
 from . import garrison as garrisons
 from .garrison import Fought
@@ -787,6 +787,20 @@ def mood_riot_chance(ruler: "Figures", mood: ImprovementKey, margin: int | None 
     return TEMPLE_RIOT_BY_MARGIN[max(1, margin)] if margin <= THIN_MARGIN else TEMPLE_ALONE_RIOT
 
 
+@dataclass(frozen=True)
+class TurnRead:
+    """The turn's read (StrategistBot._read_turn), what the rest of the turn plans from: the world surveyed, the one
+    of the read before, the units come out since, the posture before the read and the situation it was chosen from.
+    `in_audience`: read inside a dialog before the turn's start, its looks still to take (_after_audience_read)."""
+    turn: int
+    world: World
+    previous_world: World | None
+    came_out: "Counter[Role]"
+    before: GrandStrategy | None
+    situation: Situation
+    in_audience: bool
+
+
 class TileRefused(PlanRejected):
     """A tile the game would not let a citizen work (city.TileTaken): the arrangement is tried again without it."""
     def __init__(self, taken: TileTaken) -> None:
@@ -1000,7 +1014,7 @@ class StrategistBot(BotBase[Topic]):
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
                                                "steal_read", "level_read", "h182_said", "riots_noted",
                                                "h193_read", "disorder_at_start", "pool_readings", "pool_kind",
-                                               "pool_offered"}
+                                               "pool_offered", "turn_read"}
 
     def play(self, until_turn: int, timeout: float | None = None) -> None:
         """BotBase.play, with every fight weighed by the measured combat model (`civilopedia.CombatModel(measured=
@@ -1154,6 +1168,7 @@ class StrategistBot(BotBase[Topic]):
         self.riots = 0                                   # cities in disorder at the start of this turn
         self.due_kept = 0                                # cities whose full box was left to deliver this turn
         self.read_before_move = False                    # the turn's world read before the game gave us our move
+        self.turn_read: TurnRead | None = None           # the turn's read, marked with its turn (_read_turn)
         self.hungry_riots = 0                            # ... of which calmed only by starving them, or not at all
         self.starved_calms = 0                           # ... of which calmed by starving them (the rest left in disorder)
         self.calms = 0                                   # entertainers made to end a disorder, ever (recheck_moods' count)
@@ -2733,21 +2748,12 @@ class StrategistBot(BotBase[Topic]):
         in revolt) is no war."""
         return any(self._losing(civ) for civ in self.took_from_us)
 
-    def on_turn_start(self) -> None:
-        t0 = time.time()
-        cpu0 = time.process_time()
-        self.trial_seconds, self.trials = 0.0, 0
-        self.this_turn = {}
-        self.say_experiments()
-        self.tune_combat_model()
-        # a city window or advisor left open (by the game or an interrupted step) blocks the menus and map clicks the
-        # plan needs
-        self.p.turn.close_city()
-        for _ in range(3):
-            if not self.p.turn.close_window():
-                break
-        self.answer_pending()
-        before_move = self.waiting_for_move()
+    def _read_turn(self, before_move: bool, in_audience: bool = False) -> TurnRead:
+        """The turn's read, on_turn_start's first half: the world surveyed, the belief built, the standings, the
+        situation and the posture reconsidered - with the read's once-a-turn deeds (units_seen, unit_born, totals_seen,
+        record_fought, the ledgers). `in_audience`: read inside a dialog (_read_in_audience), without the looks a
+        dialog keeps out (the chat's players and greetings, the Foreign Minister, the Wonders report, the intelligence
+        reports): the turn's start takes them (_after_audience_read). The read is marked with its turn (turn_read)."""
         world = self.p.world.survey()
         # read before the game has given us our move (a network game): our cities not yet gone through - each box a
         # turn's shields short, and one they fill delivered as the game goes through them. Asked on both sides of the
@@ -2790,18 +2796,21 @@ class StrategistBot(BotBase[Topic]):
         self.read_captors()
         self.garrison_cache = None                         # the turn's world: every garrison estimated anew
         self.garrisons()
-        self.know_players(world)
-        self.keep_ledgers(world)
+        if not in_audience:
+            self.know_players(world)
+        self.keep_ledgers(world, greet=not in_audience)
         realm = self.p.realm.inspect()
         self.watch_research(realm.researching)
         if realm.government is not self.government_now:
             self.government_turn = world.clock.turn
         self.government_now = realm.government
         self.plan_government = self.planning_government(realm.government)
-        self.read_attitudes(world.clock.turn)
-        self.read_wonders(world.clock.turn)
+        if not in_audience:
+            self.read_attitudes(world.clock.turn)
+            self.read_wonders(world.clock.turn)
         self.resolve_alliances()
-        self.read_alliances(world.clock.turn)
+        if not in_audience:
+            self.read_alliances(world.clock.turn)
         self.survey_theatres(world.clock.turn)
         self.say_war_load()
         self.senate_overruled = {civ: g for civ, g in self.senate_overruled.items() if g is self.government_now
@@ -2905,6 +2914,70 @@ class StrategistBot(BotBase[Topic]):
             self.strategy = replace(self.strategy, max_cities=MAX_CITIES)
         self.triggered = False
         self.measure_pace(world)
+        self.turn_read = TurnRead(world.clock.turn, world, previous_world, came_out, before, situation, in_audience)
+        return self.turn_read
+
+    def _turn_read(self, before_move: bool) -> TurnRead:
+        """The turn's start reads the turn (_read_turn) - unless an audience read it this turn (the marker's turn is
+        the clock's), whose read stands with the looks it left (_after_audience_read)."""
+        read = self.turn_read
+        if read is not None and read.in_audience and read.turn == self.p.world.clock().turn:
+            return self._after_audience_read(read, before_move)
+        return self._read_turn(before_move)
+
+    def _read_in_audience(self) -> None:
+        """A proposal before the turn's first read - the audience the game opens on a save's load turn comes before
+        the turn's start: the realm read first, as a player reads it before answering (_read_turn in the audience).
+        Answered unread, the first demand met "a war of inf" and was given (t205p003a/b t375: the Germans)."""
+        try:
+            self.say_experiments()
+            self.tune_combat_model()
+            self._read_turn(False, in_audience=True)
+        except (Civ2Error, PlanRejected) as e:
+            self.log.warning(Topic.DIPLOMACY, f"the turn could not be read in the audience ({e}): answered unread")
+        else:
+            self.log.info(Topic.DIPLOMACY, "the turn read in the audience, before its start: the proposal priced on it")
+
+    def _after_audience_read(self, read: TurnRead, before_move: bool) -> TurnRead:
+        """The turn's start after a read in an audience (_read_in_audience) this turn: not read again - its deeds
+        are once a turn - but the looks the dialog kept out are taken now, and the world surveyed again (a tenth of a
+        second, _refresh) for what moved since the audience."""
+        assert self.belief is not None
+        turn = read.turn
+        self.know_players(read.world)
+        self.greet_players()
+        self.read_attitudes(turn)
+        self.read_wonders(turn)
+        self.read_alliances(turn)
+        belief = self._refresh()
+        self.read_before_move = before_move or self.waiting_for_move()
+        if self.experiments.plays(Experiment.H183):
+            hunting = self.hunting()
+            self.belief = replace(belief, hunting=hunting, stack_hunters=frozenset(
+                civ for civ in hunting
+                if turn - self.hunt_stack_killed.get(civ, -operations.HUNT_TURNS) < operations.HUNT_TURNS))
+        self.turn_read = replace(read, world=belief.world, in_audience=False)
+        return self.turn_read
+
+    def on_turn_start(self) -> None:
+        t0 = time.time()
+        cpu0 = time.process_time()
+        self.trial_seconds, self.trials = 0.0, 0
+        self.this_turn = {}
+        self.say_experiments()
+        self.tune_combat_model()
+        # a city window or advisor left open (by the game or an interrupted step) blocks the menus and map clicks the
+        # plan needs
+        self.p.turn.close_city()
+        for _ in range(3):
+            if not self.p.turn.close_window():
+                break
+        self.answer_pending()
+        before_move = self.waiting_for_move()
+        read = self._turn_read(before_move)
+        world, previous_world, came_out, before, situation = \
+            read.world, read.previous_world, read.came_out, read.before, read.situation
+        assert self.belief is not None and self.strategy is not None and self.knowledge is not None
         self.consider_berserk(world)
         if self.berserk_people is not None and self.strategy.posture is not Posture.CONQUER:
             self.strategy = replace(self.strategy, posture=Posture.CONQUER, since_turn=world.clock.turn)
@@ -3132,8 +3205,9 @@ class StrategistBot(BotBase[Topic]):
             self.log.info(Topic.DIPLOMACY, f"image: the other players are {', '.join(p.adjective for p in sorted(players, key=lambda p: p.id)) or 'none'}")
         self.players = players
 
-    def keep_ledgers(self, world: World) -> None:
-        """The turn's quiet deeds: a treaty with us that still stands, and a player's units at our cities in peace."""
+    def keep_ledgers(self, world: World, greet: bool = True) -> None:
+        """The turn's quiet deeds: a treaty with us that still stands, and a player's units at our cities in peace;
+        the new players greeted (not from inside a dialog: `greet`)."""
         assert self.belief is not None
         turn = world.clock.turn
         # cities that stood before the record began (a bot's memory from before it was kept) are counted as held
@@ -3162,7 +3236,8 @@ class StrategistBot(BotBase[Topic]):
         if turn % 10 == 0:
             for player in sorted(self.players, key=lambda p: p.id):
                 self.log.info(Topic.DIPLOMACY, "image: " + self.reputations.of(player).summary(turn))
-        self.greet_players()
+        if greet:
+            self.greet_players()
 
     def retribution(self) -> dict[int, float]:
         """How much more a betrayer's cities are worth taking (campaign.py): a betrayal answered every time is one
@@ -19468,6 +19543,8 @@ class StrategistBot(BotBase[Topic]):
             return
         proposal = d.proposal
         if proposal is not None:
+            if self.belief is None or self.strategy is None:
+                self._read_in_audience()
             self.place_speaker(d.speaker)
             accept = self._accept(proposal, d.speaker)
             if accept:
