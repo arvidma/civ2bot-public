@@ -15287,7 +15287,7 @@ class StrategistBot(BotBase[Topic]):
             plan.release(t.offset)
         out = self.p.cities.commit(plan)
         self.log.info(Topic.CITIES, f"{detail.name}: the worker(s) under a foreign unit taken off "
-                                    f"{sorted(t.offset for t in detail.stale_tiles)}"
+                                    + ", ".join(str(o) for o in sorted(t.offset for t in detail.stale_tiles))
                                     + ("" if out.committed else f" - not done ({out.why or out.by})"), city=detail.name)
         return out.after if out.committed else self.p.cities.inspect(at)
 
