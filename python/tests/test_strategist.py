@@ -22844,3 +22844,16 @@ class StaleWorkerEvictionTest(unittest.TestCase):
         bot.p.cities.inspect.return_value = after
         self.assertIs(bot._city_to_plan(Position(10, 10)), after)
         bot.p.cities.commit.assert_not_called()
+
+    def test_a_barred_tile_is_not_planned_for(self):
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.world import Terrain
+        offsets = [TileOffset(dx, dy) for dx in range(-3, 4) for dy in range(-3, 4)
+                   if (dx + dy) % 2 == 0 and abs(dx) + abs(dy) <= 4 and (abs(dx), abs(dy)) != (3, 3)]
+        barred, worked = TileOffset(2, 2), TileOffset(1, 1)
+        tiles = tuple(CityTile(o, 10 + o.dx, 10 + o.dy, Terrain.PLAINS, False, frozenset(), o.is_center or o == worked,
+                               0, o == barred) for o in offsets)
+        detail = CityDetail("Hamburg", 0, 10, 10, 1, tiles, (Citizen(0, Mood.CONTENT, None),), CityTotals(), 1)
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.worked_by = {}
+        self.assertEqual(bot.worked_by_others(Position(10, 10), detail), frozenset({barred}))

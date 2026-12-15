@@ -15270,9 +15270,11 @@ class StrategistBot(BotBase[Topic]):
             or city.shields_per_turn - self.support.get(city.position, 0) >= 1
 
     def worked_by_others(self, at: Position, detail: CityDetail) -> frozenset[TileOffset]:
-        """The city's free tiles our other cities work, as their windows last showed them."""
+        """The city's free tiles our other cities work, as their windows last showed them, and those a foreign unit
+        the map draws keeps citizens off (`CityTile.barred`): the game refuses both, and a stale worker taken off
+        was put back on its tile by the next plan and taken off again (s245a's Hamburg, twice in a turn)."""
         others = set().union(*(tiles for c, tiles in self.worked_by.items() if c != at))
-        return frozenset(t.offset for t in detail.tiles if not t.worked and (t.x, t.y) in others)
+        return frozenset(t.offset for t in detail.tiles if not t.worked and ((t.x, t.y) in others or t.barred))
 
     def _city_to_plan(self, at: Position) -> CityDetail:
         """The city window's look a plan is built on. A worker the window shows on a tile a foreign unit stands on
@@ -16248,7 +16250,7 @@ class StrategistBot(BotBase[Topic]):
                 placed = 0
                 if detail.specialists:
                     free = sorted((t for t in detail.free_tiles if not t.is_center and t.offset not in taken
-                                   and t.offset not in target),
+                                   and t.offset not in target and not t.barred),
                                   key=lambda t: (-tile_yield(t, self.government_now).food, t.offset.dx, t.offset.dy))
                     for t in free[:len(detail.specialists)]:
                         if tile_yield(t, self.government_now).food == 0:
