@@ -134,6 +134,10 @@ class Experiment(Enum):
                                          # (AI_PRESS_MARGIN, rev 5; L105, L113; exactly at the line AI_PRESS_TIE,
                                          # rev 6, L120) - and, against one City Walls do not stop (the Howitzer), the
                                          # guards without the walls (defence.standings front_units)
+    H209 = "CIV2BOT_SENATE_DELIVERY"     # the senate's war price - the conquest's mandate (government.conquest_overruled),
+                                         # H67's victory share foreclosed and the slot campaign's worth - at the share
+                                         # the war has earned by the cities our campaigns took of late
+                                         # (campaign.senate_delivery, bot.senate_delivery); drawn by match
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

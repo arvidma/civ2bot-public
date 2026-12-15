@@ -711,14 +711,15 @@ def failing(p: Polity) -> bool:
         or (p.now is Government.DEMOCRACY and p.fragility >= FAILING_FRAGILITY)
 
 
-def conquest_overruled(p: Polity, w: Weights) -> Polity:
+def conquest_overruled(p: Polity, w: Weights, delivery: float = 1.0) -> Polity:
     """The polity where, under bloodlust, the campaign the conquest begins at total peace goes against a partner a
     senate holds us to (bot.conquest_mandate): the conquest is the only win and the senate forbids its war, so a turn
     under a senate forecloses a turn of the victory, worth on the realm's scale all the realm makes over the turns left
     - a turn of it, what the realm makes a turn under the government it has (`value`, its war left out). b904's
     Democracy made 2622 a turn more than its Communism and was charged "war 17" for the conquest: it kept the senate,
-    and the peace, for 270 turns with every advance known."""
-    flow = value(p.now, replace(p, war=0.0, breaking=False), w)
+    and the peace, for 270 turns with every advance known. H209: at the share of it the war has earned by what it
+    delivers (`delivery`, campaign.senate_delivery; 1 off the arm)."""
+    flow = value(p.now, replace(p, war=0.0, breaking=False), w) * delivery
     return replace(p, war=max(p.war, flow), breaking=True)
 
 

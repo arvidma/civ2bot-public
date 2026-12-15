@@ -107,6 +107,10 @@ SEARCH_SHIP_WORTH = 500.0            # the search's worth a ship must carry to b
 FIND_SHIPS_MAX = 6                   # the most ships searching at once
 SEARCH_KEEP_TURNS = 20               # H182: the turns a hull built for the search is kept at it, its upkeep counted
 MARGIN = 0.3                         # how much better another city must look before the force turns on it instead
+DELIVERY_TURNS = 50                  # H209: the last turns of ours with a campaign under way the senate's war price
+                                     # reads the war's delivery over (senate_delivery) ...
+DELIVERY_REACH = 150                 # ... looking back no further than these turns
+DELIVERY_PRIOR = 0.5                 # ... and the cities counted taken, and expected, before any are read
 DROP_TOLL = 0.5                      # the share of a dropped force's shields a begin that goes nowhere loses (H25)
 DROP_FADE = 0.93                     # ... a turn: half gone in ten
 TURN_BACK_FADE = 0.9                 # H163: the swing a turn away claimed, charged to a turn back - a turn: half gone in
@@ -496,6 +500,23 @@ def senate_forgoes(shares: Mapping[Position, float], running: Sequence[Position]
         return 0.0
     aimed = sum(shares.get(at, 0.0) for at in running)
     return max(aimed, max(shares.values())) / turns
+
+
+def senate_delivery(campaign_turns: Sequence[int], taken_turns: Sequence[int], turn: int, turns: float) -> float:
+    """H209: the share of the senate's war price the war has earned by what it delivers - the cities we took over our
+    last DELIVERY_TURNS turns with a campaign under way (within DELIVERY_REACH turns of `turn`) against the one city
+    each `turns` a campaign is counted to take (CAMPAIGN_TURNS), both with DELIVERY_PRIOR added; at most 1, and 1
+    where no campaign has been under way of late (nothing read). Only what the player sees: our captures and our own
+    campaigns. The pass-252 reading: 41 seats kept a government without a senate at t300 for a war term of a median
+    401 a turn - on 28 the conquest's mandate charging all the realm makes - and took 0.22 cities each in the next
+    fifty turns; their campaigns struck within thirty turns 3 times in 27."""
+    if turns <= 0:
+        return 1.0
+    recent = sorted(t for t in set(campaign_turns) if 0 <= turn - t < DELIVERY_REACH)[-DELIVERY_TURNS:]
+    if not recent:
+        return 1.0
+    taken = sum(1 for t in taken_turns if recent[0] <= t <= turn)
+    return min(1.0, (taken + DELIVERY_PRIOR) / (len(recent) / turns + DELIVERY_PRIOR))
 
 
 def victory_weight(each: float, realm_at_stake: float, cities: int) -> float:

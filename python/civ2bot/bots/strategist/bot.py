@@ -1448,6 +1448,8 @@ class StrategistBot(BotBase[Topic]):
         self.build_lists: dict[Position, tuple[int, tuple[BuildOption, ...]]] = {}   # city → (advances, its list)
         self.city_held: dict[Position, int] = {}         # our city → the turns we have held it, over the whole game
         self.taken_by_us: set[Position] = set()          # cities we took rather than founded, by their tile
+        self.taken_turns: list[int] = []                 # H209: the turns we took a city, lately (senate_delivery)
+        self.campaign_turns: list[int] = []              # ... and the turns a campaign of ours was under way
         self.capital_at: Position | None = None          # where the Palace is: the one city whose list lacks it
         self._palace_read: tuple[int, bool] = (-2, False)  # (turn, no city of ours with a Palace) - palace_missing
         self._palace_where: tuple[int, Position | None] = (-2, None)   # (turn, the city of ours with it) - palace_at
@@ -2259,6 +2261,10 @@ class StrategistBot(BotBase[Topic]):
             return
         turn = self.belief.turn
         self._adapt_slot(turn)
+        # (H209: the turns a campaign of ours was under way, the senate's war price read against what they took)
+        if (self.campaign is not None or any(c.operation is not None and c.phase is not campaigns.Phase.DONE
+                                             for c in self.campaigns.values())) and turn not in self.campaign_turns:
+            self.campaign_turns = [t for t in self.campaign_turns if turn - t < campaign.DELIVERY_REACH] + [turn]
         alive = frozenset(u.id for u in self.belief.world.units)
         for cid, c in list(self.campaigns.items()):
             before = c.unit_ids
@@ -13160,7 +13166,8 @@ class StrategistBot(BotBase[Topic]):
         if self.belief is None or not self.conquest_priced():
             return war, breaking
         operations = [o for o in [self.campaign, *self.side_operations()] if o is not None]
-        war = max(war, campaign.senate_forgoes(self.victory_shares(), [o.target for o in operations], CAMPAIGN_TURNS))
+        war = max(war, campaign.senate_forgoes(self.victory_shares(), [o.target for o in operations], CAMPAIGN_TURNS)
+                  * self.senate_delivery())
         # (e): the governments' worth (the realm's scale) against a conquest on the victory's - the war brought to
         # the realm's scale (victory_weight): h247a left the Republic at t271 for the senate term, 66 advances to 82;
         # but a campaign already running loses its captures to a senate whatever the scale (campaigns.senate_breaks,
@@ -13170,6 +13177,15 @@ class StrategistBot(BotBase[Topic]):
              if rec.operation is not None and rec.reckoning is not None and rec.phase is not campaigns.Phase.DONE],
             CAMPAIGN_TURNS)
         return max(broken, war / self.victory_weight()), breaking or self.senate_overrules(operations)
+
+    def senate_delivery(self) -> float:
+        """H209 (`CIV2BOT_SENATE_DELIVERY`): the share of the senate's war price - the slot campaign's worth, H67's
+        victory share foreclosed, the conquest's mandate - the war has earned by the cities our campaigns took of late
+        (campaign.senate_delivery); 1 off the arm. Not senate_breaks: a running campaign's own reckoning carries its
+        odds."""
+        if self.belief is None or not self.experiments.plays(Experiment.H209):
+            return 1.0
+        return campaign.senate_delivery(self.campaign_turns, self.taken_turns, self.belief.turn, CAMPAIGN_TURNS)
 
     def senate_overrules(self, running: list[Campaign]) -> bool:
         """Under conquest pricing, whether a senate overrules a war of ours (the polity's `breaking`): only where a
@@ -17303,6 +17319,8 @@ class StrategistBot(BotBase[Topic]):
                                             f"{f', {government.counted_turns(polity, self.government_weights().turns_left):.0f} turns counted' if polity.loss_rate > 0 else ''}){seen}",
                           aim=aim.value if aim is not None else None,
                           failing=government.failing(polity),
+                          # (H209: the share of the senate's war price the war has earned, 1 off the arm)
+                          delivery=round(self.senate_delivery(), 3),
                           fragility=round(polity.fragility, 3), fall_rate=polity.fall_rate,
                           anarchy_danger=round(danger, 1), fall_charge=round(polity.fragility * polity.fall_rate * danger, 1),
                           trade_bonus=round(polity.trade_bonus, 3),
@@ -17586,7 +17604,8 @@ class StrategistBot(BotBase[Topic]):
                       else 1.0 + c.size * 0.8 for c in b.world.cities)
         out = self.units_out_now()          # the units in the field (`units_out_now`)
         # the war: what the campaign under way is expected to bring a turn, over the turns a campaign takes
-        war = max(0.0, self.campaign.value) / CAMPAIGN_TURNS if self.campaign is not None else 0.0
+        war = max(0.0, self.campaign.value) / CAMPAIGN_TURNS * self.senate_delivery() \
+            if self.campaign is not None else 0.0
         breaking = self.campaign is not None and b.senate_holds(self.campaign.owner)
         war, breaking = self.senate_war(war, breaking)
         # (half the glut keeps a communism once taken: the treasury running down under it is no reason to go back)
@@ -17643,7 +17662,7 @@ class StrategistBot(BotBase[Topic]):
         if self.senate_forecloses():
             # under bloodlust the conquest is the only way to the win: a senate that overrules its wars or forces
             # their cease-fires forecloses the victory (government.conquest_overruled)
-            p = government.conquest_overruled(p, self.government_weights())
+            p = government.conquest_overruled(p, self.government_weights(), self.senate_delivery())
         return p
 
     def loss_rate(self, cities: int) -> float:
@@ -21764,6 +21783,9 @@ class StrategistBot(BotBase[Topic]):
             elif self.belief is not None and self.belief.world.power_of(e.captor) is None:
                 if e.city.position is not None:
                     self.taken_by_us.add(e.city.position)      # no other power took it: we did
+                turn = self.belief.turn
+                self.taken_turns = [t for t in self.taken_turns
+                                    if turn - t < campaign.DELIVERY_REACH] + [turn]
             elif ours and (bought := self.bought_under_treaty(e)) is not None:
                 # H140: a treaty partner bought it - a betrayal kept on its record as a breach, not a war (below)
                 self._handed_over(e.captor)

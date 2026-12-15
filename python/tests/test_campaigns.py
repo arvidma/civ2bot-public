@@ -2318,6 +2318,44 @@ class BloodlustWarTest(unittest.TestCase):
         self.assertAlmostEqual(overruled.war, government.value(Government.DEMOCRACY, replace(p, war=0.0), w))
         self.assertIsNot(government.choose(known, overruled, w)[0], Government.DEMOCRACY)
 
+    def test_h209_the_senates_war_price_is_what_the_war_delivers(self) -> None:
+        """H209: 41 seats kept a government without a senate at t300 for a war term of a median 401 a turn (on 28 the
+        conquest's mandate, all the realm makes) and took 0.22 cities each in fifty turns. The price is the share the
+        war has earned: our captures over our last campaign turns against a city each CAMPAIGN_TURNS."""
+        from civ2bot.bots.strategist import experiments, government
+        from civ2bot.bots.strategist.value import Weights
+        from civ2bot.world import Government
+        d = campaign.senate_delivery
+        prior = campaign.DELIVERY_PRIOR
+        self.assertEqual(d([], [], 300, 20), 1.0)                          # no campaign of late: nothing read
+        self.assertEqual(d(range(250, 300), [], 300, 0), 1.0)
+        fifty = range(250, 300)
+        self.assertAlmostEqual(d(fifty, [], 300, 20), prior / (2.5 + prior))      # fifty turns, none taken
+        self.assertAlmostEqual(d(fifty, [260, 280], 300, 20), (2 + prior) / (2.5 + prior))
+        self.assertEqual(d(fifty, [255, 260, 270, 290], 300, 20), 1.0)    # at most the whole price
+        # the last DELIVERY_TURNS campaign turns, however spread: a capture before them is not theirs ...
+        spread = list(range(160, 190)) + list(range(240, 270))              # sixty turns: the last fifty from t170
+        self.assertAlmostEqual(d(spread, [165], 300, 20), (0 + prior) / (campaign.DELIVERY_TURNS / 20 + prior))
+        self.assertAlmostEqual(d(spread, [175], 300, 20), (1 + prior) / (campaign.DELIVERY_TURNS / 20 + prior))
+        # ... and none beyond DELIVERY_REACH: a senate kept long after a war that took nothing pays it whole again
+        self.assertEqual(d(range(100, 150), [], 100 + campaign.DELIVERY_REACH + 50, 20), 1.0)
+        # the conquest's mandate at that share: b904's Democracy, its war having taken nothing, is kept
+        known = {Government.MONARCHY, Government.COMMUNISM, Government.DEMOCRACY}
+        p = government.Polity(Government.DEMOCRACY, 77, 2400.0, 900.0, 60, war=17.0, breaking=True,
+                              since_revolution=200)
+        w = Weights()
+        share = prior / (2.5 + prior)
+        overruled = government.conquest_overruled(p, w, share)
+        self.assertAlmostEqual(overruled.war, government.value(Government.DEMOCRACY, replace(p, war=0.0), w) * share)
+        self.assertIs(government.choose(known, overruled, w)[0], Government.DEMOCRACY)
+        # the bot: the arm reads its own records; off it, the whole price
+        bot = self.bot()
+        bot.campaign_turns, bot.taken_turns = list(range(bot.belief.turn - 50, bot.belief.turn)), []
+        bot.experiments = experiments.Arms(frozenset())
+        self.assertEqual(bot.senate_delivery(), 1.0)
+        bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H209}))
+        self.assertAlmostEqual(bot.senate_delivery(), share)
+
     def test_b910_a_senate_forecloses_the_conquest_at_war_and_between_wars(self) -> None:
         """b910: Democracy taken mid-war at "war 24" and again between campaigns at "war 25" - four anarchies in 80
         turns. Under bloodlust a senate is charged the conquest whenever the realm has a war to fight."""

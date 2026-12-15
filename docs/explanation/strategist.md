@@ -1145,7 +1145,14 @@ orders which war comes first; a target the force cannot take, or no strike the r
 allocator would give), opens none. A senate - which overrules a war begun on a treaty partner and forces the
 cease-fires of one under way - forecloses the only win whenever the realm has a war to fight (a war of ours under way, a
 campaign, or a people a war on can be won: `bot.senate_forecloses`): it costs what the realm makes a turn
-(`government.conquest_overruled`), so the realm leaves it and does not go back to one between two wars. Each turn the decision is logged as
+(`government.conquest_overruled`), so the realm leaves it and does not go back to one between two wars. Behind the
+experiment `CIV2BOT_SENATE_DELIVERY` (H209, drawn by match) that price, the victory shares foreclosed and the slot
+campaign's worth are charged at the share the war has earned by what it delivers (`campaign.senate_delivery`,
+`bot.senate_delivery`): the cities we took over our last `DELIVERY_TURNS` turns with a campaign under way (within
+`DELIVERY_REACH` turns) against one each `CAMPAIGN_TURNS`, both with `DELIVERY_PRIOR` added, at most the whole -
+and the whole where no campaign has been under way of late. A running campaign's own loss to a senate
+(`campaigns.senate_breaks`) carries its odds already and is charged as it is. The `GOVERNMENT` line's `delivery`
+gives the share. Each turn the decision is logged as
 `BLOODLUST WAR` with its `decision` (`campaign.ConquestWar`: begun, kept, busy, none winnable, not fielded), our
 cities (`ours`) and each winnable people with the test that held (`winnable`: `campaign.WinnableBy`, cities or arms),
 its known cities and its lead in advances.
