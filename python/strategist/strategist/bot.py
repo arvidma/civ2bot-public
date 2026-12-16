@@ -17690,6 +17690,8 @@ class StrategistBot(BotBase[Topic]):
             luxury=self.luxury_needed(),
             luxury_seen=dict(self.luxury_by_government), seen_citizens=dict(self.citizens_by_government),
             luxury_guess=self.luxury_guesses(governments),
+            luxury_unread=government.LUXURY_UNREAD if self.government_now is Government.FUNDAMENTALISM
+            and self.experiments.plays(Experiment.H210) else {},
             out_in_guess=self.guess_out_covered, guess_out_cost=dict(self.guess_out_cost),
             home_cost=dict(getattr(self, "guess_home_cost", {})),
             held_view={under: (read, turn - when) for (under, other), (read, when) in self.government_views.items()

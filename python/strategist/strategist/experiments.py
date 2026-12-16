@@ -138,6 +138,9 @@ class Experiment(Enum):
                                          # H67's victory share foreclosed and the slot campaign's worth - at the share
                                          # the war has earned by the cities our campaigns took of late
                                          # (campaign.senate_delivery, bot.senate_delivery); off unless set on
+    H210 = "CIV2BOT_FUND_LUXURY"         # under Fundamentalism, whose cities show no discontent to read, a Democracy's
+                                         # luxury share is valued at the shortfall its switches from Fundamentalism ran
+                                         # beyond the valuation (government.LUXURY_UNREAD, Polity.luxury_unread)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

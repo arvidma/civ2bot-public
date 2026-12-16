@@ -5995,6 +5995,23 @@ class TileTradeTest(unittest.TestCase):
         self.assertAlmostEqual(government.value(Government.MONARCHY, mon, Weights()),
                                government.value(Government.MONARCHY, government.Polity(**realm), Weights()))   # type: ignore[arg-type]
 
+    def test_under_fundamentalism_a_democracys_unread_luxury_is_priced(self) -> None:
+        """H210: under Fundamentalism no city shows discontent, so a Democracy's luxury share reads the luxuries spent
+        there (none); the bulk's switches from Fundamentalism ran 0.22 more than the valuation. On the arm the share
+        carries LUXURY_UNREAD and the Democracy is worth less; Communism and the arm's off side are as before."""
+        from strategist import government
+        realm = dict(now=Government.FUNDAMENTALISM, cities=20, trade=200.0, shields=150.0, units=30, luxury=0.0,
+                     science=0.6, citizens=120)
+        off = government.Polity(**realm)   # type: ignore[arg-type]
+        on = government.Polity(**realm, luxury_unread=government.LUXURY_UNREAD)   # type: ignore[arg-type]
+        self.assertAlmostEqual(government.luxury_share(Government.DEMOCRACY, on),
+                               government.luxury_share(Government.DEMOCRACY, off) + 0.22)
+        self.assertEqual(government.luxury_share(Government.COMMUNISM, on),
+                         government.luxury_share(Government.COMMUNISM, off))
+        w = Weights()
+        self.assertLess(government.value(Government.DEMOCRACY, on, w), government.value(Government.DEMOCRACY, off, w))
+        self.assertEqual(government.value(Government.COMMUNISM, on, w), government.value(Government.COMMUNISM, off, w))
+
     def test_a_governments_worth_taken_apart_sums_to_its_worth(self) -> None:
         """The GOVERNMENT line's terms: each government's worth is its terms' sum to the last digit, and the units a
         senate keeps are those worth a shield and their food, a monarchy all but those beyond a city's free support."""

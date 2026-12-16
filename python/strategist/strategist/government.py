@@ -81,6 +81,13 @@ SENATE_LUXURY_UNDER = {Government.REPUBLIC: 0.10, Government.DEMOCRACY: 0.09}   
                                      # from another government reads low: the guess at the switch against the peace
                                      # rate 8-30 turns under it, republic 0 → 12 % (median +0.10, n 122), democracy
                                      # 20 → 22 % (+0.09, n 141; pass 289) - with the realm's own trade bonus (H61)
+LUXURY_UNREAD = {Government.DEMOCRACY: 0.22}   # H210: the luxury share a government's valuation under Fundamentalism
+                                     # misses - its cities show no discontent, so the guess reads the luxuries spent
+                                     # there (none) and the measure of an earlier time: 16 switches Fundamentalism ->
+                                     # Democracy in the bulk (b043-b099) ran 0.39 in their 5-30 turns after against a
+                                     # forecast 0.18 (run - forecast median +0.22, 11 above +0.05, none below), and 7 of
+                                     # 22 left it within 40 turns (Monarchy -> Democracy: 9 of 50); Communism's ran at
+                                     # its forecast (+0.005, n 46), a Republic's is unmeasured (n 2)
 ANARCHY_TURNS = 2.0                  # turns of anarchy a revolution costs, the Oedo years taken into account
 COLLAPSE_TURNS = 5.0                 # turns of anarchy a Democracy's collapse costs a human seat (a bot's too): the
                                      # second machine's L12, a human seat stood in Anarchy about five turns after
@@ -155,6 +162,9 @@ class Polity:
                                      # the share of the trade the peace plan would set under each other government,
                                      # the moods read now carried over to its rule (mood.rate_under): the guess
                                      # `luxury_seen_now` blends a measure with, or stands alone for one never held
+    luxury_unread: Mapping[Government, float] = field(default_factory=dict)
+                                     # H210: the luxury share added to each government's valuation that the moods
+                                     # read now cannot show (LUXURY_UNREAD under Fundamentalism; empty off the arm)
     seen_citizens: Mapping[Government, float] = field(default_factory=dict)
                                      # the realm's citizens when each of those was measured (`luxury_seen_now`)
     citizens: int = 0                # the realm's citizens now
@@ -368,7 +378,7 @@ def _rates(g: Government, p: Polity, trade: float) -> tuple[float, float]:
     # (`luxury_guess`, bot.luxury_guesses) - else the luxuries spent now carried over as a share of its trade
     guess = p.luxury_guess[g] if g in p.luxury_guess \
         else min(1.0, _luxuries(p) * (1.0 - MARTIAL_SAVE.get(g, 0.0)) / max(0.01, trade))
-    spent = luxury_seen_now(g, p, guess)
+    spent = min(1.0, luxury_seen_now(g, p, guess) + p.luxury_unread.get(g, 0.0))
     rate = min(p.science, 1.0 - spent)
     return rate, max(0.0, 1.0 - spent - rate)
 
