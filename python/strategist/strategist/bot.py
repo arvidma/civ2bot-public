@@ -1018,7 +1018,7 @@ class StrategistBot(BotBase[Topic]):
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
                                                "steal_read", "treaty_priced", "level_read", "h182_said", "riots_noted",
                                                "h193_read", "disorder_at_start", "pool_readings", "pool_kind",
-                                               "pool_offered", "turn_read"}
+                                               "pool_offered", "turn_read", "colony_landed"}
 
     def play(self, until_turn: int, timeout: float | None = None) -> None:
         """BotBase.play, with every fight weighed by the measured combat model (`civilopedia.CombatModel(measured=
@@ -1532,6 +1532,8 @@ class StrategistBot(BotBase[Topic]):
         self.treaty_priced: set[Position] = set()       # the missions priced with no war required (espionage_targets)
         self.colony_reckoned: tuple[int, dict[Position, ColonyReckoning]] = (-1, {})   # the turn's colony sites as
                                                          # valued (colony_targets), for the reassignment's line
+        self.colony_landed: tuple[int, list[Position]] = (-1, [])   # the turn's colony ferries landed: their sites
+                                                         # stay claimed until their settlers' SETTLE tasks claim them
         self.beachhead_reckoned: tuple[int, dict[Position, operations.Foothold]] = (-1, {})   # ... the cities to buy
                                                          # across the sea (beachheads), and each war ship's part in its
         self.war_lifts: tuple[int, dict[int, ferry.WarLift]] = (-1, {})   # campaign (war_lift), the same
@@ -11434,7 +11436,12 @@ class StrategistBot(BotBase[Topic]):
             nxt = ferry.advance(f, b)
             if nxt is None:
                 self.note_sinking(f)
-                self.say_ferry_over(ferry.as_ended(f, b), "")
+                ended = ferry.as_ended(f, b)
+                self.say_ferry_over(ended, "")
+                if ended.purpose == "colony" and ended.stage is ferry.Stage.LAND:
+                    if getattr(self, "colony_landed", (-1, []))[0] != b.turn:
+                        self.colony_landed = (b.turn, [])
+                    self.colony_landed[1].extend([ended.site, *ended.counted])
             elif nxt.stage is not f.stage:
                 self.log.info(Topic.FERRY, f"FERRY {nxt}" + (self.escort_said(ship_id) if nxt.purpose == "war" else ""),
                               ship=ship_id, stage=nxt.stage.value,
@@ -11443,7 +11450,7 @@ class StrategistBot(BotBase[Topic]):
             if nxt is None:
                 self.ferries.pop(ship_id, None)
             else:
-                self.ferries[ship_id] = nxt
+                self.ferries[ship_id] = self.colony_counted(nxt)
         # (a ship that could not be activated last time - fortified at sea, its moves spent - is no ferry: planned on
         # one, the embassy's ferry stood sixteen turns in the replay of b237)
         ships = [u for u in b.world.units if (s := b.stats(u)) is not None and s.hold > 0 and s.role is Role.SHIP
@@ -11520,7 +11527,7 @@ class StrategistBot(BotBase[Topic]):
                     continue
                 self.say_reassigned(current, plan, value, missions)
                 taken -= current.passengers
-            self.ferries[plan.ship] = plan
+            self.ferries[plan.ship] = plan = self.colony_counted(plan)
             taken |= plan.passengers
             if plan.purpose == "war" and (war := self.war_operation_at(plan.site)) is not None:
                 # the siege tile is where the force lands when that is beside the target; else the target's
@@ -11607,7 +11614,9 @@ class StrategistBot(BotBase[Topic]):
         own riders): a colony's settlers set down make their landfall home land, and the settlement plan sends them
         on to the sites around - b118 s2's colony ferry #119 turned at sea six times in t163-170 among the sites the
         two settlers #78 had landed walked to, (85,43) and (75,35) among them, and was given up when (85,43) was
-        founded under it.
+        founded under it. Another ferry's claim is its site and the sites beside it its worth counts (Ferry.counted,
+        colony_counted), and a ferry landed this turn keeps its claim until its settlers' tasks hold it: b121 s1's
+        ferries' worth read half the next turn after another ferry went to a site they counted, and turned at sea.
 
         Each city on the clock the settle offer values a site on (operations.site_clock: the land jobs of our nearest
         city on the site's continent), and on an empty continent on the clock of the jobs the settlers would take
@@ -11616,7 +11625,9 @@ class StrategistBot(BotBase[Topic]):
         h613c's colony ships were taken for them (decision 17: both offers on one basis)."""
         b = self.belief
         assert b is not None and self.strategy is not None
-        claimed = [f.site for s, f in self.ferries.items() if f.purpose == "colony" and s != ship]
+        claimed = [q for s, f in self.ferries.items() if f.purpose == "colony" and s != ship for q in (f.site, *f.counted)]
+        landed: tuple[int, list[Position]] = getattr(self, "colony_landed", (-1, []))
+        claimed += landed[1] if landed[0] == b.turn else []
         mine = self.ferries[ship].passengers if ship is not None and ship in self.ferries else frozenset()
         units = {u.id: u for u in b.world.units}
         claimed += [a.task.target for uid, a in self.assignments.items()
@@ -11641,14 +11652,26 @@ class StrategistBot(BotBase[Topic]):
             self.colony_reckoned = (b.turn, {})
         reckoned = self.colony_reckoned[1]
         for p, v in abroad:
-            others = [u for q, u in spaced.get(b.continent(p) or -1, []) if q != p][:max(0, settlers - 1)]
+            others = [(q, u) for q, u in spaced.get(b.continent(p) or -1, []) if q != p][:max(0, settlers - 1)]
             clock = operations.site_clock(b, p, clocks) or home
             discount, horizon = clock if clock is not None else (w.discount, float(CITY_HORIZON))
-            per_turn = v + sum(others)
+            per_turn = v + sum(u for _, u in others)
             worth = operations.city_value(per_turn, w, clock) * premium
-            reckoned[p] = ColonyReckoning(per_turn, 1 + len(others), discount, horizon, premium, worth)
+            reckoned[p] = ColonyReckoning(per_turn, 1 + len(others), discount, horizon, premium, worth,
+                                          tuple(q for q, _ in others))
             out.append((p, worth))
         return out
+
+    def colony_counted(self, f: Ferry) -> Ferry:
+        """A colony ferry with the other sites its worth counts this turn (colony_targets' reckoning of its site) as
+        its claim beside the site: what one ferry's worth counts, no other ferry takes. b121 s1 t162-t185: a site's
+        worth read the next turn at half (1185 -> 617, 1170 -> 592, 1122 -> 269) after another ferry went to the
+        site beside it its two settlers counted, and the ferry turned at sea."""
+        reckoned: tuple[int, dict[Position, ColonyReckoning]] = getattr(self, "colony_reckoned", (-1, {}))
+        if f.purpose != "colony" or self.belief is None or reckoned[0] != self.belief.turn:
+            return f
+        reckoning = reckoned[1].get(f.site)
+        return f if reckoning is None else replace(f, counted=frozenset(reckoning.others))
 
     def transport_missions(self, carried: "set[int]") -> list[tuple[str, list[Unit], list[tuple[Position, float]]]]:
         """What the ships could carry now, each worth what it brings, in shield equivalents: (purpose, the units to
@@ -12294,6 +12317,12 @@ class StrategistBot(BotBase[Topic]):
                           ship=f.ship, purpose=f.purpose, stage=f.stage.value, port=f.port, to_port=best.port,
                           last=round(f.value), worth=round(worth), best_worth=round(dict(targets).get(best.site, 0.0)),
                           riders=len(f.passengers),
+                          **({f"{side}_colony_{k}": v for side, site in (("now", f.site), ("best", best.site))
+                              if (r := self.colony_reckoned[1].get(site)) is not None
+                              and self.colony_reckoned[0] == b.turn
+                              for k, v in (("per_turn", round(r.per_turn, 1)), ("sites", r.sites))}
+                             if f.purpose == "colony" else {}),
+                          counted=sorted(f.counted) if f.counted else None,
                           **({f"now_{k}": v for k, v in ferry.redirect_terms(b, now, ship).items()}
                              if now is not None and f.stage is not ferry.Stage.GATHER else {}),
                           **({f"best_{k}": v for k, v in ferry.redirect_terms(b, best, ship).items()}

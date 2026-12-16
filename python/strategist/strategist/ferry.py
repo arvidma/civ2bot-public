@@ -56,13 +56,15 @@ class ColonyReckoning:
     """What a colony ferry's site was valued at (bot.colony_targets), for the line that weighs it against another
     mission for the same ship: the yield a turn of the sites its settlers found (`per_turn`, `sites` of them), the
     clock it is reckoned on (`discount`, `horizon`: the settle offer's site_clock), the young realm's `premium`, and
-    the present `worth` that results - before the ferry's own walk, crossing and landing (plan_to)."""
+    the present `worth` that results - before the ferry's own walk, crossing and landing (plan_to). `others`: the
+    sites beside it the yield counts, which the ferry going there claims with its own (Ferry.counted)."""
     per_turn: float
     sites: int
     discount: float
     horizon: float
     premium: float
     worth: float
+    others: tuple[Position, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -117,6 +119,9 @@ class Ferry:
     held: bool = False               # a war ferry gathering that holds in its port this turn for an escort due soon
                                      # (bot.conduct_convoys, convoy.wait_for): the ship waits in the city, not the pickup
     held_turns: int = 0              # ... and the turns it has held so far (convoy.HOLD_MAX)
+    counted: frozenset[Position] = frozenset()   # a colony's other sites its worth counts (ColonyReckoning.others):
+                                     # claimed with its site (bot.colony_targets) - another ferry taking one of them
+                                     # halved its worth the next turn and turned it at sea (b121 s1 t162-t185)
 
     def ended(self, turn: int) -> str:
         """How a ferry that is over went, for its last line (S3's metric): landed, or given up at its stage."""

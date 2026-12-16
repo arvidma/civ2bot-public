@@ -20181,6 +20181,36 @@ class ColonyLandsTest(unittest.TestCase):
         self.assertEqual([p for p, _ in bot.colony_targets(sites, 1)], [Position(50, 20)])
         self.assertEqual(len(bot.colony_targets(sites, 1, ship=7)), 3)        # its own site stays its own
 
+    def test_the_sites_a_colony_ferrys_worth_counts_are_its_claim(self) -> None:
+        """b121 s1 t162-t185: a colony ferry of two settlers is worth its site and the best spaced site beside it; another
+        ferry went to that second site, and the first one's worth read half the next turn (1170 -> 592) and it turned
+        at sea. The sites its worth counts are claimed with its own - and a ferry landed this turn keeps its claim
+        until its settlers' SETTLE tasks take it over."""
+        from strategist.bot import StrategistBot
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.strategy = GrandStrategy(Posture.EXPAND, 0)
+        bot.belief = belief(world(cities=[City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)],
+                                  wmap=land(water_x=[*range(28, 34), 0, 1, 2, 3])))
+        a, b, c = Position(40, 20), Position(46, 20), Position(54, 20)
+        sites = [(a, 30.0), (b, 28.0), (c, 20.0)]
+        bot.ferries = {7: ferry.Ferry(7, frozenset({3, 4}), Position(26, 20), Position(28, 20), Position(34, 20),
+                                      Position(36, 20), a, ferry.Stage.SAIL, 1, value=100.0)}
+        bot.colony_targets(sites, 2, ship=7)
+        self.assertEqual(bot.colony_reckoned[1][a].others, (b,))
+        bot.ferries[7] = bot.colony_counted(bot.ferries[7])
+        self.assertEqual(bot.ferries[7].counted, frozenset({b}))
+        self.assertEqual([p for p, _ in bot.colony_targets(sites, 2, ship=8)], [c])   # b is ferry #7's too
+        own = dict(bot.colony_targets(sites, 2, ship=7))
+        self.assertEqual(bot.colony_reckoned[1][a].per_turn, 58.0)                    # its worth holds
+        self.assertEqual(len(own), 3)
+        # ... landed this turn: the site and the sites counted stay claimed
+        landed = bot.ferries.pop(7)
+        bot.colony_landed = (bot.belief.turn, [landed.site, *landed.counted])
+        self.assertEqual([p for p, _ in bot.colony_targets(sites, 2, ship=8)], [c])
+        bot.colony_landed = (bot.belief.turn - 1, [a, b])
+        self.assertEqual(len(bot.colony_targets(sites, 2, ship=8)), 3)
+
     def test_a_site_our_settlers_walk_to_overseas_is_left_to_them(self) -> None:
         """b118 s2 t163-170: colony ferry #119 turned at sea among the sites the two settlers an earlier ferry had
         landed walked to - (85,43) among them, founded under it - and was given up. A site near the target of a
