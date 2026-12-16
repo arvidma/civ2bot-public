@@ -257,6 +257,36 @@ class DeployReach(unittest.TestCase):
         self.assertFalse(bulk.own_library(got["services"]["bot2"]))
 
 
+    def test_a_deploy_confirms_the_seats_it_restarted(self) -> None:
+        """The seats made anew were listed for confirmation only where some seat of the match was stopped: a deploy
+        with every bot running never said "N of M seats confirmed"."""
+        from types import SimpleNamespace
+        from unittest import mock
+        bulk = bulk_tool()
+        lib = bulk.LIBRARY_IN_IMAGE
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "arena").mkdir()
+            dest = root / "code" / "20261216-000000-abc1234" / "civ2bot"
+            dest.mkdir(parents=True)
+            old = root / "code" / "20261215-000000-def5678" / "civ2bot"
+            (root / "arena" / "b001-compose.json").write_text(json.dumps(
+                {"services": {"bot1": {"volumes": [f"{old}:{lib}:ro"]}, "bot2": {"volumes": [f"{old}:{lib}:ro"]}}}))
+            confirmed: list[list[tuple[str, int]]] = []
+            logged: list[str] = []
+            fake = SimpleNamespace(call=lambda *a, **k: 0, DEVNULL=None,
+                                   run=lambda *a, **k: SimpleNamespace(stdout=""))
+            with mock.patch.multiple(bulk, ROOT=root, CODE=root / "code", subprocess=fake,
+                                     copy_library=lambda: dest, load_state=lambda: {"matches": {"b001": {"settings": {}}}},
+                                     reprises_started=lambda: [], container_running=lambda c: True,
+                                     mounted=lambda c: str(dest), stale_dll=lambda n: "",
+                                     confirm_build=lambda seats, build, since: confirmed.append(list(seats)) or [],
+                                     log=logged.append), mock.patch("builtins.print"):
+                self.assertEqual(bulk.deploy(SimpleNamespace(only_new=False)), 0)
+        self.assertEqual(confirmed, [[("b001", 1), ("b001", 2)]])
+        self.assertIn("2 of 2 seats confirmed it", logged[-1])
+
+
 class RepriseDone(unittest.TestCase):
     def test_a_reprise_is_done_only_while_its_referee_still_runs(self) -> None:
         """Pass 315: a reboot exits every bot with 0 and the referee with them - h314a was taken down at t216 of t240."""

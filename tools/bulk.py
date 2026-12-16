@@ -611,7 +611,7 @@ def deploy(args: argparse.Namespace) -> int:
         if stopped:
             print(f"{name}: seats {stopped} stopped, left on their copy (tools/arena.py restart --recreate "
                   f"--game-name {name} SEAT to start one on the new)")
-            restarted += [(name, n) for n in seats if n not in left]
+        restarted += [(name, n) for n in seats if n not in left]
         stale = stale_dll(name)
         if stale:
             print(f"{name}: {stale}")
