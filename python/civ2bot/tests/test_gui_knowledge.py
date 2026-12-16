@@ -11,7 +11,7 @@ the Orders menu, or the GAME.TXT sections its dialogs are named by. The API name
 The ceilings are what the bots need today. A change that lowers a count lowers its ceiling with it; a change that
 raises one is a step back, and should name the thing in the API instead.
 
-    python3 -m unittest discover -s python -t python
+    tools/unit.py
 """
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ from pathlib import Path
 from civ2bot.diplomacy import ParleyAction, ParleyButton
 from civ2bot.units import UnitAction
 
-ROOT = Path(__file__).resolve().parents[2]
-BOTS = [ROOT / "python/civ2bot/bots", ROOT / "bots"]
+ROOT = Path(__file__).resolve().parents[3]
+BOTS = [ROOT / "python/civ2bot/civ2bot/bots", ROOT / "python/strategist/strategist", ROOT / "bots"]
 ORDER_WORDS = {a.value for a in UnitAction} | {"End Player Turn"} | {b.value for b in ParleyButton} \
     | {a.value for a in ParleyAction} | {"Cease Fire", "Peace Treaty", "Alliance"}
 DIALOG_NAMES = {"topic", "section"}

@@ -1,6 +1,6 @@
 """Unit tests for the pure logic – plans, parsing of screen text, geometry. Requires no game.
 
-    python3 -m unittest discover -s python -t python
+    tools/unit.py
 """
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import unittest
 
 from civ2bot.world import Town
 
-from tests.rules_fixture import T, U
+from civ2bot.dev.rules_fixture import T, U
 from dataclasses import replace
 
 from civ2bot.advisors import _rows
@@ -1147,7 +1147,7 @@ class DiplomacyTextTest(unittest.TestCase):
 
     def test_intelligence_report(self):
         from types import SimpleNamespace
-        from tests.rules_fixture import RULES, A, N
+        from civ2bot.dev.rules_fixture import RULES, A, N
         r = ForeignOffice(SimpleNamespace(rulebook=RULES, town_lookup=lambda: Town))._report([  # type: ignore[arg-type]
             "FOREIGN MINISTER - Intelligence Report", "Shogun Tokugawa of the Japanese (Enthusiastic, Peace)",
             "Rational Civilized Perfectionist ", "Government:   Monarchy  Capital:   Kyoto",
@@ -1460,7 +1460,7 @@ class BotBaseTest(unittest.TestCase):
         """In the main menu the game has no civilizations to read: the people seen at the turn's start decides."""
         from civ2bot.events import CivilizationDestroyed
         bot, _ = self.bot()
-        from tests.rules_fixture import N
+        from civ2bot.dev.rules_fixture import N
         bot.our_people = N("Babylonian")  # type: ignore[attr-defined]
         bot.last_word = CivilizationDestroyed("DESTROYED", people=N("Babylonian"), destroyed_by=N("Sioux"))  # type: ignore[attr-defined]
         self.assertTrue(bot._ended_for_us())  # type: ignore[attr-defined]
@@ -1735,7 +1735,7 @@ class SpeakerTest(unittest.TestCase):
         from civ2bot.decisions import Decision, DecisionKind
         from civ2bot.world import Clock, ForeignPower, World
 
-        from tests.rules_fixture import RULES, N
+        from civ2bot.dev.rules_fixture import RULES, N
 
         def asked(title: str) -> Decision:
             return Decision(DecisionKind.CHOICE, "X", title, (), (), None, ("OK",), {}, None, {}, rules=RULES)
@@ -1784,7 +1784,7 @@ class BotPackageTest(unittest.TestCase):
     def test_bundled_packages_are_valid(self):
         from pathlib import Path
         from civ2bot.botkit import read_manifest
-        bots = Path(__file__).resolve().parents[2] / "bots"
+        bots = Path(__file__).resolve().parents[3] / "bots"
         self.assertEqual({read_manifest(p).name for p in bots.iterdir() if (p / "bot.toml").is_file()},
                          {"simple", "expansion", "strategist", "template"})
 
@@ -1827,7 +1827,7 @@ class AdvisorRowsTest(unittest.TestCase):
 class CivilizationScoreTest(unittest.TestCase):
     def test_the_parts_the_wonders_and_the_total(self) -> None:
         from civ2bot.advisors import ScoreItem, ScorePart, score_of
-        from tests.rules_fixture import I, RULES
+        from civ2bot.dev.rules_fixture import I, RULES
         # a closing score of the campaign (b259), the ruler's line first
         s = score_of(["President Canute of the Vikings, A.D. 2020", "Viking Citizens (938)", "Pyramids  Great Library  Mystery",
                       "Viking Achievements (340)",
@@ -1842,7 +1842,7 @@ class CivilizationScoreTest(unittest.TestCase):
 
     def test_a_spaceship_in_flight_counts_what_it_may_bring(self) -> None:
         from civ2bot.advisors import ScoreItem, score_of
-        from tests.rules_fixture import RULES
+        from civ2bot.dev.rules_fixture import RULES
         s = score_of(["Comrade Hammurabi of the Babylonians, A.D. 1908", "Babylonian Citizens (672)",
                       "Babylonian Achievements (100)", "Spaceship: (100 possible)",
                       "Pollution: (-100)    Peace: (+3)    Barbarians: (+0)", "Total Score: 675"], RULES)
@@ -1852,7 +1852,7 @@ class CivilizationScoreTest(unittest.TestCase):
 class DemographicsTest(unittest.TestCase):
     def test_a_row_with_the_best_other_people_is_kept(self) -> None:
         from civ2bot.advisors import Demographic, Measure, demographics_of
-        from tests.rules_fixture import RULES
+        from civ2bot.dev.rules_fixture import RULES
         # diplomacy.sav's page: an embassy with every power adds the best other people to some rows
         rows = demographics_of(["Approval Rating:  47%  1st", "Population:  1,190,000  1st",
                                 "Literacy:  32%  2nd  (Romans: 40%)", "Pollution:  00 tons  1st  (Romans: 00 tons)",
@@ -2285,7 +2285,7 @@ class ProposalTermsTest(unittest.TestCase):
     def test_a_proposal_gives_and_wants_as_an_offers_terms(self) -> None:
         """One valuation serves the AI's proposals and a human's offers: a Proposal reads as Terms both ways."""
         from civ2bot.proposals import Proposal, ProposalKind, Terms
-        from tests.rules_fixture import A, N
+        from civ2bot.dev.rules_fixture import A, N
         sale = Proposal("SELLCIV", ProposalKind.ADVANCE_SALE, 1, 0, we_pay=200, they_teach=A["Monotheism"])
         self.assertEqual((sale.gives, sale.wants), (Terms(advances=(A["Monotheism"],)), Terms(gold=200)))
         war = Proposal("JOINWAR", ProposalKind.JOIN_WAR, 1, 0, they_pay=100, against=N("Zulus"))

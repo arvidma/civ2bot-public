@@ -19,8 +19,8 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Mapping, Sequence
 
-from ... import civilopedia
-from ...world import Government, Position
+from civ2bot import civilopedia
+from civ2bot.world import Government, Position
 from .value import Weights
 
 STEP_LUXURIES = civilopedia.LUXURIES_PER_STEP   # luxuries that move one citizen a step: the game's rule, two a face

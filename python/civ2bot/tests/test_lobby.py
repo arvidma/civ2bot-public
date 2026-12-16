@@ -151,7 +151,7 @@ class InGameUnnamedTest(unittest.TestCase):
         # b844 t323: a bot started again with "Vikings acquire Feudalism from the Romans!" up took it for a game start
         from civ2bot.lobby import _in_game_unnamed
         from civ2bot.player import Dialog
-        from tests.rules_fixture import RULES
+        from civ2bot.dev.rules_fixture import RULES
         player = SimpleNamespace(rulebook=RULES)
         report = Dialog("?", "", ["Sioux acquire Mass Production from the Chinese! (Mass Transit)"], [], 0, [], ["OK"])
         start = Dialog("?", "", ["Select your tribe"], [], 0, [], ["OK"])

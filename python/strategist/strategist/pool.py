@@ -27,9 +27,9 @@ import math
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
-from ... import civilopedia
-from ...rulebook import UnitType
-from ...world import Improvement, Position
+from civ2bot import civilopedia
+from civ2bot.rulebook import UnitType
+from civ2bot.world import Improvement, Position
 from . import garrison
 from .belief import BARBARIANS, Belief
 from .defence import ASSAULTS_PER_ATTACKER, ATTACKER_MEMORY, COVER, ERA_ATTACK_SHARE, VETERAN, Standing, _strongest_shown

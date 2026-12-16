@@ -19,8 +19,8 @@ from __future__ import annotations
 import heapq
 from collections import Counter
 
-from ...civilopedia import terrain_defense
-from ...world import Improvement, Position, Unit
+from civ2bot.civilopedia import terrain_defense
+from civ2bot.world import Improvement, Position, Unit
 from .belief import Belief
 from .knowledge import Role
 

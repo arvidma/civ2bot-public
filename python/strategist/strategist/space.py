@@ -51,11 +51,11 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, Mapping, Sequence
 
-from ...civilopedia import LAST_YEAR, calendar_rate, years_after
-from ...rulebook import Buildable, ImprovementKey, ImprovementType
-from ...space import FRAME_STRUCTURALS, PART_COST, PART_MASS, THRUST, Spaceship
-from ...space import flight_years as years_flown
-from ...world import Position
+from civ2bot.civilopedia import LAST_YEAR, calendar_rate, years_after
+from civ2bot.rulebook import Buildable, ImprovementKey, ImprovementType
+from civ2bot.space import FRAME_STRUCTURALS, PART_COST, PART_MASS, THRUST, Spaceship
+from civ2bot.space import flight_years as years_flown
+from civ2bot.world import Position
 from .prices import PART_GOLD_PER_SHIELD
 from .opponents import FIGURES, Figures, Opponent
 

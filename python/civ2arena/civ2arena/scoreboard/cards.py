@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 
-from ...logs import CONTROL, SPECTATORS, Level, Record, Stream
+from civ2bot.logs import CONTROL, SPECTATORS, Level, Record, Stream
 
 STATEMENTS = 6                       # statements kept on a card: the latest (the picture shows what fits)
 STATEMENT_LEVEL = Level.IMPORTANT    # a bot's records at this level are its statements

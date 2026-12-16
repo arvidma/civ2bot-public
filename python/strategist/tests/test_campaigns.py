@@ -8,14 +8,14 @@ from collections import Counter
 from dataclasses import replace
 from unittest import mock
 
-from civ2bot.bots.strategist import air, berserk, campaign, campaigns, ledger, operation, operations
-from civ2bot.bots.strategist import bot as bot_module
-from civ2bot.bots.strategist.campaigns import Event, Kind, Phase, Reckoning
-from civ2bot.bots.strategist.knowledge import Role
-from civ2bot.bots.strategist.operations import Assignment, Task, TaskKind
+from strategist import air, berserk, campaign, campaigns, ledger, operation, operations
+from strategist import bot as bot_module
+from strategist.campaigns import Event, Kind, Phase, Reckoning
+from strategist.knowledge import Role
+from strategist.operations import Assignment, Task, TaskKind
 from civ2bot.rulebook import People
 from civ2bot.world import Direction, ForeignPower, KnownCity, Position, Treaty
-from tests.rules_fixture import U
+from civ2bot.dev.rules_fixture import U
 from tests import test_strategist as fixtures
 from tests.test_strategist import KNOWLEDGE, VIKINGS, belief, last_resort, unit, world
 
@@ -215,7 +215,7 @@ class LastResortTest(unittest.TestCase):
         """A begin that its worth still carries goes ahead; one the toll outweighs does not - under the prospect's cap
         too - and a cost it stays: the same city begun where no toll is asked."""
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         rome = City("Rome", Position(20, 20), 6, T("Legion"), 0, 0)
         babylon = KnownCity("Babylon", Position(32, 20), 2, 4)
         at_war = fixtures.ForeignPower(2, People(2, "Babylonians", "Babylonian", ""), frozenset({Treaty.WAR}), None)
@@ -353,7 +353,7 @@ class LastResortTest(unittest.TestCase):
         terms; another player's seat stays out of the war outside bloodlust."""
         from types import SimpleNamespace
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         bot = self.bot()
         bot.campaign = None
         bot.campaigns = {}
@@ -400,7 +400,7 @@ class LastResortTest(unittest.TestCase):
         changes."""
         from types import SimpleNamespace
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         self.assertEqual(campaign.war_loss_cap(0), campaign.WAR_LOSS_LOW)
         self.assertEqual(campaign.war_loss_cap(campaign.WARLORD_LEVEL), campaign.WAR_LOSS_LOW)
         self.assertEqual(campaign.war_loss_cap(campaign.PRINCE_LEVEL), campaign.WAR_LOSS_PRINCE)
@@ -450,7 +450,7 @@ class LastResortTest(unittest.TestCase):
         reads 0 and nothing is computed; under bloodlust it is read at any level."""
         from types import SimpleNamespace
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         bot = self.bot()
         bot.campaign = None
         bot.campaigns = {}
@@ -696,8 +696,8 @@ class LastResortTest(unittest.TestCase):
         already at the cease-fire share: Fundamentalism near), h139s4a t251 (663-875 for Delhi, the Indians; a
         democracy 370 -> -424). The running campaigns' owners decide, as `polity` asks of the slot's campaign
         elsewhere: the senate is charged the cease-fires' share of the war."""
-        from civ2bot.bots.strategist import government
-        from civ2bot.bots.strategist.government import Government
+        from strategist import government
+        from strategist.government import Government
         for case, war in (("h139s2b t231", 508.0), ("h139s3b t263", 252.0), ("h139s4b t243", 180.0),
                           ("h139s4a t251", 875.0)):
             with self.subTest(case):
@@ -735,7 +735,7 @@ class LastResortTest(unittest.TestCase):
         624 shared at the clock's floor (1 + 0.2 x 3) - ~998 whole, ~18600 on the victory's scale, against a worth of
         4661: no war could be begun. Shared by the cities the war opens (the Sioux' 4, the Persians' 5 at ALLY_JOINS,
         the Spaniards' 1 by hostility), a campaign begins where its odds over them beat the cities it costs."""
-        from civ2bot.bots.strategist import war
+        from strategist import war
         each, realm, ours = 2000.0, 2378.0, 21
         weight = campaign.victory_weight(each, realm, ours)
         self.assertAlmostEqual(weight, 18.66, places=2)
@@ -778,9 +778,9 @@ class LastResortTest(unittest.TestCase):
         priced nothing. The search is worth FIND_SHARE of the unseen peoples' victory: two ships sail for it, each
         offered it, and a port builds one for it; nothing once every people's cities are seen."""
         from civ2bot.world import City
-        from civ2bot.bots.strategist.operations import allocate
-        from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
-        from tests.rules_fixture import T
+        from strategist.operations import allocate
+        from strategist.strategy import GrandStrategy, Posture
+        from civ2bot.dev.rules_fixture import T
         powers = [fixtures.ForeignPower(c, People(c, f"P{c}", f"P{c}", ""), frozenset({Treaty.PEACE}), None)
                   for c in (2, 3, 4)]
         port = City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)
@@ -816,7 +816,7 @@ class LastResortTest(unittest.TestCase):
         each people met whose cities are unseen, and for the game's least rivals not yet found; nothing once they are
         all seen. Outside bloodlust an unboxed realm prices none of it (a boxed one: isolated_search)."""
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         port = City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)
         powers = [fixtures.ForeignPower(c, People(c, f"P{c}", f"P{c}", ""), frozenset({Treaty.PEACE}), None)
                   for c in (2, 3, 4)]
@@ -886,7 +886,7 @@ class LastResortTest(unittest.TestCase):
     def test_h9i_the_target_is_not_struck_one_by_one_when_fought_through(self) -> None:
         """h9i t400-401: attackers boxed in beside Delhi attacked it one by one as "Delhi in the way" (7 lost). With
         the treaty to be broken (fought_through) the target still waits for the gathered strike."""
-        from civ2bot.bots.strategist import tactics
+        from strategist import tactics
         from civ2bot.units import UnitAction
         powers = [ForeignPower(2, People(2, "Indians", "Indian", ""), frozenset({Treaty.PEACE}), None)]
         delhi = Position(24, 20)
@@ -922,7 +922,7 @@ class LastResortTest(unittest.TestCase):
         self.assertTrue(bot.berserk_saturated())
 
     def test_a_force_sized_for_more_odds_is_larger(self) -> None:
-        from civ2bot.bots.strategist import strike
+        from strategist import strike
         legion = KNOWLEDGE.unit(U("Legion"))
         phalanx = KNOWLEDGE.unit(U("Phalanx"))
         assert legion is not None and phalanx is not None
@@ -951,7 +951,7 @@ class WaitMenaceTest(unittest.TestCase):
     """S2: each turn waited charges the war others may bring to the force in the field (h9e-h9n)."""
 
     def test_the_war_comes_from_the_enemy_its_allies_and_the_hostile(self) -> None:
-        from civ2bot.bots.strategist import war
+        from strategist import war
         rates = war.comes({(2, 5)}, {2: 0.3, 7: 0.5}, {5})
         self.assertEqual(rates[5], 1.0)                                    # at war: its attackers strike any turn
         self.assertAlmostEqual(rates[2], war.JOIN_BESIDE)                  # an ally of our enemy comes in (measured)
@@ -964,7 +964,7 @@ class WaitMenaceTest(unittest.TestCase):
         self.assertAlmostEqual(rates[7], war.WAR_COMES * 0.5)
 
     def test_the_menace_is_the_field_loss_at_each_powers_chance(self) -> None:
-        from civ2bot.bots.strategist import strike
+        from strategist import strike
         from civ2bot.world import Terrain
         from tests.test_strategist import _stats
         cannon = _stats("Cannon", 8, 1, hp=2, cost=40, moves=1)
@@ -979,7 +979,7 @@ class WaitMenaceTest(unittest.TestCase):
         self.assertEqual(operation.menace(tiles, {}), 0.0)
 
     def test_a_turn_waited_costs_the_menace_and_a_great_one_strikes_now(self) -> None:
-        from civ2bot.bots.strategist import strike
+        from strategist import strike
         from tests.test_strategist import _stats
         cannon = _stats("Cannon", 8, 1, hp=2, cost=40, moves=1)
         g = strike.Garrison((strike.Defender(_stats("Musketeers", 3, 3, cost=30)),) * 3)
@@ -1016,7 +1016,7 @@ class BuildsUnderWayTest(unittest.TestCase):
     def test_the_first_attacker_of_a_force_under_way_is_offered_a_share(self) -> None:
         """Alone against the garrison the first attacker's strike is worth nothing and it was offered nothing; with
         the force its cities are building it is worth holding for the strike."""
-        from civ2bot.bots.strategist import strike
+        from strategist import strike
         from tests.test_strategist import _stats
         cannon = _stats("Cannon", 8, 1, hp=2, cost=40, moves=1)
         g = strike.Garrison((strike.Defender(_stats("Musketeers", 3, 3, cost=30)),) * 3)
@@ -1029,7 +1029,7 @@ class BuildsUnderWayTest(unittest.TestCase):
         self.assertEqual(set(operation.shares(t, force)), {1})
 
     def test_the_broker_builds_no_attacker_the_timing_would_not_count(self) -> None:
-        from civ2bot.bots.strategist import broker
+        from strategist import broker
         p, q = Position(20, 20), Position(30, 20)
         self.assertEqual(broker.arrival(None, p, 10, 2), broker.delivery(10, 2))
         way = {p: (0.0, 3), q: (40.0, None)}
@@ -1116,7 +1116,7 @@ class TaggedCountTest(unittest.TestCase):
         again: the shares the strike and the walks wasted read are the second's."""
         bot = fixtures.WarCostTest().bot(set())
         bot.campaign = op()
-        from civ2bot.bots.strategist.operations import Allocation, Needs
+        from strategist.operations import Allocation, Needs
         first = Allocation({1: Assignment(1, U("Legion"), Task(TaskKind.ATTACK, Position(25, 20), TRONDHEIM, 0, TRONDHEIM),
                                           1.0, 95, Position(20, 20))}, Needs({}, 0, 0, 0))
         calls: list[object] = []
@@ -1142,7 +1142,7 @@ class TaggedCountTest(unittest.TestCase):
         worth nothing, so H58's floor had no offers, and the floor's branch returned the empty second pass before
         H19's hold: 50 attackers took the first pass's offer and 0 stood tagged, the force 15 / 14 / 0 / 54 / 0 turn
         about. Those the first pass tagged keep its offer; the floor still lifts the shares it offers."""
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         bot = fixtures.WarCostTest().bot(set())
         bot.campaign = op()
         tagged = Assignment(1, U("Legion"), Task(TaskKind.ATTACK, Position(25, 20), TRONDHEIM, 0, TRONDHEIM),
@@ -1165,10 +1165,10 @@ class SeveralCampaignsTest(unittest.TestCase):
     def test_two_campaigns_sharing_attackers_split_by_their_shares(self) -> None:
         """Each unit goes where its share of a strike is worth most; one walked for a campaign is held by the walk
         it would throw away, not by a margin."""
-        from civ2bot.bots.strategist.operations import allocate
-        from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+        from strategist.operations import allocate
+        from strategist.strategy import GrandStrategy, Posture
         from civ2bot.world import City, UnitOrders
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         rome = City("Rome", Position(20, 20), 3, T(""), 0, 0)
         units = [unit(5, "Legion", 22, 20), unit(6, "Legion", 24, 20), unit(7, "Legion", 22, 22),
                  unit(8, "Legion", 23, 21), unit(10, "Phalanx", 20, 20, UnitOrders.FORTIFIED)]
@@ -1196,7 +1196,7 @@ class SeveralCampaignsTest(unittest.TestCase):
         """Continue against drop, future terms only: a force in the field worth less than the war it begins is
         given up - unless dropping it loses more (builds turned, walks to make again: `hold`)."""
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         rome = City("Rome", Position(20, 20), 6, T("Legion"), 0, 0)
         babylon = KnownCity("Babylon", Position(32, 20), 2, 4)
         peace = fixtures.ForeignPower(2, People(2, "Babylonians", "Babylonian", ""), frozenset({Treaty.CONTACT}), None)
@@ -1217,9 +1217,9 @@ class SeveralCampaignsTest(unittest.TestCase):
         "kept at 1310 - war 1290" while its go-ahead held the campaign by the war's fronts (0.51: held 890 of 1750) and
         read below nothing every turn - begun, released, dropped, begun again. With the go-ahead's own terms the vet
         refuses it; a people we are at war with is not read so (no treaty to break)."""
-        from civ2bot.bots.strategist.belief import Belief
+        from strategist.belief import Belief
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         rome = City("Rome", Position(20, 20), 6, T("Legion"), 0, 0)
         malaga = KnownCity("Malaga", Position(32, 20), 2, 8)
         spanish = People(2, "Spanish", "Spanish", "")
@@ -1410,7 +1410,7 @@ class SeveralCampaignsTest(unittest.TestCase):
         """A campaign's prospect is built with the share of the cities' shields its target's worth pays for (between
         PROSPECT_BUILD_SHARE and berserk.BUILD_SHARE) over the turns its planned force takes to be built and walk there
         (HORIZON to STAKE_HORIZON). No gate by difficulty or lead."""
-        from civ2bot.bots.strategist import bot as botmod
+        from strategist import bot as botmod
         bot = self.bot()
         assert bot.belief is not None
         rome = replace(bot.belief.world.cities[0], shields_per_turn=20)
@@ -1437,7 +1437,7 @@ class SeveralCampaignsTest(unittest.TestCase):
         the operation's arrival (timing_for → fielded_read); the made ones and the rest as it reckons them. An attacker
         not of the force is not taken, an old reading is not, and an old-shape bot (no `fielded_read`) reads the
         prospect alone."""
-        from civ2bot.bots.strategist import strike
+        from strategist import strike
         bot = self.bot()
         assert bot.belief is not None
         turn = bot.belief.turn
@@ -1557,7 +1557,7 @@ class SeveralCampaignsTest(unittest.TestCase):
         t455-570. Once overruled under this government, a people in contact is bound as a treaty partner is: no
         candidate where breaking it does not pay (breach); at war it is not."""
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         rome = City("Rome", Position(20, 20), 6, T("Legion"), 0, 0)
         babylon = KnownCity("Babylon", Position(26, 20), 2, 4)
         contact = fixtures.ForeignPower(2, People(2, "Babylonians", "Babylonian", ""), frozenset({Treaty.CONTACT}), None)
@@ -1613,7 +1613,7 @@ class SeveralCampaignsTest(unittest.TestCase):
 
     def paused(self, bot, breached: bool):  # type: ignore[no-untyped-def]
         """The Vikings (3) under a cease-fire with us; `breached`: they broke a treaty with us two turns ago."""
-        from civ2bot.bots.strategist import image
+        from strategist import image
         bot.belief = replace(bot.belief, world=replace(bot.belief.world, powers=tuple(
             replace(p, treaties=frozenset({Treaty.CEASE_FIRE})) if p.civ == 3 else p
             for p in bot.belief.world.powers)))
@@ -1625,7 +1625,7 @@ class SeveralCampaignsTest(unittest.TestCase):
         later and took Treveri. A pause with a people whose word reads short (a break within PAUSE_RECALL turns more
         likely than not) keeps the campaigns on it - held at their gathering, never striking while the treaty holds -
         and they resume when the war is back."""
-        from civ2bot.bots.strategist import image
+        from strategist import image
         bot = self.bot()
         self.side(bot)
         self.paused(bot, breached=True)
@@ -1665,7 +1665,7 @@ class SeveralCampaignsTest(unittest.TestCase):
         record reading "expected 0-1 turns" throughout): a kept pause that holds longer than pause_keep_bound is kept
         no more - its campaigns go by their worth (a side campaign ends) and it is not kept again while that pause
         lasts; a cease-fire is waited out to its own end, and a war back clears the mark."""
-        from civ2bot.bots.strategist import image
+        from strategist import image
         bot = self.bot()
         self.side(bot)
         self.paused(bot, breached=True)
@@ -1756,7 +1756,7 @@ class SeveralCampaignsTest(unittest.TestCase):
         """H168 (b017 s3 Aurelianorum t200-230): a strike held 30 turns behind a peace, the stall clock restarted by
         each arrival at the gathering. On the arm, under a peace the force coming together leaves the clock running;
         under a cease-fire (it runs out into war) and off the arm it comes on as before."""
-        from civ2bot.bots.strategist import experiments
+        from strategist import experiments
         bot = self.bot()
         self.side(bot)
         self.paused(bot, breached=True)
@@ -1787,7 +1787,7 @@ class SeveralCampaignsTest(unittest.TestCase):
         """Pass 540: the walks a drop wastes were counted from the campaign's start for every attacker tagged that
         turn - a pool thrashing between five campaigns held a P-0 campaign by 300-2554. Each counts from its own
         tagging (Tagged.since), kept while it stays tagged; one not known (an older memory) from the start."""
-        from civ2bot.bots.strategist.bot import walked_turns
+        from strategist.bot import walked_turns
         self.assertEqual(walked_turns(100, 60, 98), 2)
         self.assertEqual(walked_turns(100, 90, -1), 10)                    # not known: from the campaign's start
         self.assertEqual(walked_turns(100, 20, -1), operation.HORIZON)
@@ -1873,10 +1873,10 @@ class SeveralCampaignsTest(unittest.TestCase):
         away is worth more than the noise (design section 13). (At 15 % it switched 7 times in 20 turns: noise that
         large wants the smoothing of the design's section 2, operation.smoothed: the next test).)"""
         import random
-        from civ2bot.bots.strategist.operations import allocate
-        from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+        from strategist.operations import allocate
+        from strategist.strategy import GrandStrategy, Posture
         from civ2bot.world import City, UnitOrders
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         rome = City("Rome", Position(20, 20), 3, T(""), 0, 0)
         units = [unit(5, "Legion", 22, 20), unit(6, "Legion", 24, 20), unit(7, "Legion", 22, 22),
                  unit(8, "Legion", 23, 21), unit(10, "Phalanx", 20, 20, UnitOrders.FORTIFIED)]
@@ -1947,10 +1947,10 @@ class SeveralCampaignsTest(unittest.TestCase):
         """The thrash test at 15 %: 7 switches in 20 turns unsmoothed; the shares smoothed (operation.smoothed) hold
         the force where it walks - and a real change (a share halved) is taken at once."""
         import random
-        from civ2bot.bots.strategist.operations import allocate
-        from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+        from strategist.operations import allocate
+        from strategist.strategy import GrandStrategy, Posture
         from civ2bot.world import City, UnitOrders
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         self.assertEqual(operation.smoothed({5: 200.0}, {5: 100.0}), {5: 100.0})       # a real change: at once
         self.assertAlmostEqual(operation.smoothed({5: 200.0}, {5: 220.0})[5], 205.0)  # noise: a quarter of it
         self.assertEqual(operation.smoothed({5: 200.0}, {}), {})                         # out of the strike
@@ -1986,7 +1986,7 @@ class SeveralCampaignsTest(unittest.TestCase):
         side read it only for a campaign still short. A campaign that stood whole lost its floor the turn after, its
         force left, and the floor came back with the shortfall. Each further campaign's reading is now taken every turn
         (refresh_full_strikes), so the floor stands while the force does."""
-        from civ2bot.bots.strategist import strike
+        from strategist import strike
         from civ2bot.world import Terrain
         bot = fixtures.WarCostTest().bot(set())
         assert bot.belief is not None
@@ -2030,7 +2030,7 @@ class SeveralCampaignsTest(unittest.TestCase):
 
     def switch_world(self):  # type: ignore[no-untyped-def]
         from civ2bot.world import City, UnitOrders
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         rome = City("Rome", Position(20, 20), 3, T(""), 0, 0)
         units = [unit(5, "Legion", 22, 20), unit(6, "Legion", 24, 20), unit(7, "Legion", 22, 22),
                  unit(8, "Legion", 23, 21), unit(10, "Phalanx", 20, 20, UnitOrders.FORTIFIED)]
@@ -2046,8 +2046,8 @@ class SeveralCampaignsTest(unittest.TestCase):
         """Two campaigns whose offers to the same four attackers swing 1.5 % either way every turn (3 % apart), a force waiting where
         it stands (no walk to hold it): each turn all four switched (the period-two swing); the switch charge
         (SWITCH_TURNS of the former strike's turn cost) keeps them, and says which it kept (switches_held)."""
-        from civ2bot.bots.strategist import operations as ops
-        from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+        from strategist import operations as ops
+        from strategist.strategy import GrandStrategy, Posture
         b, first, second = self.switch_world()
         ids = (5, 6, 7, 8)
 
@@ -2075,7 +2075,7 @@ class SeveralCampaignsTest(unittest.TestCase):
     def test_a_unit_kept_by_something_else_than_the_charge_is_not_counted_held(self) -> None:
         """b1155 s2 t397: 9 attackers logged held at "offered 979, charged 30, kept 741" - the charged offer still beat
         what they kept, so the charge did not keep them. Only a unit the charge decided is counted."""
-        from civ2bot.bots.strategist import operations as ops
+        from strategist import operations as ops
         here, there, at = Position(30, 20), Position(40, 20), Position(20, 20)
 
         def kept(value: float) -> Assignment:
@@ -2088,8 +2088,8 @@ class SeveralCampaignsTest(unittest.TestCase):
     def test_a_real_change_still_moves_an_attacker_at_once(self) -> None:
         """The switch charge is small: a much better strike elsewhere (a fifth more), the former strike leaving the unit
         out (its share nothing: the target fell, or the campaign was dropped) move it the same turn."""
-        from civ2bot.bots.strategist import operations as ops
-        from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+        from strategist import operations as ops
+        from strategist.strategy import GrandStrategy, Posture
         b, first, second = self.switch_world()
         ids = (5, 6, 7, 8)
         strategy = GrandStrategy(Posture.CONQUER, 0)
@@ -2278,7 +2278,7 @@ class BloodlustWarTest(unittest.TestCase):
         turn after - its war shared with the campaign just begun - while that campaign's keep charged its war whole
         (war_bills of its own target): dropped at age 1 at "war 38397". The entry is the war as the first campaign on
         the people begins it."""
-        from civ2bot.bots.strategist.bot import StrategistBot
+        from strategist.bot import StrategistBot
         bot = self.bot()
         bot.war_bills = StrategistBot.war_bills.__get__(bot)                  # type: ignore[method-assign]
         bot.war_costs = lambda: {3: 218000.0, 4: 262000.0}                 # type: ignore[method-assign]
@@ -2305,8 +2305,8 @@ class BloodlustWarTest(unittest.TestCase):
     def test_the_senate_that_forbids_the_conquest_is_left(self) -> None:
         """b904: Democracy 2622 a turn over Communism, charged "war 17" for the conquest - the senate was never left.
         Its war overruled, the senate costs what the realm makes a turn: the realm leaves it for Communism."""
-        from civ2bot.bots.strategist import government
-        from civ2bot.bots.strategist.value import Weights
+        from strategist import government
+        from strategist.value import Weights
         from civ2bot.world import Government
         known = {Government.MONARCHY, Government.COMMUNISM, Government.DEMOCRACY}
         p = government.Polity(Government.DEMOCRACY, 77, 2400.0, 900.0, 60, war=17.0, breaking=True,
@@ -2322,8 +2322,8 @@ class BloodlustWarTest(unittest.TestCase):
         """H209: 41 seats kept a government without a senate at t300 for a war term of a median 401 a turn (on 28 the
         conquest's mandate, all the realm makes) and took 0.22 cities each in fifty turns. The price is the share the
         war has earned: our captures over our last campaign turns against a city each CAMPAIGN_TURNS."""
-        from civ2bot.bots.strategist import experiments, government
-        from civ2bot.bots.strategist.value import Weights
+        from strategist import experiments, government
+        from strategist.value import Weights
         from civ2bot.world import Government
         d = campaign.senate_delivery
         prior = campaign.DELIVERY_PRIOR
@@ -2364,7 +2364,7 @@ class BloodlustWarTest(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from civ2bot.botkit import BotMemory
-        from civ2bot.bots.strategist import experiments
+        from strategist import experiments
         d = campaign.senate_delivery
         prior = campaign.DELIVERY_PRIOR
         whole = campaign.DELIVERY_TURNS / 20 + prior                        # the window's expectation, with the prior
@@ -2421,7 +2421,7 @@ class BloodlustWarTest(unittest.TestCase):
         whose CITYCAPTURE ("Babylonians liberate Telloh.", b099 s2 t282) is one of the agent's reports, never a notice
         of the turn - both raise the share the senate's war price is charged at."""
         from types import SimpleNamespace
-        from civ2bot.bots.strategist import experiments
+        from strategist import experiments
         from civ2bot.espionage import Mission, MissionResult, Payment, Price, PriceChoice
         from civ2bot.events import CityCaptured
         from civ2bot.world import Town
@@ -2603,7 +2603,7 @@ class AllyAttritionTest(unittest.TestCase):
         self.assertEqual(kept, built)                                                 # the one out longest is lost first
 
     def test_a_war_that_thins_the_force_strikes_sooner_with_lower_odds(self) -> None:
-        from civ2bot.bots.strategist import strike
+        from strategist import strike
         from tests.test_strategist import _stats
         cannon = _stats("Cannon", 8, 1, hp=2, cost=40, moves=1)
         g = strike.Garrison((strike.Defender(_stats("Musketeers", 3, 3, cost=30)),) * 4)
@@ -2617,7 +2617,7 @@ class AllyAttritionTest(unittest.TestCase):
         self.assertIn("lost a turn", str(harried))
 
     def test_the_targets_ally_is_in_the_war_side_at_its_chance_known_or_unseen(self) -> None:
-        from civ2bot.bots.strategist import war
+        from strategist import war
         known = fixtures.WarCostTest().bot({(3, 4)})
         self.assertEqual(known.war_side(3)[3], 1.0)
         self.assertAlmostEqual(known.war_side(3)[4], war.ALLY_JOINS)
@@ -2626,7 +2626,7 @@ class AllyAttritionTest(unittest.TestCase):
 
     def test_the_allys_attackers_beside_the_force_add_to_its_loss(self) -> None:
         from civ2bot.world import SightedUnit
-        from civ2bot.bots.strategist.operations import Assignment, Task, TaskKind
+        from strategist.operations import Assignment, Task, TaskKind
         bot = fixtures.WarCostTest().bot({(3, 4)})
         target = TRONDHEIM
         ours = [unit(10 + i, "Catapult", 24, 20) for i in range(4)]
@@ -2692,7 +2692,7 @@ class WayLineTest(unittest.TestCase):
 class PassagePriceTest(unittest.TestCase):
     def test_a_third_party_that_thins_the_force_little_is_fought_through_cheaply(self) -> None:
         from civ2bot.world import SightedUnit, ForeignPower, Treaty
-        from civ2bot.bots.strategist import belief as belief_mod
+        from strategist import belief as belief_mod
         powers = [ForeignPower(2, People(2, "Indians", "Indian", ""), frozenset({Treaty.PEACE}), None),
                   ForeignPower(3, People(3, "English", "English", ""), frozenset({Treaty.PEACE}), None)]
         b = fixtures.belief(world(sighted=[SightedUnit(U("Phalanx"), Position(16, 10), 3, False, 0)], powers=powers))
@@ -2716,7 +2716,7 @@ class RivalSearchTest(unittest.TestCase):
         of two tiles beside our own coast, the rest of the world unknown; the Indians (7) met, an Indian Destroyer seen
         at (38, 10) - the north-east edge; a Caravel of ours off it."""
         from civ2bot.world import City, SightedUnit
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         full = fixtures.land(water_x=[x for x in range(fixtures.WIDTH) if not 22 <= x <= 30])
         pocket = {Position(33, 21), Position(34, 20)}
         wmap = replace(full, tiles={p: t for p, t in full.tiles.items() if 10 <= p.x <= 40 and p not in pocket})
@@ -2735,7 +2735,7 @@ class RivalSearchTest(unittest.TestCase):
         self.assertIsNone(campaign.rival_search(self.shape((KnownCity("Bombay", Position(50, 10), 7, 6),))))
         # nobody met and no foreign city seen: the rivals not yet found are searched for
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         alone = belief(world(cities=[City("Rome", Position(30, 20), 8, T("Warriors"), 0, 0)]))
         self.assertEqual(campaign.rival_search(alone), campaign.RivalSearch(frozenset(), ()))
 
@@ -2782,8 +2782,8 @@ class RivalSearchTest(unittest.TestCase):
         self.assertLessEqual(campaign.search_ships(b913), campaign.search_ships(late))
 
     def test_b913_the_plan_sends_its_ship_to_search_and_wants_more(self) -> None:
-        from civ2bot.bots.strategist.operations import allocate
-        from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+        from strategist.operations import allocate
+        from strategist.strategy import GrandStrategy, Posture
         b = self.shape()
         search = campaign.rival_search(b)
         # as b913 planned it (H67 (d)'s share of the victory, 295): the ship sent to the nearest edge, FIND_SHIPS in
@@ -2811,9 +2811,9 @@ class RivalSearchTest(unittest.TestCase):
         Each ship was offered one goal - the best for where it stands, the same for the ships of one port - and the
         allocator gives no explorer a goal within 4 tiles of another's: the rest held, uncounted, and were bought
         again. Each ship is offered goals spread apart, and a hull offered the search but left holding counts."""
-        from civ2bot.bots.strategist.belief import Belief
-        from civ2bot.bots.strategist.operations import allocate
-        from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+        from strategist.belief import Belief
+        from strategist.operations import allocate
+        from strategist.strategy import GrandStrategy, Posture
         b0 = self.shape()
         w = b0.world
 
@@ -2843,8 +2843,8 @@ class RivalSearchTest(unittest.TestCase):
     def test_the_search_count_passes_over_a_settler_kept_at_its_work(self) -> None:
         """b917 t34 (70c2f8c): the hulls at sea were counted over every assignment, the settlers kept at their work
         among them - those are not among the units offered, and the lookup raised KeyError every turn."""
-        from civ2bot.bots.strategist.operations import allocate
-        from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+        from strategist.operations import allocate
+        from strategist.strategy import GrandStrategy, Posture
         from civ2bot.world import UnitOrders
         b0 = self.shape()
         w = b0.world
@@ -2859,7 +2859,7 @@ class RivalSearchTest(unittest.TestCase):
 
     def test_the_bot_prices_the_stalled_search_under_bloodlust_only(self) -> None:
         from types import SimpleNamespace
-        from civ2bot.bots.strategist import bot as bot_mod
+        from strategist import bot as bot_mod
         bot = BloodlustWarTest().bot()
         bot.belief = self.shape()
         # (H145's floor by the map unknown aside: this is the bloodlust search's own price)
@@ -3051,7 +3051,7 @@ class ProgramB1113Pass589Test(unittest.TestCase):
         """H169 (b017 s4 t230-237): the vet's measure turned Crete onto Milan by the odds model ("whole" 0.78), and
         the trial's prospect then refused Milan ("strike 0, no force on its way") every turn. On the arm the vet's
         first reconsider reads the prospect over every attacker, as the trial does; off it reads none."""
-        from civ2bot.bots.strategist import experiments
+        from strategist import experiments
         for on in (True, False):
             bot = self.bot()
             bot.buildable = [mock.Mock()]
@@ -3092,8 +3092,8 @@ class ProgramB1113Pass589Test(unittest.TestCase):
         nothing, the tries spent and nothing fielded. On the arm the turn back onto a city tried already tries the
         city in hand for its force; off it is refused as before. A city whose own measure keeps it below nothing is
         refused either way."""
-        from civ2bot.bots.strategist import experiments
-        from civ2bot.bots.strategist.bot import vet_kept
+        from strategist import experiments
+        from strategist.bot import vet_kept
         self.assertEqual(vet_kept(["kept at 435 (gather): worth 712"]), 435.0)
         self.assertEqual(vet_kept(["kept at -480 (march)"]), -480.0)
         self.assertEqual(vet_kept([]), -math.inf)
@@ -3223,7 +3223,7 @@ class ProgramB1113Pass593Test(unittest.TestCase):
                                  value=1000.0, overseas=True)
 
     def test_each_campaign_across_the_sea_has_its_own_ferries(self) -> None:
-        from civ2bot.bots.strategist.ferry import Ferry, Stage as FStage
+        from strategist.ferry import Ferry, Stage as FStage
         bot = self.bot()
         port_a, port_b = Position(20, 20), Position(22, 20)
         slot = self.overseas(Position(40, 20), port_a)
@@ -3312,9 +3312,9 @@ class ProgramB1113Pass593SdiTest(unittest.TestCase):
     Mech. Inf. at t463, the city taken by a nuclear strike and a paradrop at t477)."""
 
     def test_an_sdi_under_way_is_known_as_such(self) -> None:
-        from civ2bot.bots.strategist.broker import BuildChoice, Purpose, sdi_under_way
+        from strategist.broker import BuildChoice, Purpose, sdi_under_way
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         rome = City("Rome", Position(10, 10), 12, T("SDI Defense"), 27, 0, shields_per_turn=5)
         sdi = BuildChoice(T("SDI Defense"), 300.0, 200, Purpose.IMPROVEMENT)
         self.assertTrue(sdi_under_way(sdi, rome))
@@ -3326,9 +3326,9 @@ class ProgramB1113Pass593SdiTest(unittest.TestCase):
     def test_a_change_to_an_sdi_pays_for_the_order_too(self) -> None:
         """Pass 685: b1232 s1's Ravenna turned a Mech. Inf. under way to an SDI and back, and at t530 one 45 of 50
         done: the change to an SDI is weighed by the order of builds (switch_gain), as the change away from one."""
-        from civ2bot.bots.strategist.broker import BuildChoice, Purpose, sdi_worth_having, switch_gain
+        from strategist.broker import BuildChoice, Purpose, sdi_worth_having, switch_gain
         from civ2bot.world import City
-        from tests.rules_fixture import T
+        from civ2bot.dev.rules_fixture import T
         sdi = BuildChoice(T("SDI Defense"), 314.0, 200, Purpose.DEFEND)
         guard = BuildChoice(T("Mech. Inf."), 60.0, 50, Purpose.DEFEND)
         self.assertTrue(sdi_worth_having(sdi))

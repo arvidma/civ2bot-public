@@ -1,7 +1,7 @@
 import pickle
 import unittest
 
-from civ2bot.bots.strategist.recent import Recent
+from strategist.recent import Recent
 
 
 class RecentTest(unittest.TestCase):

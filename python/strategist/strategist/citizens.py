@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import math
 
-from ...city import CityDetail, CityTile, Moods, TileOffset
-from ... import civilopedia
-from ...civilopedia import Yield
-from ...world import Government
+from civ2bot.city import CityDetail, CityTile, Moods, TileOffset
+from civ2bot import civilopedia
+from civ2bot.civilopedia import Yield
+from civ2bot.world import Government
 from .value import Weights
 
 FOOD_PER_CITIZEN = 2

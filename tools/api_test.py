@@ -25,7 +25,7 @@ import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path.insert(0, str(ROOT / "python/civ2bot"))
 if "--coverage" in sys.argv:                     # before the library is imported: it starts recording as it loads
     os.environ["CIV2BOT_COVERAGE"] = str(ROOT / "arena/coverage/api-test")
 

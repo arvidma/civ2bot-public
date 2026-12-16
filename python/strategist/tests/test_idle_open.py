@@ -7,16 +7,16 @@ from __future__ import annotations
 import unittest
 from dataclasses import replace
 
-from civ2bot.bots.strategist import defence
-from civ2bot.bots.strategist.operations import (SHELTER_HOLD, STRANDED_DISBAND, Task, TaskKind, allocate, arms_pick,
+from strategist import defence
+from strategist.operations import (SHELTER_HOLD, STRANDED_DISBAND, Task, TaskKind, allocate, arms_pick,
                                                fills, kept_for_option, stranded_pick, unit_keep)
-from civ2bot.bots.strategist.value import Weights
-from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
-from civ2bot.bots.strategist.tactics import GoTo, Step, act
+from strategist.value import Weights
+from strategist.strategy import GrandStrategy, Posture
+from strategist.tactics import GoTo, Step, act
 from civ2bot.units import UnitAction
 from civ2bot.world import City, Government, Position, SightedUnit, UnitOrders
-from civ2bot.bots.strategist.belief import BARBARIANS
-from tests.rules_fixture import T, U
+from strategist.belief import BARBARIANS
+from civ2bot.dev.rules_fixture import T, U
 from tests.test_strategist import belief, land, unit, world
 
 
@@ -78,7 +78,7 @@ class IdleInTheOpenTest(unittest.TestCase):
     def test_a_post_weighs_the_same_from_the_city_as_from_the_post(self) -> None:
         """b1197 s3 after 360c57bf: Cannon #614 walked picket (126,82) → Samarra → picket each turn - from the city the
         post was weighed without the shelter it gives up, at the post the shelter beat it. Now both ways alike."""
-        from civ2bot.bots.strategist.defence import Post
+        from strategist.defence import Post
         for value, kind in ((16.0, TaskKind.HOLD), (200.0, TaskKind.PICKET)):
             picks = []
             for x in (20, 22):
@@ -244,11 +244,11 @@ class BribeShortTest(unittest.TestCase):
 
     def test_the_agent_gives_its_way_up_until_the_treasury_holds_the_price(self) -> None:
         from types import SimpleNamespace
-        from civ2bot.bots.strategist.bot import StrategistBot
-        from civ2bot.bots.strategist.operations import Assignment
+        from strategist.bot import StrategistBot
+        from strategist.operations import Assignment
         from civ2bot.events import BribeUnaffordable
         from civ2bot.world import Clock
-        from tests.rules_fixture import N
+        from civ2bot.dev.rules_fixture import N
         agent = unit(21, "Diplomat", 22, 20)
         target = Position(30, 20)
         player = SimpleNamespace(units=SimpleNamespace(active=lambda: SimpleNamespace(unit=agent)),

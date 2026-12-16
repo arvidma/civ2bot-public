@@ -24,7 +24,7 @@ from .dev.ui import GameUI
 from .lobby import GameSetup
 from .player import Player
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 IMAGE, NETWORK = "civ2-base", "civ2-match"
 GAME_DIR = "/home/civ/civ2"
 BOT_PORT, NOVNC_PORT, VNC_PORT = 4960, 6090, 5910

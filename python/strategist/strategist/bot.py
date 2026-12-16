@@ -18,17 +18,17 @@ from contextlib import contextmanager
 from enum import Enum
 from typing import Callable, Iterable, Iterator, Mapping, Sequence, TypeVar, assert_never
 
-from ...city import Citizen, CityDetail, CityTotals, Happiness, Outcome, Specialist, TileOffset, TileTaken
-from ...city import Step as HappyStep
-from ...units import Battle, DragTally, HoldMissed, NoAttack, NoPath, NotTaken, Refused, StepRefused
-from ...realm import Rates
-from ...botkit import (HELD_UP_END_TURNS, MAX_ACTIONS_PER_UNIT, STUCK_AFTER, BotBase, GoToEnd, ParleyWait, ask_limit,
+from civ2bot.city import Citizen, CityDetail, CityTotals, Happiness, Outcome, Specialist, TileOffset, TileTaken
+from civ2bot.city import Step as HappyStep
+from civ2bot.units import Battle, DragTally, HoldMissed, NoAttack, NoPath, NotTaken, Refused, StepRefused
+from civ2bot.realm import Rates
+from civ2bot.botkit import (HELD_UP_END_TURNS, MAX_ACTIONS_PER_UNIT, STUCK_AFTER, BotBase, GoToEnd, ParleyWait, ask_limit,
                        rest_choice, rest_orders)
-from ...client import Civ2Error, QuestionPending
-from ...decisions import Decision
-from ...advisors import Demographic, Measure, ScoreItem
-from ...lobby import Difficulty
-from ...events import (AdvanceDiscovered, PlayerRetired, AudienceEnded, Dismissal, AlreadyBuilt, BarbariansSighted, EnemyLanded, Celebration, CelebrationEnded, CityBuilt,
+from civ2bot.client import Civ2Error, QuestionPending
+from civ2bot.decisions import Decision
+from civ2bot.advisors import Demographic, Measure, ScoreItem
+from civ2bot.lobby import Difficulty
+from civ2bot.events import (AdvanceDiscovered, PlayerRetired, AudienceEnded, Dismissal, AlreadyBuilt, BarbariansSighted, EnemyLanded, Celebration, CelebrationEnded, CityBuilt,
                        CityCaptured, CityDemands, CivilDisorder, Pollution, WithdrawalDemanded,
                        GiftReceived, EmissaryGreeting, NuclearWeaponsUsed, SpaceshipDestroyed, SpaceshipLaunched, WorldRevealed,
                        GovernmentChanged, GovernmentFell, OrderRestored, RuleSubject, RuleExplained, Overruled, ProductionUpgraded,
@@ -36,26 +36,26 @@ from ...events import (AdvanceDiscovered, PlayerRetired, AudienceEnded, Dismissa
                        BarracksSold, BribeUnaffordable, ReputationWarned, UnitsUpgraded,
                        WonderProgress, WonderStage, HistoryWritten,
                        AdvanceStolen, CityInvestigated, ProductionSabotaged, UnitBribed, OurTurn, CivilWar)
-from ...plans import CityGone, DecisionPending, NoMovesLeft, NotActivated, NotBeside, NotPickable, PlanRejected, StaleSnapshot
-from ...rulebook import (Ability, Advance, AdvanceKey, Buildable, Domain, ImprovementKey, ImprovementType, People, UnitKey,
+from civ2bot.plans import CityGone, DecisionPending, NoMovesLeft, NotActivated, NotBeside, NotPickable, PlanRejected, StaleSnapshot
+from civ2bot.rulebook import (Ability, Advance, AdvanceKey, Buildable, Domain, ImprovementKey, ImprovementType, People, UnitKey,
                          UnitType)
-from ...rulebook import AdvanceKey as A
-from ...rulebook import BARBARIANS
-from ...rulebook import ImprovementKey as I
-from ...player import Player
-from ...production import BuildOption, NotInBuildList, Production, ProductionPlan, build_category
-from ...proposals import OfferKind, Proposal, ProposalKind, Request
-from ...questions import (Answer, AudienceRequest, CaravanArrives, ChooseAdvanceTaken, ChooseGovernment, ChoosePillage, ChooseResearch, ChooseTradeGoods, ConfirmAttack,
+from civ2bot.rulebook import AdvanceKey as A
+from civ2bot.rulebook import BARBARIANS
+from civ2bot.rulebook import ImprovementKey as I
+from civ2bot.player import Player
+from civ2bot.production import BuildOption, NotInBuildList, Production, ProductionPlan, build_category
+from civ2bot.proposals import OfferKind, Proposal, ProposalKind, Request
+from civ2bot.questions import (Answer, AudienceRequest, CaravanArrives, ChooseAdvanceTaken, ChooseGovernment, ChoosePillage, ChooseResearch, ChooseTradeGoods, ConfirmAttack,
                           FavourToAsk,
                           ConfirmDisband, OfferRevolution, Pretext, Reply, ReplyToEmissary)
-from ...turn import Attention
-from ...words import Section
-from ...diplomacy import Attitude, Audience, Parley, ParleyButton
-from ...espionage import CityIntelligence, Mission, NotOfferedHere, Payment
-from ...space import Spaceship
-from ...units import ActiveUnit, Delivery, UnitAction, changed_to, terrain_change
-from ...world import AnyGood, City, CityEra, Direction, ForeignPower, Government, Improvement, KnownCity, Position, Terrain, Town, Treaty, Unit, UnitOrders, World
-from ... import civilopedia, kit
+from civ2bot.turn import Attention
+from civ2bot.words import Section
+from civ2bot.diplomacy import Attitude, Audience, Parley, ParleyButton
+from civ2bot.espionage import CityIntelligence, Mission, NotOfferedHere, Payment
+from civ2bot.space import Spaceship
+from civ2bot.units import ActiveUnit, Delivery, UnitAction, changed_to, terrain_change
+from civ2bot.world import AnyGood, City, CityEra, Direction, ForeignPower, Government, Improvement, KnownCity, Position, Terrain, Town, Treaty, Unit, UnitOrders, World
+from civ2bot import civilopedia, kit
 from . import campaign
 from .belief import BARBARIANS as BARBARIANS_CIV, CEASE_FIRE_TURNS, FORCE_FADE, NUCLEAR_HOSTILITY, SUNK_MEMORY, \
     THREAT_HORIZON, Belief, Sinking, update
@@ -95,7 +95,7 @@ from . import garrison as garrisons
 from .garrison import Fought
 from . import operation, strike
 from .strike import Garrison
-from ...kit import Sighting
+from civ2bot.kit import Sighting
 from .image import Deed
 from .tactics import HOLD_ORDERS, Failed, GoTo, Order, Step, act
 from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, Weights, annuity, citizen_worth
@@ -999,6 +999,9 @@ def science_per_point(science_now: float, science_rate: int, realm_trade: float)
     return realm_trade / 100
 
 class StrategistBot(BotBase[Topic]):
+    # the package was civ2bot.bots.strategist inside the library: a memory kept by a seat before the move names its
+    # classes there (the map can go once no campaign match is older than the move)
+    MEMORY_MOVED = {"civ2bot.bots.strategist": "strategist"}
     # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
     # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy

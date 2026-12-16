@@ -2,7 +2,7 @@
 each rule the combat lab read from the game, and the manual's model unchanged where it is not in use - and the
 Strategist's strike (`strike.py`) on the manual's model where the two differ.
 
-    python3 -m unittest discover -s python -t python
+    tools/unit.py
 """
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ from dataclasses import replace
 from fractions import Fraction
 
 from civ2bot import civilopedia as c
-from civ2bot.bots.strategist import defence, strike
-from civ2bot.bots.strategist.knowledge import Knowledge, UnitStats
+from strategist import defence, strike
+from strategist.knowledge import Knowledge, UnitStats
 from civ2bot.rulebook import Ability, Domain, UnitKey, UnitType
 from civ2bot.world import Terrain
-from tests.rules_fixture import RULES
+from civ2bot.dev.rules_fixture import RULES
 
 MEASURED = c.CombatModel(measured=True, level=2)
 MANUAL = c.CombatModel()
@@ -304,12 +304,12 @@ class TheStrategistsModel(unittest.TestCase):
     """H199, folded in: the Strategist weighs every fight by the measured model for its whole run."""
 
     def test_the_switch_is_gone(self) -> None:
-        from civ2bot.bots.strategist.experiments import Experiment
+        from strategist.experiments import Experiment
         self.assertNotIn("CIV2BOT_MEASURED_COMBAT", {e.value for e in Experiment})
 
     def _bot(self) -> "object":
         from unittest import mock
-        from civ2bot.bots.strategist.bot import StrategistBot
+        from strategist.bot import StrategistBot
         bot = StrategistBot.__new__(StrategistBot)
         bot.level_read = 4
         bot.log = mock.MagicMock()

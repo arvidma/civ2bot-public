@@ -21,7 +21,7 @@ import threading
 from dataclasses import dataclass
 from enum import IntEnum
 
-from ... import logs
+from civ2bot import logs
 from . import ScoreboardTopic
 
 PROTOCOL = b"RFB 003.008\n"

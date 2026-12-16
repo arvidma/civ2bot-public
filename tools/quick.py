@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path.insert(0, str(ROOT / "python/civ2bot"))
 
 from civ2bot import PlayerView                      # noqa: E402
 from civ2bot.dev.host import build_dll_command, check_game_dir, container_screen, screen_env, screen_size, volume   # noqa: E402

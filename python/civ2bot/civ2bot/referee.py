@@ -879,7 +879,7 @@ class ScoreKeeper:
     """The match's record of every civilization's score (SCORE, the bot server's for the referee alone - no player
     sees another people's score): read every SCORE_EVERY turns and once at the game's end, while the seat's game
     still holds the world, and logged with the civilization each seat plays, for the match's placement
-    (civ2bot.dev.results). A bot server too old to reckon it, or one that refuses this referee, is asked no more."""
+    (civ2arena.results). A bot server too old to reckon it, or one that refuses this referee, is asked no more."""
     players: list[Player]
     civs: dict[int, int] = field(default_factory=dict)       # seat number → the civilization it plays, as last seen
     due: int | None = None

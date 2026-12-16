@@ -10,7 +10,7 @@ from types import ModuleType
 
 
 def bulk_tool() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("bulk_tool", Path(__file__).parents[2] / "tools" / "bulk.py")
+    spec = importlib.util.spec_from_file_location("bulk_tool", Path(__file__).parents[3] / "tools" / "bulk.py")
     assert spec is not None and spec.loader is not None
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)

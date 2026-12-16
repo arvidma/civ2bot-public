@@ -1,11 +1,11 @@
-"""tools/logs.py standing: the Strategist's standing records read back and summed up (civ2bot.dev.standing)."""
+"""tools/logs.py standing: the Strategist's standing records read back and summed up (civ2arena.standing)."""
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from civ2bot.advisors import Measure
-from civ2bot.dev import standing
+from civ2arena import standing
 from civ2bot.lobby import Difficulty
 from civ2bot.logs import Level, Record, Stream
 
@@ -52,7 +52,7 @@ class StandingTest(unittest.TestCase):
 
     def test_gathered_from_the_store_a_seat_without_records_left_out(self) -> None:
         from unittest import mock
-        from civ2bot.dev import logstore
+        from civ2arena import logstore
         store = Path(tempfile.mkdtemp())
         (store / "b1").mkdir()
         (store / "b1" / "seat1.jsonl").write_text(

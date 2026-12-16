@@ -1,6 +1,6 @@
 """The scoreboard service: follows the match's kept log, draws the board while somebody watches, serves it over VNC.
 
-    python -m civ2bot.dev.scoreboard --match NAME --seats N [--logs /logs] [--size 800x600] [--port 5900] [--every 5]
+    python -m civ2arena.scoreboard --match NAME --seats N [--logs /logs] [--size 800x600] [--port 5900] [--every 5]
 
 --size is the picture's size until a viewer asks for another (vncgrid asks for its cell's: `rfb.py`).
 The match's log folder (`arena/logs/MATCH/`) is mounted read-only at --logs; nothing else is read, and nothing is
@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 from types import FrameType
 
-from ... import logs
+from civ2bot import logs
 from . import ScoreboardTopic
 from .cards import MatchLog
 from .picture import Fonts, draw
@@ -42,7 +42,7 @@ def _stop(signum: int, frame: FrameType | None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m civ2bot.dev.scoreboard", description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(prog="python -m civ2arena.scoreboard", description=__doc__.split("\n\n")[0])
     ap.add_argument("--match", required=True, help="the match's name, shown in the heading")
     ap.add_argument("--seats", type=_seats, required=True, help=f"the seats (1-{MAX_SEATS})")
     ap.add_argument("--logs", type=Path, default=Path("/logs"), help="the match's log folder (arena/logs/MATCH/)")

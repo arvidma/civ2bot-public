@@ -16,10 +16,10 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Callable, Iterable, Mapping, Sequence
 
-from ...rulebook import Ability, Advance, AdvanceKey, Buildable, Domain, ImprovementKey, ImprovementType, UnitKey, UnitType
-from ...rulebook import ImprovementKey as I
-from ...city import CityTotals
-from ...world import City, Improvement, Position, Government, Terrain
+from civ2bot.rulebook import Ability, Advance, AdvanceKey, Buildable, Domain, ImprovementKey, ImprovementType, UnitKey, UnitType
+from civ2bot.rulebook import ImprovementKey as I
+from civ2bot.city import CityTotals
+from civ2bot.world import City, Improvement, Position, Government, Terrain
 from .mood import RIOT_COST, CityMood, calming_worth
 from .belief import Belief
 from .knowledge import Knowledge, Role, UnitStats
@@ -28,7 +28,7 @@ from . import intelligence, operations
 from .defence import REINFORCE_REACH, Standing
 from .operations import AGE_GUARD_WORTH, holds_city, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, settler_site, expansion_premium
 from .strategy import GrandStrategy, Posture
-from ...production import build_category
+from civ2bot.production import build_category
 from . import rapture, wonders
 from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, SURPLUS, Weights, annuity, citizen_worth, regrow_worth
 from .citizens import growth_worth

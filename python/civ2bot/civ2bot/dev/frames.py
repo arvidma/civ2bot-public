@@ -1,6 +1,6 @@
 """Looks at the screen kept for the tests: the window list, the dialog and every window's text, as one JSON file.
 
-    python3 -m civ2bot.dev.frames NAME [--port 4940]     → python/tests/fixtures/windows_NAME.json
+    python3 -m civ2bot.dev.frames NAME [--port 4940]     → python/civ2bot/tests/fixtures/windows_NAME.json
 
 What the screen's state (screen.py) is decided from is recorded as the game served it, so that the decision can be
 tested without the game (tests/test_windows.py reads the files back through a client that answers from them). A

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENGINE = os.environ.get("ENGINE", "podman")
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
 
 

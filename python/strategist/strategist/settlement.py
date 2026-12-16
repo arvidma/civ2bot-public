@@ -18,8 +18,8 @@ import heapq
 from dataclasses import dataclass
 from typing import Iterable, Mapping
 
-from ...civilopedia import TERRAIN_DEFENSE
-from ...world import Position
+from civ2bot.civilopedia import TERRAIN_DEFENSE
+from civ2bot.world import Position
 from .belief import CITY_NEXT_TO_CITY, DEFENCE_AT_HOME, DEFENCE_VALUE, Belief
 from .knowledge import Role
 from .value import Weights

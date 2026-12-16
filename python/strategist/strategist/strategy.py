@@ -10,9 +10,9 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Mapping
 
-from ...rulebook import Advance, AdvanceKey, Buildable, UnitType
-from ...rulebook import AdvanceKey as A
-from ...world import Government, Position
+from civ2bot.rulebook import Advance, AdvanceKey, Buildable, UnitType
+from civ2bot.rulebook import AdvanceKey as A
+from civ2bot.world import Government, Position
 from . import campaign, defence
 from .belief import Belief
 from .knowledge import Role

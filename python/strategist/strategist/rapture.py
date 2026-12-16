@@ -13,8 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Iterable, Mapping
 
-from ... import civilopedia
-from ...world import City, Government, Position
+from civ2bot import civilopedia
+from civ2bot.world import City, Government, Position
 from .mood import MARGIN_GROWING, RATE_MAX, RATE_STEP, CityMood
 from .strategy import Posture
 from .value import Weights, citizen_worth

@@ -12,24 +12,24 @@ from enum import Enum
 from functools import cached_property
 from typing import TYPE_CHECKING, Callable, Iterable, Mapping
 
-from ...rulebook import Ability, Domain, ImprovementKey, ImprovementType, UnitType
-from ...world import Improvement
+from civ2bot.rulebook import Ability, Domain, ImprovementKey, ImprovementType, UnitType
+from civ2bot.world import Improvement
 
 import heapq
 import math
 import time
 
-from ... import civilopedia
-from ...civilopedia import MOVE_COST, TERRAIN_DEFENSE
-from ...kit import Sighting, TerrainModel, remember_sightings
-from ...world import City, Government, KnownCity, MapTile, Position, Terrain, Treaty, Unit, World, WorldMap, distance
+from civ2bot import civilopedia
+from civ2bot.civilopedia import MOVE_COST, TERRAIN_DEFENSE
+from civ2bot.kit import Sighting, TerrainModel, remember_sightings
+from civ2bot.world import City, Government, KnownCity, MapTile, Position, Terrain, Treaty, Unit, World, WorldMap, distance
 from .image import PAUSE_RECALL
 from .knowledge import Knowledge, Role, UnitStats, developed_yield
 from .opponents import Figures, Opponent, figures_for
 from .value import Weights
 
 if TYPE_CHECKING:
-    from ...espionage import CityIntelligence
+    from civ2bot.espionage import CityIntelligence
     from .strike import Garrison
 
 BARBARIANS = 0                       # civ 0 is the barbarians

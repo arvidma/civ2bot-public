@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-from ..logs import ApiTopic, Level, Record, Stream, WireTopic
+from civ2bot.logs import ApiTopic, Level, Record, Stream, WireTopic
 from .arena import ARENA_DIR, COVERAGE_DIR
 from .arena import DEFAULT_MATCH as DEFAULT_MATCH, LOGS_DIR as LOGS_DIR   # the match without a name; the store
 

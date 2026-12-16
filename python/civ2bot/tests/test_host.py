@@ -1,6 +1,6 @@
 """Unit tests for civ2bot.dev.host: bind mounts under SELinux and the recognition of civ2.exe variants.
 
-    python3 -m unittest discover -s python -t python
+    tools/unit.py
 """
 from __future__ import annotations
 

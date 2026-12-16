@@ -15,10 +15,10 @@ import math
 from dataclasses import dataclass, replace
 from typing import Callable, Iterable, Sequence
 
-from ... import civilopedia
-from ...civilopedia import fight
-from ...rulebook import Ability, Domain, ImprovementKey
-from ...world import Improvement, Position, Unit
+from civ2bot import civilopedia
+from civ2bot.civilopedia import fight
+from civ2bot.rulebook import Ability, Domain, ImprovementKey
+from civ2bot.world import Improvement, Position, Unit
 from . import defence
 from .belief import Belief
 from .knowledge import Role, UnitStats

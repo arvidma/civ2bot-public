@@ -2,7 +2,7 @@
 
 A tribe's name may be blank (the game allows it) or given twice, a city's name is given twice once the game runs out
 of them, and a unit kind's name is a word of the rules: the bot's logic compares `People`, positions and `UnitType`s.
-Names stay in log lines and chat. This lint reads every module under `civ2bot/bots/` and fails on a comparison
+Names stay in log lines and chat. This lint reads every module of the bots (`BOTS`) and fails on a comparison
 (`==`, `!=`, `in`, `not in`) that has a name on either side - `x.name`, `x.plural`, `x.adjective`, `x.leader`, the
 same with `.lower()` / `.strip()`, or a collection built of them."""
 from __future__ import annotations
@@ -11,10 +11,13 @@ import ast
 import unittest
 from pathlib import Path
 
-BOTS = Path(__file__).resolve().parents[1] / "civ2bot" / "bots"
+ROOT = Path(__file__).resolve().parents[3]
+#: the bots' sources read (the library's example bots and the Strategist's package) → the prefix their modules are
+#: named with below
+BOTS = {ROOT / "python/civ2bot/civ2bot/bots": "", ROOT / "python/strategist/strategist": "strategist/"}
 NAMES = {"name", "plural", "adjective", "leader"}
 WORD_CALLS = {"lower", "upper", "strip", "casefold", "title", "rstrip", "lstrip"}
-#: (module relative to bots/, the enclosing function, why): the comparisons that are not identities
+#: (module as named from BOTS, the enclosing function, why): the comparisons that are not identities
 ALLOWED = {
     # a dataclass Field's own name, not a game's
     ("strategist/bot.py", "recalled_needs", "dataclasses.Field.name"),
@@ -80,8 +83,8 @@ class TypedIdentityTest(unittest.TestCase):
         allowed = {(m, f) for m, f, _ in ALLOWED}
         seen: set[tuple[str, str]] = set()
         offenders = []
-        for path in sorted(BOTS.rglob("*.py")):
-            module = path.relative_to(BOTS).as_posix()
+        for path, module in sorted((p, prefix + p.relative_to(root).as_posix())
+                                   for root, prefix in BOTS.items() for p in root.rglob("*.py")):
             for line, function, text in name_comparisons(path.read_text(encoding="utf-8")):
                 if (module, function) in allowed:
                     seen.add((module, function))

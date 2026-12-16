@@ -1,7 +1,7 @@
 """Unit tests for a match's seat for a person: what the compose file opens for it and what it leaves shut, and the
 referee's reckoning of who is awaited and whose move a turn waits on.
 
-    python3 -m unittest discover -s python -t python
+    tools/unit.py
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from civ2bot import referee
-from civ2bot.dev.arena import (GAME_PORT, Arena, ArenaError, Human, MatchSettings, compose_spec, seats,
+from civ2arena.arena import (GAME_PORT, Arena, ArenaError, Human, MatchSettings, compose_spec, seats,
                                seats_for_people)
 
 MANIFEST = '[bot]\nname = "{name}"\nversion = "1.0"\nentry = "bot:Bot"\napi = "2"\n'

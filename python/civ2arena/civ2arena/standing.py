@@ -17,9 +17,9 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..advisors import Measure
-from ..lobby import Difficulty
-from ..logs import Record
+from civ2bot.advisors import Measure
+from civ2bot.lobby import Difficulty
+from civ2bot.logs import Record
 from . import logstore
 from .arena import ARENA_DIR
 

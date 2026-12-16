@@ -1,6 +1,6 @@
 """Unit tests for the arena's host side (seats, the generated compose file) and a bot's memory across restarts.
 
-    python3 -m unittest discover -s python -t python
+    tools/unit.py
 """
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from unittest import mock
 from civ2bot import run
 from civ2bot.botkit import DATA_ENV, BotMemory, Forgotten
 from civ2bot.bots.simple import SimpleBot
-from civ2bot.dev import arena
-from civ2bot.dev.arena import ArenaError, MatchSettings, civilizations, compose_spec, seats
+from civ2arena import arena
+from civ2arena.arena import ArenaError, MatchSettings, civilizations, compose_spec, seats
 from civ2bot.world import Position
 
 MANIFEST = '[bot]\nname = "{name}"\nversion = "1.0"\nentry = "bot:Bot"\napi = "2"\n'
@@ -463,7 +463,7 @@ class StackCyclesTest(unittest.TestCase):
     @staticmethod
     def table(*units: tuple[int, int]) -> bytes:
         """A units table of in-use units given as (prev_in_stack, next_in_stack); ids 1, 2, ..."""
-        from civ2bot.dev.arena import UNIT_SIZE, PREV_IN_STACK, NEXT_IN_STACK, UNIT_ID
+        from civ2arena.arena import UNIT_SIZE, PREV_IN_STACK, NEXT_IN_STACK, UNIT_ID
         buf = bytearray()
         for n, (prev, nxt) in enumerate(units, 1):
             u = bytearray(UNIT_SIZE)
@@ -474,18 +474,18 @@ class StackCyclesTest(unittest.TestCase):
         return bytes(buf)
 
     def test_sound_chains_end_in_minus_one_or_themselves(self) -> None:
-        from civ2bot.dev.arena import stack_cycles
+        from civ2arena.arena import stack_cycles
         self.assertEqual(stack_cycles(self.table((-1, 1), (0, -1), (2, 2))), ())
         self.assertEqual(stack_cycles(b""), ())
 
     def test_a_cycle_is_reported_once_by_its_members(self) -> None:
-        from civ2bot.dev.arena import ChainCycle, stack_cycles
+        from civ2arena.arena import ChainCycle, stack_cycles
         # prev: 0 → 1 → 2 → 1 (a cycle of 1 and 2, entered from 0); next sound
         found = stack_cycles(self.table((1, -1), (2, -1), (1, -1)))
         self.assertEqual(found, (ChainCycle("prev_in_stack", (1, 2)),))
 
     def test_a_cycle_among_free_slots_is_found_only_when_asked(self) -> None:
-        from civ2bot.dev.arena import UNIT_ID, ChainCycle, stack_cycles
+        from civ2arena.arena import UNIT_ID, ChainCycle, stack_cycles
         buf = bytearray(self.table((-1, -1), (2, -1), (1, -1)))   # 1 ↔ 2 in prev, both freed below
         for i in (1, 2):
             buf[i * 0x20 + UNIT_ID:i * 0x20 + UNIT_ID + 4] = b"\0\0\0\0"
@@ -493,12 +493,12 @@ class StackCyclesTest(unittest.TestCase):
         self.assertEqual(stack_cycles(bytes(buf), free_slots=True), (ChainCycle("prev_in_stack", (1, 2)),))
 
     def test_a_chain_field_pointing_out_of_the_table_is_reported(self) -> None:
-        from civ2bot.dev.arena import ChainExit, stack_exits
+        from civ2arena.arena import ChainExit, stack_exits
         self.assertEqual(stack_exits(self.table((-1, 1), (0, -1))), ())
         self.assertEqual(stack_exits(self.table((-1, 7000), (0, -1))), (ChainExit("next_in_stack", 0, 7000),))
 
     def test_a_free_slot_s_chain_is_not_walked(self) -> None:
-        from civ2bot.dev.arena import UNIT_ID, stack_cycles
+        from civ2arena.arena import UNIT_ID, stack_cycles
         buf = bytearray(self.table((1, -1), (0, -1)))      # 0 ↔ 1 in prev
         buf[UNIT_ID:UNIT_ID + 4] = b"\0\0\0\0"             # unit 0 freed: the cycle is still reachable from 1
         self.assertEqual(len(stack_cycles(bytes(buf))), 1)
@@ -512,7 +512,7 @@ if __name__ == "__main__":
 
 class OutOfStepTest(unittest.TestCase):
     def test_a_client_out_of_step_with_the_host(self) -> None:
-        from civ2bot.dev.arena import out_of_step
+        from civ2arena.arena import out_of_step
         host = (72, 7, 1)                                   # turn 72, civ 7 (the AI) moving, the host plays civ 1
         self.assertTrue(out_of_step((72, 3, 3), host))      # the French client still shows its own move
         self.assertTrue(out_of_step((71, 3, 3), host))      # a turn behind
@@ -523,7 +523,7 @@ class OutOfStepTest(unittest.TestCase):
     def test_a_simultaneous_game_compares_only_the_turn(self) -> None:
         """Simultaneous moves: every game shows its own seat's move while the humans move - the client (t, 2, 2)
         beside the host (t, 1, 1) is in step there (the second machine's simon0/simon1: revived every few minutes)."""
-        from civ2bot.dev.arena import out_of_step
+        from civ2arena.arena import out_of_step
         self.assertTrue(out_of_step((41, 2, 2), (41, 1, 1)))                     # turn-based: the host went on
         self.assertFalse(out_of_step((41, 2, 2), (41, 1, 1), simultaneous=True))
         self.assertTrue(out_of_step((40, 2, 2), (41, 1, 1), simultaneous=True))  # a turn behind still is
@@ -533,13 +533,13 @@ class JudgeTest(unittest.TestCase):
     """What supervise does about what it sees (`Watch.judge`): the rules as data, each with its patience."""
 
     def setUp(self) -> None:
-        from civ2bot.dev.arena import SeatView, Watch
+        from civ2arena.arena import SeatView, Watch
         self.watch = Watch()
         self.host = SeatView(1, "", (72, 3, 1), idle_ms=0, quiet_ms=5_000, bot_running=True, heartbeat_age=1.0)
         self.fine = SeatView(3, "", (72, 3, 3), idle_ms=0, quiet_ms=8_000, bot_running=True, heartbeat_age=1.0)
 
     def look(self, now: float, *views: object, **more: object) -> list[object]:
-        from civ2bot.dev.arena import Look
+        from civ2arena.arena import Look
         all_views = {v.seat: v for v in (self.host, self.fine, *views)}  # type: ignore[attr-defined]
         return list(self.watch.judge(Look(all_views, now, hung_ms=1_800_000, **more)))  # type: ignore[arg-type]
 
@@ -547,7 +547,7 @@ class JudgeTest(unittest.TestCase):
         """b695 s1 t250: every deploy started the supervisor again and its clock with it, so a host whose End Player
         Turn went unheard for 70 minutes was never resumed. The clock kept (own_moves_json) times the same turn's move
         from its beginning; a move of a later turn starts it anew."""
-        from civ2bot.dev.arena import OWN_MOVE_MAX, Cure, SeatView, Watch
+        from civ2arena.arena import OWN_MOVE_MAX, Cure, SeatView, Watch
         self.assertEqual(self.look(1000.0), [])
         kept = self.watch.own_moves_json()
         self.watch = Watch().with_own_moves(kept)                              # the supervisor started again
@@ -559,7 +559,7 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(Watch().with_own_moves("not json").own_move_since, {})
 
     def test_a_client_out_of_step_is_revived_after_its_patience(self) -> None:
-        from civ2bot.dev.arena import OUT_OF_STEP, Cure, SeatView
+        from civ2arena.arena import OUT_OF_STEP, Cure, SeatView
         behind = SeatView(2, "", (71, 2, 2), idle_ms=0, quiet_ms=400_000, bot_running=True, heartbeat_age=1.0)
         self.assertEqual(self.look(1000, behind), [])
         self.assertEqual(self.look(1000 + OUT_OF_STEP - 1, behind), [])
@@ -573,7 +573,7 @@ class JudgeTest(unittest.TestCase):
         """A seat's bot says the humans move at once (its heartbeat): a client showing its own move beside the host's
         own, and hearing nothing for a while, is neither out of step nor deaf behind - and the word is kept for the
         looks after it, when a bot started again has not read the game's profile yet."""
-        from civ2bot.dev.arena import OUT_OF_STEP, SeatView
+        from civ2arena.arena import OUT_OF_STEP, SeatView
         self.host = SeatView(1, "", (41, 1, 1), idle_ms=0, quiet_ms=5_000, bot_running=True, heartbeat_age=1.0,
                              simultaneous=True)
         self.fine = SeatView(3, "", (41, 3, 3), idle_ms=0, quiet_ms=5_000, bot_running=True, heartbeat_age=1.0)
@@ -583,21 +583,21 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(self.look(1000 + OUT_OF_STEP + 1, own), [])
         self.host = SeatView(1, "", (41, 1, 1), idle_ms=0, quiet_ms=5_000, bot_running=True, heartbeat_age=1.0)
         self.assertEqual(self.look(1000 + 2 * OUT_OF_STEP + 2, own), [])        # the word kept
-        from civ2bot.dev.arena import Watch
+        from civ2arena.arena import Watch
         self.watch = Watch()                                                     # turn-based, as ever
         self.look(5000, own)
         verdicts = self.look(5000 + OUT_OF_STEP + 1, own)
         self.assertEqual({(v.seat, v.rule) for v in verdicts}, {(2, "out of step"), (3, "out of step")})  # type: ignore[attr-defined]
 
     def test_a_client_turns_behind_is_revived_at_once(self) -> None:
-        from civ2bot.dev.arena import Cure, SeatView
+        from civ2arena.arena import Cure, SeatView
         far = SeatView(2, "", (70, 2, 2), idle_ms=0, quiet_ms=1000, bot_running=True, heartbeat_age=1.0)
         [v] = self.look(1000, far)
         self.assertEqual((v.seat, v.rule, v.cure), (2, "far behind", Cure.REVIVE))
         self.assertIn("2 turns behind", v.detail)
 
     def test_a_client_deaf_while_the_others_hear_is_cut_off(self) -> None:
-        from civ2bot.dev.arena import OUT_OF_STEP, SeatView
+        from civ2arena.arena import OUT_OF_STEP, SeatView
         deaf = SeatView(2, "", (72, 3, 2), idle_ms=0, quiet_ms=460_000, bot_running=True, heartbeat_age=1.0)
         self.look(0, deaf)
         [v] = self.look(OUT_OF_STEP + 1, deaf)
@@ -605,12 +605,12 @@ class JudgeTest(unittest.TestCase):
         alone = SeatView(2, "", (72, 3, 2), idle_ms=0, quiet_ms=460_000, bot_running=True)   # no other client to compare
         self.watch.suspect_since.clear()
         views = {1: self.host, 2: alone}
-        from civ2bot.dev.arena import Look
+        from civ2arena.arena import Look
         self.assertEqual(self.watch.judge(Look(views, 0, 1_800_000)), [])
 
     def test_a_game_that_leaves_its_network_unread_is_deaf_whatever_it_shows(self) -> None:
         """b046 seat 2: 91 kB from the host unread for three minutes while the game looked busy and in step."""
-        from civ2bot.dev.arena import DEAF_UNREAD, Cure, SeatView
+        from civ2arena.arena import DEAF_UNREAD, Cure, SeatView
         deaf = SeatView(2, "", (72, 3, 2), idle_ms=0, quiet_ms=20_000, unread=90_926, bot_running=True)
         self.assertEqual(self.look(0, deaf), [])
         [v] = self.look(DEAF_UNREAD + 1, deaf)
@@ -622,7 +622,7 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(self.look(DEAF_UNREAD + 3, old_dll), [])                   # a bot server that does not say
 
     def test_a_seat_stuck_in_its_own_move_goes_again(self) -> None:
-        from civ2bot.dev.arena import OWN_MOVE_MAX, Cure, SeatView
+        from civ2arena.arena import OWN_MOVE_MAX, Cure, SeatView
         self.host = SeatView(1, "", (150, 1, 1), idle_ms=0, quiet_ms=5_000, bot_running=True, heartbeat_age=1.0)
         self.fine = SeatView(3, "", (150, 1, 3), idle_ms=0, quiet_ms=5_000, bot_running=True, heartbeat_age=1.0)
         self.assertEqual(self.look(0.0), [])
@@ -644,7 +644,7 @@ class JudgeTest(unittest.TestCase):
         and the bot was started 17 times in 33 minutes before the stall rule resumed the match. At the
         BOT_LEFT_TIMES-th leave in one turn's own move the host goes again from its save (a guest is revived); a new
         turn counts anew, and a leave outside the own move is only started again."""
-        from civ2bot.dev.arena import BOT_LEFT_TIMES, Cure, Look, SeatView
+        from civ2arena.arena import BOT_LEFT_TIMES, Cure, Look, SeatView
         def look(now: float, host: SeatView) -> list[object]:
             verdicts = self.watch.judge(Look({1: host, 3: self.fine}, now, hung_ms=1_800_000))
             for v in verdicts:
@@ -667,7 +667,7 @@ class JudgeTest(unittest.TestCase):
             self.assertEqual(look(1300.0 + k, others), [(1, "bot left", Cure.START_BOT)])
 
     def test_a_crashed_game_and_a_hung_one_are_revived_at_once(self) -> None:
-        from civ2bot.dev.arena import Cure, SeatView
+        from civ2arena.arena import Cure, SeatView
         [a, b] = self.look(0, SeatView(2, "crashed", None), SeatView(4, "", (72, 3, 4), idle_ms=0, quiet_ms=2_000_000))
         self.assertEqual([(a.seat, a.rule, a.cure), (b.seat, b.rule, b.cure)],
                          [(2, "gone", Cure.REVIVE), (4, "hung", Cure.REVIVE)])
@@ -681,7 +681,7 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual((c.seat, c.rule), (1, "hung"))
 
     def test_the_host_waited_on_a_seat_then_the_match_goes_again_from_the_save(self) -> None:
-        from civ2bot.dev.arena import STILL_WAITED_ON, WAITED_ON, WAITED_ON_SHOWN, Cure, SeatView
+        from civ2arena.arena import STILL_WAITED_ON, WAITED_ON, WAITED_ON_SHOWN, Cure, SeatView
         host = SeatView(1, "", (72, 2, 1), idle_ms=0, quiet_ms=1000, bot_running=True)   # the host shows seat 2's move
         self.host = host
         self.fine = SeatView(3, "", (72, 2, 3), idle_ms=0, quiet_ms=8_000, bot_running=True, heartbeat_age=1.0)
@@ -689,7 +689,7 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(self.look(100 - WAITED_ON_SHOWN - 1, resting), [])        # shown only just: not yet
         [v] = self.look(100, resting)
         self.assertEqual((v.rule, v.cure), ("waited on", Cure.REVIVE))
-        from civ2bot.dev.arena import Look
+        from civ2arena.arena import Look
         self.watch.acted(v, Look({1: host, 2: resting}, 100, 1_800_000))
         self.assertEqual(self.look(200, resting), [])                                 # revived: given its time
         [again] = self.look(100 + STILL_WAITED_ON + 1, resting)
@@ -701,7 +701,7 @@ class JudgeTest(unittest.TestCase):
         """b010 s5 (no city, one Settlers asleep): its game did no work for twenty minutes at a time while its bot
         ended each move within seconds, and the first look that found the host on its move revived it (t160, t295,
         t357). A move shown at one look and gone at the next is no wait."""
-        from civ2bot.dev.arena import WAITED_ON, WAITED_ON_SHOWN, SeatView
+        from civ2arena.arena import WAITED_ON, WAITED_ON_SHOWN, SeatView
         rest = int(WAITED_ON * 1000) + 1
         for k in range(3):
             now = 1000.0 * k
@@ -715,14 +715,14 @@ class JudgeTest(unittest.TestCase):
             self.assertEqual(self.look(now + WAITED_ON_SHOWN / 2, gone_on), [])
 
     def test_a_turn_standing_twice_the_limit_goes_again_unless_a_bot_plays(self) -> None:
-        from civ2bot.dev.arena import Cure
+        from civ2arena.arena import Cure
         self.assertEqual(self.look(1000, stall=(72, 800, 300.0)), [])                  # reported 200 s ago: not twice yet
         self.assertEqual(self.look(1000, stall=(72, 600, 300.0), a_bot_playing=True), [])
         [v] = self.look(1000, stall=(72, 600, 300.0))
         self.assertEqual((v.seat, v.rule, v.cure), (1, "stall", Cure.RESUME))
 
     def test_the_bots_are_started_again_on_the_signs(self) -> None:
-        from civ2bot.dev.arena import ACT_AGAIN, HEARTBEAT_QUIET, Cure, SeatView
+        from civ2arena.arena import ACT_AGAIN, HEARTBEAT_QUIET, Cure, SeatView
         self.host = SeatView(1, "", (72, 2, 1), idle_ms=0, quiet_ms=1000, bot_running=True)   # seat 2's move
         self.fine = SeatView(3, "", (72, 2, 3), idle_ms=0, quiet_ms=8_000, bot_running=True, heartbeat_age=1.0)
         still = SeatView(2, "", (72, 2, 2), idle_ms=0, quiet_ms=1000, bot_running=True, heartbeat_age=HEARTBEAT_QUIET + 1)
@@ -734,7 +734,7 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([(v.seat, v.rule, v.cure) for v in got],
                          [(2, "heartbeat still", Cure.RESTART_BOT), (4, "bot left", Cure.START_BOT),
                           (6, "no bot", Cure.START_BOT), (7, "blind", Cure.REVIVE)])
-        from civ2bot.dev.arena import Look
+        from civ2arena.arena import Look
         self.watch.acted(got[-1], Look({}, 0, 0))
         self.assertEqual([v.seat for v in self.look(ACT_AGAIN - 1, blind)], [])        # the word lingers: once
         self.assertEqual([v.seat for v in self.look(ACT_AGAIN + 1, blind)], [7])
@@ -743,7 +743,7 @@ class JudgeTest(unittest.TestCase):
         """The stall guard's census found a window it could not name, read it twice, had its picture taken, and the
         screen stood so for its LAST_RESORT_SECONDS: the seat is revived then, not forty minutes later at the own-move
         limit (b1204 s1 t378). A picture's ask alone cures nothing, nor an ask gone stale."""
-        from civ2bot.dev.arena import CENSUS_ASK_FRESH, Cure, SeatView
+        from civ2arena.arena import CENSUS_ASK_FRESH, Cure, SeatView
         asking = SeatView(3, "", (72, 3, 3), idle_ms=0, quiet_ms=8_000, bot_running=True, heartbeat_age=1.0,
                           census_ask=(990.0, "screenshot", "unknown: unknown 'Strange'"))
         self.assertEqual(self.look(1000.0, asking), [])
@@ -755,7 +755,7 @@ class JudgeTest(unittest.TestCase):
 
     def test_a_game_over_for_every_bot_is_not_a_stall(self) -> None:
         """b041: the game's end taken for a standing turn, and played again from its save."""
-        from civ2bot.dev.arena import Cure, SeatView
+        from civ2arena.arena import Cure, SeatView
         stall = (408, 0.0, 180.0)
         self.host = SeatView(1, "", (408, 2, 1), idle_ms=0, quiet_ms=1000, bot_running=False, bot_done_at=408)
         self.fine = SeatView(3, "", None, bot_running=False, bot_done_at=408)
@@ -767,7 +767,7 @@ class JudgeTest(unittest.TestCase):
     def test_a_bot_that_finished_its_game_is_left_alone_until_the_game_goes_on(self) -> None:
         """b041: the game over (a spaceship's arrival), every bot done - not started again into nothing; b047: a people
         destroyed, the game going on without it (the host's turn past the bot's last) - started again, to be reborn."""
-        from civ2bot.dev.arena import Cure, SeatView
+        from civ2arena.arena import Cure, SeatView
         over = SeatView(4, "", (72, 2, 4), idle_ms=0, quiet_ms=1000, bot_running=False, plays_until=1000, bot_done_at=72)
         gone = SeatView(6, "", None, bot_running=False, rejoin="no bot", bot_done_at=72)
         self.assertEqual(self.look(0, over, gone), [])
@@ -786,7 +786,7 @@ class JudgeTest(unittest.TestCase):
         """b007: every bot "done" at t570, the last year; the last turn's end moved every seat's clock to 571 before
         the game ended, and the supervisor started all five bots again into a game over. Two turns past the bot's
         last is the game going on without it (b047)."""
-        from civ2bot.dev.arena import Cure, SeatView
+        from civ2arena.arena import Cure, SeatView
         self.host = SeatView(1, "", (571, 0, 1), idle_ms=0, quiet_ms=1000, bot_running=False, bot_done_at=570)
         self.fine = SeatView(3, "", (571, 0, 3), idle_ms=0, quiet_ms=1000, bot_running=False, bot_done_at=570)
         over = SeatView(4, "", (571, 0, 4), idle_ms=0, quiet_ms=1000, bot_running=False, plays_until=1000,

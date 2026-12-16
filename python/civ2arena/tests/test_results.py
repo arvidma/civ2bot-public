@@ -1,10 +1,10 @@
-"""tools/bulk.py report: how each seat of a campaign match ended (civ2bot.dev.results)."""
+"""tools/bulk.py report: how each seat of a campaign match ended (civ2arena.results)."""
 import time
 import dataclasses
 import unittest
 
-from civ2bot.dev import results
-from civ2bot.dev.results import End
+from civ2arena import results
+from civ2arena.results import End
 from civ2bot.logs import Level, Record, Stream
 
 

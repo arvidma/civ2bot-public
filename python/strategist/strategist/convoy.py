@@ -18,9 +18,9 @@ import math
 from dataclasses import dataclass
 from typing import Iterable, Sequence
 
-from ...civilopedia import fight
-from ...rulebook import Ability, Domain
-from ...world import Position, Terrain, UnitOrders
+from civ2bot.civilopedia import fight
+from civ2bot.rulebook import Ability, Domain
+from civ2bot.world import Position, Terrain, UnitOrders
 from . import air
 from .belief import Belief
 from .knowledge import Role, UnitStats

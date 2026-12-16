@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from ...world import Position
+from civ2bot.world import Position
 
 MEANINGFUL_KILLS = 2      # units of the owner destroyed in our attacks during the campaign: a force broken, not a skirmish
 WATCH_TURNS = 10          # how long a dropped campaign's attackers are followed

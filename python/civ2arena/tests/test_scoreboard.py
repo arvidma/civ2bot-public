@@ -11,8 +11,8 @@ import threading
 import unittest
 from pathlib import Path
 
-from civ2bot.dev.scoreboard import cards, rfb
-from civ2bot.dev.scoreboard.cards import Figures, MatchLog, SeatCard, SeatLog, Statement, fold
+from civ2arena.scoreboard import cards, rfb
+from civ2arena.scoreboard.cards import Figures, MatchLog, SeatCard, SeatLog, Statement, fold
 from civ2bot.logs import Level, Record, Stream
 
 
@@ -376,7 +376,7 @@ class ServerTest(unittest.TestCase):
 class PictureTest(unittest.TestCase):
     def test_a_board_is_drawn_to_its_size(self) -> None:
         try:
-            from civ2bot.dev.scoreboard.picture import draw
+            from civ2arena.scoreboard.picture import draw
         except ImportError:
             self.skipTest("Pillow: only the scoreboard's image has it")
         board = cards.Scoreboard("m", tuple(fold(SeatCard(i), [METRICS, rec("X", "said", Level.IMPORTANT)])

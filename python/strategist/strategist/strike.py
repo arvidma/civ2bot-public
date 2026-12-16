@@ -26,9 +26,9 @@ import random
 from dataclasses import dataclass, field, replace
 from typing import Sequence
 
-from ...civilopedia import Fighter, Side, attack_odds, fight_out, strengths
-from ...rulebook import Ability, Domain
-from ...world import Terrain
+from civ2bot.civilopedia import Fighter, Side, attack_odds, fight_out, strengths
+from civ2bot.rulebook import Ability, Domain
+from civ2bot.world import Terrain
 from .knowledge import UnitStats
 
 RUNS = 300                           # simulated assaults per estimate

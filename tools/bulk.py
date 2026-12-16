@@ -28,9 +28,10 @@ on the smallest map there is. `tools/arena.py supervise --resume` watches each m
 over, `down` keeps its saves in saves/. The match's log - the bots', the referee's, the supervisor's - is in the log
 store (arena/logs/NAME/, read with tools/logs.py); `tools/harvest.py` reads all of it.
 
-The bots run a copy of the library (arena/bulk/code/<time>-<commit>/civ2bot), not the working tree: a game revived
-while a change was half written took the half with it once. `deploy` makes a new copy, points the running matches at
-it and makes their bots anew; the games and referees go on (a referee takes the copy when its match is resumed).
+The bots run a copy of the code (arena/bulk/code/<time>-<commit>/: the library, civ2bot/, and the Strategist's bot
+package, strategist/), not the working tree: a game revived while a change was half written took the half with it
+once. `deploy` makes a new copy, points the running matches at it and makes their bots anew; the games and referees go
+on (a referee takes the copy when its match is resumed).
 
 Every eighth match (REPRISE_EVERY) goes on from a late save of an earlier one instead of a new world (`reprise`): the
 end of a game is where the rare things happen, and a match takes a day to get there. The seats of a network save take
@@ -76,11 +77,11 @@ from typing import Any, Callable, Iterable
 
 ROOT = Path(__file__).resolve().parent.parent
 ARENA = ROOT / "tools" / "arena.py"
-sys.path.insert(0, str(ROOT / "python"))
-from civ2bot.dev.arena import DEFAULT_PORT_BASE, STATUS_OFFSET, STATUS_TOKEN, Arena, SupervisorTopic, free_port   # noqa: E402  (the referee's status port and token's name)
-from civ2bot.bots.strategist.experiments import Experiment   # noqa: E402
-from civ2bot.bots.strategist.topics import Topic   # noqa: E402
-from civ2bot.dev import capacity, logserver, logstore, results, standing   # noqa: E402
+sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "civ2arena", "strategist")]   # the projects it imports
+from civ2arena.arena import DEFAULT_PORT_BASE, STATUS_OFFSET, STATUS_TOKEN, Arena, SupervisorTopic, free_port   # noqa: E402  (the referee's status port and token's name)
+from strategist.experiments import Experiment   # noqa: E402
+from strategist.topics import Topic   # noqa: E402
+from civ2arena import capacity, logserver, logstore, results, standing   # noqa: E402
 from civ2bot.lobby import Difficulty   # noqa: E402
 from civ2bot.logs import ApiTopic, Level, Stream   # noqa: E402
 from civ2bot.referee import RefereeTopic   # noqa: E402
@@ -96,8 +97,25 @@ REPRISE_MARK = "queued-reprise.json"         # in a reprise's directory once the
 REPRISE_DONE = REPRISE_MARK + ".done"        # the mark of one taken down: its result is filed (file_results)
 CODE = BULK / "code"                 # the library the campaign's bots run: a copy per deploy (see deploy)
 DEPLOYED = CODE / "deployed"         # every copy the campaign was given, one name a line (a bench's copies are not)
-RESULTS = BULK / "results.jsonl"     # how each seat of each archived match ended (civ2bot.dev.results)
+RESULTS = BULK / "results.jsonl"     # how each seat of each archived match ended (civ2arena.results)
 LIBRARY_IN_IMAGE = "/usr/local/lib/python3.13/site-packages/civ2bot"
+LIBRARY_TREE = ROOT / "python" / "civ2bot" / "civ2bot"      # the library in the working tree
+STRATEGIST_TREE = ROOT / "python" / "strategist"            # the Strategist's bot package in the working tree ...
+STRATEGIST_GIVEN = "bots/strategist"                        # ... as the campaign's books and the queue name it (a link)
+#: a copy made while the Strategist lived inside the library (civ2bot/bots/strategist): the bot package of that time,
+#: written beside it when a match is started on it (`bot_package`)
+OLD_BOT_TOML = """[bot]
+name = "strategist"
+version = "0.1.0"
+entry = "bot:StrategistBot"
+api = "2"
+description = "Plans on three levels: posture and research, operations with reconsidered unit tasks, tactics per unit."
+author = "civ2bot"
+"""
+OLD_BOT_PY = """from civ2bot.bots.strategist import StrategistBot
+
+__all__ = ["StrategistBot"]
+"""
 LOAD = BULK / "load.csv"                     # the machine's load every LOAD_EVERY s, with the seats running then
 LOAD_EVERY = 600.0
 TURNS = BULK / "turns.csv"                   # every turn measured, kept across the referees' restarts (bulk.py turns)
@@ -422,17 +440,52 @@ def library() -> Path:
 
 
 def copy_library() -> Path:
-    """A copy of python/civ2bot as it is now, named by the time and the commit, made the current one."""
+    """A copy of the library (python/civ2bot/civ2bot) as it is now, named by the time and the commit, made the current
+    one - and beside it the Strategist's bot package (bot.toml, bot.py, strategist/), so that the bot's code is frozen
+    with the library's (`bot_package`)."""
     sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(["git", "status", "--porcelain", "python"], cwd=ROOT, capture_output=True, text=True).stdout
     version = f"{time.strftime('%Y%m%d-%H%M%S')}-{sha or 'nogit'}{'-dirty' if dirty.strip() else ''}"
     dest = CODE / version / "civ2bot"
-    shutil.copytree(ROOT / "python" / "civ2bot", dest, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(LIBRARY_TREE, dest, ignore=shutil.ignore_patterns("__pycache__"))
+    bot = CODE / version / "strategist"
+    shutil.copytree(STRATEGIST_TREE / "strategist", bot / "strategist", ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("bot.toml", "bot.py"):
+        shutil.copy2(STRATEGIST_TREE / name, bot / name)
     (dest / BUILD_FILE).write_text(version + "\n")         # the bots say it when they start: a deploy checks it
     (CODE / "current").write_text(version + "\n")
     with DEPLOYED.open("a") as f:
         f.write(version + "\n")
     return dest
+
+
+def bot_package(copy: Path) -> Path:
+    """The Strategist's bot package that goes with a copy of the code (CODE/<version>): the one copied with it, or - for
+    a copy made while the Strategist lived inside the library - the bot package of that time, written beside it once
+    (CODE/<version>/bot)."""
+    own = copy / "strategist"
+    if (own / "bot.toml").is_file() or not (copy / "civ2bot" / "bots" / "strategist").is_dir():
+        return own
+    shim = copy / "bot"
+    if not (shim / "bot.toml").is_file():
+        shim.mkdir(exist_ok=True)
+        (shim / "bot.py").write_text(OLD_BOT_PY)
+        (shim / "bot.toml").write_text(OLD_BOT_TOML)
+    return shim
+
+
+def on_copy(start: list[str], copy: Path) -> list[str]:
+    """arena.py start's arguments with the Strategist, as the books name it (bots/strategist), given as the bot package
+    of the copy the match runs (`bot_package`): its code is the copy's, not the working tree's."""
+    out, i = list(start), 0
+    while i < len(out):
+        if out[i].startswith("-"):
+            i += 1 if out[i] in ARENA_FLAGS or "=" in out[i] else 2
+            continue
+        if out[i].rstrip("/") == STRATEGIST_GIVEN:
+            out[i] = str(bot_package(copy))
+        i += 1
+    return out
 
 
 def mounted(container: str) -> str:
@@ -469,17 +522,32 @@ def campaign_copy(source: str) -> bool:
     Anything else is a seat's library of its own (arena.py start --seat-library: an older bot on its era's copy), which
     no deploy may change."""
     path = Path(source)
-    return path == ROOT / "python" / "civ2bot" or CODE in path.parents
+    return path in (LIBRARY_TREE, ROOT / "python" / "civ2bot") or CODE in path.parents
+
+
+def campaign_bot(source: str) -> bool:
+    """Whether a bot mount's source is the Strategist a deploy moves on: the working tree's (python/strategist, or
+    bots/strategist when it was a directory of its own) or a copy's (CODE). Any other bot is left alone."""
+    path = Path(source)
+    return path in (STRATEGIST_TREE, ROOT / STRATEGIST_GIVEN) or (CODE in path.parents and (path / "bot.toml").is_file())
 
 
 def point_at(compose: Path, dest: Path) -> dict[str, Any]:
     """The match's compose file with every service's library mount on the copy `dest` - a seat's library of its own
-    left alone (`campaign_copy`) - written back; the spec."""
+    left alone (`campaign_copy`) - and the Strategist's bot mount on the copy's bot package (`bot_package`), written
+    back; the spec."""
     ours = re.compile(r"^([^:]+)(:" + re.escape(LIBRARY_IN_IMAGE) + r":.*)$")
+    bot = re.compile(r"^([^:]+)(:/bot:.*)$")
+    package = bot_package(dest.parent)
     spec: dict[str, Any] = json.loads(compose.read_text())
     for service in spec["services"].values():
-        service["volumes"] = [ours.sub(lambda v: f"{dest}{v.group(2)}" if campaign_copy(v.group(1)) else v.group(0), v)
-                              if isinstance(v, str) else v for v in service.get("volumes", [])]
+        volumes = service.get("volumes", [])
+        if own_library(service):                     # a seat on a library of its own keeps its bot too
+            continue
+        volumes = [ours.sub(lambda v: f"{dest}{v.group(2)}" if campaign_copy(v.group(1)) else v.group(0), v)
+                   if isinstance(v, str) else v for v in volumes]
+        service["volumes"] = [bot.sub(lambda v: f"{package}{v.group(2)}" if campaign_bot(v.group(1)) else v.group(0), v)
+                              if isinstance(v, str) else v for v in volumes]
     compose.write_text(json.dumps(spec, indent=2) + "\n")
     return spec
 
@@ -737,7 +805,7 @@ def run(args: argparse.Namespace) -> int:
             slot = next(i for i in itertools.count() if i not in used and Arena(name, PORT_BASE + PORT_STEP * i).ports_free())
             (BULK / name).mkdir(parents=True, exist_ok=True)
             os.environ["CIV2BOT_LIBRARY"] = str(library())    # the copy deployed last, also since run began
-            cmd = start_command(name, PORT_BASE + PORT_STEP * slot, s)
+            cmd = on_copy(start_command(name, PORT_BASE + PORT_STEP * slot, s), library().parent)
             # The match is written down before its containers are made: a start takes minutes, and a run stopped
             # meanwhile (a deploy) left a match running that no state knew of - its name given out again, the next
             # start refused, seven seats playing six hours unsupervised (b061). Adopted or taken down at the next run.
@@ -905,7 +973,7 @@ def keep_turns() -> list[tuple[str, int, int, int, float]]:
 
 
 def turns(args: argparse.Namespace) -> int:
-    sys.path.insert(0, str(ROOT / "python"))
+    sys.path.insert(0, str(ROOT / "python/civ2bot"))
     from civ2bot.referee import stall_limit
     rows = keep_turns()
     if args.csv:
@@ -1398,7 +1466,8 @@ def start_queued(max_seats: int, reserve_gb: float, booked: int = 0) -> bool:
             # in that switch alone.
             # Detached, always: an attached start blocks the campaign's loop for as long as the reprise plays (h14k,
             # h14l - and the queue entry outlived the loop's restart, so it was started a second time)
-            code = subprocess.call([sys.executable, str(ARENA), "start", "--game-name", e["name"], "-d", *e["args"]],
+            code = subprocess.call([sys.executable, str(ARENA), "start", "--game-name", e["name"], "-d",
+                                    *on_copy(e["args"], library().parent)],
                                    cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
                                    env={**os.environ, "CIV2BOT_AB_SALT": e.get("pair", e["name"]), **e["env"],
                                         "CIV2BOT_LIBRARY": str(library())})

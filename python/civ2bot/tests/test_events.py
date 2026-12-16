@@ -1,6 +1,6 @@
 import unittest
 
-from tests.rules_fixture import A, I, N, P, RULES, T, U
+from civ2bot.dev.rules_fixture import A, I, N, P, RULES, T, U
 
 from civ2bot.events import (WithdrawalDemanded, RuleExplained, OurTurn, AirliftIntercepted, CityBuilt, EVENT_TOPICS, FightersScrambled, NuclearAttackStopped, NuclearBlast, OutOfFuel, TradeRouteEstablished, TreatyChange, TreatyChanged,
                             WonderProgress, WonderStage, parse_event, Ranking, RuleSubject)

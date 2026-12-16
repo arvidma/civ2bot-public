@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path.insert(0, str(ROOT / "python/civ2bot"))
 
 from civ2bot import Civ2Client, Dialog, Player         # noqa: E402
 from civ2bot.dev.host import ENGINE                     # noqa: E402

@@ -49,7 +49,7 @@ import math
 from dataclasses import dataclass, field
 from enum import Enum
 
-from ...rulebook import People
+from civ2bot.rulebook import People
 
 FADE = 0.97                          # a deed's weight per turn since it happened: half in some 23 turns
 BREACH_HALF_LIFE = 120              # turns in which a breach's weight in the hazard halves: "not trusted for many

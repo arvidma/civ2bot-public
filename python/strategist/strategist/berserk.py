@@ -37,10 +37,10 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from ...civilopedia import turns_between, years_after
-from ...rulebook import Domain, ImprovementKey, People, UnitType
-from ...space import Spaceship
-from ...world import City, KnownCity, Position, Town, Unit
+from civ2bot.civilopedia import turns_between, years_after
+from civ2bot.rulebook import Domain, ImprovementKey, People, UnitType
+from civ2bot.space import Spaceship
+from civ2bot.world import City, KnownCity, Position, Town, Unit
 from . import approach, campaign, ferry, operation, space, strike
 from .belief import Belief
 from .campaign import MIN_LANDING, Campaign, Stage

@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Mapping
 
-from ...rulebook import Ability
-from ...world import Position, Treaty
+from civ2bot.rulebook import Ability
+from civ2bot.world import Position, Treaty
 from . import berserk, campaign, ferry, operation
 from .belief import Belief
 from .knowledge import UnitStats

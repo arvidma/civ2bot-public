@@ -4,7 +4,7 @@ b1204 s1 t378: the bot server read a dialog "?" for 40 minutes whose two buttons
 (a gone dialog's memory). The map was taken for a dialog, the game for waiting on a decision, and nothing moved while a
 Trireme waited for orders. `windows_b1204_phantom.json` is that window list and that dialog record.
 
-    python3 -m unittest discover -s python -t python
+    tools/unit.py
 """
 from __future__ import annotations
 

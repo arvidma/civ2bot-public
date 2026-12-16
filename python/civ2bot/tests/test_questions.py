@@ -1,6 +1,6 @@
 """Unit tests for the game's questions as typed objects (questions.py), from the dialogs' own options and values.
 
-    python3 -m unittest discover -s python -t python
+    tools/unit.py
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import unittest
 from dataclasses import fields, replace
 from typing import Any, Mapping
 
-from tests.rules_fixture import A, N, RULES, T, U
+from civ2bot.dev.rules_fixture import A, N, RULES, T, U
 from civ2bot.questions import (Answer, AudienceRequest, ChooseAdvanceTaken, ChooseGovernment, ChooseResearch,
                                CityNews, ConfirmAttack, ConfirmDisband, ContinueMoving, HighCouncil, NameCity,
                                OfferRevolution, Reply, ReplyToEmissary, UnknownQuestion)

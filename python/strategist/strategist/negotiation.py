@@ -21,11 +21,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 
-from ... import civilopedia
-from ...diplomacy import Parley, ParleyAction, ParleyButton
-from ...proposals import OfferKind
-from ...rulebook import Advance
-from ...world import Treaty
+from civ2bot import civilopedia
+from civ2bot.diplomacy import Parley, ParleyAction, ParleyButton
+from civ2bot.proposals import OfferKind
+from civ2bot.rulebook import Advance
+from civ2bot.world import Treaty
 from .belief import THREATENED
 
 TREATIES = (Treaty.CEASE_FIRE, Treaty.PEACE)

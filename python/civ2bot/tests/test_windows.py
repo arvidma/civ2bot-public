@@ -3,14 +3,14 @@
 The fixtures are recorded from a running game (the window list, the dialog information and every window's screen
 text): only the map, and an open city window.
 
-    python3 -m unittest discover -s python -t python
+    tools/unit.py
 """
 from __future__ import annotations
 
 import json
 import unittest
 
-from tests.rules_fixture import RULES, N
+from civ2bot.dev.rules_fixture import RULES, N
 from collections import Counter
 from pathlib import Path
 from typing import Any

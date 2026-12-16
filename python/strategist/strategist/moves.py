@@ -14,8 +14,8 @@ from __future__ import annotations
 
 from typing import Callable
 
-from ... import kit
-from ...world import Position, WorldMap
+from civ2bot import kit
+from civ2bot.world import Position, WorldMap
 
 Passable = Callable[[Position], bool]
 StepOk = Callable[[Position, Position], bool]

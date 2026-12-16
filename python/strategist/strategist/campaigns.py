@@ -20,8 +20,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
-from ...rulebook import Buildable, People
-from ...world import Position
+from civ2bot.rulebook import Buildable, People
+from civ2bot.world import Position
 from .berserk import BEGIN_ODDS, CapitalBy
 from .berserk import SATURATION_ODDS as BERSERK_SATURATION
 from .campaign import Campaign as Operation

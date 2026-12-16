@@ -29,9 +29,9 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Callable, Iterable, Mapping
 
-from ...rulebook import Domain, UnitType
-from ...world import Improvement, Position, Unit
-from ... import kit
+from civ2bot.rulebook import Domain, UnitType
+from civ2bot.world import Improvement, Position, Unit
+from civ2bot import kit
 from . import approach
 from .belief import FORCE_FADE, Belief
 from . import strike

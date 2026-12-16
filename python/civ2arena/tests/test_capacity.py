@@ -1,6 +1,6 @@
 import unittest
 
-from civ2bot.dev.capacity import HOUR_S, TurnDone, bands, elasticity, seats_running
+from civ2arena.capacity import HOUR_S, TurnDone, bands, elasticity, seats_running
 
 
 def steady(match: str, seats: int, start_hour: int, hours: int, seconds: float, turn: int = 200) -> list[TurnDone]:

@@ -1,6 +1,8 @@
 """A rulebook for tests: the standard rules' advances, improvements and unit types, each at its place in the game's
 tables (so that its key is the one the game's would have), with the figures the tests rely on; and placeholders
 ("s0" ... "s9") past the standard ones for a full set of a dialog's parameters."""
+from typing import Any
+
 from civ2bot.rulebook import (Ability, Advance, AdvanceKey, Buildable, Domain, ImprovementKey, ImprovementType, People,
                               Rulebook, UnitKey, UnitRole, UnitType)
 
@@ -40,7 +42,7 @@ UNIT_REQUIRES = {"Phalanx": "Bronze Working", "Legion": "Iron Working", "Horseme
 
 _G, _S, _A = Domain.GROUND, Domain.SEA, Domain.AIR
 #: name: (domain, attack, defense, moves, hit points, firepower, cost, hold, role, abilities) - the standard rules
-UNIT_TABLE: dict[str, tuple] = {
+UNIT_TABLE: dict[str, tuple[Any, ...]] = {
     "Settlers": (_G, 0, 1, 1, 2, 1, 30, 0, UnitRole.SETTLE, ()),
     "Engineers": (_G, 0, 2, 2, 2, 1, 40, 0, UnitRole.SETTLE, ()),
     "Warriors": (_G, 1, 1, 1, 1, 1, 10, 0, UnitRole.DEFEND, ()),
@@ -114,7 +116,7 @@ P = {p.plural: p for p in RULES.peoples}
 I = {i.name: i for i in RULES.improvement_types}
 
 
-def N(word: str):
+def N(word: str) -> People:
     """The fixture's People for a plural, an adjective or a leader."""
     found = RULES.people_named(word)
     assert found is not None, word

@@ -27,12 +27,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TextIO
 
-from ..logs import TOPIC_NAME, ApiTopic, Level, OUTBOX_DIR, Record, Stream
+from civ2bot.logs import TOPIC_NAME, ApiTopic, Level, OUTBOX_DIR, Record, Stream
 from .arena import ARENA_DIR
 from .logstore import (DEFAULT_MATCH, LOCK_FILE, LOGS_DIR, MATCH_BUDGET, RECENT_DIR, RECORDER_BYTES, RECORDER_TURNS,
                        RULES_FILE, SOURCE_DIR, STATE_FILE, TOPICS_FILE, LogServerTopic, Rule, RulesError, level_for,
                        read_rules, recorded, usage, data_dirs)
-from .host import ROOT
+from civ2bot.dev.host import ROOT
 
 POLL = 0.5                           # seconds between looks at the outboxes
 BUDGET_EVERY = 300.0                 # seconds between looks at each match's disk use (logstore.usage)

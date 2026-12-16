@@ -5,15 +5,15 @@ import os
 import unittest
 from dataclasses import replace
 
-from civ2bot.bots.strategist import operation, shelter
-from civ2bot.bots.strategist.operations import Task, TaskKind
-from civ2bot.bots.strategist.shelter import Choice, Reason, Waiter
-from civ2bot.bots.strategist.tactics import GoTo, Step, act
+from strategist import operation, shelter
+from strategist.operations import Task, TaskKind
+from strategist.shelter import Choice, Reason, Waiter
+from strategist.tactics import GoTo, Step, act
 from civ2bot.units import UnitAction
 from civ2bot.world import CITY_PRESENT_ICONS, STACK_DIALOG_ROWS
 from civ2bot.rulebook import People
 from civ2bot.world import City, ForeignPower, Improvement, KnownCity, Position, Treaty
-from tests.rules_fixture import T, U
+from civ2bot.dev.rules_fixture import T, U
 from tests.test_strategist import belief, land, unit, world
 
 SPARTA = KnownCity("Sparta", Position(26, 20), 2, 8)
@@ -41,10 +41,10 @@ class WaitingStandsTest(unittest.TestCase):
     @staticmethod
     def force(treaty: Treaty, assault: bool = False, truce_age: int = 0):
         """The Vikings' Trondheim, three tiles from Rome, with two Catapults of ours stacked beside it on its stand."""
-        from civ2bot.bots.strategist import campaign
-        from civ2bot.bots.strategist.operations import Assignment
+        from strategist import campaign
+        from strategist.operations import Assignment
         from tests import test_strategist as fixtures
-        from tests.rules_fixture import U
+        from civ2bot.dev.rules_fixture import U
         bot = fixtures.WarCostTest().bot(set())
         trondheim = Position(26, 20)                                # three tiles from Rome (20, 20)
         siege = Position(24, 20)
@@ -145,8 +145,8 @@ class CellBotTest(unittest.TestCase):
 
     def run_cell(self, hold_ground: bool = False):
         from unittest import mock
-        from civ2bot.bots.strategist import operation
-        from civ2bot.bots.strategist.experiments import arms
+        from strategist import operation
+        from strategist.experiments import arms
         bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
         # H175 (folded in on) keeps the ground made: the walk back to Rome below is its off arm's
         bot.experiments = arms({"CIV2BOT_HOLD_GROUND": "on" if hold_ground else "off"})
@@ -181,8 +181,8 @@ class CellBotTest(unittest.TestCase):
         force waits for its viable force at the staging point (the turns allowed the timing's horizon) and its stall
         clock is not stopped (no h99_seen)."""
         from unittest import mock
-        from civ2bot.bots.strategist import operation
-        from civ2bot.bots.strategist.experiments import arms
+        from strategist import operation
+        from strategist.experiments import arms
         bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
         bot.experiments = arms({"CIV2BOT_HOLD_GROUND": "off"})      # H175's off arm: the walk back to Rome
         bot.timings_read = {trondheim: (bot.belief.turn, operation.Timing(0, 0.0, 0.0, 0, 0))}
@@ -198,7 +198,7 @@ class CellBotTest(unittest.TestCase):
         self.assertNotIn(trondheim, getattr(bot, "h99_seen", {}))
         # a gathering campaign with no timing yet is left to walk in (its rally point is its progress)
         bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
-        from civ2bot.bots.strategist import campaign
+        from strategist import campaign
         bot.campaign = replace(bot.campaign, stage=campaign.Stage.GATHER)
         bot.timings_read = {trondheim: (bot.belief.turn, operation.Timing(0, 0.0, 0.0, 0, 0))}
         with mock.patch.object(bot.log, "info") as info:
@@ -213,7 +213,7 @@ class CellBotTest(unittest.TestCase):
         """b1047 s2 Madrid t276: "wanted 4" the turn it began with 10 tagged, "wanted 10" the turn after (reconsider
         keeps the force at the attackers in it): the line says the force as the campaign will want it."""
         from unittest import mock
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
         bot.campaign = replace(bot.campaign, force=1)
         bot.timings_read = {trondheim: (bot.belief.turn, operation.Timing(5, 1000.0, 0.0, 0, 2))}
@@ -224,7 +224,7 @@ class CellBotTest(unittest.TestCase):
 
     def test_the_builds_are_charged_the_idle_price(self) -> None:
         from unittest import mock
-        from civ2bot.bots.strategist.operations import Allocation, Needs
+        from strategist.operations import Allocation, Needs
         bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
         bot.allocation = Allocation(dict(bot.assignments), Needs({}, 0, 0, 0, attackers=2, ready_in=6))
         with mock.patch.object(bot.log, "info") as info:
@@ -246,7 +246,7 @@ class EnoughOnHandTest(unittest.TestCase):
         self.assertAlmostEqual(shelter.enough_margin(40), shelter.ENOUGH_MAX)
 
     def test_a_timing_with_a_wider_margin_strikes_now(self) -> None:
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         t = operation.Timing(3, 4487.0, 3958.0, 3, 6)
         self.assertFalse(t.strike_now)                                # 3,958 short of 4,487 by more than a tenth
         self.assertTrue(replace(t, margin=0.25).strike_now)
@@ -256,7 +256,7 @@ class EnoughOnHandTest(unittest.TestCase):
     def run_enough(self, promise: "tuple[int, int, int] | None"):
         """`promise`: (turns from now, when, missed) - the strike's promise as strikes_due last kept it."""
         from unittest import mock
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
         if promise is not None:
             bot.strike_promises = {trondheim: (bot.belief.turn + promise[0], promise[1], promise[2])}
@@ -283,7 +283,7 @@ class Rev3Test(unittest.TestCase):
     five tiles out."""
 
     def test_the_idle_price_is_upkeep_and_the_work_lost(self) -> None:
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         self.assertAlmostEqual(shelter.idle_price(40), operation.UPKEEP + shelter.IDLE_COST * 40)
         self.assertAlmostEqual(shelter.idle_price(-5), operation.UPKEEP)
 
@@ -359,7 +359,7 @@ class Rev3Test(unittest.TestCase):
     def test_land_a_treaty_partners_city_may_work_is_not_pillaged(self) -> None:
         """Rev 4: a tile within two of a war enemy's city and of a city of a people at peace with us is left alone -
         by the waiting spread (pillageable) and by tactics._pillage alike (the first city found decided it)."""
-        from civ2bot.bots.strategist.tactics import pillage_owner
+        from strategist.tactics import pillage_owner
         farm = Position(24, 20)                                   # two from Sparta (26, 20) and from Thebes (22, 20)
         wmap = land()
         wmap = replace(wmap, tiles={**wmap.tiles, farm: replace(wmap.tiles[farm],
@@ -392,8 +392,8 @@ class Rev3Test(unittest.TestCase):
         self.assertEqual(shelter.staging_point(bare, SPARTA.position, way, 1, keep=None)[0], p)
 
     def test_a_build_that_would_idle_is_charged_the_idle_price_too(self) -> None:
-        from civ2bot.bots.strategist import broker, operation
-        from civ2bot.bots.strategist.strategy import Weights
+        from strategist import broker, operation
+        from strategist.strategy import Weights
         w = Weights()
         early = broker.timely(10.0, w, 2.0, 2.0, 10, 0.0)
         idle = broker.timely(10.0, w, 2.0, 2.0, 10, 1.6)
@@ -411,8 +411,8 @@ class LendTest(unittest.TestCase):
     def setup(self, b_after: tuple[int, float] = (3, 1500.0),
               a_after: tuple[int, float] = (9, 990.0)):
         from unittest import mock
-        from civ2bot.bots.strategist import campaign, campaigns, operation
-        from civ2bot.bots.strategist.campaigns import Kind, Phase
+        from strategist import campaign, campaigns, operation
+        from strategist.campaigns import Kind, Phase
         from civ2bot.world import KnownCity
         bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
         w = bot.belief.world
@@ -526,7 +526,7 @@ class Rev5Test(unittest.TestCase):
 
     def test_the_bot_releases_a_force_held_by_a_reliable_peace_keeping_a_watch(self) -> None:
         from unittest import mock
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         bot, cannons, trondheim, _ = self.bot()
         t = operation.Timing(5, 1000.0, 0.0, 0, 2)
         shares = {5: 500.0, 6: 500.0}
@@ -558,7 +558,7 @@ class Rev5Test(unittest.TestCase):
         self.assertFalse(bot.h99_released_now(trondheim))
 
     def test_the_break_waits_until_the_force_stands_beside_the_city_next_turn(self) -> None:
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         bot, cannons, trondheim, _ = self.bot()
         bot.timings_read = {trondheim: (bot.belief.turn, operation.Timing(4, 1000.0, 0.0, 0, 2))}
         self.assertIn("in 4", bot.h99_break_gate(3, 5) or "")
@@ -626,7 +626,7 @@ class Rev5Test(unittest.TestCase):
         self.assertIsNot(w.reason, Reason.FORTIFY)
 
     def test_the_minimal_mix_leaves_out_the_dear_attackers_the_strike_does_not_need(self) -> None:
-        from civ2bot.bots.strategist import operation, strike
+        from strategist import operation, strike
         from tests.test_strategist import _stats
         warriors = _stats("Warriors", 1, 1, hp=1, cost=10)
         g = strike.Garrison((strike.Defender(warriors),))
@@ -712,7 +712,7 @@ class Rev7Test(unittest.TestCase):
 
     @staticmethod
     def strike():
-        from civ2bot.bots.strategist import operation, strike
+        from strategist import operation, strike
         from tests.test_strategist import _stats
         warriors = _stats("Warriors", 1, 1, hp=1, cost=10)
         g = strike.Garrison((strike.Defender(warriors),))
@@ -722,7 +722,7 @@ class Rev7Test(unittest.TestCase):
         return g, ready
 
     def test_the_extras_are_worth_what_they_add(self) -> None:
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         g, ready = self.strike()
         mix, extras, each = operation.mix_extras(g, ready, 1000.0, 0)
         self.assertTrue(extras)
@@ -740,7 +740,7 @@ class Rev7Test(unittest.TestCase):
 
     def test_the_bot_cuts_the_extras_share_once_the_gap_has_stood(self) -> None:
         from unittest import mock
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         bot, cannons, trondheim, _ = self.bot()
         g, ready = self.strike()
         t = operation.Timing(0, 900.0, 900.0, 3, 3, taken=0.9)
@@ -770,7 +770,7 @@ class Rev7Test(unittest.TestCase):
         self.assertEqual(bot.h99_mix_release(bot.campaign, g, t, list(ready), dict(shares)), shares)
 
     def test_an_overseas_strike_is_left_as_it_is(self) -> None:
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         bot, cannons, trondheim, _ = self.bot()
         bot.campaign = replace(bot.campaign, overseas=True)
         g, ready = self.strike()
@@ -786,7 +786,7 @@ class Rev8Test(unittest.TestCase):
     lets us pick (b1061 s1 Frankfurt's fortress stack of 11-12)."""
 
     def test_a_strike_not_in_hand_has_nothing_cut(self) -> None:
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         from unittest import mock
         bot, cannons, trondheim, _ = WaitingStandsTest.force(Treaty.WAR)
         g, ready = Rev7Test.strike()
@@ -799,7 +799,7 @@ class Rev8Test(unittest.TestCase):
             self.assertEqual(bot.h99_beyond_mix(trondheim), frozenset())
 
     def test_the_upkeep_of_a_standing_force_does_not_shrink_its_mix(self) -> None:
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         g, ready = Rev7Test.strike()
         for t in (0, 5, 12):
             lean = operation.minimal_mix(g, ready, 1000.0, t)
@@ -845,7 +845,7 @@ class Rev9Test(unittest.TestCase):
 
     def test_the_bot_keeps_the_nearest_of_the_force_wanted_and_builds_none_beyond_it(self) -> None:
         from unittest import mock
-        from civ2bot.bots.strategist import operation
+        from strategist import operation
         bot, cannons, trondheim, _ = WaitingStandsTest.force(Treaty.PEACE)
         bot.campaign = replace(bot.campaign, force=1)
         t = operation.Timing(5, 1000.0, 0.0, 0, 2)
@@ -901,7 +901,7 @@ class Rev11Test(unittest.TestCase):
 
     def hold(self, tasks: "dict[int, tuple[TaskKind, float]]", timing: object = None) -> "tuple[dict[int, float], dict[str, object], object]":
         from unittest import mock
-        from civ2bot.bots.strategist.operations import Assignment
+        from strategist.operations import Assignment
         bot, cannons, _, _ = WaitingStandsTest.force(Treaty.PEACE)
         bot.campaign = replace(bot.campaign, force=2)
         turn = bot.belief.turn
@@ -955,7 +955,7 @@ class HoldAllocationReadTest(unittest.TestCase):
 
     def said(self, choice: str, offers: dict[int, float]) -> "list[dict[str, object]]":
         from unittest import mock
-        from civ2bot.bots.strategist.operations import Assignment
+        from strategist.operations import Assignment
         bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.PEACE)
         turn = bot.belief.turn
         # #6 took a garrison at Rome instead of the attack
@@ -1146,7 +1146,7 @@ class Rev13Test(unittest.TestCase):
         # at 10 moves a blocker, a zone at its casters' sum, and goes round the line: Belief.clearing_moves) - the
         # night's placement is the matter here
         from unittest import mock
-        from civ2bot.bots.strategist import belief as belief_mod
+        from strategist import belief as belief_mod
         with mock.patch.object(type(b), "clearing_moves", lambda self, q: belief_mod.ZOC_FIGHT), \
                 mock.patch.object(type(b), "zone_clearing_moves", lambda self, q, free: belief_mod.ZOC_FIGHT):
             ways = ProtoTest.ways(b, SPARTA.position)
@@ -1268,7 +1268,7 @@ class NuclearHoldTest(unittest.TestCase):
         return replace(b, nuclear_used=used or {})
 
     def test_the_stack_draws_a_power_s_whole_rate_not_its_share_among_our_cities(self) -> None:
-        from civ2bot.bots.strategist import air
+        from strategist import air
         b = self._belief([], {2: (95,)})
         whole = air.nuclear_rate_of(b, 2)
         self.assertAlmostEqual(air.stack_strike_rate(b, self.STAGING.position), whole)
@@ -1279,7 +1279,7 @@ class NuclearHoldTest(unittest.TestCase):
 
     def test_a_stack_off_our_cities_draws_the_strikes_of_a_power_that_reaches_it(self) -> None:
         # h602d t440: the war ferry and its escort gone at sea at (100,82), nothing seen near: not a city of ours
-        from civ2bot.bots.strategist import air
+        from strategist import air
         b = self._belief([], {2: (95,)})
         whole = air.nuclear_rate_of(b, 2)
         self.assertAlmostEqual(air.stack_strike_rate(b, Position(44, 24)), whole)     # at sea near Carthage
@@ -1309,9 +1309,9 @@ class NuclearHoldTest(unittest.TestCase):
         self.assertFalse(shelter.nuclear_hold(b, self.STAGING.position, units, 0.0, 10, 280.0, 1000.0).held)
 
     def test_the_allocator_gives_a_held_attacker_its_city_as_its_rally_point(self) -> None:
-        from civ2bot.bots.strategist.campaign import Campaign, Stage, came_on
-        from civ2bot.bots.strategist.operations import allocate
-        from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+        from strategist.campaign import Campaign, Stage, came_on
+        from strategist.operations import allocate
+        from strategist.strategy import GrandStrategy, Posture
         cat = unit(4, "Catapult", 36, 20)
         b = self._belief([cat], {2: (95,)})
         c = Campaign("Carthage", self.THEIRS.position, 2, self.STAGING.position, Position(48, 20), 4, Stage.GATHER,
@@ -1332,9 +1332,9 @@ class NuclearHoldTest(unittest.TestCase):
         """The LESSON: a bot restored from a memory written before the change has no nuclear_waits nor
         nuclear_hold_said; nuclear_holds reads both with getattr and gives the held force its cities."""
         from unittest import mock
-        from civ2bot.bots.strategist.bot import StrategistBot
-        from civ2bot.bots.strategist.campaign import Campaign, Stage
-        from civ2bot.bots.strategist.operations import Assignment
+        from strategist.bot import StrategistBot
+        from strategist.campaign import Campaign, Stage
+        from strategist.operations import Assignment
         from tests.test_strategist import KNOWLEDGE
         units = [unit(1, "Catapult", 20, 20), unit(2, "Catapult", 36, 20)]
         bot = StrategistBot(None)  # type: ignore[arg-type]
@@ -1411,8 +1411,8 @@ class ProgramB1113Pass587Test(unittest.TestCase):
 
     def test_the_bot_says_the_spread_with_its_fields(self) -> None:
         from unittest import mock
-        from civ2bot.bots.strategist.bot import StrategistBot
-        from civ2bot.bots.strategist.campaign import Campaign, Stage
+        from strategist.bot import StrategistBot
+        from strategist.campaign import Campaign, Stage
         from tests.test_strategist import KNOWLEDGE
         units = [unit(1, "Catapult", 20, 20), unit(2, "Catapult", 20, 20)]
         bot = StrategistBot(None)  # type: ignore[arg-type]

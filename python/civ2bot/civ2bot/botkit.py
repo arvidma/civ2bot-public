@@ -29,11 +29,12 @@ import re
 import sys
 import time
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 from enum import Enum
-from typing import Any, Callable, Generic, Protocol, TypeVar, assert_never
+from typing import Any, Callable, ClassVar, Generic, Protocol, TypeVar, assert_never
 
 from . import logs
 from .client import Civ2Error, QuestionPending, ServerGone
@@ -152,18 +153,30 @@ class Forgotten:
         pass
 
 
-class _MemoryUnpickler(pickle.Unpickler):
-    """Reads a class of the library's no longer there as `Forgotten` (and names it); any other class as pickle does."""
+def moved_module(module: str, moved: Mapping[str, str]) -> str:
+    """The module's name now, by the map of old package names to new ones (`BotBase.MEMORY_MOVED`): a module at or
+    under an old name is read under the new one."""
+    for old, new in moved.items():
+        if module == old or module.startswith(old + "."):
+            return new + module[len(old):]
+    return module
 
-    def __init__(self, f: Any):
+
+class _MemoryUnpickler(pickle.Unpickler):
+    """Reads a class from a module that has moved under its new name (`moved`); a class of the library's - or of the
+    bot's own package (`forgiven`) - no longer there as `Forgotten` (and names it); any other class as pickle does."""
+
+    def __init__(self, f: Any, moved: Mapping[str, str], forgiven: tuple[str, ...]):
         super().__init__(f)
+        self.moved, self.forgiven = moved, forgiven
         self.forgotten: set[str] = set()
 
     def find_class(self, module: str, name: str) -> Any:
+        module = moved_module(module, self.moved)
         try:
             return super().find_class(module, name)
         except (AttributeError, ImportError):
-            if not module.startswith("civ2bot."):
+            if not any(module == p or module.startswith(p + ".") for p in self.forgiven):
                 raise
             self.forgotten.add(f"{module}.{name}")
             return Forgotten
@@ -174,21 +187,25 @@ class BotMemory:
 
     `remember()` replaces what was kept (the file is written aside and then moved into place, so a restart in the middle
     of a write leaves the previous memory whole); `recall()` gives it back, or None when there is nothing to recall or
-    the file cannot be read (`failure` says why). A class of the library removed since is read as `Forgotten`
-    (`forgotten` names them), the rest kept. Without a data directory both do nothing.
+    the file cannot be read (`failure` says why). A class of the library or of the bot's own package removed since is
+    read as `Forgotten` (`forgotten` names them), the rest kept; a class whose package was renamed (`moved`) is read
+    under its new name. Without a data directory both do nothing.
 
     The file is pickled: it is the bot's own, written and read only inside the bot's sandbox – never on the host.
     """
 
-    def __init__(self, path: Path | None):
+    def __init__(self, path: Path | None, moved: Mapping[str, str] | None = None, own: str | None = None):
         self.path = path
+        self.moved: Mapping[str, str] = moved or {}  # old module prefix → new (BotBase.MEMORY_MOVED)
+        # the packages whose classes, gone, are read as Forgotten: the library's and the bot's own
+        self.forgiven: tuple[str, ...] = ("civ2bot",) + ((own,) if own and own != "civ2bot" else ())
         self.failure: str | None = None              # why the last recall() read nothing from a file that was there
         self.forgotten: tuple[str, ...] = ()         # the classes the last recall() read as Forgotten
 
     @classmethod
-    def for_seat(cls) -> "BotMemory":
+    def for_seat(cls, moved: Mapping[str, str] | None = None, own: str | None = None) -> "BotMemory":
         folder = data_dir()
-        return cls(folder / MEMORY_FILE if folder is not None else None)
+        return cls(folder / MEMORY_FILE if folder is not None else None, moved, own)
 
     def recall(self) -> object | None:
         if self.path is None or not self.path.is_file():
@@ -196,7 +213,7 @@ class BotMemory:
         self.failure, self.forgotten = None, ()
         try:
             with self.path.open("rb") as f:
-                reader = _MemoryUnpickler(f)
+                reader = _MemoryUnpickler(f, self.moved, self.forgiven)
                 state: object = reader.load()
             self.forgotten = tuple(sorted(reader.forgotten))
             return state
@@ -469,7 +486,7 @@ class BotBase(Generic[T]):
     directory at the start and the end of each turn; `play()` recalls it once, so a restarted bot goes on with its
     plans. Keep attributes picklable. A memory written under another `MEMORY_VERSION` is forgotten rather than
     taken up: raise it when the shape of what the bot keeps changes. (A renamed class makes the old memory
-    unreadable, and it is forgotten too.)
+    unreadable, and it is forgotten too; a renamed package is named in `MEMORY_MOVED`, old prefix to new.)
     """
 
     # the connection, the runner's gifts - and the game options quieted: looked at once a run, so that options added
@@ -481,6 +498,8 @@ class BotBase(Generic[T]):
                                                 "city_pass_through", "city_pass_unsure",
                                                 "awaiting_city_pass", "move_order", "move_order_read"})
     MEMORY_VERSION = 1               # the shape of what the bot keeps; a memory of another version is forgotten
+    #: packages of the bot's whose classes a memory names under an old module name: old prefix → new
+    MEMORY_MOVED: ClassVar[Mapping[str, str]] = {}
     LONG_MOVE_TRIES = 3              # times a unit's journey is continued in one turn before it is called off
     MAX_REFUSALS = 150               # Civ2Errors in a row (~1 min without a successful round): the game is gone
     MAX_FAILURES = 20                # other errors in a row: a bug that does not go away
@@ -489,7 +508,7 @@ class BotBase(Generic[T]):
         self.p, self.name = player, name
         self.log = logs.Log(logs.Stream.BOT, topics, bot=name)      # the bot's own record: its topics
         self.kit = logs.Log(logs.Stream.BOT, KitTopic, bot=name)    # ... and what the kit does for it
-        self.memory = BotMemory.for_seat()
+        self.memory = BotMemory.for_seat(self.MEMORY_MOVED, type(self).__module__.split(".")[0])
         folder = data_dir()
         self.heartbeat = Heartbeat(folder / HEARTBEAT_FILE if folder is not None else None)
         self.stuck_level = 0                         # how far up the steps out of being stuck (unstick) this stretch is

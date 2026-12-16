@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from enum import Enum
 
-from ...lobby import Difficulty
+from civ2bot.lobby import Difficulty
 
 
 class Opponent(Enum):

@@ -5,14 +5,14 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
-from civ2bot.bots.strategist import broker, defence, pool
-from civ2bot.bots.strategist.broker import Purpose
-from civ2bot.bots.strategist.operations import Needs
-from civ2bot.bots.strategist.strategy import GrandStrategy, Posture
+from strategist import broker, defence, pool
+from strategist.broker import Purpose
+from strategist.operations import Needs
+from strategist.strategy import GrandStrategy, Posture
 from civ2bot.rulebook import ImprovementKey, UnitKey
 from civ2bot.world import City, CityEra, Position
-from tests.rules_fixture import T, U
-from civ2bot.bots.strategist.opponents import Opponent
+from civ2bot.dev.rules_fixture import T, U
+from strategist.opponents import Opponent
 from tests.test_strategist import KNOWLEDGE, belief, guard_kind, unit, world
 
 DISCOUNT = 0.95
@@ -172,7 +172,7 @@ class ClustersTest(unittest.TestCase):
         self.assertEqual([g.positions for g in out], [(b.position, c.position), (a.position,)])
 
     def test_the_bot_groups_by_turns_to_arrival_and_counts_any_attacker_in_reach(self) -> None:
-        from civ2bot.bots.strategist.bot import StrategistBot
+        from strategist.bot import StrategistBot
         bot = StrategistBot(None)  # type: ignore[arg-type]
         bot.knowledge = KNOWLEDGE
         bot.strategy = GrandStrategy(Posture.DEFEND, 0)
@@ -207,7 +207,7 @@ class ClustersTest(unittest.TestCase):
 
     def test_a_citys_works_are_the_buildings_its_window_lists(self) -> None:
         from types import SimpleNamespace
-        from civ2bot.bots.strategist.bot import StrategistBot
+        from strategist.bot import StrategistBot
         bot = StrategistBot(None)  # type: ignore[arg-type]
         bot.knowledge = KNOWLEDGE
         costs = {i.name: (i, c) for i, c in KNOWLEDGE.improvement_cost.items()}
@@ -246,7 +246,7 @@ class FillOfferTest(unittest.TestCase):
         self.assertEqual(pool.fill_city(rich, production, every), Position(24, 20))   # all held: the best still
 
     def test_the_bot_holds_the_space_yards_and_the_wonders_with_a_box(self) -> None:
-        from civ2bot.bots.strategist.bot import StrategistBot
+        from strategist.bot import StrategistBot
         wonder = T("Great Library")
         rome = City("Rome", Position(20, 20), 8, wonder, 40, 0, 10)
         veii = City("Veii", Position(24, 20), 6, wonder, 0, 0, 6)       # a wonder just begun: nothing in it to keep
@@ -262,8 +262,8 @@ class FillOfferTest(unittest.TestCase):
     def test_an_offer_in_a_city_the_space_program_takes_this_turn_moves_on(self) -> None:
         # L127 fx-P1 t121: the pool is read before the space program, which took Barcelona (the cluster's best
         # producer) for the Apollo Program the same turn - the offer moves to the next producer and is reviewed there
-        from civ2bot.bots.strategist.bot import StrategistBot
-        from civ2bot.bots.strategist.operations import Allocation
+        from strategist.bot import StrategistBot
+        from strategist.operations import Allocation
         rome = City("Rome", Position(20, 20), 8, T("Warriors"), 0, 0, 5)
         veii = City("Veii", Position(24, 20), 8, T("Warriors"), 10, 0, 12)
         cumae = City("Cumae", Position(28, 20), 8, T("Warriors"), 10, 0, 7)
@@ -291,7 +291,7 @@ class FillOfferTest(unittest.TestCase):
         self.assertEqual(bot.review_now, set())
 
     def test_the_broker_prices_the_offer_as_a_build(self) -> None:
-        from civ2bot.bots.strategist.broker import _unit_candidates
+        from strategist.broker import _unit_candidates
         rome = City("Rome", Position(20, 20), 8, T("Warriors"), 0, 0, 10)
         b = belief(world(cities=[rome]))
         armor = KNOWLEDGE.unit(U("Horsemen"))

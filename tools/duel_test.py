@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "strategist")]   # the projects it imports
 if "--coverage" in sys.argv:                     # before the library is imported: it starts recording as it loads
     os.environ["CIV2BOT_COVERAGE"] = str(ROOT / "arena/coverage/duel-test")
 
@@ -151,7 +151,7 @@ def until(probe, timeout: float = 20):
 def peace_at_war(spanish: Player, japanese: Player) -> str:
     """The Spanish ask the Japanese for a parley at war and offer peace at once - no cease-fire first."""
     import threading
-    from civ2bot.bots.strategist.negotiation import Move, marked, next_move
+    from strategist.negotiation import Move, marked, next_move
     from civ2bot.diplomacy import ParleyAction, ParleyButton
     from civ2bot.proposals import OfferKind
     from civ2bot.questions import AudienceRequest

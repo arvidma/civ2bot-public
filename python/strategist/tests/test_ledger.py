@@ -1,8 +1,8 @@
 """The campaign ledger: the three outcome measures and a dropped force's fate (strategist/ledger.py)."""
 import unittest
 
-from civ2bot.bots.strategist import ledger
-from civ2bot.bots.strategist.ledger import Fate, Outcome
+from strategist import ledger
+from strategist.ledger import Fate, Outcome
 from civ2bot.world import Position
 
 A, B = Position(3, 5), Position(7, 9)

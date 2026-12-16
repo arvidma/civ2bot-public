@@ -64,14 +64,14 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "civ2arena")]   # the projects it imports
 
-from civ2bot.dev.arena import (DEFAULT_PORT_BASE, GAME_PORT, HUMAN_WAIT, LIBRARY_IN_IMAGE, LOCALHOST,   # noqa: E402
+from civ2arena.arena import (DEFAULT_PORT_BASE, GAME_PORT, HUMAN_WAIT, LIBRARY_IN_IMAGE, LOCALHOST,   # noqa: E402
                                MAX_SEATS, Arena, ArenaError, Human, MatchSettings, build_lock, choose_arena,
                                compose_spec, prepare_data, seats, seats_for_people, token_names)
 from civ2bot.dev.host import check_game_dir, compose_env, volume   # noqa: E402  (our code, stdlib only)
-from civ2bot.dev.arena import HEARTBEAT_QUIET, OWN_MOVES_FILE, STATUS_TOKEN, Cure, Look, SeatView, SupervisorTopic, Watch, free_port   # noqa: E402
-from civ2bot.dev import logserver, logstore   # noqa: E402
+from civ2arena.arena import HEARTBEAT_QUIET, OWN_MOVES_FILE, STATUS_TOKEN, Cure, Look, SeatView, SupervisorTopic, Watch, free_port, stack_cycles, stack_exits   # noqa: E402
+from civ2arena import logserver, logstore   # noqa: E402
 from civ2bot import logs   # noqa: E402
 from civ2bot.referee import Rejoin, RefereeTopic   # noqa: E402
 
@@ -277,7 +277,7 @@ def revive(engine: str, arena: Arena, seats: list[int]) -> int:
 #: asked in the seat's own network, as its bot would: how long the game has rested, and heard nothing from the others
 _PROBE = """
 import os, sys
-sys.path.insert(0, "/py")
+sys.path.insert(0, "/py/civ2bot")
 from civ2bot.client import Civ2Client
 from civ2bot import Player
 c = Civ2Client(sys.argv[1], 4950, token=os.environ[sys.argv[2]], timeout=10)
@@ -289,9 +289,8 @@ print(c.idle_ms(), *c.net_state(), p.view.game().turn if p.lobby.in_game() else 
 
 _THREADS = """
 import os, sys, time
-sys.path.insert(0, "/py")
+sys.path.insert(0, "/py/civ2bot")
 from civ2bot.client import Civ2Client
-from civ2bot.dev.arena import stack_cycles, stack_exits
 c = Civ2Client(sys.argv[1], 4950, token=os.environ[sys.argv[2]], timeout=20)
 print(c._request("PING"))                  # which patches this game process runs (the DLL it loaded at its start)
 print(*c.net_state())
@@ -301,15 +300,28 @@ for sample in range(3):                    # a thread caught in a loop stands in
     print(f"sample {sample + 1}")
     print("\\n".join(c.threads()))
 units = c.read(0x6560F0, 0x20 * 2048)       # the units table (layout.UNITS_ADDR): the stack chains the game walks
-for free_slots in (False, True):
-    cycles = stack_cycles(units, free_slots)
-    print(f"stack chains from {'every slot' if free_slots else 'the units in use'}: {len(cycles)} cycle(s)"
-          + "".join(f"; {x.chain} {x.indices}" for x in cycles))
-exits = stack_exits(units)
-print(f"stack chain fields pointing out of the table: {len(exits)}"
-      + "".join(f"; {x.chain} of {x.index} -> {x.to}" for x in exits[:12]))
 print("units table (hex):", units.hex())    # kept whole: the chains can be read again when a cycle is found elsewhere
 """
+UNITS_HEX = "units table (hex): "
+
+
+def _stack_chains(threads: str) -> str:
+    """The _THREADS answer with the units table's stack chains read on this side (the arena's code is not in the bot's
+    sandbox): their cycles and the fields pointing out of the table, before the table itself."""
+    lines = threads.splitlines(keepends=True)
+    at = next((i for i, line in enumerate(lines) if line.startswith(UNITS_HEX)), None)
+    if at is None:
+        return threads
+    units = bytes.fromhex(lines[at][len(UNITS_HEX):].strip())
+    said = []
+    for free_slots in (False, True):
+        cycles = stack_cycles(units, free_slots)
+        said.append(f"stack chains from {'every slot' if free_slots else 'the units in use'}: {len(cycles)} cycle(s)"
+                    + "".join(f"; {x.chain} {x.indices}" for x in cycles) + "\n")
+    exits = stack_exits(units)
+    said.append(f"stack chain fields pointing out of the table: {len(exits)}"
+                + "".join(f"; {x.chain} of {x.index} -> {x.to}" for x in exits[:12]) + "\n")
+    return "".join(lines[:at] + said + lines[at:])
 
 
 def _running(engine: str, container: str) -> bool:
@@ -462,7 +474,7 @@ def _keep_evidence(engine: str, arena: Arena, n: int) -> str:
     # debugger can attach in the game's container
     try:
         out = _ask_game(engine, arena, n, _THREADS)
-        net.append(f"--- the game's threads, and its units' stack chains\n{out.stdout}{out.stderr}")
+        net.append(f"--- the game's threads, and its units' stack chains\n{_stack_chains(out.stdout)}{out.stderr}")
     except subprocess.TimeoutExpired:
         net.append("--- the game's threads: no answer in 60 s")
     (folder / f"revived-{stamp}.net").write_text("\n".join(net))
@@ -471,7 +483,7 @@ def _keep_evidence(engine: str, arena: Arena, n: int) -> str:
 
 def supervise(engine: str, arena: Arena, every: float, hung: float,
               resume_host: tuple[list[str], dict[str, str]] | None = None) -> int:
-    """Watches a match's seats and cures what it sees, as `civ2bot.dev.arena.Watch` judges it (the rules are
+    """Watches a match's seats and cures what it sees, as `civ2arena.arena.Watch` judges it (the rules are
     `RULES` there, with their patience): a seat whose game is gone or hung, or stands out of step with the host, is
     revived - as a player would restart a game that stopped answering and join again (`revive`); a bot that left or
     whose heartbeat stands still is started again; a seat whose game finds no game to join is started anew on the

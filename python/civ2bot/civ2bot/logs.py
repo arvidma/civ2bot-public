@@ -13,7 +13,7 @@ member of the enum the log was made with, the level always the method's name: mi
 
 Where the records go is the process's business, set once (`configure`), not the writer's: in a match every record,
 down to TRACE, goes to the outbox in the seat's data directory (`Outbox`), and the log server decides what is kept
-(civ2bot.dev.logserver; read with tools/logs.py). Outside a match - a test, a script of your own - the records at
+(civ2arena.logserver; read with tools/logs.py). Outside a match - a test, a script of your own - the records at
 CIV2BOT_LOG_LEVEL (a `Level`'s name; WARNING if unset) and above go to stderr as text.
 
 The library writes three kinds of record by itself, for every bot:
@@ -72,9 +72,9 @@ class Stream(Enum):
     WIRE = "wire"            # each command to the game (WireTopic)
     BOT = "bot"              # the bot's own: its plans and decisions (its topics), and the bot kit's (botkit.KitTopic)
     REFEREE = "referee"      # the referee of a match (civ2bot.referee.RefereeTopic)
-    SUPERVISOR = "supervisor"  # the supervisor of a match on the host (civ2bot.dev.arena.SupervisorTopic)
-    LOGSERVER = "logserver"  # the log server's own word on its work (civ2bot.dev.logstore.LogServerTopic)
-    SCOREBOARD = "scoreboard"  # the spectators' scoreboard (civ2bot.dev.scoreboard.ScoreboardTopic)
+    SUPERVISOR = "supervisor"  # the supervisor of a match on the host (civ2arena.arena.SupervisorTopic)
+    LOGSERVER = "logserver"  # the log server's own word on its work (civ2arena.logstore.LogServerTopic)
+    SCOREBOARD = "scoreboard"  # the spectators' scoreboard (civ2arena.scoreboard.ScoreboardTopic)
 
 
 class ApiTopic(Enum):

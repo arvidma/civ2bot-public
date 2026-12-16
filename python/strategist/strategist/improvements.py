@@ -19,11 +19,11 @@ import heapq
 from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping, Sequence
 
-from ... import civilopedia
-from ...units import UnitAction, changed_to, terrain_change as terrain_change
-from ...civilopedia import (IRRIGATION_BONUS, IRRIGATION_TURNS, MINE_BONUS, MINE_TURNS, ROAD_TRADE, Yield, railroad_turns,
+from civ2bot import civilopedia
+from civ2bot.units import UnitAction, changed_to, terrain_change as terrain_change
+from civ2bot.civilopedia import (IRRIGATION_BONUS, IRRIGATION_TURNS, MINE_BONUS, MINE_TURNS, ROAD_TRADE, Yield, railroad_turns,
                             road_turns)
-from ...world import Direction, Government, Improvement, MapTile, Position, Terrain, Unit, UnitOrders
+from civ2bot.world import Direction, Government, Improvement, MapTile, Position, Terrain, Unit, UnitOrders
 from .belief import Belief
 from .defence import REINFORCE
 from .knowledge import best_developed

@@ -4,7 +4,7 @@ resort count a Cannon at 120 gold where the broker paid 320 for it. The formula 
 (`production.estimated_price`)."""
 from __future__ import annotations
 
-from ...production import estimated_price as estimated_price, unit_price as unit_price   # the game's purchase price
+from civ2bot.production import estimated_price as estimated_price, unit_price as unit_price   # the game's purchase price
 
 #: gold a spaceship part's shield costs, bought with shields already in the box (a part bought from an empty one costs
 #: twice as much, and no city that builds parts buys one from an empty box)

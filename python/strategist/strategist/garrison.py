@@ -21,10 +21,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
-from ...rulebook import Advance, AdvanceKey
-from ...rulebook import ImprovementKey as I
-from ...rulebook import UnitKey
-from ...world import CityEra, KnownCity
+from civ2bot.rulebook import Advance, AdvanceKey
+from civ2bot.rulebook import ImprovementKey as I
+from civ2bot.rulebook import UnitKey
+from civ2bot.world import CityEra, KnownCity
 from . import intelligence
 from .belief import BARBARIANS, Belief
 from .knowledge import Role, UnitStats

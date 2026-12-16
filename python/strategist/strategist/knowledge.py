@@ -10,10 +10,10 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Mapping
 
-from ...civilopedia import MINE_BONUS, Yield, govern, tile_yield
-from ...rulebook import (Ability, Advance, AdvanceKey, Buildable, Domain, ImprovementKey, ImprovementType, Rulebook, UnitKey,
+from civ2bot.civilopedia import MINE_BONUS, Yield, govern, tile_yield
+from civ2bot.rulebook import (Ability, Advance, AdvanceKey, Buildable, Domain, ImprovementKey, ImprovementType, Rulebook, UnitKey,
                          UnitRole, UnitRules, UnitType)
-from ...world import Government, Improvement, Terrain
+from civ2bot.world import Government, Improvement, Terrain
 from .value import Weights
 
 

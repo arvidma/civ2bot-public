@@ -14,12 +14,12 @@ from typing import Union
 
 from typing import Callable, Collection
 
-from ...rulebook import Ability, Domain
-from ...civilopedia import Side, fight
-from ...kit import Sighting
-from ...units import UnitAction
-from ... import kit
-from ...world import CityEra, Direction, Improvement, Position, Terrain, Unit, UnitOrders
+from civ2bot.rulebook import Ability, Domain
+from civ2bot.civilopedia import Side, fight
+from civ2bot.kit import Sighting
+from civ2bot.units import UnitAction
+from civ2bot import kit
+from civ2bot.world import CityEra, Direction, Improvement, Position, Terrain, Unit, UnitOrders
 from . import air, approach, campaign, intelligence, shelter
 from . import garrison as garrisons
 from . import belief as belief_mod

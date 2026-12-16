@@ -16,8 +16,8 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Mapping, Sequence
 
-from ...rulebook import Ability, Domain
-from ...world import Improvement, Position, Terrain, Unit
+from civ2bot.rulebook import Ability, Domain
+from civ2bot.world import Improvement, Position, Terrain, Unit
 from .belief import Belief
 from .knowledge import Role
 from .operations import UNARMED, WEARY_TURNS, Leg, Task, TaskKind, Voyage

@@ -24,10 +24,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from ...civilopedia import tile_yield
-from ...rulebook import Advance, ImprovementKey, ImprovementType
-from ...rulebook import ImprovementKey as W
-from ...world import City
+from civ2bot.civilopedia import tile_yield
+from civ2bot.rulebook import Advance, ImprovementKey, ImprovementType
+from civ2bot.rulebook import ImprovementKey as W
+from civ2bot.world import City
 from .belief import Belief
 from .knowledge import Knowledge
 from .value import Weights, annuity

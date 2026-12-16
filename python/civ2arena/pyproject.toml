@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "civ2arena"
+dynamic = ["version"]
+description = "Matches of civ2bot bots: the arena, its supervisor, the log store, results, standings and the scoreboard"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = ["civ2bot"]
+
+[project.optional-dependencies]
+scoreboard = ["Pillow"]
+
+[tool.setuptools.dynamic]
+version = { attr = "civ2arena.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["civ2arena*"]
+
+[tool.setuptools.package-data]
+civ2arena = ["py.typed"]
+
+[tool.mypy]
+strict = true
+files = ["civ2arena"]
+mypy_path = "$MYPY_CONFIG_FILE_DIR/../civ2bot"
+
+[[tool.mypy.overrides]]
+# Pillow is the scoreboard's alone (civ2arena.scoreboard.picture; docker/scoreboard). Where Pillow is installed, its
+# own types are checked.
+module = ["PIL", "PIL.*"]
+ignore_missing_imports = true

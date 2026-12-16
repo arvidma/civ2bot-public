@@ -13,14 +13,23 @@ import statistics
 import time
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import asdict, dataclass, field, replace
+from enum import Enum
 
-from .. import civilopedia
-from ..advisors import Measure, ScoreItem, score_of
-from ..botkit import KitTopic
-from ..lobby import Difficulty
-from ..bots.strategist.topics import Topic
-from ..logs import Level, Record, Stream
+from civ2bot import civilopedia
+from civ2bot.advisors import Measure, ScoreItem, score_of
+from civ2bot.botkit import KitTopic
+from civ2bot.lobby import Difficulty
+from civ2bot.logs import Level, Record, Stream
 from . import logstore, standing
+
+
+class Shared(Enum):
+    """The topics any bot may log (stream BOT) that a row is read from, by name: the Strategist's METRICS, SPACE and
+    STANDING records."""
+    METRICS = "metrics"          # the turn's figures, in fields
+    SPACE = "space"              # the spaceship: its launch and arrival
+    STANDING = "standing"        # the score and the demographics, every ten turns (`standing`)
+
 
 #: the turns the advances are compared at (early-game-compounding: the deficit is made before turn 300)
 TECH_TURNS = (175, 300)
@@ -164,7 +173,7 @@ def from_records(match: str, seat: str, records: Iterable[Record], level: str | 
     """A seat's row from its METRICS, STANDING, GAME_OVER and LOOP records; `finished` the match is over; `scores` the
     referee's score readings of the match (their records' data, the first first)."""
     records = sorted(records, key=lambda r: r.time)
-    metrics = [r.data for r in records if r.about(Topic.METRICS)]
+    metrics = [r.data for r in records if r.about(Shared.METRICS)]
     over = [r.data for r in records if r.about(KitTopic.GAME_OVER)]
     standings = standing.merge(match, seat, (r for r in records if r.topic in (standing.STANDING_TOPIC,
                                                                                standing.GAME_OVER_TOPIC)))
@@ -204,7 +213,7 @@ def from_records(match: str, seat: str, records: Iterable[Record], level: str | 
         # ... but a ship still in flight when the calendar ends the game is shown the same line (b1044 s1: launched
         # t465 for A.D. 2025, the game over in A.D. 2020 with "Spaceship: (100 possible)" - read as a win)
         # (our launch's line: IMPORTANT, no people named - a rival's landing lines name theirs)
-        arrival = next((a for r in reversed(records) if r.about(Topic.SPACE) and r.level is Level.IMPORTANT
+        arrival = next((a for r in reversed(records) if r.about(Shared.SPACE) and r.level is Level.IMPORTANT
                         and "people" not in r.data and isinstance(a := r.data.get("arrival"), int)), None)
         closing = re.search(r"A\.D\. (\d+)", str(lines[0])) if lines else None
         if landed and arrival is not None and closing is not None and arrival > int(closing.group(1)):
@@ -283,7 +292,7 @@ def seat_results(match: str, books: Mapping[str, object], deployed: Sequence[str
     started, finished = books.get("started"), books.get("finished")
     versions = copies_during(deployed, float(started), float(finished) if isinstance(finished, (int, float)) else None) \
         if isinstance(started, (int, float)) else []
-    topics = (Topic.METRICS.name, Topic.STANDING.name, KitTopic.GAME_OVER.name, KitTopic.LOOP.name, Topic.SPACE.name)
+    topics = (Shared.METRICS.name, Shared.STANDING.name, KitTopic.GAME_OVER.name, KitTopic.LOOP.name, Shared.SPACE.name)
     scores = score_readings(match)
     out = []
     landed: set[str] = set()                      # the peoples whose ships the seats were told arrived
@@ -292,11 +301,11 @@ def seat_results(match: str, books: Mapping[str, object], deployed: Sequence[str
         records = list(logstore.scan(match, seat, topics))
         landed |= {d for r in records if r.about(KitTopic.GAME_OVER)
                    and isinstance(d := r.data.get("spaceship_landed"), str)}
-        people = next((d for r in sorted(records, key=lambda r: r.time, reverse=True) if r.about(Topic.METRICS)
+        people = next((d for r in sorted(records, key=lambda r: r.time, reverse=True) if r.about(Shared.METRICS)
                        and isinstance(d := r.data.get("people"), str) and d), None)
         if people is not None:
             peoples[seat] = people
-        if any(r.about(Topic.METRICS) for r in records):           # a Strategist's seat
+        if any(r.about(Shared.METRICS) for r in records):           # a Strategist's seat
             out.append(from_records(match, seat, records, level if isinstance(level, str) else None, versions,
                                     settings, isinstance(finished, (int, float)), scores))
     return [stopped_as_asked(won_by_landing(r, peoples.get(r.seat), landed), settings.get("stopped_at")) for r in out]
@@ -507,7 +516,7 @@ def campaign_tally(records: Iterable[Record]) -> CampaignTally:
     turns: set[int] = set()
     events: dict[int, list[tuple[str, int, str, Mapping[str, object]]]] = {}
     for r in records:
-        if r.about(Topic.METRICS) and r.turn is not None:
+        if r.about(Shared.METRICS) and r.turn is not None:
             turns.add(r.turn)
         m = CAMPAIGN_EVENT.match(r.text) if r.text.startswith("CAMPAIGN #") else None
         if m is not None and m[2] != "berserk":

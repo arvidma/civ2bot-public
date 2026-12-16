@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ...civilopedia import Yield
+from civ2bot.civilopedia import Yield
 
 #: The exchange rate between gold and the common currency: the game sells the last shields of a build for about two gold
 #: each, so a coin is worth half a shield. Trade arrows are weighed by the strategy (`Weights.trade`): an arrow is a coin,

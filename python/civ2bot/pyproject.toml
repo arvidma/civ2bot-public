@@ -1,23 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "civ2bot"
-version = "0.10.0"
+dynamic = ["version"]
 description = "Bot API for Civilization II Multiplayer Gold Edition"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = []
 
+[tool.setuptools.dynamic]
+version = { attr = "civ2bot.__version__" }
+
 [tool.setuptools.packages.find]
-where = ["python"]
 include = ["civ2bot*"]
+
+[tool.setuptools.package-data]
+civ2bot = ["py.typed"]
 
 [tool.mypy]
 strict = true
-files = ["python/civ2bot"]
-mypy_path = "python"
-
-[[tool.mypy.overrides]]
-# Pillow is the scoreboard's alone (civ2bot.dev.scoreboard.picture; docker/scoreboard): the library has no
-# dependencies. Where Pillow is installed, its own types are checked.
-module = ["PIL", "PIL.*"]
-ignore_missing_imports = true
+files = ["civ2bot"]

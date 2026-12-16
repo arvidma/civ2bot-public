@@ -36,8 +36,8 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Iterable, Mapping, TypeVar
 
-from ...civilopedia import GOVERNMENT_RULES, Yield, free_support, govern
-from ...world import Government
+from civ2bot.civilopedia import GOVERNMENT_RULES, Yield, free_support, govern
+from civ2bot.world import Government
 from .value import Weights
 
 TRADE_BONUS = 1.6                    # the trade a republic's or a democracy's tiles make against a monarchy's: a trade more

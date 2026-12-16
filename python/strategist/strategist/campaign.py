@@ -16,10 +16,10 @@ from functools import lru_cache
 from enum import Enum
 from typing import TYPE_CHECKING, Callable, Container, Iterable, Mapping, Sequence
 
-from ...rulebook import ImprovementKey
-from ...civilopedia import terrain_defense
-from ...units import Battle
-from ...world import KnownCity, Position, Terrain
+from civ2bot.rulebook import ImprovementKey
+from civ2bot.civilopedia import terrain_defense
+from civ2bot.units import Battle
+from civ2bot.world import KnownCity, Position, Terrain
 from . import air
 from . import defence
 from . import intelligence
@@ -31,7 +31,7 @@ from .garrison import grown
 from .operation import UPKEEP, stall_fade
 
 if TYPE_CHECKING:
-    from ...world import Unit
+    from civ2bot.world import Unit
     from .operation import Timing
 
 MAX_DISTANCE = 14                    # moves from our nearest city to a target worth a campaign

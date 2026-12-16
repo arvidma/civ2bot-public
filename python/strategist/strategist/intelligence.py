@@ -15,14 +15,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...rulebook import ImprovementKey
-from ...rulebook import ImprovementKey as I
+from civ2bot.rulebook import ImprovementKey
+from civ2bot.rulebook import ImprovementKey as I
 from .belief import Belief, CityFact, keys_of
 from .value import Weights, annuity
 
 if TYPE_CHECKING:
-    from ...espionage import CityIntelligence
-    from ...world import KnownCity
+    from civ2bot.espionage import CityIntelligence
+    from civ2bot.world import KnownCity
 
 #: what a city can hold that changes how it must be taken, and what an agent inside would see
 DEFENCES = (I.CITY_WALLS, I.COASTAL_FORTRESS, I.SAM_MISSILE_BATTERY, I.SDI_DEFENSE, I.GREAT_WALL)

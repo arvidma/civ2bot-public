@@ -33,15 +33,15 @@ from enum import Enum
 from pathlib import Path
 from typing import IO, Any, Callable
 
-from ..botkit import BotError, BotManifest, read_manifest
-from .host import ROOT, SCREEN
+from civ2bot.botkit import BotError, BotManifest, read_manifest
+from civ2bot.dev.host import ROOT, SCREEN
 
 MAX_SEATS = 7                         # the game's network game has seven seats
 MIN_CIVS = 3                          # the fewest civilizations the game's setup offers
 ARENA_DIR = ROOT / "arena"            # the generated compose file and the seats' data directories (ignored by git)
 COVERAGE_DIR = ARENA_DIR / "coverage"   # what each bot and referee exercised, kept across matches (tools/coverage.py)
 COMPOSE_FILE = ARENA_DIR / "compose.json"
-LOGS_DIR = ARENA_DIR / "logs"         # the log server's store (civ2bot.dev.logstore): a folder per match
+LOGS_DIR = ARENA_DIR / "logs"         # the log server's store (civ2arena.logstore): a folder per match
 BUILD_LOCK = ARENA_DIR / ".build.lock"  # held while a start builds the images (build_lock)
 DEFAULT_MATCH = "_default"           # the log's name of the match without a name
 PROJECT = "civ2-arena"
@@ -386,7 +386,7 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
     civs = civilizations(n + settings.humans, settings.civs)
     # CIV2BOT_LIBRARY: a copy of the library to run instead of the working tree (tools/bulk.py deploy), so that work
     # on python/ reaches a long campaign only when it is deployed - not half-edited, to a bot revived meanwhile
-    source = os.environ.get("CIV2BOT_LIBRARY") or str(ROOT / "python/civ2bot")
+    source = os.environ.get("CIV2BOT_LIBRARY") or str(ROOT / "python/civ2bot/civ2bot")
     library = f"{source}:{LIBRARY_IN_IMAGE}:ro{mount_opts}"
     # every game of the match at the screen asked for (the entrypoint sets Xvfb and the Wine desktop from it); none
     # asked for, nothing is set and the image's own (SCREEN) holds

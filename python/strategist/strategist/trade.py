@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Mapping
 
-from ...world import AnyGood, Good, Position
+from civ2bot.world import AnyGood, Good, Position
 from .value import GOLD_IN_SHIELDS, Weights, annuity
 
 ROUTE_HORIZON = 50                   # turns a route is counted for: cities fall, routes are replaced

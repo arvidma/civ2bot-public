@@ -28,12 +28,13 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "civ2arena", "strategist")]   # the projects it imports
 
 from civ2bot.botkit import KitTopic  # noqa: E402
-from civ2bot.bots.strategist.topics import Topic  # noqa: E402
-from civ2bot.dev import logstore  # noqa: E402
+from strategist.topics import Topic  # noqa: E402
+from civ2arena import logstore  # noqa: E402
 from civ2bot.logs import ApiTopic, Level, Stream  # noqa: E402
+from bulk import STRATEGIST_GIVEN, bot_package  # noqa: E402  (tools/bulk.py: a copy's bot package)
 ARENA = ROOT / "tools" / "arena.py"
 CODE = ROOT / "arena" / "bulk" / "code"
 BENCH = ROOT / "arena" / "bench"
@@ -88,7 +89,8 @@ def library_of(version: str) -> str | None:
     return str(path)
 
 
-def start_command(name: str, port: int, case: dict) -> list[str]:
+def start_command(name: str, port: int, case: dict, bot: str = STRATEGIST_GIVEN) -> list[str]:
+    """arena.py start for the case, the Strategist's seat given `bot`: the bot package of the copy that runs it."""
     cmd = [sys.executable, str(ARENA), "start", "--game-name", name, "--port-base", str(port), "-d",
            "--turns", str(case["turns"] + 1000)]           # the bot stops at the horizon; the referee is told a bound
     if "save" in case:
@@ -99,7 +101,7 @@ def start_command(name: str, port: int, case: dict) -> list[str]:
             cmd += ["--judged"]                       # others' turns, as the campaign's reprises do (bulk.py)
     else:
         cmd += case["settings"]
-    return cmd + ["bots/strategist"]
+    return cmd + [bot]
 
 
 def seat_log(match: str) -> list[logstore.Entry]:
@@ -169,7 +171,8 @@ def run(args: argparse.Namespace) -> int:
             slot = min(slots)
             slots.remove(slot)
             name = f"{args.tag}{case.replace('-', '')[:14]}{r}"   # a match's name: a letter and up to 15 letters or digits
-            cmd = start_command(name, args.port_base + PORT_STEP * slot, CASES[case])
+            cmd = start_command(name, args.port_base + PORT_STEP * slot, CASES[case],
+                                str(bot_package(Path(library).parent)) if library else STRATEGIST_GIVEN)
             with open(out / f"{case}-{r}.start.log", "w") as f:
                 code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT, env=env)
             if code != 0:

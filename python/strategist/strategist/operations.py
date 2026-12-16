@@ -17,10 +17,10 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
-from ...rulebook import Ability, Domain, ImprovementKey, UnitKey, UnitType
-from ...civilopedia import GOVERNMENT_RULES, fight
-from ...units import UnitAction
-from ...world import City, Government, Improvement, KnownCity, Position, Terrain, Treaty, Unit
+from civ2bot.rulebook import Ability, Domain, ImprovementKey, UnitKey, UnitType
+from civ2bot.civilopedia import GOVERNMENT_RULES, fight
+from civ2bot.units import UnitAction
+from civ2bot.world import City, Government, Improvement, KnownCity, Position, Terrain, Treaty, Unit
 from . import intelligence
 from .belief import BARBARIANS, CITY_NEXT_TO_CITY, FORCE_FADE, THREATENED, Belief, MIN_CITY_DISTANCE
 from .knowledge import Knowledge, Role, UnitStats
@@ -43,7 +43,7 @@ from . import operation
 
 if TYPE_CHECKING:
     from .improvements import Job
-    from ...kit import Sighting
+    from civ2bot.kit import Sighting
 from .strategy import GOOD_SITE, GrandStrategy, Posture
 
 MARGIN = 0.25                         # a new task must be this much better than the current one

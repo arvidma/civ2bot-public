@@ -43,12 +43,12 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, Mapping, Sequence
 
-from ...civilopedia import (CITY_WALLS, COASTAL_FORTRESS, HORSE_MOVES, SAM_BATTERY, VS_HORSE, Fighter,
+from civ2bot.civilopedia import (CITY_WALLS, COASTAL_FORTRESS, HORSE_MOVES, SAM_BATTERY, VS_HORSE, Fighter,
                             attack_odds, is_mounted)
-from ... import civilopedia
-from ...rulebook import Ability, Domain, ImprovementKey
-from ...kit import Sighting
-from ...world import City, Position, Unit, UnitOrders
+from civ2bot import civilopedia
+from civ2bot.rulebook import Ability, Domain, ImprovementKey
+from civ2bot.kit import Sighting
+from civ2bot.world import City, Position, Unit, UnitOrders
 from .belief import PARADROP_REACH, THREAT_HORIZON, Belief, RAID_FADE
 from .opponents import Opponent
 from . import strike
