@@ -82,9 +82,12 @@ docs/          the documentation site (see the table above); mkdocs.yml
 docker/        the images: the game container, the DLL's build container, the bots' sandbox; compose.yaml
 native/        the DLL loaded into the game (wsock32-shim/); out/ is its build output, mounted into the container
 config/        civ2bot.cfg: the game instance's settings (the DLL's patches a player may want otherwise), every key with its default
-python/        the library civ2bot (each module's docstring says what it is for) and its tests
-bots/          bot packages: simple, expansion, strategist, template (skeleton) - and the ones you install
+python/        three Python projects, each with its tests: civ2bot (the library: each module's docstring says what it
+               is for), civ2arena (running matches of bots: the arena, its log store, results, the scoreboard) and
+               strategist (the reference bot, also the bot package bots/strategist links to)
+bots/          bot packages: simple, expansion, strategist (a link), template (skeleton) - and the ones you install
 tools/         the development tools and the matches' tools (docs/tools.md); fixtures/ the saves the tests load
+requirements-dev.txt  the three projects as editable installs and mypy, for type checks and an IDE
 vncgrid/       spectator mode: several VNC servers as one tiled picture (Go)
 resources/     the game (civ2mpg/, ignored by git) and the Civ2-UI-Additions submodule (reference)
 saves/         saved matches (ignored by git); arena/ a match's data directories and logs (ignored by git)

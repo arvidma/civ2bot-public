@@ -1,9 +1,9 @@
 # The Strategist: architecture of a planning bot
 
-`civ2bot.bots.strategist` (`StrategistBot`, package `bots/strategist`) is the example bot that tries to play a
-whole game well enough to beat the game's own AI at the lower difficulty levels. It plans on three levels -
-strategic, operational and tactical - for expansion, economy, research, defence and attack, pursues its plans over
-many turns and reconsiders them every turn.
+`strategist` (`StrategistBot`; the project `python/strategist`, which is also the bot package `bots/strategist`) is
+the example bot that tries to play a whole game well enough to beat the game's own AI at the lower difficulty
+levels. It plans on three levels - strategic, operational and tactical - for expansion, economy, research, defence
+and attack, pursues its plans over many turns and reconsiders them every turn.
 
 The bot is also a worked example of how the API's shape ([snapshots, plans, executors](../api-design.md)) carries
 over into a bot: almost all of its reasoning is pure functions over frozen dataclasses, and a thin layer (`bot.py`)

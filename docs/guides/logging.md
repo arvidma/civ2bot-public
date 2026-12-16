@@ -11,7 +11,7 @@ writer ── civ2bot.logs.Log ──▶ outbox (the source's data directory) �
 - **Keeping:** the log server alone decides what is kept (its rules), and holds the last turns of every source in
   full (the recorder). Nothing is set in the running bots.
 - **Reading:** `tools/logs.py`, and the tools that read a match's log (`tools/arena.py`, `tools/bench.py`,
-  `tools/harvest.py`, `tools/bulk.py`) read it through the same store (`civ2bot.dev.logstore`).
+  `tools/harvest.py`, `tools/bulk.py`) read it through the same store (`civ2arena.logstore`).
 
 Outside a match - a unit test, `tools/api_test.py`, a script of your own - there is no outbox: records at
 `CIV2BOT_LOG_LEVEL` (a level's name, default `WARNING`) and above go to stderr as text. The unit tests send them to

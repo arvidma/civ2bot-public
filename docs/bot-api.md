@@ -1,6 +1,6 @@
 # The API for writing a bot
 
-The library is called `civ2bot` and lives in `python/`. It requires Python 3.11+ and no third-party packages.
+The library is called `civ2bot` and lives in `python/civ2bot/`. It requires Python 3.11+ and no third-party packages.
 A bot connects to the bot server in a running game instance (start one with `tools/match.py` or
 `tools/quick.py`, see [tools.md](tools.md)).
 
@@ -972,7 +972,7 @@ The example bots are built on it:
 - `civ2bot/bots/simple.py` (`SimpleBot`) - the smallest bot that plays complete turns: founds cities, fortifies
   units, measures a new city's land and moves a worker. It is an example, not a base: inherit from `BotBase`.
 - `civ2bot/bots/expansion.py` (`ExpansionBot`) - SimpleBot grown: city sites by Go To, builds, exploration.
-- `civ2bot/bots/strategist/` (`StrategistBot`) - [plans a whole game](explanation/strategist.md).
+- `python/strategist/` (`StrategistBot`, the package `strategist`) - [plans a whole game](explanation/strategist.md).
 
 ## Limitations
 

@@ -10,7 +10,7 @@ the tools for running matches and a reference bot, the Strategist, that plays wh
 
 **2.6 Dialogs not yet typed.** A bot author should need to know Civilization II but not its GUI. The dialogs no match
 has shown yet still arrive as `UnknownEvent` and `UnknownQuestion`; `tools/harvest.py` lists them as *untyped*, and
-each is to be named as it comes. The measure is `python/tests/test_gui_knowledge.py`, whose ceiling may only fall.
+each is to be named as it comes. The measure is `python/civ2bot/tests/test_gui_knowledge.py`, whose ceiling may only fall.
 
 **2.7 A seat joined again as its own people.** The game's "Player N:" list for a game in progress hands a joining
 player the first people no human holds, whatever row is chosen, so a lost seat whose people is not that one cannot

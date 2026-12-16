@@ -1,7 +1,20 @@
 # Changelog
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The library's version is in `pyproject.toml`;
-the bot packages' API version (`api` in `bot.toml`) is **2**.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version is in every package's `__init__.py`
+(civ2bot, civ2arena, strategist); they are released together. The bot packages' API version (`api` in `bot.toml`) is **2**.
+
+## Unreleased
+
+### The repository
+- `python/` holds three projects: `python/civ2bot` (the API, distribution and import `civ2bot`), `python/civ2arena`
+  (the match harness: the arena, the supervisor's rules, the log server and store, results, standings, capacity and
+  the scoreboard, import `civ2arena`, formerly `civ2bot.dev.*`) and `python/strategist` (the Strategist, import
+  `strategist`, formerly `civ2bot.bots.strategist`; distribution `civ2bot-strategist`). The Strategist's project is
+  its bot package, and `bots/strategist` links to it. All three share one version.
+- `tools/unit.py` runs the three suites, mypy in each project and the checks that keep them apart;
+  `requirements-dev.txt` installs the three for mypy and an IDE. `civ2bot.dev.rules_fixture` is a standard-rules
+  `Rulebook` for a bot's own tests.
+- `BotBase.MEMORY_MOVED` lets a bot whose package was renamed recall a memory kept under the old name.
 
 ## 0.10.0 - 2026-12-11: a seat for a person among the bots
 

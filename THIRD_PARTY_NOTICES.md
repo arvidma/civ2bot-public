@@ -13,7 +13,7 @@ contains, is derived from, or pulls in when you build or run it.
   (`src/Patches/UiaPatch64Bit.pas`).
 - **Reference:** structure layouts, field offsets and function addresses in `civ2.exe` follow UIA's symbol map
   (`src/Civ2Types.pas`, `src/Civ2Proc.pas`, `src/Civ2ProcImplF.inc`). The files that use them say so:
-  `native/wsock32-shim/botserver.c`, `dialogs.c`, `cityglobals.c`, `wsock32.c`, `python/civ2bot/layout.py` and
+  `native/wsock32-shim/botserver.c`, `dialogs.c`, `cityglobals.c`, `wsock32.c`, `python/civ2bot/civ2bot/layout.py` and
   `docs/reference/game-internals.md`.
 - **Written independently, same fix:** the AI attitude fix in `civ2patch.c` (UIA's no. 44, `UiaPatchAI.pas`).
 - The submodule `resources/Civ2-UI-Additions` is an optional reference checkout. It is not built or shipped.
@@ -72,8 +72,9 @@ from public packages:
 
 ## Dependencies
 
-- **Python library (`civ2bot`):** no runtime dependencies (`pyproject.toml` `dependencies = []`).
-- **The scoreboard** (`civ2bot.dev.scoreboard`, run only in its image): Pillow (MIT-CMU) to draw, the DejaVu fonts
+- **Python library (`civ2bot`):** no runtime dependencies (`python/civ2bot/pyproject.toml` `dependencies = []`); the
+  Strategist (`python/strategist`) depends on civ2bot alone.
+- **The scoreboard** (`civ2arena.scoreboard`, run only in its image): Pillow (MIT-CMU) to draw, the DejaVu fonts
   (Bitstream Vera licence and public domain) to write with.
 - **Go (`vncgrid`):** the standard library only (BSD-3-Clause, the Go Authors).
 - **Documentation site** (`docs/requirements.txt`, not part of the library): MkDocs (BSD-2-Clause), Material for

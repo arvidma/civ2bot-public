@@ -39,7 +39,7 @@ site on its own:
 | The map press's Shift read `0x410C5F` | unmodified: `call [GetAsyncKeyState]` after `push 10h` | `6A 10 FF 15 64 7D 6E 00` | installs the Shift-drag (`shiftdrag=ours`): the call goes to the DLL, which answers Shift down for the one press the bot server's `DRAG` arms and asks Windows otherwise. See "Go To to an arbitrary tile" below |
 
 A new variant is added in two places: the site's function in `civ2patch.c` and the site's table in
-`python/civ2bot/dev/host.py` (`EDITBOX_VARIANTS`), with a unit test in `python/tests/test_host.py`.
+`python/civ2bot/civ2bot/dev/host.py` (`EDITBOX_VARIANTS`), with a unit test in `python/civ2bot/tests/test_host.py`.
 `inspect_game_exe()` names the variant of a file.
 
 The movies (`VIDEO/`, `*.AVI`) are played through a COM media object (the call at `0x46DC39`; `0x80040154` =
@@ -80,7 +80,7 @@ with their factory values. `t_preferences` in `tools/api_test.py` reads the dial
 
 ### Game state
 
-The fields' offsets are in `python/civ2bot/layout.py`; the same constants are in `native/wsock32-shim/viewfilter.c`.
+The fields' offsets are in `python/civ2bot/civ2bot/layout.py`; the same constants are in `native/wsock32-shim/viewfilter.c`.
 
 | Structure | Address | Size | Note |
 |---|---|---|---|
@@ -469,7 +469,7 @@ turns (tools/fixtures/history.sav is a turn before one).
   there are unit slots, the step `NextInStack` (`0x5B2C82`, which the game's loops call as `u = NextInStack(u)`
   until -1) answers -1 after as many chained calls, and `CheckAndRepairUnitStack` is skipped where a chain from its
   unit does not reach -1 within the table's size (`civ2patch.c`, `stackwalk=ours`). The evidence at a revive samples
-  `THREADS` three times and runs the units table through `civ2bot.dev.arena.stack_cycles` and `stack_exits`.
+  `THREADS` three times and runs the units table through `civ2arena.arena.stack_cycles` and `stack_exits`.
 - A game in progress can be joined ("Hot Join"): the LAN menu's game list shows it ("lantest (Open Game)", "Basic
   Game (3800 B.C.)", "Civilizations: 7 (Humans: 1)"), and after Join the client answers `GAMEPROFILE`, picks a
   people in the "Player 2:" list ("Babylonians (Hammurabi) (1 Cities, 1 Units)"), a gender and a name, and waits
@@ -1276,7 +1276,7 @@ What the measures say about a civilization:
       tutorial help is on.
     - **Every seat's game shows its own move.** The game header's current people (`+0x1D`) is the seat's own on every
       seat while the humans move, so whose move it is cannot be read from it, and two seats' games never show the
-      same mover (`civ2bot.dev.arena.out_of_step` compares only the turn there). Both seats are at a unit at the same
+      same mover (`civ2arena.arena.out_of_step` compares only the turn there). Both seats are at a unit at the same
       moment; `OURTURNTOMOVE` comes to all at once.
     - **The end of a move.** The seat that ends first gets `WAITHUMANMOVES` ("Waiting on Humans to Move", OK); its
       OK does not take the end back. The AIs move once every human has ended (`WAITAIMOVES` to the others), then
@@ -1431,7 +1431,7 @@ What the measures say about a civilization:
 `READ` is accepted only within known areas (`viewfilter.c`): the rule tables, the string pool, the map header and
 the map pointers, the city screen's `CityIndex` and hit table, and the city radius spiral. Units, cities, civilizations,
 map tiles and the game header are handed out as sanitised copies – own entries whole, foreign ones only as far as the map and
-the advisors show them. The rules are mirrored in `python/civ2bot/view.py` and must be kept in sync. `CIV2BOT_DEBUG=1`
+the advisors show them. The rules are mirrored in `python/civ2bot/civ2bot/view.py` and must be kept in sync. `CIV2BOT_DEBUG=1`
 (`tools/quick.py --debug`) turns the boundary off; `POST`, `SEND` and `SCREENTEXT 0` are debug commands, and `COMMAND`
 refuses the Cheat and Editor menus without debug mode.
 

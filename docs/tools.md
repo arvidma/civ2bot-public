@@ -7,6 +7,7 @@ All commands are run from the repo root. `ENGINE=docker` switches the container 
 
 | Tool | What it does | Time |
 |---|---|---|
+| `tools/unit.py` | The unit tests without the game: the suites of the three projects (civ2bot, civ2arena, strategist) each in a process of its own, mypy in each where installed, and the checks that keep the projects apart (imports, a clean import of every module, the shared version); `-k TEXT` a subset | ~2 min |
 | `tools/quick.py` | Inner development loop: build DLL → restart the game → load save file → summary | ~5 s warm, ~10 s cold |
 | `tools/api_test.py` | 63 checks of the bot API against `senior.sav` and the fixtures | ~6 min, ~2 min with `-j 3` |
 | `tools/lan_test.py` | Host + client into the same LAN game; verifies via the API: the chat, saving, a seat lost and joined again, a seat retiring | ~1 min |
@@ -25,7 +26,7 @@ All commands are run from the repo root. `ENGINE=docker` switches the container 
 | `tools/endgame.py` | An end-game start: a new world where every civilization knows every advance and has 30000 gold (`tools/fixtures/endgame.sav`) | ~1 min |
 | `tools/fixture.py` | A test fixture from a recipe: an earlier fixture changed with the game's Cheat menu (`--list`: the recipes) | ~15 s |
 | `tools/combat_lab.py` | The combat lab: a save's defended tile attacked by every unit of a kind beside it, load after load in the debug instance, each fight's hit points read raw; `report` weighs a round's chance against the combat model's | ~4 s a fight |
-| `python3 -m civ2bot.dev.frames NAME` | Keeps a look at the screen (windows, dialog, texts) for the tests of the screen's state (`python/tests/fixtures/windows_NAME.json`) | immediate |
+| `python3 -m civ2bot.dev.frames NAME` | Keeps a look at the screen (windows, dialog, texts) for the tests of the screen's state (`python/civ2bot/tests/fixtures/windows_NAME.json`) | immediate |
 | `python3 -m civ2bot` | Print the player's view (or `--raw`: the whole internal state) | immediate |
 | `civ2ctl` (in the container) | Start/stop/restart the game process without restarting the container | ~2 s |
 | `civ2dat` (in the container) | Writes `CIV2.DAT`, the game's preferences every start gets (`--list`: the options) | immediate |
@@ -82,7 +83,7 @@ changed is built once and the other starts find it in the cache. The bot code is
 `python -m civ2bot.referee` (the referee: sets up the match through the game's menus) and `python -m civ2bot.run` (loads
 the bot package and lets it play) are run, and `vncgrid` shows every player in one picture at <http://localhost:6100/>
 ([Spectator mode](spectator-mode.md); tests: `cd vncgrid && go test ./...`), with the scoreboard as its last tile:
-`python -m civ2bot.dev.scoreboard` in its own container draws what each seat's bot is telling us from the match's
+`python -m civ2arena.scoreboard` in its own container draws what each seat's bot is telling us from the match's
 log ([The scoreboard](spectator-mode.md#the-scoreboard); tests: `tests/test_scoreboard.py`).
 
 **An end-game start.** `tools/endgame.py` builds `tools/fixtures/endgame.sav` in the dev instance with the game's
@@ -329,7 +330,7 @@ running bot and referee anew on the copy, and waits until each bot has said in i
 takes it up). Every eighth match goes on from a late save of an earlier one,
 where the rare things happen. When a match ends, `run` files one row for each Strategist seat in
 `arena/bulk/results.jsonl` and says it in its own log - a queued match's too when it is taken down, a targeted one's marked with its series, hypothesis and arm (`file` files the rows of queued matches taken down with none); `report` reads the same rows from the log store
-(`civ2bot.dev.results`): how the game ended (won - its spaceship landed -, conquered - every rival destroyed -, outraced by another's landing, survived, destroyed, unscored, cut off, or stopped - at the turn a targeted match's seats were started to stop at), the closing score, the ranks in
+(`civ2arena.results`): how the game ended (won - its spaceship landed -, conquered - every rival destroyed -, outraced by another's landing, survived, destroyed, unscored, cut off, or stopped - at the turn a targeted match's seats were started to stop at), the closing score, the ranks in
 population and manufactured goods (the demographics that compare against the AI), cities at the end and at most, cities
 lost, citizens per city, advances at turns 175 and 300, the governments and when they came, the bot kit's errors and
 the copies of the library it ran (`arena/bulk/code/deployed` names every copy the campaign was given), and our place

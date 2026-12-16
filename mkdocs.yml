@@ -47,7 +47,7 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
-          paths: [python]
+          paths: [python/civ2bot]
           options:
             show_source: false
             show_root_heading: true

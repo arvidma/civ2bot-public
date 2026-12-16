@@ -25,7 +25,8 @@ Documentation and code comments are in English; commit messages in English.
 tools/quick.py            # build DLL → restart the game → load senior.sav (~5 s); noVNC http://localhost:6070/vnc.html
 tools/api_test.py         # every API capability against the real game (~6 min; -j 3 ~3 min); -k TEXT runs a subset; can run while a match is in progress – run before commit
 tools/coverage.py         # what matches and api_test --coverage have exercised: API functions called, GAME.TXT dialogs shown
-python3 -m unittest discover -s python -t python   # unit tests without the game (<1 s); mypy --strict must pass clean
+tools/unit.py             # unit tests without the game, the three projects' suites (~2 min; -k TEXT a subset) + mypy --strict
+                          # where installed (must pass clean; .venv: pip install -r requirements-dev.txt) + the boundary checks
 (cd vncgrid && go vet ./... && go test ./...)      # vncgrid (spectator mode), Go standard library only
 tools/parley_test.py      # negotiation between two human players (~45 s; requires MULTIPLAYER.NET, otherwise skipped)
 tools/duel_test.py        # two seats of our own at war: what the defending side is told (~1 min)
@@ -55,12 +56,15 @@ mkdocs build --strict     # the documentation site (docs/requirements.txt in a v
 - Bots always run in their containers (`tools/arena.py`), never on the host: only `read_manifest()` there, `load_bot()` only in the botbox
   container. A bot keeps what must survive a restart in `BotMemory` (the seat's data directory, `arena/seat<N>/`).
 
+- `python/` holds three projects: civ2bot (the API), civ2arena (the match harness) and strategist. The Strategist
+  is a bot package (`bots/strategist` links to `python/strategist`): it imports only the standard library and
+  civ2bot, and civ2arena never imports it (`tools/unit.py` checks).
 - The Orders menu is rebuilt per unit with new IDs → address actions by label (`Player.do`).
 - Match the game's text only through named words: `civ2bot.words` (`Section`, `Line`, `Phrase`) or an enum
   registered with `game_words` - api_test's `t_game_words` checks them against the game's files ("Build Farmland"
   was never the game's line). Tell refusals apart by their types, never by `str(e)`.
 - `civ2.exe` differs between players (static patches): patch per site against known variants, never require an unmodified file
-  (`civ2patch.c`, `python/civ2bot/dev/host.py`, game-internals "The exe file").
+  (`civ2patch.c`, `python/civ2bot/civ2bot/dev/host.py`, game-internals "The exe file").
 - Bind mounts go through `civ2bot.dev.host.volume()` (SELinux relabelling); compose volumes end with `${CIV2_MOUNT_OPTS:-}`.
 - Never press Enter on an unidentified dialog (on `WAIT*` dialogs it means Cancel).
 - A click on a free city tile with no idle citizen triggers the game's auto-arrange.

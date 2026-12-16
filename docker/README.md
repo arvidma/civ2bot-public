@@ -78,7 +78,7 @@ How the cycles are kept short:
   applies the overlay, i.e. a freshly built DLL: ~2 s. `civ2ctl` also restores `CIV2.DAT`, where
   the game keeps its options and the latest menu choices, from the project's preferences (`civ2dat` in the image
   writes the file from a table of the options) – whatever the player's own installation had.
-- **No fixed pauses.** `python/civ2bot/dev/ui.py` asks the bot server which dialog is shown
+- **No fixed pauses.** `python/civ2bot/civ2bot/dev/ui.py` asks the bot server which dialog is shown
   (`DIALOG` = section name in GAME.TXT, `WINDOWS` = window titles) and waits for exactly that one before anything
   is pressed. All input goes through the bot server (`KEY`, `TEXT`, `CLICK`) – the same channel the bots use.
 - **The LAN test starts from a saved network game** (`tools/fixtures/lanfix.net`, turn 1, two human
