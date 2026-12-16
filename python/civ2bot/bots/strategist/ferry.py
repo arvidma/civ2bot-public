@@ -543,6 +543,15 @@ def boarding_now(f: Ferry, belief: Belief) -> bool:
     return bool(ashore) and all(belief.distance(r.position, ship.position) <= 1 for r in ashore)
 
 
+def woken_to_board(belief: Belief, unit: Unit, voyage: Voyage | None) -> bool:
+    """Whether `unit`, a rider resting away from its leg's tile, is only on the planned step of its BOARD leg: in the
+    port beside the ship at the pickup (`tasks` gives BOARD only then), so the wake is the boarding itself, not a unit
+    gone astray. b107 s1 t350-392: 50 "astray on its ferry leg board" warnings, each the riders of a ship that boarded
+    and sailed that same turn, burying the real ferry faults among them."""
+    return voyage is not None and voyage.leg is Leg.BOARD and voyage.ship != unit.id \
+        and belief.distance(unit.position, voyage.to) <= 1
+
+
 def as_ended(f: Ferry, belief: Belief) -> Ferry:
     """The ferry `advance` has ended, as its last line tells it: one still sailing whose ship stands at the drop-off
     has landed - its passengers step ashore the turn the ship arrives (`tasks`), before `advance` turns the stage to

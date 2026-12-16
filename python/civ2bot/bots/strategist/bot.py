@@ -18112,9 +18112,11 @@ class StrategistBot(BotBase[Topic]):
             if time.monotonic() - started >= bound:
                 unwoken[u.id] = binding                  # past the retask's time: woken the turns after, by worth
                 continue
-            if a.task.doing is TaskKind.FERRY and astray and u.orders is not UnitOrders.NONE:
+            if a.task.doing is TaskKind.FERRY and astray and u.orders is not UnitOrders.NONE \
+                    and not (self.belief is not None and ferry.woken_to_board(self.belief, u, a.task.voyage)):
                 # said: a ferry's unit woken for its leg - the silent cases hid a ship that never sailed (replayb237);
-                # one without orders is not resting (the game puts it up by itself: its moves ran out on the way)
+                # one without orders is not resting (the game puts it up by itself: its moves ran out on the way);
+                # a rider in the port beside its ship is woken to step on as planned (ferry.woken_to_board)
                 self.log.warning(Topic.UNITS, f"#{u.id} {u.kind}: astray on its ferry leg {a.task.voyage.leg.value if a.task.voyage else ''} ({u.orders.value} at {u.position}, "
                                               f"for {a.task.where}) - woken", unit=u.id)
             if held is not None:

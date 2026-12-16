@@ -21219,6 +21219,16 @@ class ProgramB1113Test(unittest.TestCase):
         away = belief(world(units=[unit(1, "Caravel", 31, 20), unit(2, "Artillery", 26, 20)], cities=[port], wmap=wmap))
         self.assertFalse(ferry.boarding_now(f, away))
         self.assertIsNone(ferry.boarded(sailing, all_on))
+        # a rider fortified in the port, woken for its board leg, is on the planned step - not astray (b107 s1);
+        # one resting away from the port is, and so is the ship itself
+        from civ2bot.bots.strategist.operations import Voyage
+        board = Voyage(1, Leg.BOARD, pickup)
+        self.assertTrue(ferry.woken_to_board(one_on, unit(3, "Artillery", 26, 20, UnitOrders.FORTIFIED), board))
+        self.assertFalse(ferry.woken_to_board(far, unit(3, "Artillery", 20, 20, UnitOrders.FORTIFIED), board))
+        self.assertFalse(ferry.woken_to_board(one_on, unit(3, "Artillery", 26, 20, UnitOrders.FORTIFIED),
+                                              Voyage(1, Leg.WALK, port.position)))
+        self.assertFalse(ferry.woken_to_board(one_on, ship, Voyage(1, Leg.BOARD, pickup)))
+        self.assertFalse(ferry.woken_to_board(one_on, unit(3, "Artillery", 26, 20), None))
         # the ship at its pickup skips the turn rather than sleeps: it comes up by itself
         offered = frozenset({UnitAction.SKIP_TURN, UnitAction.SLEEP, UnitAction.WAIT})
         self.assertEqual(getattr(act(ferry_leg(pickup, Leg.WAIT), ship, offered, one_on)[0], "action", None),
