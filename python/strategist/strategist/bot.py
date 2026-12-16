@@ -158,8 +158,9 @@ STARVING_ENTERTAINER = 2.0           # an entertainer whose tile's food the city
                                      # tile: the food box runs down and a citizen goes with it
 LAND_FOOD_FRESH = 10                 # turns a city window's food surplus is taken to say what a change of terrain would cost it
 STARVED_FRESH = 3                    # turns a city window's food surplus is taken to tell a city starved away from one taken
-FIRST_TURN_LUXURY = 0.3             # the luxury beyond the valuation's set as a one-turn revolution to a senate begins: its
-                                    # share is the peace's, with the cities arranged and their works bought; the first turn
+FIRST_TURN_LUXURY = 0.3             # the luxury beyond the valuation's set as a one-turn revolution to a senate (or from
+                                    # Fundamentalism) begins: its share is the peace's, with the cities arranged and their
+                                    # works bought; the first turn
                                     # has the units away just made unhappy, the martial law gone and nothing rearranged yet
                                     # (b020 t175: the valuation read 9 %, 10 % left five cities rioting, 20 % too, 40 % none)
 CALM_FAIL_RISK = 0.06                # the share of starving calms of a city in disorder for its units away that did
@@ -17818,7 +17819,7 @@ class StrategistBot(BotBase[Topic]):
             return
         if not anarchy_ends_next_turn(self.belief.turn):
             return                                         # the turn before an Oedo year: a turn of anarchy, not four
-        self.rates_ahead_of_revolution(wanted)
+        self.rates_ahead_of_revolution(wanted, realm.government)
         try:
             self.p.realm.start_revolution()
         except Civ2Error as e:
@@ -17831,20 +17832,23 @@ class StrategistBot(BotBase[Topic]):
         self.revolution_for = wanted
         self.log.important(Topic.GOVERNMENT, f"REVOLUTION: {realm.government.value} → {wanted.value}")
 
-    def rates_ahead_of_revolution(self, wanted: Government) -> None:
+    def rates_ahead_of_revolution(self, wanted: Government, now: Government | None = None) -> None:
         """The luxury rate the new government's valuation reckons with, set as its one-turn revolution begins
         (government.rates_ahead): the cities are reckoned under the new government at the turn's change, at the
         rates the old one left in force. Set under the government still in force (its ceiling), before the
         anarchy; the rates review takes the new government's own at its first turn. To a senate the valuation's
         share and FIRST_TURN_LUXURY: one turn's science is cheaper than the first turn's riots (b017's four
-        revolutions rioted 7, 33, 13 and 4 cities; b020's five at the valuation's share)."""
+        revolutions rioted 7, 33, 13 and 4 cities; b020's five at the valuation's share). The same margin leaving
+        Fundamentalism, whose cities show no discontent for the valuation to read: of 53 Fundamentalism -> Communism
+        switches (b003-b113) 41 rioted on the first turn (median 8 cities) at the valuation's 5-20 % - b105 s1 t543
+        42 of 93, b041 s2 t439 22 of 57 - and the review then set 20-40 %."""
         if self.government_worth is None:
             return
         polity, worth = self.government_worth
         if wanted not in worth:
             return
         share = government.luxury_share(wanted, polity)
-        if wanted in government.SENATE:
+        if wanted in government.SENATE or now is Government.FUNDAMENTALISM:
             share += FIRST_TURN_LUXURY                     # one turn's science against the first turn's riots
         if share <= self.luxury / 100:
             return                                         # carried by the rate in force (no tax window opened)

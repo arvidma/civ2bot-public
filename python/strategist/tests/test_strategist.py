@@ -5904,7 +5904,9 @@ class RevolutionPatienceTest(unittest.TestCase):
         from strategist import bot as strategist_bot
         from strategist import government
         G = government.Government
-        for wanted, expected in ((G.DEMOCRACY, (30, 30, 40)), (G.COMMUNISM, (30, 60, 10))):
+        for wanted, now, expected in ((G.DEMOCRACY, G.MONARCHY, (30, 30, 40)), (G.COMMUNISM, G.MONARCHY, (30, 60, 10)),
+                                      # b105 s1 t543: 42 of 93 cities rioted under the valuation's 5 % (pass 269)
+                                      (G.COMMUNISM, G.FUNDAMENTALISM, (30, 30, 40))):
             bot = strategist_bot.StrategistBot.__new__(strategist_bot.StrategistBot)
             bot.government_worth = (mock.Mock(), {wanted: 1.0})
             bot.luxury = 0
@@ -5917,7 +5919,7 @@ class RevolutionPatienceTest(unittest.TestCase):
             bot.p = mock.Mock()
             bot.p.realm.plan.return_value = plan
             with mock.patch.object(strategist_bot.government, "luxury_share", return_value=0.09):
-                bot.rates_ahead_of_revolution(wanted)
+                bot.rates_ahead_of_revolution(wanted, now)
             plan.set.assert_called_with(*expected)
             self.assertEqual(bot.luxury, expected[2])
             self.assertEqual(bot.science_share, expected[1] / 100)
