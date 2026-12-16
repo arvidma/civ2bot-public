@@ -11602,7 +11602,12 @@ class StrategistBot(BotBase[Topic]):
         continent, spaced as cities are (theatre.SITE_SPACING), one a settler - each a city's present worth. Valued
         as one site, a colony of eight settlers was worth eight to eighteen, and lost to anything (b200). A site
         nearer than the spacing to another colony ferry's target (not `ship`'s own) is that ferry's: three and four
-        ferries went to one site in b569, b581, b595 and all but the first ended there.
+        ferries went to one site in b569, b581, b595 and all but the first ended there. So is a site nearer than the
+        spacing to the target of a settler of ours that walks to it on its land (TaskKind.SETTLE, not one of `ship`'s
+        own riders): a colony's settlers set down make their landfall home land, and the settlement plan sends them
+        on to the sites around - b118 s2's colony ferry #119 turned at sea six times in t163-170 among the sites the
+        two settlers #78 had landed walked to, (85,43) and (75,35) among them, and was given up when (85,43) was
+        founded under it.
 
         Each city on the clock the settle offer values a site on (operations.site_clock: the land jobs of our nearest
         city on the site's continent), and on an empty continent on the clock of the jobs the settlers would take
@@ -11612,6 +11617,12 @@ class StrategistBot(BotBase[Topic]):
         b = self.belief
         assert b is not None and self.strategy is not None
         claimed = [f.site for s, f in self.ferries.items() if f.purpose == "colony" and s != ship]
+        mine = self.ferries[ship].passengers if ship is not None and ship in self.ferries else frozenset()
+        units = {u.id: u for u in b.world.units}
+        claimed += [a.task.target for uid, a in self.assignments.items()
+                    if a.task.kind is TaskKind.SETTLE and a.task.target is not None and uid not in mine
+                    and (u := units.get(uid)) is not None
+                    and (land := b.continent(u.position)) is not None and land == b.continent(a.task.target)]
         abroad = [(p, v) for p, v in abroad if all(b.distance(p, q) >= theatre.SITE_SPACING for q in claimed)]
         w = self.strategy.weights
         premium = expansion_premium(len(b.world.cities))  # the young realm's premium on founding, abroad as at home
@@ -12283,6 +12294,10 @@ class StrategistBot(BotBase[Topic]):
                           ship=f.ship, purpose=f.purpose, stage=f.stage.value, port=f.port, to_port=best.port,
                           last=round(f.value), worth=round(worth), best_worth=round(dict(targets).get(best.site, 0.0)),
                           riders=len(f.passengers),
+                          **({f"now_{k}": v for k, v in ferry.redirect_terms(b, now, ship).items()}
+                             if now is not None and f.stage is not ferry.Stage.GATHER else {}),
+                          **({f"best_{k}": v for k, v in ferry.redirect_terms(b, best, ship).items()}
+                             if f.stage is not ferry.Stage.GATHER else {}),
                           **({"share": round(now_lift.share, 2), "others": now_lift.others, "wanted": now_lift.wanted,
                               "lift": now_lift.lift} if now_lift is not None else {}))
             # the same site planned anew keeps its stall count: a plan made again each turn does not stall forever

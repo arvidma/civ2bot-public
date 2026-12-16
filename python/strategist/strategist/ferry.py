@@ -380,6 +380,19 @@ def redirect(belief: Belief, weights: Weights, f: Ferry, ship: Unit,
     return best[1] if best else None
 
 
+def redirect_terms(belief: Belief, f: Ferry, ship: Unit) -> dict[str, float]:
+    """The terms `redirect` valued `f` on from where the ship is (for the line of a ferry turned at sea): the turns
+    at sea to its drop-off, the tiles from its landing to its site, the attack able to reach the landing next turn
+    and what the crossing keeps for the warships seen and the ships sunk near it. b118 s2's colony ferry #119 read
+    each new target the turn after at 0.35 of its site's worth, chosen at 0.4-0.58, and the line could not say which
+    term fell."""
+    stats = belief.stats(ship)
+    return {"sail": round(belief.distance(ship.position, f.dropoff) / max(1, stats.moves if stats else 1), 2),
+            "walk": float(belief.distance(f.landing, f.site)),
+            "threat": round(belief.threat(f.landing, horizon=1), 2),
+            "sea": round(sea_keep(belief, ship.position, f.dropoff), 3)}
+
+
 def riders(belief: Belief, ship: Unit) -> list[Unit]:
     """The land units aboard `ship`, whatever ferry they came on."""
     return [u for u in belief.world.units if u.id != ship.id and u.position == ship.position

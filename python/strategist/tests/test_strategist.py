@@ -20164,6 +20164,31 @@ class ColonyLandsTest(unittest.TestCase):
         self.assertEqual([p for p, _ in bot.colony_targets(sites, 1)], [Position(50, 20)])
         self.assertEqual(len(bot.colony_targets(sites, 1, ship=7)), 3)        # its own site stays its own
 
+    def test_a_site_our_settlers_walk_to_overseas_is_left_to_them(self) -> None:
+        """b118 s2 t163-170: colony ferry #119 turned at sea among the sites the two settlers an earlier ferry had
+        landed walked to - (85,43) among them, founded under it - and was given up. A site near the target of a
+        settler of ours walking on that land is theirs; the ferry's own riders claim nothing against it."""
+        from strategist.bot import StrategistBot
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.strategy = GrandStrategy(Posture.EXPAND, 0)
+        walker = unit(4, "Settlers", 44, 20)                               # ashore on the far land
+        rider = unit(3, "Settlers", 30, 20)                                # aboard at sea
+        bot.belief = belief(world(units=[walker, rider], cities=[City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)],
+                                  wmap=land(water_x=[*range(28, 34), 0, 1, 2, 3])))
+        sites = [(Position(40, 20), 30.0), (Position(41, 21), 28.0), (Position(50, 20), 20.0)]
+        bot.ferries = {7: ferry.Ferry(7, frozenset({3}), Position(26, 20), Position(28, 20), Position(34, 20),
+                                      Position(36, 20), Position(40, 20), ferry.Stage.SAIL, 1)}
+        bot.assignments = {
+            4: Assignment(4, walker.kind, Task(TaskKind.SETTLE, Position(41, 21)), 50.0, 1, walker.position),
+            3: Assignment(3, rider.kind, Task(TaskKind.SETTLE, Position(40, 20)), 50.0, 1, rider.position)}
+        self.assertEqual([p for p, _ in bot.colony_targets(sites, 1, ship=7)], [Position(50, 20)])
+        bot.assignments = {3: bot.assignments[3]}                          # the walker gone: its own rider claims none
+        self.assertEqual(len(bot.colony_targets(sites, 1, ship=7)), 3)
+        # the turned line's terms of a voyage from where the ship is (a Trireme of 3 moves at (30,20))
+        terms = ferry.redirect_terms(bot.belief, bot.ferries[7], unit(7, "Trireme", 30, 20))
+        self.assertEqual((terms["sail"], terms["walk"], terms["threat"], terms["sea"]), (0.67, 2.0, 0.0, 1.0))
+
     def test_a_colony_is_valued_on_the_clock_its_settlers_would_work_at_home(self) -> None:
         """Decision 17: the colony ferry valued its sites on the posture's discount over CITY_HORIZON while the settle
         offer and the jobs beside it were on the land's clock (site_clock): h613c's colonies read 17-75 against war
