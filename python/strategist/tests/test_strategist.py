@@ -12702,6 +12702,54 @@ class OpeningTest(unittest.TestCase):
             - strategist.STEAL_SPY_LOST * strategist.SPY_SHIELDS * bot.strategy.weights.shields
         self.assertEqual(robbed[theirs.position], (STEAL_SPY_LEG, spy))   # rev 2: a Spy's, at its loss
 
+    def test_no_mission_at_war_runs_under_a_pause_signed_this_turn(self) -> None:
+        """b101 s3 t426 (pass 268): the Greeks' peace signed, then two thefts in their cities from the turn's list
+        made at war - one agent caught, their war again, "our breach". A people we signed a pause with this turn is
+        offered no theft (the snapshot may still read war), and an agent whose mission was priced at war goes in
+        only while no treaty binds: under one it is called off, nothing sent; a mission priced as a betrayal
+        (treaty_priced) is left to its own price."""
+        from strategist.bot import StrategistBot
+        from strategist.operations import STEAL_LEG
+        from civ2bot.world import Intelligence
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.strategy = GrandStrategy(Posture.CONQUER, 0)
+        bot.log = mock.MagicMock()
+        bot.known = frozenset({A["Alphabet"], A["Bronze Working"], A["Masonry"]})
+        bot.research_turns = 10.0
+        bot.beakers_now = mock.MagicMock(return_value=200.0)    # type: ignore[method-assign]
+        bot.beaker_worth = mock.MagicMock(return_value=0.5)     # type: ignore[method-assign]
+        sparta = KnownCity("Sparta", Position(30, 20), 2, 6)
+
+        def at(treaty: Treaty) -> None:
+            power = ForeignPower(2, N("Greeks"), frozenset({treaty}), Intelligence(Government.MONARCHY, 100, 5, None))
+            bot.belief = belief(world(cities=[self.rome], known=[sparta], turn=150, powers=[power]))
+            bot.steal_read = (-1, {})
+        at(Treaty.WAR)
+        self.assertIn(sparta.position, bot.war_steal_targets())
+        bot.pauses_signed[2] = (150, 100.0)                     # signed this turn, the snapshot still at war
+        bot.steal_read = (-1, {})
+        self.assertEqual(bot.war_steal_targets(), {})
+        bot.pauses_signed[2] = (149, 100.0)                     # last turn's pause, broken since: at war again
+        bot.steal_read = (-1, {})
+        self.assertIn(sparta.position, bot.war_steal_targets())
+
+        agent = unit(7, "Diplomat", 29, 20)
+        task = Task(TaskKind.ESPIONAGE, sparta.position, sparta.position, leg=STEAL_LEG)
+
+        def go(treaty: Treaty, signed: "int | None", priced: bool) -> bool:
+            at(treaty)
+            bot.pauses_signed = {} if signed is None else {2: (signed, 100.0)}
+            bot.treaty_priced = {sparta.position} if priced else set()
+            bot.p = mock.MagicMock()
+            bot.answer_pending = mock.MagicMock()                # type: ignore[method-assign]
+            bot._espionage(agent, task)
+            return bool(bot.p.espionage.send.called)
+        self.assertTrue(go(Treaty.WAR, None, False))             # at war: the theft
+        self.assertFalse(go(Treaty.PEACE, 150, False))           # the peace read now: called off
+        self.assertFalse(go(Treaty.WAR, 150, False))             # signed this turn, the snapshot at war: called off
+        self.assertTrue(go(Treaty.PEACE, None, True))            # priced as a betrayal: its own price decides
+
     def test_h180_rev2_an_agent_is_built_for_a_theft_no_agent_is_on(self) -> None:
         """H180 rev 2 (h180s1a: one theft in 15 turns with 35 cities offered): a theft at war on our landmass that no
         agent is on asks the yards for an agent, at the theft's worth after the walk; none without the theft."""

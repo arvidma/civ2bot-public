@@ -1015,7 +1015,7 @@ class StrategistBot(BotBase[Topic]):
                                                "siege_want", "siege_wrecked", "siege_looks", "asks_read",
                                                "siege_save_read", "dear_size",
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
-                                               "steal_read", "level_read", "h182_said", "riots_noted",
+                                               "steal_read", "treaty_priced", "level_read", "h182_said", "riots_noted",
                                                "h193_read", "disorder_at_start", "pool_readings", "pool_kind",
                                                "pool_offered", "turn_read"}
 
@@ -1528,6 +1528,7 @@ class StrategistBot(BotBase[Topic]):
         self.espionage_done: dict[Position, int] = {}    # city → the turn an agent's mission there was last tried
         self.stolen_from: set[Position] = set()           # H180: the cities our agents stole an advance from
         self.steal_read: tuple[int, dict[Position, tuple[str, float]]] = (-1, {})   # H180: (turn, war_steal_targets)
+        self.treaty_priced: set[Position] = set()       # the missions priced with no war required (espionage_targets)
         self.colony_reckoned: tuple[int, dict[Position, ColonyReckoning]] = (-1, {})   # the turn's colony sites as
                                                          # valued (colony_targets), for the reassignment's line
         self.beachhead_reckoned: tuple[int, dict[Position, operations.Foothold]] = (-1, {})   # ... the cities to buy
@@ -18699,6 +18700,14 @@ class StrategistBot(BotBase[Topic]):
             else self.siege_want.get(task.target) if task.leg == operations.SIEGE_SPY_LEG else None
         city = self.belief.foreign_city_at(task.target)
         partner = self.betrayal_partner(city.owner) if city is not None else None
+        if city is not None and (partner is not None or self.paused_now(city.owner)) \
+                and task.target not in self.treaty_priced:
+            # priced at war, and a treaty binds us now (a pause signed since the mission was planned): done, it is a
+            # betrayal its worth never carried (the user's rule: a treacherous act at peace is priced as one)
+            self.log.info(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: {mission.value} in {name} called off - planned "
+                                           f"at war, a treaty with its owner now", unit=unit.id, city=name)
+            self.assignments.pop(unit.id, None)
+            return
         try:
             result = self.p.espionage.send(unit, task.target, mission,
                                            want=self.p.rulebook.improvement_of(building) if building else None)
@@ -18777,6 +18786,7 @@ class StrategistBot(BotBase[Topic]):
         assert self.belief is not None
         rival = self.berserk_people or self.outpaced
         steals = self.war_steal_targets()
+        self.treaty_priced = set()
         if rival is None:
             return steals
         out: dict[Position, tuple[str, float]] = dict(steals)
@@ -18799,12 +18809,14 @@ class StrategistBot(BotBase[Topic]):
                     - (0.0 if at_war else words.get(city.owner, 0.0))
                 if worth > 0:
                     out[at] = ("sabotage", worth)
+                    self.treaty_priced.add(at)
         if self.berserk_people is not None:
             owner = self._owner_of(self.belief.world, self.berserk_people)
             for k in self.belief.world.known_cities:
                 if owner is not None and k.owner == owner[0] and k.position not in out \
                         and turn - self.espionage_done.get(k.position, -ESPIONAGE_AGAIN) >= ESPIONAGE_AGAIN:
                     out[k.position] = ("steal", STEAL_WORTH)
+                    self.treaty_priced.add(k.position)
         return out
 
     def steal_worth(self) -> float:
@@ -18835,7 +18847,7 @@ class StrategistBot(BotBase[Topic]):
         out: dict[Position, tuple[str, float]] = {}
         peoples = 0
         for p in b.world.powers:
-            if p.intelligence is None or not b.at_war_with(p.civ) or p.civ == BARBARIANS_CIV:
+            if p.intelligence is None or not b.at_war_with(p.civ) or p.civ == BARBARIANS_CIV or self.paused_now(p.civ):
                 continue
             lead = p.intelligence.advances - ours
             lack = 1.0 if lead > 0 else STEAL_LACK_CHANCE if lead > -STEAL_LACK_SPAN else 0.0
@@ -18860,6 +18872,13 @@ class StrategistBot(BotBase[Topic]):
                           cities=len(out), peoples=peoples, ours=ours, advance=round(advance, 1), best=round(best, 1))
         self.steal_read = (b.turn, out)
         return out
+
+    def paused_now(self, civ: int) -> bool:
+        """Whether we signed a pause (cease-fire or peace) with the power this turn: the turn's snapshot may still
+        read their war (b101 s3 t426: the Greeks' peace signed, two thefts in their cities a minute later from the
+        list made at war - one caught, their war again)."""
+        signed = self.pauses_signed.get(civ)
+        return self.belief is not None and signed is not None and signed[0] == self.belief.turn
 
     def betrayal_partner(self, civ: int) -> ForeignPower | None:
         """H140: the power, where a treaty (cease-fire, peace, alliance) binds us to it and no war stands - a city of
@@ -18958,6 +18977,17 @@ class StrategistBot(BotBase[Topic]):
         # treaty with it); at war the plain revolt
         at_peace = target is not None and self.belief is not None and not self.belief.at_war_with(target.owner)
         partner = self.betrayal_partner(target.owner) if target is not None else None
+        if target is not None and self.paused_now(target.owner):
+            # a pause signed with its owner this turn, the purchase planned on the turn's snapshot at war: a revolt
+            # bought now is a betrayal of the word just given, never priced (b101 s3 t426, the thefts' case)
+            self.log.info(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: {name} not bought - a pause signed with its "
+                                           f"owner this turn", unit=unit.id)
+            try:
+                self.p.espionage.decline()
+            except (Civ2Error, PlanRejected):
+                pass
+            self.assignments.pop(unit.id, None)
+            return
         if partner is not None and Treaty.ALLIANCE in partner.treaties:
             # H140: never an ally's city - the allocator's list was made on the turn's snapshot, the alliance may be newer
             self.log.info(Topic.ESPIONAGE, f"#{unit.id} {unit.kind}: {name} is our ally's - not bought", unit=unit.id)
@@ -21179,6 +21209,7 @@ class StrategistBot(BotBase[Topic]):
                 self.pauses_paid = {**getattr(self, "pauses_paid", {}), civ: offered}   # fresh_break
                 self.pauses_signed[civ] = (self.belief.turn, max(0.0, negotiation.pause_gain(
                     reliability, unsigned, spared, exposure, gain)))
+                self.steal_read = (-1, {})               # the turn's thefts were listed at war with them
                 # ... and what it spared: a war on them at a third's demand within FRESH_PAUSE_TURNS risks all of it
                 self.pauses_spared[civ] = (self.belief.turn, spared + exposure)
                 self.pauses_standing.add(civ)
