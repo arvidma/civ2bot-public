@@ -12259,11 +12259,19 @@ class StrategistBot(BotBase[Topic]):
                 now = replace(now, closest=f.closest, stalled=f.stalled)
         # a war ship at its part in the campaign, as every war offer (decision 18)
         now = self.war_lift(now) if now is not None else None
+        now_lift = self.war_lifts[1].get(f.ship) if now is not None and now.purpose == "war" else None
         best = self.war_lift(best) if best is not None else None
         if best is not None and (now is None or (best.site != f.site and best.value > now.value * (1 + ferry.FERRY_MARGIN))):
             # ... and planned anew for the same site where its own plan no longer holds (b569 t131, b599 t189: ended,
             # then the same site planned again the same turn)
-            self.log.info(Topic.FERRY, f"FERRY turned from {f.site} to {best.site}: worth {best.value:.0f} against {now.value if now else 0:.0f}")
+            # (the fields tell the target's worth from the voyage's price, and a war ship's share of its campaign: b101
+            # s1's colony ferry #1015 turned seven times in t413-422, its own target read at a half of last turn's)
+            self.log.info(Topic.FERRY, f"FERRY turned from {f.site} to {best.site}: worth {best.value:.0f} against {now.value if now else 0:.0f}",
+                          ship=f.ship, purpose=f.purpose, stage=f.stage.value, port=f.port, to_port=best.port,
+                          last=round(f.value), worth=round(worth), best_worth=round(dict(targets).get(best.site, 0.0)),
+                          riders=len(f.passengers),
+                          **({"share": round(now_lift.share, 2), "others": now_lift.others, "wanted": now_lift.wanted,
+                              "lift": now_lift.lift} if now_lift is not None else {}))
             # the same site planned anew keeps its stall count: a plan made again each turn does not stall forever
             return replace(best, stalled=f.stalled) if best.site == f.site else best
         if now is None and worth > 0 and self.war_ferry_committed(f):

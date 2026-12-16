@@ -21226,6 +21226,41 @@ class ProgramB1113Test(unittest.TestCase):
         self.assertIs(bot._gather_port_kept(f, from_b, None), from_b)              # nothing from its own port
         self.assertIsNone(bot._gather_port_kept(f, None, from_a))
 
+    def test_b101_t415_a_ferry_turned_says_its_targets_worth_and_its_voyages(self) -> None:
+        """b101 s1's colony ferry #1015 turned seven times in t413-422 (105 against 57, 105 against 20, ...), each
+        new target read the turn after at a half of what it was planned on - and the line did not say whether the
+        target's worth or the voyage's price fell. The turned line carries both, and the ports."""
+        from unittest import mock
+        from civ2bot.bots.strategist.bot import StrategistBot
+        from civ2bot.bots.strategist.ferry import Ferry, Stage as FStage
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.log = mock.MagicMock()
+        bot.strategy = mock.MagicMock()
+        ship, rider = mock.MagicMock(id=5), mock.MagicMock(id=7)
+        bot.belief = mock.MagicMock(turn=415)
+        bot.belief.world.units = [ship, rider]
+        port, other_port, site, other = Position(70, 28), Position(62, 28), Position(78, 2), Position(114, 16)
+        f = Ferry(5, frozenset({7}), port, Position(71, 28), Position(78, 4), Position(78, 3), site,
+                  FStage.GATHER, 413, purpose="colony", value=105.0)
+        now = replace(f, value=57.0)
+        best = replace(f, port=other_port, site=other, value=105.0)
+
+        def plan_to(*args: object, port_at: Position | None = None, **_: object) -> Ferry:
+            targets = args[4]
+            assert isinstance(targets, list)
+            return now if len(targets) == 1 else best if port_at is None else replace(best, port=port, value=60.0)
+
+        with mock.patch.object(bot, "ferry_targets", return_value=[(site, 300.0), (other, 400.0)]), \
+                mock.patch("civ2bot.bots.strategist.ferry.plan_to", side_effect=plan_to):
+            self.assertIs(bot.reconsider_ferry(f), best)
+        line = [c for c in bot.log.info.call_args_list if "FERRY turned from" in c.args[1]]
+        self.assertEqual(len(line), 1)
+        self.assertEqual({k: line[0].kwargs[k] for k in ("ship", "purpose", "stage", "port", "to_port", "last",
+                                                         "worth", "best_worth", "riders")},
+                         {"ship": 5, "purpose": "colony", "stage": "gather", "port": port, "to_port": other_port,
+                          "last": 105, "worth": 300, "best_worth": 400, "riders": 1})
+        self.assertNotIn("share", line[0].kwargs)                 # a war ship's share only on a war ferry
+
     def test_a_ferry_boards_and_sails_in_one_turn(self) -> None:
         """b1113 h596-h598: 10 of 63 war ferries over were sunk loaded at their pickup outside the port, the night
         between the riders stepping on and the next turn's advance. The ship at its pickup skips its turn (it comes up
