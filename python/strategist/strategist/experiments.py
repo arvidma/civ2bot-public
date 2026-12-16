@@ -137,7 +137,7 @@ class Experiment(Enum):
     H209 = "CIV2BOT_SENATE_DELIVERY"     # the senate's war price - the conquest's mandate (government.conquest_overruled),
                                          # H67's victory share foreclosed and the slot campaign's worth - at the share
                                          # the war has earned by the cities our campaigns took of late
-                                         # (campaign.senate_delivery, bot.senate_delivery); drawn by match
+                                         # (campaign.senate_delivery, bot.senate_delivery); off unless set on
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
@@ -244,6 +244,11 @@ class Experiment(Enum):
 # H205 (an AI's demand refused in a cease-fire priced by the reach of its attackers) is retired and removed: in a lab
 # the refusals out of reach brought war at once 7 times in 8, so reach does not foretell the war's chance; over the
 # campaign's logs it does not foretell its cost either - too few such wars to tell, and they cost us as many cities
+# H209 (the senate's war price at the share the war has delivered) retired off as a bulk arm: two save pairs from a
+# bloodlust Fundamentalism at t300 reached a senate on one run of the two and took fewer cities on both (0 / 2, 0 / 1);
+# at its bulk checkpoint the matched King cell, 3 seats a side past t400, held no war on the off side for the share to
+# act against, and over the six seats on the share moved one government choice, six turns before its match ended - no
+# effect seen, retired on its cost. The switch stays for labs
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
@@ -258,7 +263,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H185: "on", Experiment.H179: "off", Experiment.H183: "off",
                                      Experiment.H187: "on", Experiment.H190: "off", Experiment.H202: "off",
                                      Experiment.H200: "off", Experiment.H195: "off",
-                                     Experiment.H198: "off"}
+                                     Experiment.H198: "off", Experiment.H209: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 

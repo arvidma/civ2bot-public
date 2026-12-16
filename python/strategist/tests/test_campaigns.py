@@ -2318,6 +2318,13 @@ class BloodlustWarTest(unittest.TestCase):
         self.assertAlmostEqual(overruled.war, government.value(Government.DEMOCRACY, replace(p, war=0.0), w))
         self.assertIsNot(government.choose(known, overruled, w)[0], Government.DEMOCRACY)
 
+    def test_h209_is_off_unless_set(self) -> None:
+        """H209 retired off as a bulk arm: no salt draws it, its variable still sets it on for a lab."""
+        from strategist.experiments import Experiment, arm_of
+        self.assertFalse(arm_of(Experiment.H209, {}))
+        self.assertEqual({arm_of(Experiment.H209, {"CIV2BOT_AB_SALT": str(n)}) for n in range(20)}, {False})
+        self.assertTrue(arm_of(Experiment.H209, {"CIV2BOT_SENATE_DELIVERY": "on"}))
+
     def test_h209_the_senates_war_price_is_what_the_war_delivers(self) -> None:
         """H209: 41 seats kept a government without a senate at t300 for a war term of a median 401 a turn (on 28 the
         conquest's mandate, all the realm makes) and took 0.22 cities each in fifty turns. The price is the share the

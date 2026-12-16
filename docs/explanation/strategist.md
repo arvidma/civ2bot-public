@@ -1146,7 +1146,7 @@ allocator would give), opens none. A senate - which overrules a war begun on a t
 cease-fires of one under way - forecloses the only win whenever the realm has a war to fight (a war of ours under way, a
 campaign, or a people a war on can be won: `bot.senate_forecloses`): it costs what the realm makes a turn
 (`government.conquest_overruled`), so the realm leaves it and does not go back to one between two wars. Behind the
-experiment `CIV2BOT_SENATE_DELIVERY` (H209, drawn by match) that price, the victory shares foreclosed and the slot
+experiment `CIV2BOT_SENATE_DELIVERY` (H209, off unless set on) that price, the victory shares foreclosed and the slot
 campaign's worth are charged at the share the war has earned by what it delivers (`campaign.senate_delivery`,
 `bot.senate_delivery`): the cities we took - captured, or a revolt our agent bought - over our last `DELIVERY_TURNS` turns with a campaign under way (within
 `DELIVERY_REACH` turns) against one each `CAMPAIGN_TURNS`, both with `DELIVERY_PRIOR` added, at most the whole -
