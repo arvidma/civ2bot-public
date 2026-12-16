@@ -678,7 +678,7 @@ the cities that stand to grow would gain, counted where the rate reaches the cit
 `reaches`: half its citizens happy at the rate - and `CELEBRATE_ODDS` of the cities whose mood is not known, each
 worth `value.citizen_worth`, against the luxury rate's share of the realm's trade for the burst - only the share beyond the rate the peace alone takes, which the rates review sets either way, and the cities counted at the higher of the two rates), reading the game's own `Celebration` notices to see whether
 the rate reached the cities; the luxuries come down in steps afterwards, and after riots each step is held
-`RIOT_HOLD` turns.
+`RIOT_HOLD` turns - except under Fundamentalism, where no citizen is ever unhappy and the riots' rate goes at once.
 
 **Trade routes** (`trade.py`). A route pays twice: gold when the caravan arrives and trade to both cities every
 turn after, both weighed in the common currency by the formula players worked out for Civ2 (distance, the two

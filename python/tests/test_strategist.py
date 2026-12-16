@@ -5920,6 +5920,47 @@ class RevolutionPatienceTest(unittest.TestCase):
                 bot.rates_ahead_of_revolution(wanted)
             plan.set.assert_called_with(*expected)
             self.assertEqual(bot.luxury, expected[2])
+            self.assertEqual(bot.science_share, expected[1] / 100)
+
+    def test_b107_t450_the_rates_set_are_the_rates_the_valuation_reads(self) -> None:
+        """b107 t448: the revolution's 40/10/50 read in the tax window, the review set 30/40/30, and every government
+        was valued at 10 % science until the next window (t451) - the republic just taken read under Communism. Each
+        rate committed is the science share the valuation and the buildings' multipliers read."""
+        from unittest import mock
+        from civ2bot.bots.strategist import bot as strategist_bot
+        bot = strategist_bot.StrategistBot.__new__(strategist_bot.StrategistBot)
+        bot.science_share, bot.luxury = 0.1, 50
+        bot.rates_set(40, 30)
+        self.assertEqual((bot.science_share, bot.luxury), (0.4, 30))
+        # a luxury step for a starving calm, taken from science
+        bot.belief = mock.Mock()
+        bot.belief.turn = 450
+        bot.riot_luxury = 0
+        bot.log = mock.Mock()
+        plan = mock.Mock()
+        plan.budget.rates.taxes, plan.budget.rates.science, plan.budget.rates.luxuries = 30, 40, 30
+        plan.budget.maximum_rate = 80
+        bot.p = mock.Mock()
+        bot.p.realm.plan.return_value = plan
+        self.assertTrue(bot.raise_luxury_step())
+        self.assertEqual(bot.science_share, (40 - strategist_bot.mood.RATE_STEP) / 100)
+        self.assertEqual(bot.luxury, 30 + strategist_bot.mood.RATE_STEP)
+
+    def test_b107_t372_fundamentalism_drops_the_riots_rate_at_once(self) -> None:
+        """b107 t371: a democracy at 60 % luxury went to Fundamentalism, and the riots' rate came down a step a review
+        (40, 20, 0 by t382) where no citizen is ever unhappy. Under a democracy it still comes down a step at a time."""
+        from unittest import mock
+        from civ2bot.bots.strategist import bot as strategist_bot
+        G = strategist_bot.Government
+        bot = strategist_bot.StrategistBot.__new__(strategist_bot.StrategistBot)
+        bot.belief = mock.Mock()
+        bot.belief.turn = 372
+        bot.riot_luxury, bot.riot_luxury_turn = 60, 360
+        bot.luxury_wanted = lambda: 0                           # type: ignore[method-assign]
+        bot.government_now = G.FUNDAMENTALISM
+        self.assertEqual(bot.luxury_from_riots(), 0)
+        bot.government_now = G.DEMOCRACY
+        self.assertEqual(bot.luxury_from_riots(), 60 - strategist_bot.LUXURY_STEP)
 
 
 class TileTradeTest(unittest.TestCase):

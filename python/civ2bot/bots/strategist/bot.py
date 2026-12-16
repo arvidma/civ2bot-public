@@ -16692,7 +16692,7 @@ class StrategistBot(BotBase[Topic]):
         self.log.info(Topic.ECONOMY, f"rates: taxes {taxes} %, science {science} %, luxury {luxury} % (the {steps} "
                                      f"step(s) for {name}'s starving calm taken back: another remedy taken)",
                       taxes=taxes, science=science, luxury=luxury, city=name)
-        self.luxury = luxury
+        self.rates_set(science, luxury)
         self.riot_luxury, self.riot_luxury_turn = riot_luxury, riot_turn
         return True
 
@@ -16718,6 +16718,15 @@ class StrategistBot(BotBase[Topic]):
         output = (detail.totals.trade or 0) * w.trade + (detail.totals.production or 0) * w.shields
         return price * self.gold_worth + output * RIOT_COST
 
+    def rates_set(self, science: int, luxury: int) -> None:
+        """The rates just committed, as the government's valuation and the buildings' multipliers read them until the
+        next tax window (`science_share`, `luxury`). The science share was the one read before the rates review moved
+        it: b107 t448 set 30/40/30 after the revolution's 40/10/50 and valued every government at 10 % science until
+        t451 - the Library's and the Marketplace's multipliers read 1, the republic just taken 569 a turn against
+        Communism's 588, where at t447 under Communism it had read 1439 against 1234."""
+        self.science_share = science / 100
+        self.luxury = luxury
+
     def raise_luxury_step(self) -> bool:
         """The luxury rate a step up, from science first (as a player drags the slider): held as the riots' rate,
         which comes down a step at a time (luxury_from_riots). False where the rate is at its ceiling or the tax
@@ -16740,7 +16749,7 @@ class StrategistBot(BotBase[Topic]):
             return False
         self.log.info(Topic.ECONOMY, f"rates: taxes {taxes} %, science {science} %, luxury {luxury} % (a calm "
                                      f"would starve a city away)", taxes=taxes, science=science, luxury=luxury)
-        self.luxury = luxury
+        self.rates_set(science, luxury)
         self.riot_luxury = max(self.riot_luxury, luxury)
         self.riot_luxury_turn = self.belief.turn
         return True
@@ -17157,7 +17166,7 @@ class StrategistBot(BotBase[Topic]):
                               + (" (rapture)" if self.rapture.on else ""),
                               taxes=best[0], science=best[1], luxury=luxury)
                 self.note("rates", taxes=best[0], science=best[1], luxury=luxury)
-            self.luxury = luxury
+            self.rates_set(best[1], luxury)
             if from_riots != self.riot_luxury:
                 self.riot_luxury_turn = self.belief.turn   # the step taken: the next one RIOT_HOLD turns on
             self.riot_luxury = from_riots
@@ -17256,6 +17265,10 @@ class StrategistBot(BotBase[Topic]):
         from democracy of the day had the rate swinging 40, 0, 40 through its twenty turns)."""
         # ... and each step held RIOT_HOLD turns: a step a turn still ran 40, 20, 0 and the riots again every few
         # turns, and b204 left its democracy for them after twenty-four turns
+        # ... where a city can riot: "Under Fundamentalism, no citizen is ever unhappy!" - b107 took it from a democracy
+        # at 60 % luxury at t371 and stepped the rate down 40, 20, 0 over ten turns (t372-382) with nothing to calm
+        if self.government_now is Government.FUNDAMENTALISM:
+            return max(self.luxury_wanted(), 0)
         turn = self.belief.turn if self.belief is not None else 0
         held = turn - self.riot_luxury_turn < RIOT_HOLD
         return max(self.luxury_wanted(), self.riot_luxury if held else self.riot_luxury - LUXURY_STEP, 0)
@@ -17825,7 +17838,7 @@ class StrategistBot(BotBase[Topic]):
         except Civ2Error as e:
             self.log.warning(Topic.ECONOMY, f"rates ahead of the revolution: {e}")
             return
-        self.luxury = rates[2]
+        self.rates_set(rates[1], rates[2])
         self.log.info(Topic.ECONOMY, f"rates ahead of the revolution to {wanted.value}: taxes {rates[0]} %, science "
                                      f"{rates[1]} %, luxury {r.luxuries} → {rates[2]} % (its valuation and the first "
                                      f"turn's margin read {share:.0%})",
