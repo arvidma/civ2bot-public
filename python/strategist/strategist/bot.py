@@ -11850,15 +11850,21 @@ class StrategistBot(BotBase[Topic]):
                 out.append((at, worth))
         return out
 
-    def colony_lands(self, riders: "Sequence[Unit]") -> list[int]:
+    def colony_lands(self, riders: "Sequence[Unit]", port: Position | None = None) -> list[int]:
         """The continents a colony ferry may carry `riders` to: every one they cannot walk to - for none, every one
         without a city of ours. Not the continents outside `my_continents`, which a unit of ours standing anywhere
         counts: the first ferry's settlers set down took every site of their landfall off the others' lists, and
-        three ferries bound there in b581, b595, b599 ended "worth nothing now" (18 of the 30 such ends)."""
+        three ferries bound there in b581, b595, b599 ended "worth nothing now" (18 of the 30 such ends).
+        A rider aboard at sea stands on no land: it walks the land of the `port` it boarded at. Counted as walking
+        none, it opened its own continent to the ferry at sea - b114 s1's colony ferry #76 turned three times in
+        t140-142 and carried its settler back to a site of the land it had sailed from."""
         b = self.belief
         assert b is not None
         walk = {c for u in riders if (c := b.continent(u.position)) is not None} if riders else \
             {c for city in b.world.cities if (c := b.continent(city.position)) is not None}
+        if port is not None and any(b.continent(u.position) is None for u in riders) \
+                and (c := b.continent(port)) is not None:
+            walk.add(c)
         return [c for c in set(b.continents.values()) if c not in walk]
 
     def ferry_targets(self, purpose: str, riders: "Sequence[Unit]" = (), ship: int | None = None,
@@ -11888,10 +11894,12 @@ class StrategistBot(BotBase[Topic]):
             return self.work_targets(carried)
         if purpose == ferry.EXPLORE:
             return list(self.allocation.needs.overseas_scouting) if self.allocation is not None else []
-        sites = b.candidate_sites(self.strategy.weights, self.colony_lands(riders), GOOD_SITE)
-        # (the ferry's own settlers, on the clock of their own land: the first colony ferry's count valued every one)
+        sites = b.candidate_sites(self.strategy.weights, self.colony_lands(riders, origin), GOOD_SITE)
+        # (the ferry's own settlers, on the clock of their own land: the first colony ferry's count valued every one;
+        # aboard at sea, the land of their port - at sea a site lost the home clock and read at the posture's)
         hold = len(riders) or next((len(f.passengers) for f in self.ferries.values() if f.purpose == "colony"), 1)
-        return self.colony_targets(sites, hold, ship, riders[0].position if riders else origin)
+        ashore = next((u.position for u in riders if b.continent(u.position) is not None), None)
+        return self.colony_targets(sites, hold, ship, ashore if ashore is not None else origin)
 
     def war_ferry_committed(self, f: Ferry) -> bool:
         """Program F6: whether `f` is a war ferry gathering for the campaign under way - its target the campaign's,

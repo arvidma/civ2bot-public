@@ -20074,6 +20074,32 @@ class ColonyLandsTest(unittest.TestCase):
         self.assertNotIn(island, bot.colony_lands([landed]))
         self.assertIn(island, bot.colony_lands([]))                  # none: every land without a city of ours
 
+    def test_settlers_aboard_at_sea_walk_the_land_of_their_port(self):
+        """b114 s1's colony ferry #76, at sea, turned to a site of the land it had sailed from."""
+        from strategist.bot import StrategistBot
+        wmap = land(water_x=[*range(28, 34), 0, 1, 2, 3])
+        rome = City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)
+        aboard = unit(2, "Settlers", 30, 20)
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.belief = belief(world(units=[aboard], cities=[rome], wmap=wmap))
+        b = bot.belief
+        home = b.continent(rome.position)
+        self.assertIsNone(b.continent(aboard.position))
+        self.assertIn(home, bot.colony_lands([aboard]))              # no port: the old reading, every land open
+        self.assertNotIn(home, bot.colony_lands([aboard], rome.position))
+        self.assertIn(b.continent(Position(40, 20)), bot.colony_lands([aboard], rome.position))
+        # ... and its sites are valued on the clock of the jobs at home, not on the posture's for want of land
+        bot.strategy = GrandStrategy(Posture.EXPAND, 0)
+        bot.work = (improvements.Job(Position(25, 21), improvements.IRRIGATE, 0.0, 5, gain=7.0,
+                                     discount=improvements.LAND_SAFE, city=rome.position),)
+        targets = bot.ferry_targets("colony", [aboard], 9, rome.position)
+        self.assertTrue(targets)
+        self.assertTrue(all(b.continent(p) != home for p, _ in targets))
+        site = targets[0][0]
+        reckoned = bot.colony_reckoned[1][site]
+        self.assertEqual((reckoned.discount, reckoned.horizon), (improvements.LAND_SAFE, improvements.HORIZON))
+
     def test_a_site_another_ferry_goes_to_is_left_to_it(self):
         from strategist.bot import StrategistBot
         bot = StrategistBot(None)  # type: ignore[arg-type]
