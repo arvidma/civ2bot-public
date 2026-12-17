@@ -255,6 +255,11 @@ class Experiment(Enum):
 # at its bulk checkpoint the matched King cell, 3 seats a side past t400, held no war on the off side for the share to
 # act against, and over the six seats on the share moved one government choice, six turns before its match ended - no
 # effect seen, retired on its cost. The switch stays for labs
+# H211 (a democracy's unit out charged the city its calm would starve away) retired off by its log clause: b129 s2,
+# the first on-arm democracy (24 turns), lost three cities to a unit's calm, and the charge kept none of them - one
+# charged city (29 a turn) sent its unit out all the same, and two were read only after theirs had gone (`2 - margin`
+# counted one entertainer where a size-2 city needed two: the unit's unhappiness falls on the worker left). The
+# switch stays for labs
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
@@ -269,7 +274,8 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H185: "on", Experiment.H179: "off", Experiment.H183: "off",
                                      Experiment.H187: "on", Experiment.H190: "off", Experiment.H202: "off",
                                      Experiment.H200: "off", Experiment.H195: "off",
-                                     Experiment.H198: "off", Experiment.H209: "off"}
+                                     Experiment.H198: "off", Experiment.H209: "off",
+                                     Experiment.H211: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 
