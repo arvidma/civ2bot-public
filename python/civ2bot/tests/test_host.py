@@ -102,8 +102,9 @@ class MountTest(unittest.TestCase):
         self.assertEqual(volume("/a", "/b", relabel=True), ["-v", "/a:/b:z"])
 
     def test_compose_env(self) -> None:
-        self.assertEqual(compose_env(relabel=True), {"CIV2_MOUNT_OPTS": ",z"})
-        self.assertEqual(compose_env(relabel=False), {"CIV2_MOUNT_OPTS": ""})
+        self.assertEqual(compose_env(relabel=True)["CIV2_MOUNT_OPTS"], ",z")
+        self.assertEqual(compose_env(relabel=False)["CIV2_MOUNT_OPTS"], "")
+        self.assertEqual(compose_env(relabel=False)["PODMAN_COMPOSE_WARNING_LOGS"], "false")   # podman's notice, off
 
     def test_selinux_flag(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -128,3 +129,19 @@ class GameFileTest(unittest.TestCase):
             (Path(d) / "Game.txt").write_text("x")
             self.assertEqual(game_file(d, "GAME.TXT").name, "Game.txt")
             self.assertEqual(game_file(d, "RULES.TXT").name, "RULES.TXT")     # none there: the name as given
+
+
+class SlotPortsTest(unittest.TestCase):
+    """A slot's ports (`Match(slot=K)`, the test suites): a series of their own, clear of a match in progress."""
+
+    def test_slot_0_is_the_match_itself(self) -> None:
+        from civ2bot.match import BOT_PORT, Instance
+        self.assertEqual((Instance(0).name, Instance(0).port, Instance(1).port), ("civ2-m0", BOT_PORT, BOT_PORT + 1))
+
+    def test_a_slot_has_a_series_of_its_own(self) -> None:
+        from civ2bot.match import BOT_PORT, NOVNC_PORT, VNC_PORT, Instance, slot_shift
+        self.assertEqual((Instance(0, 1).name, Instance(0, 1).port), ("civ2-t1-0", 14980))
+        self.assertEqual([base + slot_shift(3) for base in (BOT_PORT, NOVNC_PORT, VNC_PORT)], [15020, 16150, 15970])
+        with self.assertRaises(ValueError):
+            slot_shift(-1)
+

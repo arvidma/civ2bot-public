@@ -1,6 +1,6 @@
 [bot]
 name = "strategist"
-version = "0.10.0"
+version = "0.10.1"
 entry = "bot:StrategistBot"
 api = "2"
 description = "Plans on three levels: posture and research, operations with reconsidered unit tasks, tactics per unit."

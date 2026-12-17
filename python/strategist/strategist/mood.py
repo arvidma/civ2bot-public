@@ -267,7 +267,7 @@ def current(moods: Mapping[Position, tuple[int, CityMood]], turn: int, governmen
     read under another government counts another rule's unhappiness - b693 s3 ran 50 % then 40 % luxury for ten turns
     after its revolution to Fundamentalism ("NO CITIZEN IS EVER UNHAPPY", PEDIA.TXT), the plan still reading 26
     cities short at 0 % from the democracy's windows at 60 %. The turn alone let through the windows read earlier on
-    the change's own turn (L110: H201's burst read 0.0 on the revolution turn from the monarchy's windows)."""
+    the change's own turn (on the revolution turn the monarchy's windows spoke for the new government)."""
     return {at: (t, m) for at, (t, m) in moods.items() if turn - t <= fresh and t >= government_turn
             and (government is None or m.government is None or m.government is government)}
 

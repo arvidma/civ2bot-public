@@ -41,7 +41,7 @@ from .lobby import (OPEN_GAME, Age, Barbarians, Climate, Difficulty, GameSetup, 
 from .plans import PlanRejected
 from .raw import Game
 from .player import Player
-from .run import connect
+from .run import Stopped, connect, stop_on_signals
 from .heartbeat import thawed
 from .turn import Attention, host_quit_wait
 from .words import Line, Section
@@ -317,8 +317,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     folder = os.environ.get("CIV2BOT_DATA")
     if folder:                                           # in a match: the records go to the outbox (the log server's)
-        os.umask(0)
-        logs.configure(logs.Outbox(Path(folder) / logs.OUTBOX_DIR))
+        os.umask(0)                                      # ... and from INFO up to the match's terminal as well, where
+        # whoever started the match reads what the referee is doing (tools/arena.py start, a person's "waiting for")
+        logs.configure(logs.Outbox(Path(folder) / logs.OUTBOX_DIR), logs.TextSink(sys.stderr, logs.Level.INFO, brief=True))
     setup = GameSetup(world_size=args.world_size, map_size=args.map_size, difficulty=args.difficulty,
                       competition=args.competition, barbarians=args.barbarians, land_mass=args.land_mass,
                       land_form=args.land_form, climate=args.climate, temperature=args.temperature, age=args.age,
@@ -1167,8 +1168,12 @@ def _save(host: Player, name: str, multiplayer: bool) -> str | None:
 
 
 if __name__ == "__main__":
+    stop_on_signals()
     try:
         sys.exit(main())
+    except Stopped as e:
+        _log.info(RefereeTopic.SETUP, f"stopped ({e.signal.name})", signal=e.signal.name)
+        raise
     except Exception:
         _log.exception(RefereeTopic.SETUP, "the process ends on an error")     # the log's word, not only the container's
         raise

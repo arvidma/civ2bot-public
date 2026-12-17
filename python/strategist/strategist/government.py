@@ -581,9 +581,9 @@ def way_back(p: Polity, w: Weights) -> float:
 
 def available(known: Iterable[Government], p: Polity) -> set[Government]:
     """The governments the realm can have: those its advances open, despotism always, and the one it holds (not the
-    anarchy) - held without its advance known under the Statue of Liberty, which offers every government. VM2's L79
-    forced a Democracy on a realm that did not know it: `values` left it out and the senate's price (bot.senate_price)
-    looked it up and failed, and `choose`, finding the government held unvalued, left it with no margin asked."""
+    anarchy) - held without its advance known under the Statue of Liberty, which offers every government. The second
+    machine's L79 forced a Democracy on a realm that did not know it: `values` left it out, the senate's price
+    (bot.senate_price) looked it up and failed, and `choose` found the government held unvalued."""
     return set(known) | {Government.DESPOTISM} | ({p.now} if p.now is not Government.ANARCHY else set())
 
 

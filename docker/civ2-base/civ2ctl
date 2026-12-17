@@ -63,7 +63,7 @@ status() {
 # The viewer stack: x11vnc (5900) + noVNC via websockify (6080). The game and the bot server do not need it.
 view() {
     case "$1" in
-        on)  pgrep -u civ x11vnc >/dev/null || as_civ x11vnc -display "${DISPLAY:-:0}" -forever -shared -nopw -quiet -bg -o /tmp/x11vnc.log
+        on)  pgrep -u civ x11vnc >/dev/null || as_civ x11vnc -display "${DISPLAY:-:0}" -forever -shared -nopw -quiet -bg -o /tmp/x11vnc.log >/dev/null   # stdout: its "PORT=5900"
              pgrep -u civ -f websockify >/dev/null || { as_civ websockify --web /usr/share/novnc 6080 localhost:5900 >/tmp/novnc.log 2>&1 & } ;;
         off) pkill -u civ -f websockify || true; pkill -u civ x11vnc || true ;;
         *)   echo "usage: civ2ctl view on|off" >&2; exit 2 ;;

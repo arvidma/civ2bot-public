@@ -38,7 +38,7 @@ def _seats(text: str) -> int:
 
 
 def _stop(signum: int, frame: FrameType | None) -> None:
-    raise SystemExit(0)                # as PID 1 in its container, SIGTERM would otherwise be ignored
+    raise SystemExit(0)                # as PID 1 in its container, SIGTERM would otherwise be ignored; SIGINT, a traceback
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -52,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="seconds between reads of the log while somebody watches (default 5)")
     args = ap.parse_args(argv)
     signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
 
     fonts = Fonts()
     match = MatchLog(args.logs, args.match, args.seats)

@@ -34,8 +34,10 @@ def volume(src: str | os.PathLike[str], dst: str, read_only: bool = False, relab
 
 
 def compose_env(relabel: bool | None = None) -> dict[str, str]:
-    """Environment for docker/compose.yaml: CIV2_MOUNT_OPTS is appended to every bind mount's options."""
-    return {"CIV2_MOUNT_OPTS": ",z" if (selinux_enforcing() if relabel is None else relabel) else ""}
+    """Environment for docker/compose.yaml: CIV2_MOUNT_OPTS is appended to every bind mount's options.
+    PODMAN_COMPOSE_WARNING_LOGS: `podman compose` without its notice, on every call, that it hands over to a provider."""
+    return {"CIV2_MOUNT_OPTS": ",z" if (selinux_enforcing() if relabel is None else relabel) else "",
+            "PODMAN_COMPOSE_WARNING_LOGS": "false"}
 
 
 #: the game's screen in the image (SCREEN_GEOMETRY in docker/civ2-base/Dockerfile): what a container gets unless asked
