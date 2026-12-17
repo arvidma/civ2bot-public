@@ -13725,7 +13725,10 @@ class StrategistBot(BotBase[Topic]):
                                    betrayal=self.betrayal_prices(), arms_for=self.arms_for_wars(previous),
                                    sweep=self.land_sweep(), links=self.land_link_worths(),
                                    new_worker=improvements.Worker(2.0, 2) if self.can_build(UnitKey.ENGINEERS)
-                                   else improvements.Worker())
+                                   else improvements.Worker(),
+                                   ferry_sites=frozenset(q for f in self.ferries.values() if f.purpose == "colony"
+                                                         for q in (f.site, *f.counted)),
+                                   ferry_spacing=theatre.SITE_SPACING)
 
     def nuclear_holds(self) -> dict[Position, dict[int, Position]]:
         """Each gathering campaign's force under nuclear strikes at its staging city (air.stack_strike_rate): where

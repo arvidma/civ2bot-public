@@ -1310,6 +1310,22 @@ class AllocationTest(unittest.TestCase):
         self.assertNotEqual(moved.task.target, site)
         self.assertEqual(moved.since_turn, 10)
 
+    def test_a_settler_leaves_a_colony_ferrys_site_to_the_ferry(self):
+        """A colony ferry yields to a settler's target on its land (bot.colony_targets); the settler yields the ferry's
+        sites the same way - b127 s1's ferry #24 turned at sea four times in t368-374 as settler #10's site moved to
+        the ferry's, then to its new one."""
+        settler = unit(2, "Settlers", 24, 20)
+        site = Position(28, 20)
+        previous = {2: Assignment(2, U("Settlers"), Task(TaskKind.SETTLE, site), 50.0, 5, Position(20, 20))}
+        b = belief(world(units=[settler], cities=[self.rome]))
+        kept = allocate(b, self.strategy, previous).assignments[2]
+        self.assertEqual(kept.task.target, site)
+        moved = allocate(b, self.strategy, previous, ferry_sites=frozenset({Position(29, 20)}), ferry_spacing=3)
+        target = moved.assignments[2].task.target
+        self.assertNotEqual(target, site)
+        if target is not None and moved.assignments[2].task.kind is TaskKind.SETTLE:
+            self.assertGreaterEqual(distance(target, Position(29, 20), WIDTH), 3)
+
     def test_h111_a_new_city_is_priced_for_its_first_turns(self):
         """H111: the chance a city founded where raiders are in reach is lost before its first guard - nothing below
         FOUND_DANGER, more the longer it stands empty; a settler holds for its escort where waiting pays."""

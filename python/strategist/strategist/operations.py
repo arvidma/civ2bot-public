@@ -1949,8 +1949,14 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              betrayal: "Mapping[int, float] | None" = None,
              arms_for: "frozenset[int] | None" = None, sweep: float = 0.0,
              links: "Mapping[Position, float] | None" = None, found_rate: float = FOUND_RATE,
-             barbarians: float = 0.0) -> Allocation:
+             barbarians: float = 0.0, ferry_sites: Collection[Position] = (),
+             ferry_spacing: int = 0) -> Allocation:
     """Tasks for every unit except the `reserved` ones (a ferry's), and the needs nobody covers.
+
+    `ferry_sites`: the sites a colony ferry of ours sails for and those its worth counts beside them (bot
+    colony_targets' claims); no settler on land takes a site nearer than `ferry_spacing` to one. The ferry yields to
+    a settler's target on its land and the settler took the ferry's: b127 s1 colony ferry #24 turned at sea four times
+    in t368-374 as settler #10's site moved to the ferry's (40,20), then to its new (23,29).
 
     `found_rate` (H190, FOUND_RATE_FIT on the arm): the chance a turn, per point of threat, that a new city standing
     empty is taken (H111's founding risk: the settlers' offers, an escort's worth, a settler waiting for its escort).
@@ -2303,10 +2309,13 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     else:
         sites = tuple((p, v) for p, v in belief.candidate_sites(w, belief.my_continents, GOOD_SITE)
                       if p not in bad_sites)
+    if ferry_sites:
+        sites = tuple((p, v) for p, v in sites if all(belief.distance(p, q) >= ferry_spacing for q in ferry_sites))
     # sites a settler already walks to stay candidates even if they rank lower now
     walking = {a.task.target for a in previous.values() if a.task.kind is TaskKind.SETTLE and a.task.target is not None}
     extra = tuple((p, belief.site_value(p, w)) for p in walking
-                  if p not in {s for s, _ in sites} and p not in bad_sites and belief.can_found_city(p))
+                  if p not in {s for s, _ in sites} and p not in bad_sites and belief.can_found_city(p)
+                  and all(belief.distance(p, q) >= ferry_spacing for q in ferry_sites))
     sites = sites + extra
     room = len(belief.world.cities) < strategy.max_cities
     # each site's city on the clock of the land jobs beside it - those a settler would take instead (site_clock)
