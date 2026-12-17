@@ -163,6 +163,23 @@ class SpaceshipPartTest(unittest.TestCase):
                               {}, None)
         assert isinstance(even, ChooseSpaceshipPart)
         self.assertEqual(even.scarcest, 0)
+        self.assertEqual((m.best, even.best, q.best), (2, 0, 1))
+
+    def test_a_module_beyond_a_whole_set_keeps_the_chance(self) -> None:
+        """b113's Romans: two modules done in one turn on a ship of one set - the scarcest's tie made the second a
+        habitation (2/1/1, 33 %), a solar panel keeps 100 %; then a life support, then the next set's habitation."""
+        from civ2bot.questions import ChooseSpaceshipPart
+
+        def module(h: int, s: int, p: int) -> ChooseSpaceshipPart:
+            q = parse_question("MODULE", [f"Habitation   ({h} so far)", f"Life Support ({s} so far)",
+                                          f"Solar Panel  ({p} so far)"], {}, None)
+            assert isinstance(q, ChooseSpaceshipPart)
+            return q
+        self.assertEqual(module(1, 1, 1).scarcest, 0)
+        self.assertEqual(module(1, 1, 1).best, 2)
+        self.assertEqual(module(1, 1, 2).best, 1)
+        self.assertEqual(module(1, 2, 2).best, 0)
+        self.assertEqual((module(1, 0, 0).best, module(0, 0, 0).best), (1, 0))
 
 
 if __name__ == "__main__":

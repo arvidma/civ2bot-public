@@ -398,6 +398,24 @@ class ChooseSpaceshipPart(Question):
         kind = min(self.options, key=lambda k: (self.built.get(k, 0), int(self.options[k])))
         return self.options[kind]
 
+    @property
+    def best(self) -> Answer:
+        """The option that leaves the ship the highest chance of success (`space.success_chance`), of equals the
+        scarcest kind. A component, or a module towards a whole set, is the scarcest; a module beyond whole sets is
+        the one that keeps the chance: b113's Romans finished two modules in one turn on a ship of one set, the second
+        became a habitation (1/1/1 the scarcest's tie, the first listed), and a ship of 2/1/1 at 33 % flew and was
+        lost, where a solar panel kept 100 %."""
+        if self.component:
+            return self.scarcest
+        from .space import success_chance
+
+        def chance(k: SpaceshipPart) -> float:
+            n = {p: self.built.get(p, 0) + (p is k) for p in SpaceshipPart}
+            return success_chance(n[SpaceshipPart.HABITATION], n[SpaceshipPart.LIFE_SUPPORT],
+                                  n[SpaceshipPart.SOLAR_PANEL])
+        kind = min(self.options, key=lambda k: (-chance(k), self.built.get(k, 0), int(self.options[k])))
+        return self.options[kind]
+
 
 _SPACESHIP_PART = re.compile(r"^\s*(.+?)\s*\((\d+) so far\)\s*$")
 

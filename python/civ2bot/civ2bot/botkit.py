@@ -1623,14 +1623,15 @@ class BotBase(Generic[T]):
         return True
 
     def answer_spaceship_part(self, d: Decision) -> bool:
-        """A spaceship component or module just finished: the kind the ship has fewest of. A ship flies on pairs of a
+        """A spaceship component or module just finished: the kind the ship has fewest of, and of a module beyond
+        whole sets the kind that keeps the chance of success (`ChooseSpaceshipPart.best`). A ship flies on pairs of a
         propulsion and a fuel component and carries whole sets of modules; the game's default (the first kind) built
         three propulsion components and no fuel."""
         q = d.question
         if not isinstance(q, ChooseSpaceshipPart):
             return False
-        self.kit.info(KitTopic.ANSWERS, f"{d.topic}: {d.options[q.scarcest].split('(')[0].strip()} ({dict(q.built)} so far)")
-        self.p.decisions.decide(d, option=q.scarcest)
+        self.kit.info(KitTopic.ANSWERS, f"{d.topic}: {d.options[q.best].split('(')[0].strip()} ({dict(q.built)} so far)")
+        self.p.decisions.decide(d, option=q.best)
         return True
 
     def answer_unasked_bribe(self, d: Decision) -> bool:

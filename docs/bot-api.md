@@ -284,7 +284,7 @@ match d.question:
 - *A city:* `NameCity`, `CityNews`, `ChooseTradeGoods` (a caravan finished: `goods` on offer) and
   `ConfirmTradeGoods`, `CaravanArrives` (a caravan walked into a city: `options` by `Delivery`, absent where the city
   offers no such thing), `ChooseSpaceshipPart` (which kind a finished part becomes; `built` how many of each the ship
-  has, `scarcest` completes a pair or a set), `FundsLow` (`go_on`, or `change_rate`).
+  has, `scarcest` completes a pair or a set, `best` of a module beyond whole sets keeps the chance of success), `FundsLow` (`go_on`, or `change_rate`).
 - *An audience:* `AudienceRequest` (`grant`/`refuse`), `ReplyToEmissary` (our lines, by `Reply`), `FavourToAsk`
   (`options` by `Request`: exchange knowledge, share maps, declare war - the negotiation window's enum too),
   `EnemyToAttack` (`peoples`), `GiftToOffer` (`options` by `Exchange`: knowledge, money, units), `MoneyToOffer`
@@ -927,7 +927,7 @@ The safe answers are what every bot needs to know about the game's questions, ea
 override: `answer_long_move` ("Continue moving unit?" - yes a few times, then the journey is called off: a unit already
 where it was sent asks again for ever), `answer_city_news` (Continue, not Zoom to City: the city window would hold the
 turn up), `answer_council` (No thanks: the High Council's screen covers the map), `answer_spaceship_part` (the
-scarcest kind), `answer_city_name` (a new name when another city of ours has the suggested one),
+scarcest kind; a module beyond whole sets keeps the chance of success), `answer_city_name` (a new name when another city of ours has the suggested one),
 `answer_unasked_bribe`, `answer_tired_attack`, `answer_landfall`, and `answer_city_window_in_the_way` (Close City
 Window, where the game will not go on with the city window open). At the start of
 each turn a city window left open is closed, pending questions are answered (`answer_pending()`) and cities that share
