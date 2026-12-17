@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
+
 ### The repository
 - `python/` holds three projects: `python/civ2bot` (the API, distribution and import `civ2bot`), `python/civ2arena`
   (the match harness: the arena, the supervisor's rules, the log server and store, results, standings, capacity and
@@ -15,6 +17,48 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `requirements-dev.txt` installs the three for mypy and an IDE. `civ2bot.dev.rules_fixture` is a standard-rules
   `Rulebook` for a bot's own tests.
 - `BotBase.MEMORY_MOVED` lets a bot whose package was renamed recall a memory kept under the old name.
+
+### The API
+- A spaceship module finished beyond whole sets is answered with the kind that keeps the ship's chance of success
+  highest (`ChooseSpaceshipPart.best`); the scarcest kind on a tie had made a fourth module on a one-set ship a
+  Habitation, and the ship launched at a third of its chance.
+- City plans: an ally's unit never bars a tile, a plan waits for the game's turn start, a worker under another
+  player's unit is not released in a trial, and an undo the game overran is a typed stop that says what it stood on.
+  Under size 5 an entertainer stands for a taxman taken onto the land.
+- A Go To begun from View Pieces is brought back to Move Pieces and dragged.
+
+### The Strategist
+- **Combat** is weighed by a combat model measured against the game (the barbarians' attack by level, a defender
+  that beats an attack off promoted for the next), for its own attacks and the enemy's alike.
+- **Defence:** a city's last guard is priced, not barred from leaving; a unit hidden under a stack is estimated as
+  the defender of the era the stack shows, at most one per tile; a campaign's rally moves to where its force can
+  reach under the zones of control; an escort is never offered more than the campaign it guards; a river's defence
+  is read as the combat model reads it.
+- **Campaigns:** the full strike is read over the force wanted built; a campaign on a city that changed hands is a
+  campaign on its new owner; a resting attacker below a stack's shown top is not planned as a striker; no war
+  mission runs under a pause signed the same turn.
+- **Governments:** no revolution for a gain within the readings' noise unless the government held is failing; the
+  luxury and tax rates set are those the valuation reads; Fundamentalism drops the riots' luxury at once, and a
+  revolution leaving it opens with the first turn's margin.
+- **Cities and settlers:** no citizen is planned on a tile a foreign unit bars; a tile takes one remaking at a
+  time; a change of terrain missing from the Orders menu waits for the menu's rebuild.
+- **Ferries and colonies:** a colony ferry claims the sites its worth counts, and settlers on land leave them to it;
+  settlers aboard walk the land of their port; a landing whose riders stay aboard is given up after three turns; a
+  passenger boxed in on its walk to the port rests instead of being woken every turn, and leaves the ferry after
+  five.
+- **Units:** a held unit whose Go To balked at a treaty is woken; a unit number the game reuses under another home
+  city is a new unit, not the dead one with its task.
+- **Diplomacy:** a proposal before the turn's first reading reads the turn in the audience; a refused demand in a
+  cease-fire keeps the cease-fire's own reckoning; a cease-fire no longer presses a garrison as for a war foreseen.
+- Fixes: no division by zero when a rival's whole ship stands still between readings.
+
+### Tools
+- `tools/arena.py`: matches started side by side build their images one at a time.
+- `tools/bulk.py target` makes on/off pairs for an experiment (`--arm`) and from a save (`--save`), and queues only
+  the pairs that fit the free ports.
+- The game image is built with Wine without its recommended libraries, only those the game uses.
+- Simultaneous moves: the game profile is read, no Enter is pressed blind, and the supervisor knows the mode
+  (still unexplored as a way to play; see the roadmap).
 
 ## 0.10.1 - 2026-12-14: bug fixes
 
