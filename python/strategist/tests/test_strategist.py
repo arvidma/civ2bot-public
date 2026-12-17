@@ -5424,6 +5424,19 @@ class TacticsTest(unittest.TestCase):
             tactics.COSTED.clear()
             tactics.LEFT.clear()
 
+    def test_a_resting_passenger_boxed_in_on_its_walk_to_the_port_is_not_woken(self) -> None:
+        """b131 s1 t243-334: eight units boxed in at (47,11) were woken each turn for their walk to the ferry's port,
+        to hold again. A passenger on its walk rests as a boxed-in worker does; its other legs and an attacker's own
+        walk are woken."""
+        from strategist import tactics
+        port = Position(45, 5)
+        walk = Task(TaskKind.ATTACK, target=Position(40, 8), voyage=Voyage(7, Leg.WALK, port))
+        self.assertTrue(tactics.rests_while_boxed(walk))
+        self.assertTrue(tactics.rests_while_boxed(Task(TaskKind.WORK, target=port)))
+        self.assertTrue(tactics.rests_while_boxed(Task(TaskKind.SETTLE, target=port)))
+        self.assertFalse(tactics.rests_while_boxed(replace(walk, voyage=Voyage(7, Leg.BOARD, port))))
+        self.assertFalse(tactics.rests_while_boxed(Task(TaskKind.ATTACK, target=Position(40, 8))))
+
     def test_a_boxed_in_attacker_takes_the_city_in_the_way_but_not_its_target(self) -> None:
         """h9i t400-401: Artillery, Riflemen and Cannon came up beside Delhi one by one and each attacked it as
         "Delhi in the way" - 6.5 Mech. Inf. behind walls, 7 lost. Another city of theirs in the way is attacked; the

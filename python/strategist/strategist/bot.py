@@ -18185,12 +18185,13 @@ class StrategistBot(BotBase[Topic]):
                 self.log.debug(Topic.UNITS, f"#{u.id} {u.kind}: waits out the danger at {u.position} - not woken for "
                                             f"{a.task}", unit=u.id)
                 continue
-            if self.belief is not None and a.task.doing in (TaskKind.WORK, TaskKind.SETTLE) \
+            if self.belief is not None and tactics.rests_while_boxed(a.task) \
                     and u.orders in (UnitOrders.SLEEPING, UnitOrders.FORTIFIED, UnitOrders.FORTIFYING) \
                     and (why := tactics.boxed_in(a.task, u, self.belief)) is not None:
-                # a worker resting where the zones of control box it in: woken, it would only hold again (b717 s1
-                # t430-433: 18 Engineers and Settlers, 37 activations in three turns, ~2-3 s each) - its boxed turns
-                # are counted without waking it, and it is woken once a way opens or another task is given
+                # a worker (or a passenger on its walk to the port) resting where the zones of control box it in:
+                # woken, it would only hold again (b717 s1 t430-433: 18 Engineers and Settlers, 37 activations in three
+                # turns, ~2-3 s each) - its boxed turns are counted without waking it, and it is woken once a way opens
+                # or another task is given (_boxed_holds: a ferry's passenger leaves the ferry, the port barred to it)
                 self._boxed_holds(u, a, why, self.belief.turn)
                 continue
             if (voy := a.task.voyage) is not None and voy.leg in (Leg.RIDE, Leg.LAND) and self.belief is not None \

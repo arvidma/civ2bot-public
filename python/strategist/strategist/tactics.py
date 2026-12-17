@@ -1133,6 +1133,15 @@ def _stage(task: Task, unit: Unit, belief: Belief, moves_left: int | None) -> Po
     return unseen_stage(belief, task.target, stats.moves if stats is not None else 1, unit.position)
 
 
+def rests_while_boxed(task: Task) -> bool:
+    """Whether a unit resting on `task` is left resting while the zones of control box it in (boxed_in), its boxed
+    turns counted without waking it: a worker's job, a settler's site, and a passenger's walk to its ferry's port -
+    b131 s1's eight Horsemen, Archers and Elephants boxed in at (47,11) were woken for the walk to the port at (45,5)
+    each turn t243-334 (~200 "astray on its ferry leg" wakings), to hold again."""
+    return task.doing in (TaskKind.WORK, TaskKind.SETTLE) \
+        or task.voyage is not None and task.voyage.leg is Leg.WALK
+
+
 def boxed_in(task: Task, unit: Unit, belief: Belief) -> str | None:
     """Why a land unit's walk to its task's target is boxed in by the zones of control where it stands (the reason
     `act` fails it with, `Failed.boxed`), or None where it has a step to take or nothing to walk to: asked before a
