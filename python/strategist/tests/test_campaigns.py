@@ -1094,6 +1094,20 @@ class TaggedCountTest(unittest.TestCase):
             read = replace(bot.belief, world=mock.Mock(units=[unit]))
             self.assertEqual(bot.strikers(read, TRONDHEIM, set()), [])
 
+    def test_b126_a_resting_attacker_below_the_stacks_shown_top_is_no_striker(self) -> None:
+        """b126 s2 t430-448: three Artillery of a stack of 14 were planned into the line every turn and refused (the
+        game shows only the top 9). One resting below the shown top is left out; one awaiting orders is reached
+        through the game's queue, and one among the shown is picked."""
+        from civ2bot.world import UnitOrders
+        bot = self.bot()
+        assert bot.belief is not None
+        below = mock.Mock(pickable=mock.Mock(return_value=False))
+        shown = mock.Mock(pickable=mock.Mock(return_value=True))
+        fortified = mock.Mock(orders=UnitOrders.FORTIFIED)
+        self.assertFalse(bot.strike_pickable(replace(bot.belief, world=below), fortified))
+        self.assertTrue(bot.strike_pickable(replace(bot.belief, world=shown), fortified))
+        self.assertTrue(bot.strike_pickable(replace(bot.belief, world=below), mock.Mock(orders=UnitOrders.NONE)))
+
     def test_b1092_the_attackers_at_a_city_just_taken_hold_for_the_turn(self) -> None:
         """b1092 s1 t395-421: the Howitzers of a strike that took the city walked in and out of it until each was put
         to sleep at its eighth ask - their task aimed at it until the next turn's plan. Those in or beside it now hold

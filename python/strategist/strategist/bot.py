@@ -10269,7 +10269,7 @@ class StrategistBot(BotBase[Topic]):
                 for u in belief.world.units:
                     st = belief.stats(u)
                     if u.id in used or st is None or st.attack <= 0 or st.domain is not Domain.GROUND \
-                            or self.strike_unpicked.get(u.id) == belief.turn \
+                            or self.strike_unpicked.get(u.id) == belief.turn or not self.strike_pickable(belief, u) \
                             or self.spent.get(u.id) == belief.turn \
                             or (belief.distance(u.position, at) != 1 and not active_defence) or ferry.aboard(belief, u) \
                             or u.damage > st.hit_points * 10 // 2 or self.actions.get(u.id, 0) > 0:
@@ -11395,6 +11395,13 @@ class StrategistBot(BotBase[Topic]):
                 return
             active = now
 
+    @staticmethod
+    def strike_pickable(belief: Belief, u: Unit) -> bool:
+        """Whether a strike can send the unit: one resting below the tile's shown top cannot be picked (World.pickable)
+        and is no part of the line - b126 s2 t430-448 planned three Artillery of a stack of 14 every turn, each refused
+        ("the game shows only the top 9"), the line's odds counting them (47 warnings)."""
+        return u.orders not in RESTING or belief.world.pickable(u)
+
     def strikers(self, belief: Belief, target: Position, struck: set[int]) -> list[tuple[Unit, UnitStats]]:
         """Our units that can strike the city now, with moves and health left, not yet sent this turn: the campaign's
         attackers beside it, a Marines on a ship beside it, a warship beside it, and an aircraft or a cruise missile
@@ -11406,7 +11413,7 @@ class StrategistBot(BotBase[Topic]):
             a = self.assignments.get(u.id)
             st = belief.stats(u)
             if u.id in struck or a is None or st is None or st.attack <= 0 or air.is_nuclear(st) \
-                    or self.strike_unpicked.get(u.id) == belief.turn:
+                    or self.strike_unpicked.get(u.id) == belief.turn or not self.strike_pickable(belief, u):
                 continue
             if u.damage > st.hit_points * 10 // 2 or self.actions.get(u.id, 0) > MAX_ACTIONS_PER_UNIT:
                 continue
