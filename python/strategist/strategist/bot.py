@@ -18134,9 +18134,11 @@ class StrategistBot(BotBase[Topic]):
                 self.failed_activation(u.id, world.clock.turn)
                 self.spent[u.id] = world.clock.turn
                 continue
-            if a.task.doing is TaskKind.IMPROVE or a.task.doing is TaskKind.HOLD \
-                    and (a.task.where is None or u.position == a.task.where):
+            if not balked(u) and (a.task.doing is TaskKind.IMPROVE or a.task.doing is TaskKind.HOLD
+                                  and (a.task.where is None or u.position == a.task.where)):
                 continue                                 # (a HOLD in a city of ours, sent from the open, walks there)
+                                                         # ... but one whose Go To balked at a treaty is woken: b122 s1
+                                                         # #69, a Trireme held, cancelled 105 times in t191-225
             if self.belief is not None and tactics.stays_resting(a.task, u, self.belief):
                 # a civilian asleep in its shelter with danger about: woken, it would only be put to sleep again
                 # (b737 s1: seven Settlers a turn at war, ~0.8 s each) - it is woken once the danger has passed

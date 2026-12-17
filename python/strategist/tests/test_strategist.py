@@ -18818,6 +18818,19 @@ class RetaskNoMovesTest(unittest.TestCase):
         self.assertEqual([c.args[0].id for c in self.bot.p.units.activate.call_args_list], [2])
         self.bot.on_unit.assert_called_once()
 
+    def test_a_held_unit_whose_go_to_balked_at_a_treaty_is_woken(self) -> None:
+        """b122 s1 t191-225: #69, a Trireme with a HOLD of no place, ran its Go To into a Babylonian at peace three
+        times a turn for 34 turns - the HOLD and IMPROVE tasks were passed over before the balk was looked at."""
+        going = [replace(u, orders=UnitOrders.GOING_TO) for u in self.units]
+        w = world(units=going, cities=self.w.cities, turn=self.w.clock.turn)
+        self.bot.assignments = {i: replace(a, task=Task(TaskKind.HOLD, None), since_turn=w.clock.turn - 5)
+                                for i, a in self.bot.assignments.items()}
+        self.bot.retask(w)
+        self.assertEqual(self.bot.p.units.activate.call_count, 0)      # held where its orders take it
+        self.bot.goto_balked = {2: w.clock.turn - 1}
+        self.bot.retask(w)
+        self.assertEqual([c.args[0].id for c in self.bot.p.units.activate.call_args_list], [2])
+
     def test_a_negotiation_left_standing_holds_the_rest_without_a_try_each(self) -> None:
         """b891 s1 t350: the negotiation window between our two seats stood while the retask went on, and every
         unit after it was refused in turn (199, a 366 s turn). Once answer_pending leaves it standing, the rest are
