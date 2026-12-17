@@ -976,7 +976,8 @@ def expected_from_report(ship: Spaceship, earlier: "tuple[int, Spaceship] | None
             # structural for fifty turns, "expected" a year later at every reading)
             return None
     flight = ship.flight_years if ship.success >= 100 and ship.flight_years > 0 and left == 0 else design.flight_years
-    build = max(0.0, left / pace - max(0, turn - read_turn))
+    # a ship with nothing left to build that stood still between the readings: no building time (b113 t511, 0 / 0)
+    build = 0.0 if left == 0 else max(0.0, left / pace - max(0, turn - read_turn))
     return round(years_after(year, build, years_per_turn) + flight)
 
 

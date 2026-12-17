@@ -11572,6 +11572,14 @@ class BerserkTest(unittest.TestCase):
         self.assertIsNotNone(expected_from_report(grown, (370, half), turn=379, year=1940, years_per_turn=1.0))
         self.assertIsNotNone(expected_from_report(half, (377, half), turn=379, year=1940, years_per_turn=1.0))
 
+    def test_a_whole_rival_ship_standing_still_is_expected_by_its_flight(self) -> None:
+        """b113 t511-513: a rival ship with nothing left to build, unchanged over readings apart, divided 0 by 0."""
+        from strategist.berserk import expected_from_report
+        whole = SpaceProgramTest.ship(structurals=21, propulsion=5, fuel=5, habitation=1, life_support=1, solar_panels=1)
+        year = expected_from_report(whole, (500, whole), turn=511, year=2000, years_per_turn=1.0)
+        assert year is not None
+        self.assertGreaterEqual(year, 2000)
+
     def test_an_unlaunched_ship_is_read_at_its_own_pace_only_from_readings_apart(self) -> None:
         """b683 s1 (King) held its program back 18 turns on rival ships of 1-2 structurals at the floor pace, which
         never launched: such a landing is not measured, and the program's wait does not read it."""
