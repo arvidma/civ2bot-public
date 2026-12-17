@@ -240,6 +240,29 @@ class LastResortTest(unittest.TestCase):
         self.assertAlmostEqual(nightly.value, 34.0)
         self.assertIsNone(campaign.reconsider(c, b, frozenset(), arms=arms, margin=0.0, prospect=given, night=100.0))
 
+    def test_a_city_that_changed_hands_is_a_campaign_on_its_new_owner(self) -> None:
+        """b130 s1 #6 on Bokhara kept the Mongols as its owner after the Spanish took the city: every strike was
+        cancelled at the Spanish treaty for a campaign on nobody. Reconsidered, it is the new owner's, begun anew."""
+        from civ2bot.world import City
+        from civ2bot.dev.rules_fixture import T
+        rome = City("Rome", Position(20, 20), 6, T("Legion"), 0, 0)
+        babylon = KnownCity("Babylon", Position(32, 20), 2, 4)
+        at_war = fixtures.ForeignPower(2, People(2, "Babylonians", "Babylonian", ""), frozenset({Treaty.WAR}), None)
+        b = belief(world(cities=[rome], powers=[at_war], turn=50, known=[babylon]))
+        arms = campaign.Arms(4.0, {2: 1.0})
+        c = campaign.plan(b, arms=arms)
+        assert c is not None
+        given = lambda _: operation.Timing(1, 44.0, 0.0, 0, 17)  # noqa: E731
+        kept = campaign.reconsider(c, b, frozenset(), arms=arms, margin=0.0, prospect=given)
+        assert kept is not None
+        self.assertEqual((kept.owner, kept.started_turn), (2, c.started_turn))
+        taken = KnownCity("Babylon", Position(32, 20), 3, 4)
+        persians = fixtures.ForeignPower(3, People(3, "Persians", "Persian", ""), frozenset({Treaty.WAR}), None)
+        later = belief(world(cities=[rome], powers=[at_war, persians], turn=60, known=[taken]))
+        turned = campaign.reconsider(c, later, frozenset(), arms=arms, margin=0.0, prospect=given)
+        assert turned is not None
+        self.assertEqual((turned.owner, turned.started_turn), (3, 60))
+
     def test_war_bills_share_the_war_by_their_word(self) -> None:
         bot = self.bot()
         bot.campaign = None

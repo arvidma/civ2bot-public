@@ -1552,6 +1552,15 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
             account.append(f"its stage over ({c.stage.value}: no progress, or the city taken or gone)")
         return None
     nxt = replace(nxt, resistance=nxt.resistance * RESISTANCE_DECAY)
+    held_by = belief.foreign_city_at(nxt.target)
+    if held_by is not None and held_by.owner != nxt.owner:
+        # the city has changed hands: the campaign is on its new owner's city, valued with that people's war and
+        # treaty from now on (turned_onto: another people's city is another campaign). b130 s1's #6 on Bokhara kept
+        # the Mongols as its owner after the Spanish took the city (t176-182): every strike asked to break the
+        # Spanish peace was cancelled for a campaign on nobody (attack_worth), 96 times over t183-228, with 13-31
+        # attackers held beside the city until the stall dropped it at t253
+        nxt = turned_onto(c, replace(nxt, owner=held_by.owner, war=war_charged(belief, held_by.owner, war, arms)),
+                          belief.turn)
     if nxt.siege in belief.foreign_occupied:                # the enemy stands on the siege tile: another side of the city
         nxt = replace(nxt, siege=siege_tile(belief, nxt.target, nxt.staging))
     # a force still gathering sets out from its staging city, as planned; one in the field from where it stands
