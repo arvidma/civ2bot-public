@@ -32,6 +32,10 @@ FERRY_SLACK = 0.6
 STALL_TURNS = 10                     # ... and turns without coming nearer before its way is taken to be shut: no clock
                                      # otherwise - a ferry is worth what it is worth each turn, and turned to a better
                                      # target where one is worth FERRY_MARGIN more (bot.conduct_ferry)
+LAND_STALL_TURNS = 3                 # turns a ship stands at its drop-off with riders still aboard before the landing
+                                     # is given up and the riders planned anew: a landing takes the turn the ship
+                                     # arrives; b127 s1 ferry #24's Engineers asked for the same refused step ashore
+                                     # every other turn for eleven turns (t378-388) until STALL_TURNS ended it
 FERRY_MARGIN = 0.25
 LANDING_RISK = 0.15                  # how much each point of attack able to reach the landing next turn takes off a
                                      # ferry's worth (as 1 / (1 + this x the threat))
@@ -502,7 +506,7 @@ def advance(f: Ferry, belief: Belief) -> Ferry | None:
     else:
         way = float(belief.distance(ship.position, f.dropoff))
     f = replace(f, closest=way, stalled=0) if way < f.closest else replace(f, stalled=f.stalled + 1)
-    stuck = f.stalled > STALL_TURNS
+    stuck = f.stalled > (LAND_STALL_TURNS if f.stage is Stage.LAND else STALL_TURNS)
     if f.stage is Stage.GATHER:
         if f.held and ship.position == f.port and not stuck:
             return f                         # loaded in its port, held for its escort (the hold is weighed again)

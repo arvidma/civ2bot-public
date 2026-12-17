@@ -3306,6 +3306,14 @@ class FerryTest(unittest.TestCase):
         kept = ferry.advance(landing, stray)
         assert kept is not None
         self.assertEqual((kept.stage, kept.passengers), (ferry.Stage.LAND, frozenset({2, 3})))
+        # b127 s1 #24: riders that cannot step ashore are planned anew after LAND_STALL_TURNS, not STALL_TURNS
+        held: ferry.Ferry | None = landing
+        for _ in range(ferry.LAND_STALL_TURNS):
+            assert held is not None
+            held = ferry.advance(held, arrived)
+        self.assertIsNotNone(held)
+        assert held is not None
+        self.assertIsNone(ferry.advance(held, arrived))
         # b913 t488: the party stepped ashore the turn the ship arrived and was lost before the next advance - the
         # ferry ends from SAIL, and its last line tells a landing, not "given up at sail"
         lost = belief(world(units=[unit(1, "Trireme", f.dropoff.x, f.dropoff.y)], cities=[port], wmap=wmap))
