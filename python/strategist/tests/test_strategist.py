@@ -20748,6 +20748,37 @@ class FollowThroughTest(unittest.TestCase):
         bot._came_out(unit(5, "Catapult", 20, 20))
         self.assertEqual(bot.unit_born[5], (U("Catapult"), turn - 4))
 
+    def test_a_number_reused_under_another_home_names_a_new_unit(self) -> None:
+        """b134 t343-344: Arretium's Riflemen #55 died in the others' turn and the Riflemen bought in Aurelianorum came
+        out as #55, keeping the dead one's task (a garrison for Arretium). Another home under the number is a new unit:
+        its task, binding and birth dropped and it counts as come out; the same home, a lost home or a number not seen
+        before is not."""
+        from strategist.bot import reborn_units
+        arretium, aurelianorum = Position(12, 22), Position(51, 29)
+        old = [replace(unit(55, "Riflemen", 12, 22), home_city=arretium),
+               replace(unit(56, "Riflemen", 30, 30), home_city=arretium),
+               replace(unit(57, "Warriors", 30, 30), home_city=arretium)]
+        new = [replace(unit(55, "Riflemen", 51, 29), home_city=aurelianorum),
+               replace(unit(56, "Riflemen", 31, 30), home_city=arretium),           # moved, the same unit
+               replace(unit(57, "Warriors", 30, 30), home_city=None),               # its home lost
+               replace(unit(58, "Riflemen", 51, 29), home_city=aurelianorum)]       # a number not seen before
+        self.assertEqual(reborn_units(world(old), world(new)), frozenset({55}))
+        self.assertEqual(reborn_units(None, world(new)), frozenset())
+        bot = WarCostTest().bot(set())
+        assert bot.belief is not None
+        turn = bot.belief.turn
+        bot.assignments = {55: Assignment(55, U("Riflemen"), Task(TaskKind.GARRISON, arretium), 9.0, turn - 3, arretium),
+                           56: Assignment(56, U("Riflemen"), Task(TaskKind.GARRISON, arretium), 9.0, turn - 3, arretium)}
+        bot.bound = {55: (arretium, turn - 3)}
+        bot.unit_born = {55: (U("Riflemen"), turn - 30), 56: (U("Riflemen"), turn - 30)}
+        bot.units_seen = {55, 56}
+        bot.forget_reborn(frozenset({55}))
+        self.assertEqual(set(bot.assignments), {56})
+        self.assertEqual(bot.bound, {})
+        self.assertEqual(set(bot.unit_born), {56})
+        self.assertEqual(bot.units_seen, {56})
+        self.assertEqual(bot.reborn, frozenset({55}))
+
 
 class WatchResearchTest(unittest.TestCase):
     """Pass 207: after an exchange gave the current research, the game now and then went on with one of its own

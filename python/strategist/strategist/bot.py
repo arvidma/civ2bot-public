@@ -124,6 +124,23 @@ RATES_EARLY_AFTER = 3                # ... and at least between a review and an 
 DEFICIT_TURNS = 40                   # turns the treasury above twice its reserve may run down over, in the rates
 RATES_LOOK = 10                      # turns ahead the treasury an option leads to is reckoned, for what its gold is worth
 RATES_MARGIN = 0.1                   # how much better another option must score before the rates in force are moved
+
+
+def reborn_units(previous: World | None, world: World) -> frozenset[int]:
+    """Our units whose number another unit of ours held at the last read. The game gives a dead unit's number to the
+    next unit made, of any kind: a guard killed in the others' turn and a unit a city of ours brings out at our turn's
+    start share it, and the same kind under it read as the same unit (b134 t343-344: Arretium's Riflemen #55 died, the
+    Riflemen bought in Aurelianorum came out as #55 and kept the dead one's task, a garrison for Arretium). A unit's
+    home city changes only by its owner's order, which the Strategist never gives: another home under an old number is
+    another unit. A unit that has lost its home (None) is not read as new; another kind under the number is read so
+    where the tasks are kept (`Assignment.unit_kind`) - an upgrade keeps the unit, and its home."""
+    if previous is None:
+        return frozenset()
+    was = {u.id: u for u in previous.units}
+    return frozenset(u.id for u in world.units if (w := was.get(u.id)) is not None and u.home_city is not None
+                     and w.home_city != u.home_city)
+
+
 def rates_due_early(turn: int, last: int, short: bool, short_then: bool) -> bool:
     """Whether the rates are looked at again before RATES_EVERY: a guard in danger has come to lack the gold for
     its price since the last review, or no longer lacks it (bought, safe, or the treasury grew) - the shortfall is
@@ -1030,7 +1047,7 @@ class StrategistBot(BotBase[Topic]):
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
                                                "steal_read", "treaty_priced", "level_read", "h182_said", "riots_noted",
                                                "h193_read", "disorder_at_start", "pool_readings", "pool_kind",
-                                               "pool_offered", "turn_read", "colony_landed"}
+                                               "pool_offered", "turn_read", "colony_landed", "reborn"}
 
     def play(self, until_turn: int, timeout: float | None = None) -> None:
         """BotBase.play, with every fight weighed by the measured combat model (`civilopedia.CombatModel(measured=
@@ -1590,6 +1607,7 @@ class StrategistBot(BotBase[Topic]):
         self.beachhead_agent_wanted = False              # an agent to build, for a city to buy across the sea
         self.buildable: set[Buildable] = set()                 # every item seen on a build list
         self.units_seen: set[int] = set()                # unit numbers at the start of the last turn
+        self.reborn: frozenset[int] = frozenset()        # numbers the turn's read found on new units (reborn_units)
         # H58's measure of an attacker built for a campaign and broken up at once (`note_built_retired`): the turn
         # each unit was first seen (by number, with its kind: numbers are reused), the last turn each city's build was
         # an attacker for a campaign (Purpose.ATTACK), and those broken up since the last METRICS line
@@ -2807,6 +2825,7 @@ class StrategistBot(BotBase[Topic]):
         tactics.LEFT.clear()
         self.trails.clear()
         previous_world = self.belief.world if self.belief is not None else None
+        self.forget_reborn(reborn_units(previous_world, world))
         if self.units_seen:                                # a new unit means its home city finished a build
             self.review_now |= {u.home_city for u in world.units if u.id not in self.units_seen and u.home_city}
             for u in world.units:
@@ -6086,6 +6105,23 @@ class StrategistBot(BotBase[Topic]):
                       floor_offers=len(fl[1].offers) if fl is not None else None,
                       floor_slots=fl[1].slots if fl is not None else None,
                       floor_turn=fl[0] if fl is not None else None)
+
+    def forget_reborn(self, reborn: frozenset[int]) -> None:
+        """Units under a number another unit of ours held at the last read (`reborn_units`): what was remembered of
+        the dead one - its task, the city a guard was bound to, its boxed-in turns, its birth and its being seen - is
+        dropped, so the new one comes out as a unit built this turn and is allocated anew; LD reads the dead one as
+        gone (`reborn`, the turn's)."""
+        self.reborn = reborn
+        if not reborn:
+            return
+        for uid in reborn:
+            self.assignments.pop(uid, None)
+            self.bound.pop(uid, None)
+            self.boxed.pop(uid, None)
+            self.unit_born.pop(uid, None)
+        self.units_seen -= reborn
+        self.log.info(Topic.UNITS, f"numbers reused: {', '.join(f'#{i}' for i in sorted(reborn))} now name new units "
+                                   f"(another home city) - their tasks dropped", units=sorted(reborn))
 
     def _came_out(self, u: Unit) -> int:
         """A unit the game brings up with no task of ours (built during the turn, or a reused number): its birth noted
@@ -14405,7 +14441,8 @@ class StrategistBot(BotBase[Topic]):
                 continue
             last = guarded.get(p)
             # (the game reuses a dead unit's number: another kind under it is another unit)
-            alive = last is not None and last[1] in units and units[last[1]].kind == last[2]
+            alive = last is not None and last[1] in units and units[last[1]].kind == last[2] \
+                and last[1] not in getattr(self, "reborn", frozenset())
             if fell and last is not None and last[0] == belief.turn - 1 and not alive:
                 continue                                   # its guard was inside to the end and died there
             near = [u.id for u in belief.world.units if u.position != p and belief.distance(u.position, p) <= EMPTY_NEAR
