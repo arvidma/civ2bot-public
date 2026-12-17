@@ -141,6 +141,9 @@ class Experiment(Enum):
     H210 = "CIV2BOT_FUND_LUXURY"         # under Fundamentalism, whose cities show no discontent to read, a Democracy's
                                          # luxury share is valued at the shortfall its switches from Fundamentalism ran
                                          # beyond the valuation (government.LUXURY_UNREAD, Polity.luxury_unread)
+    H211 = "CIV2BOT_STARVING_OUT"        # under a democracy, a unit sent out of a city whose calm it would starve away
+                                         # is charged the city (or the fall, the cheaper) over WEARY_TURNS (bot.weariness,
+                                         # CityMood.out_starves)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

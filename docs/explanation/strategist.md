@@ -173,7 +173,9 @@ the field make a citizen unhappy each after a city's first (the experiment H136,
 those whose home city's mood the luxury guess reads are priced (`units_out_cost`) by that guess's
 peace plan alone, its rate and the entertainers it adds for them, not an entertainer each besides. The guess for a senate brings home the units out whose task is worth
 less a turn than the discontent they make (an `ENTERTAINER` for each citizen, as the allocator weighs them under a
-senate: `bot.weariness`) and charges their tasks' worth instead (`units_kept_out`, `Polity.home_cost`); a log line on
+senate: `bot.weariness`; under a democracy, where the city's calm for one more unit out would starve it away, the
+experiment `CIV2BOT_STARVING_OUT` - H211, drawn by match - charges the cheaper of the city's stake and the
+democracy's fall over the turns a unit is counted out, `CityMood.out_starves`) and charges their tasks' worth instead (`units_kept_out`, `Polity.home_cost`); a log line on
 the units brought home gives the guessed rate both ways. A senate costs a war
 of our choosing against a treaty partner its whole worth and a war under way `SENATE_CEASEFIRE` of it (the war's
 worth a turn: the campaign's expected outcome over `CAMPAIGN_TURNS`); a democracy pays its fragility - the share of

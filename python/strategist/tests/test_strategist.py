@@ -21065,6 +21065,50 @@ class RulesMeasuredTest(unittest.TestCase):
             self.assertIn(at, off.weariness())                               # type: ignore[attr-defined]
             self.assertIn(at, off.weariness(out_now=True))                   # type: ignore[attr-defined]
 
+    def test_a_democracy_s_next_unit_out_is_read_where_its_calm_starves_the_city_away(self):
+        """H211 (b123 s2: 12 cities starved away, each calm after its improvements and put in disorder by a unit
+        that left during the turn): a city whose margin cannot take two more unhappy citizens, and whose
+        entertainers for them would empty it by famine, is marked; a fed one, or one with the margin, is not."""
+        from strategist.bot import out_starves
+        from strategist.citizens import surplus_with_entertainers
+        w = GrandStrategy(Posture.EXPAND, 0).weights
+        tiles = tuple(CityTile(TileOffset(dx, dy), 20 + dx, 20 + dy, Terrain.GRASSLAND, False, frozenset(), True)
+                      for dx, dy in [(0, 0), (1, 1), (-1, 1)])
+        def city(size: int, surplus: int) -> CityDetail:
+            return CityDetail("Bergen", 0, 20, 20, size, tiles[:size + 1], (Citizen(0, Mood.CONTENT, None),) * size,
+                              CityTotals(food_surplus=surplus), 1)
+        self.assertEqual(surplus_with_entertainers(city(2, 0), w, 2), -4)   # two grassland tiles given up
+        self.assertIsNone(surplus_with_entertainers(city(1, 0), w, 2))      # one worker: no calm of two
+        self.assertTrue(out_starves(city(2, 0), w, 0))        # -4 food: two famines empty a city of two
+        self.assertTrue(out_starves(city(1, 2), w, 0))        # no calm of two in a city of one
+        self.assertFalse(out_starves(city(2, 0), w, 2))       # the margin takes the unit's two
+        self.assertFalse(out_starves(city(2, 4), w, 0))       # fed: the calm costs food, not the city
+
+    def test_a_democracy_charges_the_city_a_unit_out_would_starve_away_on_h211(self):
+        """H211: on the arm the city's next unit out is charged the cheaper of its stake and the democracy's fall
+        over WEARY_TURNS; off, the entertainers' price as before (the charge logged on both arms)."""
+        from strategist.operations import WEARY_TURNS
+        from strategist.value import Weights
+        at = Position(20, 20)
+        def bot(on: bool, starves: bool) -> "object":
+            b = self._bot(0, False)
+            b.experiments = experiments.arms({experiments.Experiment.H136.value: "off",       # type: ignore[attr-defined]
+                                              experiments.Experiment.H211.value: "on" if on else "off"})
+            b.government_now = self.D                                                         # type: ignore[attr-defined]
+            b.moods = {at: (0, replace(b.moods[at][1], government=self.D, out_starves=starves))}   # type: ignore[attr-defined]
+            b.standings = {}                                                                  # type: ignore[attr-defined]
+            b.strategy = mock.Mock(weights=Weights())                                         # type: ignore[attr-defined]
+            b.log = mock.Mock()                                                               # type: ignore[attr-defined]
+            b.fall_cost = lambda: 5000.0                                                      # type: ignore[attr-defined]
+            return b
+        plain = bot(False, True).weariness()[at]                                              # type: ignore[attr-defined]
+        self.assertEqual(bot(True, False).weariness()[at], plain)                             # type: ignore[attr-defined]
+        on = bot(True, True)
+        stake = on.city_stake(at, 6)                                                          # type: ignore[attr-defined]
+        self.assertLess(stake, 5000.0)
+        self.assertAlmostEqual(on.weariness()[at], max(plain, stake / WEARY_TURNS))           # type: ignore[attr-defined]
+        self.assertGreater(on.weariness()[at], plain)                                         # type: ignore[attr-defined]
+
 
 class DuelBuildTest(unittest.TestCase):
     """H107: a further guard asked for and built at the duel's worth where it is more than the risk curve's."""

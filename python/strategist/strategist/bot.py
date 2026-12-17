@@ -77,7 +77,7 @@ from .broker import (as_built, earmark_worth, earmarked_gold, gold_worth,
                      choose_build, fallback_build, fallback_purpose, plan_purchases, remaining_needs,
                      still_needed, purpose_holds, SpareGold, palace_trade, worker_box_kept,
                      attack_behind, escort_behind, escort_sail, force_share, walks_in)
-from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose_tiles, feedable_entertainers, growth_worth, in_disorder, moves, release_order, release_order_free, settler_second,
+from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose_tiles, feedable_entertainers, surplus_with_entertainers, growth_worth, in_disorder, moves, release_order, release_order_free, settler_second,
                        settler_tiles, settler_turns, tile_yield, worth_trying)
 from .knowledge import Knowledge, Role, UnitStats
 from .trade import TradeOutlook, choose_goods
@@ -844,6 +844,18 @@ def panel_rows(h: Happiness | None) -> str:
     return " ".join(f"{step.name.lower()} {m.happy}/{m.content}/{m.unhappy}/{m.angry}" for step, m in zip(HappyStep, h.steps))
 
 
+def out_starves(detail: CityDetail, w: Weights, margin: int) -> bool:
+    """H211: whether one more of a democracy's units in the field (WEARINESS citizens made unhappy) leaves the city in
+    a disorder whose calm starves it away, or that no calm of its workers ends: an entertainer each for the margin
+    it then lacks. b123 s2 lost 12 cities so - every one calm after its improvements, put in disorder by a unit that
+    left during the turn, and starved away by the look before the turn ends, the democracy's fall the dearer remedy."""
+    needed = government.WEARINESS.get(Government.DEMOCRACY, 0) - margin
+    if needed <= 0:
+        return False
+    after = surplus_with_entertainers(detail, w, needed)
+    return after is None or calm_empties(detail.size, after)
+
+
 def units_away(world: World) -> "Counter[Position]":
     """Each city's units that can attack standing out of every city of ours: under a republic or a democracy each
     one makes citizens of its home city unhappy (a fortress's exemption is not read; a unit counted too many only
@@ -1006,7 +1018,7 @@ class StrategistBot(BotBase[Topic]):
     # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
     # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "starving_out_said", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
@@ -1197,6 +1209,7 @@ class StrategistBot(BotBase[Topic]):
         self.calm_steps: dict[Position, tuple[int, int, int, int, int]] = {}   # a starving calm's luxury steps raised
                                       # for a city: (turn, steps, the luxury, the riots' luxury and its turn before them)
         self.calm_given_up: dict[Position, int] = {}   # ... and the turn they were taken back: no more steps for it then
+        self.starving_out_said = -1                      # H211: the turn its charged cities were last logged
         self.calm_path: dict[Position, tuple[int, int, int, int | None]] = {}   # ... and the steps the whole path was
                                       # seen to take once some were raised: (turn, the rate it began at, the city's
                                       # size, the steps - None where no rate to the ceiling calms it)
@@ -15438,14 +15451,16 @@ class StrategistBot(BotBase[Topic]):
         units_row = (h.after(HappyStep.MARTIAL_LAW).unhappy + 2 * h.after(HappyStep.MARTIAL_LAW).angry) \
             - (h.before(HappyStep.MARTIAL_LAW).unhappy + 2 * h.before(HappyStep.MARTIAL_LAW).angry)
         works = h.after(HappyStep.IMPROVEMENTS)
+        margin = final.happy - final.unhappy - 2 * final.angry
         self.moods[at] = (self.belief.turn, CityMood(
-            at, detail.size, len(worked), final.happy - final.unhappy - 2 * final.angry, per_point, tile_worth,
+            at, detail.size, len(worked), margin, per_point, tile_worth,
             output, self.luxury, units_out_risk=units_out, growing=growing, turns_to_grow=turns_to_grow,
             unhappy_at_base=base.unhappy > 0, fragile=ents if famine else 0,
             from_units=max(0, units_row),
             martial=max(0, -units_row), feedable=feedable_entertainers(detail, w),
             reach=works.unhappy + 2 * works.angry + len(detail.specialists),
-            never_unhappy=self.government_now is Government.FUNDAMENTALISM, government=self.government_now))
+            never_unhappy=self.government_now is Government.FUNDAMENTALISM, government=self.government_now,
+            out_starves=self.government_now is Government.DEMOCRACY and out_starves(detail, w, margin)))
 
     def martial_law(self) -> dict[Position, tuple[float, ...]]:
         """What each unit standing in each city is worth for its martial law, the units inside first: under the
@@ -15506,12 +15521,29 @@ class StrategistBot(BotBase[Topic]):
             if self.government_now is not None and self.experiments.plays(Experiment.H136) else 0
         afield = self.units_afield() if free and self.belief is not None else Counter()
         out: dict[Position, float] = {}
+        # H211: a democracy's city whose next unit out leaves a calm that starves it away (or none) loses the city, or
+        # the government where the disorder is kept: the cheaper of the two, over the turns a unit is counted out
+        starving = self.government_now is Government.DEMOCRACY
+        on = self.experiments.plays(Experiment.H211)
+        fall = self.fall_cost() if starving and any(m.out_starves for _, m in self.moods.values()) else 0.0
+        charged: dict[Position, float] = {}
         for at, (_, m) in self.moods.items():
             if free and afield[at] < free + (1 if out_now else 0):
                 continue
             short = self.peace.entertainers.get(at, 0) + self.peace.unmet.get(at, 0)
             price = m.output * RIOT_COST / max(1, short) if self.peace.unmet.get(at, 0) else m.tile_worth
             out[at] = per_unit * price * (1.0 if short or m.from_units else WEARY_CALM)
+            if starving and m.out_starves and m.government is Government.DEMOCRACY:
+                charged[at] = max(out[at], min(self.city_stake(at, m.size), fall) / WEARY_TURNS)
+                if on:
+                    out[at] = charged[at]
+        if charged and self.belief is not None and getattr(self, "starving_out_said", -1) != self.belief.turn:
+            self.starving_out_said = self.belief.turn
+            self.log.info(Topic.CITIES, f"H211 starving out: {len(charged)} cities whose next unit out starves them "
+                                        f"away, a turn out {', '.join(f'{p} {v:.0f}' for p, v in sorted(charged.items()))}"
+                                        f" (arm {'on: charged' if on else 'off: not charged'})",
+                          cities=len(charged), charged={str(p): round(v) for p, v in charged.items()},
+                          arm="on" if on else "off")
         return out
 
     def review_mood(self) -> None:
@@ -16668,9 +16700,7 @@ class StrategistBot(BotBase[Topic]):
         else the city's output for the turns it riots."""
         assert self.strategy is not None
         w = self.strategy.weights
-        st = self.standings.get(at)
-        stake = st.at_stake if st is not None else \
-            (defence.STAKE_BASE + defence.STAKE_PER_SIZE * detail.size) * w.security
+        stake = self.city_stake(at, detail.size)
         cities = self.belief.world.cities if self.belief is not None else ()
         realm_trade = sum(t if c.position in self.yields and (t := self.yields[c.position][1].trade) is not None
                           else 1.0 + c.size * 1.2 for c in cities)
@@ -16707,6 +16737,13 @@ class StrategistBot(BotBase[Topic]):
             output = (totals.trade or 0) * w.trade + (totals.production or 0) * w.shields
             riot = output * RIOT_COST * (LASTING_HOLD if lasting else RIOT_HOLD)
         return CalmPrices(stake, step, riot, self.calming_buy_price(at, detail, lasting), luxury_taken=taken)
+
+    def city_stake(self, at: Position, size: int) -> float:
+        """A city of ours priced as a starving calm prices it: its standing's stake, else the defence model's."""
+        assert self.strategy is not None
+        st = self.standings.get(at)
+        return st.at_stake if st is not None else \
+            (defence.STAKE_BASE + defence.STAKE_PER_SIZE * size) * self.strategy.weights.security
 
     def note_riot(self, at: Position, remedy: CalmRemedy) -> None:
         """H98: a starving calm's city left in disorder this turn (a riot, or a purchase that may not come) counts

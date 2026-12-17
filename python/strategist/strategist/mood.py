@@ -74,6 +74,8 @@ class CityMood:
                                      # PEDIA.TXT): the rate's steps only make content citizens happy, and taken away
                                      # leave them content - the margin never falls below MARGIN_AT_PEACE
     government: Government | None = None   # the government it was read under (None: not known) - `current`
+    out_starves: bool = False        # H211: under a democracy, one more of its units in the field leaves it in a
+                                     # disorder whose only calm starves it away (calm_empties) or none ends
 
     @property
     def required(self) -> int:

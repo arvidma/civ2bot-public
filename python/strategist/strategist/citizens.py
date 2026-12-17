@@ -222,6 +222,17 @@ def feedable_entertainers(city: CityDetail, weights: Weights) -> int:
     return n
 
 
+def surplus_with_entertainers(city: CityDetail, weights: Weights, n: int) -> int | None:
+    """The city's food surplus with `n` more of its workers made entertainers, the tiles given up in `release_order`
+    as `calm` gives them up; None where it has fewer than `n` workers to give up (no calm of that many is made)."""
+    surplus = city.totals.food_surplus or 0
+    by_offset = {t.offset: t for t in city.worked_tiles}
+    order = [o for o in release_order(city, weights, surplus < 2 * FOOD_PER_CITIZEN) if not by_offset[o].is_center]
+    if len(order) < n:
+        return None
+    return surplus - sum(tile_yield(by_offset[o]).food for o in order[:n])
+
+
 def release_order_free(city: CityDetail, weights: Weights) -> list[TileOffset]:
     """The explored tiles nobody works, least valuable first (the reverse of the order they are taken up in)."""
     def worth(t: CityTile) -> float:
