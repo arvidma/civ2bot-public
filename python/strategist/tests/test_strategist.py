@@ -17137,6 +17137,15 @@ class WarCostTest(unittest.TestCase):
         quiet = bot.reputations.of(VIKINGS).reliability(100)
         self.assertGreater(quiet, image.TRUSTED)
         self.assertEqual(bot.wariness(), {})                                # nothing on record: the treaty decides
+        # a vendetta beside the treaty is no war (Belief.warring): its quiet turns are kept too (b133's Aztecs)
+        bot.belief = belief(replace(bot.belief.world, powers=[
+            ForeignPower(3, VIKINGS, frozenset({Treaty.PEACE, Treaty.VENDETTA}), None),
+            ForeignPower(4, AMERICANS, frozenset({Treaty.VENDETTA}), None)]))
+        bot.reputations.of(AMERICANS)
+        kept = {p: len(bot.reputations.of(p).entries) for p in (VIKINGS, AMERICANS)}
+        bot.keep_ledgers(bot.belief.world)
+        self.assertEqual(len(bot.reputations.of(VIKINGS).entries), kept[VIKINGS] + 1)
+        self.assertEqual(len(bot.reputations.of(AMERICANS).entries), kept[AMERICANS])   # a vendetta alone is war
         # the snapshot already shows the war: the notice's broken treaty says one stood
         bot.belief = belief(replace(bot.belief.world, powers=[
             ForeignPower(3, VIKINGS, frozenset({Treaty.WAR}), None),

@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ### The Strategist
 - A wonder's shields left over (a race lost) never go into the Manhattan Project: it arms every people with the bomb.
 - The experiment `CIV2BOT_FUND_LUXURY` (H210) is retired off: no effect seen.
+- A treaty that stands beside a vendetta earns the partner's trust for every turn it holds. A peace signed after a
+  war read as about to break for as long as it lasted, and breaking it was priced as a free war.
 
 ## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
 

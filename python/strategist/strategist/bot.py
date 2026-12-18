@@ -3274,8 +3274,11 @@ class StrategistBot(BotBase[Topic]):
             # every power's word is weighed by what it did (the Foreign Minister shows the treaty standing): the
             # game's AI too - h12a's Spanish broke a cease-fire, took two cities, and were believed at the even guess
             ledger = self.reputations.of(power.people)
+            # ... a vendetta beside the treaty is a grievance, not war (Belief.warring): the turns it holds are kept
+            # all the same - b133's Aztec peace of t496 read "peace/vendetta", earned no trust in 14 turns kept, was
+            # read as breaking within the turn (hazard 0.58) and its break at t510 priced "war 0 ... word 0"
             if {Treaty.CEASE_FIRE, Treaty.PEACE, Treaty.ALLIANCE} & power.treaties and \
-                    not {Treaty.WAR, Treaty.VENDETTA} & power.treaties:
+                    not self.belief.warring(power.treaties):
                 ledger.add(Deed.TREATY_KEPT, turn)
                 if power.people in self.players and any(s.owner == power.civ and any(self.belief.distance(s.position, c.position) <= 1 for c in world.cities)
                        for s in world.sighted_units):
