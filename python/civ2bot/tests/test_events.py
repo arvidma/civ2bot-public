@@ -465,6 +465,32 @@ class ParseOfferTest(unittest.TestCase):
         assert unnamed is not None
         self.assertEqual((unnamed.kind, unnamed.gives.advances, unnamed.text), (OfferKind.OTHER, (), text))
 
+    def test_barters_as_seen_between_two_human_seats(self) -> None:
+        """tools/parley_test.py: the texts the receiving seat's box shows."""
+        from civ2bot.proposals import MapScope, OfferKind, Terms, parse_offer
+        knowledge = parse_offer("We offer a fair and reasonable trade.\n\nWe will give you the following knowledge:\n"
+                                "Astronomy\n\nBut only if you give us the following knowledge:\nBronze Working", RULES)
+        assert knowledge is not None
+        self.assertEqual((knowledge.kind, knowledge.gives, knowledge.wants),
+                         (OfferKind.TRADE, Terms(advances=(A["Astronomy"],)), Terms(advances=(A["Bronze Working"],))))
+        funds = parse_offer("We offer a fair and reasonable trade.\n\nWe will give you the following knowledge:\n"
+                            "Mysticism\n\nBut only in exchange for the following funds:\n        30 Gold", RULES)
+        assert funds is not None
+        self.assertEqual((funds.gives, funds.wants), (Terms(advances=(A["Mysticism"],)), Terms(gold=30)))
+        maps = parse_offer("We offer a fair and reasonable trade.\n\nWe will provide the following information:\n"
+                           "Maps of our terrain.\n\nBut only in exchange for the following information:\n"
+                           "Maps of your entire territory.")
+        assert maps is not None
+        self.assertEqual((maps.kind, maps.gives.maps, maps.wants.maps),
+                         (OfferKind.TRADE, (MapScope.TERRAIN,), (MapScope.ENTIRE,)))
+
+    def test_a_map_exchange_proposed_is_the_same_map_each_way(self) -> None:
+        from civ2bot.proposals import MapScope, OfferKind, parse_offer
+        o = parse_offer("We offer the following proposal:\n\nLet us exchange terrain and city maps.")
+        assert o is not None
+        self.assertEqual((o.kind, o.gives.maps, o.wants.maps),
+                         (OfferKind.MAPS, (MapScope.TERRAIN_AND_CITIES,), (MapScope.TERRAIN_AND_CITIES,)))
+
     def test_empty_and_unknown(self) -> None:
         from civ2bot.proposals import OfferKind, parse_offer
         self.assertIsNone(parse_offer("  \n"))

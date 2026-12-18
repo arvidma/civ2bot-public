@@ -176,7 +176,7 @@ class OfferKind(Enum):
     GIFT = "gift"                                 # only `gives`
     TRADE = "trade"                               # `gives` for `wants`
     DEMAND = "demand"                             # only `wants` ("We will agree not to crush you if ...")
-    MAPS = "maps"                                 # mutual map exchange
+    MAPS = "maps"                                 # mutual map exchange: the same MapScope in `gives` and `wants`
     JOINT_WAR = "joint war"                       # "Let us declare mutual war on ..." – see `gives.war_on`
     OTHER = "other"                               # a form we do not recognise; `text` applies
 
@@ -235,7 +235,10 @@ _CATEGORIES = (("declare war", "war_on"), ("knowledge", "advances"), ("advances"
 
 def parse_offer(text: str, rules: Rulebook | None = None, towns: TownLookup | None = None) -> Offer | None:
     """Parses the offer's text (the game's fixed phrases from LABELS.TXT: one heading per kind, the items indented under it).
-    Forms seen in play: the treaty offers and the gift of money; the others follow the same layout. None = empty box.
+    Forms read in play between two human seats (tools/parley_test.py): the treaty offers, a gift of money or knowledge,
+    a barter of knowledge for knowledge, of knowledge for money ("        50 Gold" under "... the following funds:"),
+    of maps for maps ("Maps of our terrain." under "... the following information:"), and the map exchange
+    proposed ("Let us exchange terrain maps.": MAPS, the same map in `gives` and `wants`). None = empty box.
     An advance or a people the rules do not name (or no rules) makes the offer OTHER: only `text` applies."""
     lines = [line.rstrip() for line in text.replace("\r", "").split("\n") if line.strip()]
     if not lines:
@@ -250,8 +253,10 @@ def parse_offer(text: str, rules: Rulebook | None = None, towns: TownLookup | No
         elif low.startswith(Phrase.WE_OFFER_TO_CANCEL):
             kind = OfferKind.CANCEL_TREATY
         elif low.startswith(Phrase.LET_US_EXCHANGE):
+            # "Let us exchange terrain maps." (Offer Proposal → Ask to Share Maps): the same map each way
             kind = OfferKind.MAPS
             sides["gives"].setdefault("maps", []).append(line.strip())
+            sides["wants"].setdefault("maps", []).append(line.strip())
         elif low.startswith(Phrase.LET_US_DECLARE_MUTUAL_WAR):
             kind, side, category = OfferKind.JOINT_WAR, "gives", "war_on"
         elif low.startswith(Phrase.WE_OFFER_THE_FOLLOWING_GIFTS):

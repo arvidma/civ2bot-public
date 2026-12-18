@@ -21,9 +21,11 @@ from .client import Civ2Error, ScreenText
 from .events import AnyEvent, parse_event
 from .plans import DecisionPending, PlanRejected, StaleSnapshot
 from .questions import Answer, AnyQuestion, NotOffered, Reply, ReplyToEmissary, parse_question
-from .proposals import Exchange as Exchange, MapScope, Offer, Proposal, Request as Request, parse_offer, parse_proposal
+from .proposals import (Exchange as Exchange, MapScope, Offer, Proposal, Request as Request, Terms, parse_offer,
+                        parse_proposal)
 from .world import Government, Town, TownLookup, Treaty
 from .rulebook import Advance, People, Rulebook, UnitType
+from .screen import ControlKind
 from .words import Fit, Line, Phrase, Section, game_words
 
 if TYPE_CHECKING:
@@ -390,6 +392,9 @@ class Parley:
     log: str = ""                                 # the written conversation, both sides' lines
     rules: "Rulebook | None" = field(default=None, repr=False, compare=False)   # to name the offer's advances and peoples
     towns: "TownLookup | None" = field(default=None, repr=False, compare=False)  # ... and its cities
+    greyed: tuple[str, ...] = ()                  # the buttons among `actions` drawn greyed out: they take no click.
+                                                  # Accept Offer is greyed where we cannot hand over what the offer
+                                                  # asks (an advance we do not know); only it and Transmit are read
 
     @property
     def offer(self) -> Offer | None:
@@ -398,17 +403,18 @@ class Parley:
 
     @property
     def buttons(self) -> frozenset[ParleyButton]:
-        """The buttons there are right now, by what they do."""
-        return frozenset(b for b in ParleyButton if b.value in self.actions)
+        """The buttons that take a click right now, by what they do (a greyed one is left out)."""
+        return frozenset(b for b in ParleyButton if b.value in self.actions and b.value not in self.greyed)
 
     def press(self, button: ParleyButton) -> ParleyPress:
-        """The press of `button`, where the window shows it: `NotOffered` otherwise."""
-        if button.value not in self.actions:
-            raise NotOffered(f"{button.value!r} is not offered by the window right now: {list(self.actions)}")
+        """The press of `button`, where the window shows it and does not grey it out: `NotOffered` otherwise."""
+        if button not in self.buttons:
+            raise NotOffered(f"{button.value!r} is not offered by the window right now: {list(self.actions)}"
+                             + (f" (greyed: {list(self.greyed)})" if self.greyed else ""))
         return ParleyPress(button, self.actions)
 
     def _maybe(self, button: ParleyButton) -> ParleyPress | None:
-        return ParleyPress(button, self.actions) if button.value in self.actions else None
+        return ParleyPress(button, self.actions) if button in self.buttons else None
 
     @property
     def accept(self) -> ParleyPress | None:
@@ -474,6 +480,15 @@ class Parley:
         return hits[0]
 
 
+def _barter_kind(terms: Terms) -> Exchange:
+    """What one side of a barter is made of - Barter's columns take one kind each: advances, gold or a map."""
+    kinds = [kind for kind, has in ((Exchange.KNOWLEDGE, terms.advances), (Exchange.MONEY, terms.gold),
+                                    (Exchange.MAPS, terms.maps)) if has]
+    if len(kinds) != 1 or terms.units or terms.cities or terms.war_on or len(terms.maps) > 1:
+        raise PlanRejected(f"a side of a barter is advances, gold or one map: {terms}")
+    return kinds[0]
+
+
 def _heading(window: "GameWindow", rect: tuple[int, int, int, int]) -> str:
     """The line the window writes above a group or a list - "Pick a gift to offer:", "Pick Advance(s)"."""
     x, y, w, _ = rect
@@ -491,11 +506,16 @@ def _number(text: str) -> int:
 _THIRD_PARTY = re.compile(r"^(?:At )?(?P<treaty>[A-Za-z][A-Za-z -]*?) with (?P<leader>.+) of the (?P<people>.*)$")
 _PARLEY_TITLE = re.compile(r"^Negotiating with the (?P<people>.*) \((?P<mood>[^)]+)\)$")
 _PARLEY_ACTIONS = tuple(b.value for b in ParleyButton)
+#: the buttons read for being greyed out (Accept Offer on an offer we cannot meet); a greyed one is a scan of its
+#: word's pixels, so the buttons a caller never presses blind (Continue, greyed while we wait) are not read
+_GREYABLE = (ParleyButton.ACCEPT.value, ParleyButton.TRANSMIT.value)
+_INK = 0x40                                       # a button's word is written in black; greyed, in 0x808080 on white
 _PAGE_TREATIES: dict[str, Treaty] = {Line.CEASE_FIRE: Treaty.CEASE_FIRE, Line.PEACE_TREATY: Treaty.PEACE,
                                      Line.ALLIANCE: Treaty.ALLIANCE, Line.STRATEGIC_ALLIANCE: Treaty.ALLIANCE}
 _AMOUNT_FIELD_MAX_WIDTH = 150
 _LIST_MIN_HEIGHT = 60                             # a list box is taller than a row of round buttons
 _ROW_TOLERANCE = 6                                # two drawings this close in y stand on the same row
+_SCROLL_WAIT = 0.08                               # a list's scrollbar dragged: the move reaches the game in its own time
 _PICKED = 0xFFFFFF                                # a ticked row is written in white against its highlight
 LISTEN_LINES = 30                                 # the counterpart's lines acknowledged in a row before giving up
 #: after a click the window is redrawn; the game says when it has finished (IDLE), which beats guessing a pause
@@ -739,12 +759,27 @@ class ForeignOffice:
         columns = self._columns(window, buttons)
         lists = tuple(self._list(window, c) for c in sorted(boxes, key=lambda c: c.rect[0]))
         rules = self._p.rulebook
+        greyed = tuple(c.label for c in labels if c.label in _GREYABLE and self._greyed(c))
         return Parley((self._people_told(m["people"]) or People.named(m["people"])) if m else None,
                       Attitude.from_label(m["mood"]) if m else None,
                       tuple(window.lines()[1:]), message,
                       tuple(o for c in columns for o in c.options), columns[0].selected if columns else None,
                       tuple(c.label for c in labels if c.label in _PARLEY_ACTIONS), amount, columns, lists, log, rules,
-                      self._p.town_lookup())
+                      self._p.town_lookup(), greyed)
+
+    def _greyed(self, button: "Control") -> bool:
+        """Whether a button's word is drawn greyed out, as the player sees a button that takes no click: no stroke of
+        it in black. The word's middle rows are scanned and the first dark point settles it."""
+        drawn = self._p.client.screen_text(button.hwnd)
+        if not drawn:
+            return False
+        e = drawn[0]
+        for y in (e["y"] + e["h"] // 2, e["y"] + e["h"] // 2 - 3):
+            for x in range(e["x"], e["x"] + e["w"]):
+                colour = self._p.client.pixel(button.hwnd, x, y)
+                if max(colour >> 16, (colour >> 8) & 0xFF, colour & 0xFF) < _INK:
+                    return False
+        return True
 
     def _columns(self, window: "GameWindow", buttons: "list[Control]") -> tuple[Column, ...]:
         """The round buttons as they stand on the screen: one column per group, left to right, each read top down."""
@@ -761,15 +796,53 @@ class ForeignOffice:
         return tuple(columns)
 
     def _list(self, window: "GameWindow", box: "Control") -> PickList:
-        """One list as it stands: what it offers, and what is ticked in it."""
-        rows = self._row_positions(box.hwnd)
-        return PickList(_heading(window, box.rect), tuple(text for _, text, _ in rows),
-                        tuple(text for _, text, picked in rows if picked), self._p.rulebook)
+        """One list as it stands: what it offers, and what is ticked in it - every row, where the list is longer than
+        its box: the scrollbar beside it is dragged a page at a time, as a player scrolls to read it, and put back."""
+        bar = self._bar_beside(window, box)
+        if bar is None:
+            rows = self._row_positions(box.hwnd)
+            return PickList(_heading(window, box.rect), tuple(text for _, text, _ in rows),
+                            tuple(text for _, text, picked in rows if picked), self._p.rulebook)
+        start, low, high = self._p.client.scrollbar(bar.hwnd)
+        found: dict[int, tuple[str, bool]] = {}
+        position = low
+        while True:
+            self._scroll_list(bar, position)
+            seen = self._row_positions(box.hwnd)
+            found.update({position + i: (text, picked) for i, (_, text, picked) in enumerate(seen)})
+            if position >= high or not seen:
+                break
+            position = min(high, position + len(seen))
+        self._scroll_list(bar, start)
+        every = [found[i] for i in sorted(found)]
+        return PickList(_heading(window, box.rect), tuple(text for text, _ in every),
+                        tuple(text for text, picked in every if picked), self._p.rulebook)
+
+    def _bar_beside(self, window: "GameWindow", box: "Control") -> "Control | None":
+        """The scrollbar standing against a list's right edge, where the list is longer than its box."""
+        x, y, w, _ = box.rect
+        return next((c for c in window.controls if c.kind is ControlKind.SCROLLBAR
+                     and abs(c.rect[0] - (x + w)) <= 2 and abs(c.rect[1] - y) <= 2), None)
+
+    def _scroll_list(self, bar: "Control", position: int) -> None:
+        """Drags a list's scrollbar to `position` and waits for the rows to be drawn again."""
+        if self._p.client.scrollbar(bar.hwnd)[0] == position:
+            return
+        self._p.client.scroll(bar.hwnd, position)
+        time.sleep(_SCROLL_WAIT)                         # the drag arrives in the game's own time; then the redraw
+        self._p.client.settled(_SETTLE_MS, _SETTLE_WAIT)
 
     def _row_positions(self, hwnd: int) -> "list[tuple[tuple[int, int], str, bool]]":
-        """Each row as ((x, y) to click, the whole line's text, whether it stands highlighted)."""
+        """Each row as ((x, y) to click, the whole line's text, whether it stands highlighted). A row written over
+        (the list scrolled: a shorter word drawn where a longer one stood) is the last word drawn there - the screen's
+        record keeps the earlier one where the new one does not cover it."""
+        drawn: "list[ScreenText]" = []
+        for e in self._p.client.screen_text(hwnd, sort=False):          # in the order drawn
+            drawn = [d for d in drawn if abs(d["y"] - e["y"]) > _ROW_TOLERANCE
+                     or d["x"] + d["w"] <= e["x"] or e["x"] + e["w"] <= d["x"]]
+            drawn.append(e)
         rows: "list[list[ScreenText]]" = []
-        for e in sorted(self._p.client.screen_text(hwnd), key=lambda e: (e["y"], e["x"])):
+        for e in sorted(drawn, key=lambda e: (e["y"], e["x"])):
             if rows and abs(rows[-1][0]["y"] - e["y"]) <= _ROW_TOLERANCE:
                 rows[-1].append(e)
             else:
@@ -842,11 +915,23 @@ class ForeignOffice:
                                f"{list(now.lists[which].rows) if which < len(now.lists) else []}")
         box = sorted((c for c in window.controls if c.label and c.rect[3] >= _LIST_MIN_HEIGHT),
                      key=lambda c: c.rect[0])[which]
+        bar = self._bar_beside(window, box)
+        if bar is not None:                              # scrolled until the row stands in the box
+            _, low, high = self._p.client.scrollbar(bar.hwnd)
+            self._scroll_list(bar, max(low, min(high, now.lists[which].rows.index(row))))
         for _ in range(3):
-            if (row in self._list(window, box).picked) == picked:
-                return self.parley() or now
-            at = next(pos for pos, text, _ in self._row_positions(box.hwnd) if text == row)
-            self._p.client.click(box.hwnd, *at)
+            seen = {text: (pos, ticked) for pos, text, ticked in self._row_positions(box.hwnd)}
+            if row not in seen:
+                raise Civ2Error(f"{row!r} would not scroll into view")
+            if seen[row][1] == picked:
+                # read back from the row itself: the rest of the window stands as `now` read it (a long list
+                # read again is a scroll through every page of it)
+                was = now.lists[which]
+                ticked = tuple(r for r in was.rows if r == row and picked or r != row and r in was.picked)
+                lists = now.lists[:which] + (replace(was, picked=ticked),) + now.lists[which + 1:]
+                return replace(now, lists=lists, greyed=tuple(c.label for c in window.controls
+                                                              if c.label in _GREYABLE and self._greyed(c)))
+            self._p.client.click(box.hwnd, *seen[row][0])
             _after_clicking(self._p)
         raise Civ2Error(f"{row!r} would not stay {'ticked' if picked else 'unticked'}")
 
@@ -877,8 +962,74 @@ class ForeignOffice:
             if action.actions != parley.actions:
                 raise StaleSnapshot("the press belongs to another reading of the negotiation window")
             action = action.button
-        self._parley_click(parley, action.value if isinstance(action, ParleyButton) else action, parley.actions)
+        self._parley_click(parley, action.value if isinstance(action, ParleyButton) else action,
+                           tuple(a for a in parley.actions if a not in parley.greyed))
         return self.parley()
+
+    @action(ActionKind.PARLEY_BARTER)
+    def parley_barter(self, parley: Parley, gives: Terms, wants: Terms) -> Parley:
+        """Builds a barter, from the first page ("Pick an Action:", gone back to with Never Mind from the page the floor
+        came on) to the page Transmit Offer sends - pressed by the caller (`parley_press(..., ParleyButton.TRANSMIT)`), who can read what the page holds first. Each side is one
+        kind of thing, as Barter's two columns are one choice each: advances (Knowledge: one list of ours to offer,
+        one of theirs to ask for), gold (Money: the amount field) or a map (Maps: the map's round button).
+
+        The lists are the game's: what we offer from the advances we know; what we ask for from those we lack - with
+        no embassy the game lists every one, and the counterpart's Accept Offer stays greyed where they lack what is
+        asked (`Parley.greyed`)."""
+        kinds = (_barter_kind(gives), _barter_kind(wants))
+        if Exchange.MONEY == kinds[0] == kinds[1]:
+            raise PlanRejected("gold for gold is no barter")
+        talk = self.parley_choose(self._first_page(parley), ParleyAction.BARTER)
+        talk = self.parley_press(talk, ParleyButton.CONTINUE) or talk
+        roles = [c.role for c in talk.columns]
+        if ColumnRole.OFFER not in roles or ColumnRole.IN_EXCHANGE not in roles:
+            raise Civ2Error(f"Barter's columns are not on the page: {[c.heading for c in talk.columns]}")
+        for role, kind in zip((ColumnRole.OFFER, ColumnRole.IN_EXCHANGE), kinds):
+            talk = self.parley_choose(talk, kind, column=roles.index(role))
+        talk = self.parley_press(talk, ParleyButton.CONTINUE) or talk
+        lists = iter(range(len(talk.lists)))             # the lists left to right: ours before theirs
+        for terms, kind, role in ((gives, kinds[0], ColumnRole.MAPS_TO_SHARE), (wants, kinds[1], ColumnRole.MAPS_DESIRED)):
+            if kind is Exchange.KNOWLEDGE:
+                which = next(lists, None)
+                if which is None:
+                    raise Civ2Error(f"no list of advances on the page: {talk.status}")
+                for advance in terms.advances:
+                    talk = self.parley_pick(talk, advance, which)
+            elif kind is Exchange.MONEY:
+                talk = self.parley_amount(talk, terms.gold)
+            else:
+                column = next((i for i, c in enumerate(talk.columns) if c.role is role), None)
+                if column is None:
+                    raise Civ2Error(f"no {role.value!r} on the page: {[c.heading for c in talk.columns]}")
+                talk = self.parley_choose(talk, terms.maps[0], column=column)
+        return talk
+
+    @action(ActionKind.PARLEY_MAPS)
+    def parley_map_exchange(self, parley: Parley, scope: MapScope) -> Parley:
+        """Builds the proposal of a map exchange, the same map each way ("Let us exchange terrain maps."): Offer
+        Proposal → Ask to Share Maps → the map, from the first page to the page Transmit Offer sends (pressed by the
+        caller). An exchange of different maps, or of a map for something else, is a barter (`parley_barter`)."""
+        talk = self.parley_choose(self._first_page(parley), ParleyAction.OFFER_PROPOSAL)
+        talk = self.parley_press(talk, ParleyButton.CONTINUE) or talk
+        talk = self.parley_choose(talk, Request.SHARE_MAPS)
+        column = next((i for i, c in enumerate(talk.columns) if c.role is ColumnRole.MAPS_TO_SHARE), None)
+        if column is None:
+            raise Civ2Error(f"no maps to pick on the page: {[c.heading for c in talk.columns]}")
+        return self.parley_choose(talk, scope, column=column)
+
+    def _first_page(self, parley: Parley) -> Parley:
+        """The page an offer is built from ("Pick an Action:"): where the floor came to us on another page (the one
+        the last offer was made on, after an accept or a counter), Never Mind goes back to it."""
+        if parley.columns and parley.columns[0].role is ColumnRole.ACTION:
+            return parley
+        if parley.waiting or ParleyButton.NEVER_MIND not in parley.buttons:
+            raise PlanRejected(f"no offer can be built here: {parley.status}")
+        self.parley_press(parley, ParleyButton.NEVER_MIND)
+        page = self._wait(lambda: t if (t := self.parley()) is not None and t.columns
+                          and t.columns[0].role is ColumnRole.ACTION else None)
+        if page is None:
+            raise Civ2Error("Never Mind did not lead back to the first page")
+        return page
 
     def _parley_click(self, parley: Parley, label: str, allowed: tuple[str, ...],
                       column: int | None = None) -> Parley:

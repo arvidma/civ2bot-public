@@ -11,7 +11,7 @@ All commands are run from the repo root. `ENGINE=docker` switches the container 
 | `tools/quick.py` | Inner development loop: build DLL → restart the game → load save file → summary | ~5 s warm, ~10 s cold |
 | `tools/api_test.py` | 63 checks of the bot API against `senior.sav` and the fixtures | ~6 min, ~2 min with `-j 3` |
 | `tools/lan_test.py` | Host + client into the same LAN game; verifies via the API: the chat, saving, a seat lost and joined again, a seat retiring | ~1 min |
-| `tools/parley_test.py` | Negotiation between two human players (requires `MULTIPLAYER.NET`, otherwise skipped) | ~45 s |
+| `tools/parley_test.py` | Negotiation between two human players: trades of knowledge and maps (`parley.sav`); treaties and gifts (requires `MULTIPLAYER.NET`, otherwise skipped) | ~1-2 min |
 | `tools/space_test.py` | A ship of our own to Alpha Centauri in a single-player game (`landing.sav`): parts bought, the launch, the landing, the closing screens | ~6 min |
 | `tools/duel_test.py` | Both sides of a fight: two seats of our own at war, what the defending side is told | ~1 min |
 | `tools/arena.py` | A match with 1-7 sandboxed bots: start, restart a seat's bot, shell, fetch a save, down | start ~30 s |
@@ -217,10 +217,15 @@ sets it for every bot and the referee (`arena/coverage/`, kept from match to mat
 tools/parley_test.py [--keep]
 ```
 
-Starts two instances (`civ2-t3-0`, `civ2-t3-1`) from the saved network game `resources/civ2mpg/MULTIPLAYER.NET`,
-where two human players have contact, and tests the negotiation between them: a treaty offer that is declined, a
-money gift that is accepted, ending, and two requests crossing. If the file is missing the test is skipped. The tool interprets no flags other than
-`--keep` – even `--help` starts the test.
+Starts two instances (`civ2-t3-0`, `civ2-t3-1`). First it hosts `tools/fixtures/parley.sav` (`tools/fixture.py
+parley`: the Spanish and the Japanese at peace, the Spanish without three advances the Japanese know) and trades in
+the negotiation window: knowledge for knowledge, an offer whose Accept Offer is greyed (it asks for an advance the
+receiver lacks), knowledge for gold and a map exchange - each built with `parley_barter` / `parley_map_exchange`,
+read on the other side as a typed offer, answered as the Strategist's `next_move` would, accepted, and seen to
+transfer (the advances in the Science Advisor, the gold, the map's known tiles). Then, from the saved network game
+`resources/civ2mpg/MULTIPLAYER.NET`, where two human players have contact: a treaty offer that is declined, a money
+gift that is accepted, ending, and two requests crossing; skipped where the file is missing. The tool interprets no
+flags other than `--keep` and `--coverage` – even `--help` starts the test.
 
 ## `tools/duel_test.py`
 

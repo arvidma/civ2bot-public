@@ -148,6 +148,8 @@ class ActionKind(Enum):
     PARLEY_PICK = ApiTopic.DIPLOMACY, "parley: pick"
     PARLEY_SAY = ApiTopic.DIPLOMACY, "parley: say"
     PARLEY_PRESS = ApiTopic.DIPLOMACY, "parley: press"
+    PARLEY_BARTER = ApiTopic.DIPLOMACY, "parley: build a barter"
+    PARLEY_MAPS = ApiTopic.DIPLOMACY, "parley: build a map exchange"
     # espionage
     MISSION = ApiTopic.ESPIONAGE, "mission"
     MISSION_ACCEPT = ApiTopic.ESPIONAGE, "accept a price"

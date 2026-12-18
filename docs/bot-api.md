@@ -758,14 +758,20 @@ talk = p.diplomacy.request_parley(aztecs)               # a People; None if the 
 talk = p.diplomacy.parley_choose(talk, ParleyAction.OFFER_TREATY)  # mark a choice: ParleyAction, Treaty, Exchange,
                                                         # MapScope, Request (or the window's own word)
 talk = p.diplomacy.parley_press(talk, ParleyButton.CONTINUE)   # TRANSMIT, ACCEPT, DECLINE, COUNTER, END ...
-talk.buttons, talk.picked_action, talk.treaties         # the buttons there are; ParleyAction marked; Treaty → its word
+talk.buttons, talk.picked_action, talk.treaties         # the buttons that take a click; ParleyAction marked; Treaty → its word
+talk.greyed                                             # buttons drawn greyed out: Accept Offer on an offer asking what we lack
 talk.offer                                              # the offer in the box, typed: Offer(kind, treaty, gives, wants, text)
 talk = p.diplomacy.parley_amount(talk, 25)              # the amount field, e.g. after Offer Gift → Offer Money
 talk.columns                                            # the round buttons as they stand: Column(heading, options, selected)
 talk.columns[0].role, .choices, .picked                 # typed: ColumnRole.GIFT, (Exchange.KNOWLEDGE, ...), the marked one
 talk.lists                                              # PickList(heading, rows, picked): advances, units, cities, enemies
-talk.lists[0].kind, .items, .picked_items               # typed: PickKind.ADVANCES, (Advance, ...)
+talk.lists[0].kind, .items, .picked_items               # typed: PickKind.ADVANCES, (Advance, ...) - every row, a long list
+                                                        # scrolled through a page at a time as a player reads it
 talk = p.diplomacy.parley_pick(talk, republic)          # tick a row by what it names (picked=False unticks); read back
+talk = p.diplomacy.parley_barter(talk, Terms(advances=(astronomy,)), Terms(gold=50))   # a barter built to Transmit:
+                                                        # each side advances, gold or one MapScope
+talk = p.diplomacy.parley_map_exchange(talk, MapScope.TERRAIN)  # "Let us exchange terrain maps.", built to Transmit
+p.diplomacy.parley_press(talk, ParleyButton.TRANSMIT)   # ... sent
 talk.waiting, talk.offers(Exchange.MONEY)               # the other side's move; a choice on the page
 talk = p.diplomacy.parley_say(talk, "A gift for you.")  # the written conversation beside the bidding; talk.log is both sides'
 p.diplomacy.parley()                                    # ongoing negotiation (Attention.PARLEY), with the offer in .message
@@ -773,7 +779,14 @@ p.diplomacy.parley()                                    # ongoing negotiation (A
 
 The one who is approached first gets an `AudienceRequest`. `Barter` writes the same words in both its columns, so a
 choice there is named by its column as well: `parley_choose(talk, "Money", column=0)` offers money, `column=1` asks
-for it. In a network game the Foreign Minister also carries our own attitude towards a power:
+for it. `parley_barter` and `parley_map_exchange` build a whole offer from the first page ("Pick an Action:"; from the
+page the floor came back on, Never Mind leads there first) and leave it for the caller to read and transmit. Barter's
+lists are the game's: what we offer is every advance we know; what we ask for, with no embassy, every advance we lack
+- the counterpart's Accept Offer stays greyed where they lack what is asked. An accepted offer passes the floor to the
+side that accepted it. The offer texts, as `talk.offer` reads them: "We will give you the following knowledge:" /
+"But only if you give us the following knowledge:" (`TRADE`, advances each way), "... in exchange for the following
+funds: 30 Gold" (gold), "... the following information: Maps of our terrain." (maps, `MapScope`), and the proposal
+"Let us exchange terrain and city maps." (`MAPS`: the same map in `gives` and `wants`). In a network game the Foreign Minister also carries our own attitude towards a power:
 
 ```python
 p.diplomacy.attitude_towards(aztecs)                    # Attitude.NEUTRAL – what Set Attitude shows

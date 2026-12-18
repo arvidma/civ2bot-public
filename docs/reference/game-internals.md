@@ -1214,7 +1214,19 @@ What the measures say about a civilization:
 - A ticked row is written in white where the others are black: that highlight is the only account the game gives of what
   is ticked, and `SCREENTEXT` carries the colour so a reader has it.
 - *Make Counter Offer* hands the building over on the page the offer was made on, not from the start, and tells the other
-  side with `PARLEYCOUNTEROFFER`. An accepted gift also hands the floor over: the receiver builds next.
+  side with `PARLEYCOUNTEROFFER`. An accepted offer (a gift, a barter, a map exchange) also hands the floor over: the
+  receiver builds next, on the page the last offer was made on; Never Mind leads back to *Pick an Action*. The
+  receiver's accept is `PARLEYACCEPT2` on its own screen ("We have accepted this offer!").
+- A list longer than its box (Barter's *Pick Advance(s)* of ours, a hundred rows late in the game) has a scrollbar
+  against its right edge: seven rows show at a time. The rows' text record keeps a longer word where a shorter one is
+  drawn over it on scrolling - the word drawn last is the row's.
+- Barter's lists without an embassy: *Offer* lists every advance we know, *In Exchange For* every advance we lack -
+  whether the counterpart knows them or not. The receiver's *Accept Offer* is drawn greyed out (grey text, no click)
+  where the offer asks for what the receiver lacks; *Continue* is greyed while the other side builds.
+- Maps go two ways: *Offer Proposal* → *Ask to Share Maps* → *Pick maps to share:* ("Let us exchange terrain maps.":
+  the same map each way), or Barter's *Maps* in either column (*Pick maps to share:* / *Pick desired maps:*, "Maps of
+  our terrain." / "Maps of your entire territory."). Accepted, both maps are merged at once (two seats' known tiles
+  went from 424 and 408 to 690 each).
 - Beside the bidding runs a written conversation: a line field, Send and Clear, and a log both sides read
   ("From Imperator Caesar (560 B.C.): ..."). Sending a line clears what is ticked on the page, so write first and tick after.
 - The Foreign Minister in a network game (`REPORTFOREIGNMULTI`) has a fourth button, *Set Attitude* → `ATTITUDEMULTI`:

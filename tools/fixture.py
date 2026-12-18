@@ -41,6 +41,12 @@ def senate(p: Player, cheat: Cheat) -> None:
     cheat.treaty("Spanish", "Japanese", contact=True, war=False, cease_fire=False, peace=True)
 
 
+@recipe("parley", "senate.sav", "for two seats of our own at peace (the Spanish and the Japanese) to trade in the "
+        "negotiation window: the Spanish without Bronze Working, Mysticism and Pottery, which the Japanese know")
+def parley(p: Player, cheat: Cheat) -> None:
+    cheat.techs("Spanish", take=("Bronze Working", "Mysticism", "Pottery"))
+
+
 @recipe("duel", "airdefence.sav", "for two seats of our own (the Spanish and the Japanese): a Spanish cruise missile "
         "in Toledo aimed at a Japanese Phalanx south-west of Kyoto, a Spanish diplomat and a Spanish spy beside "
         "Kyoto, a Japanese fighter in Osaka for a Spanish bomber to meet")
