@@ -597,14 +597,20 @@ class Standing:
     def loss_without(self, held: float) -> float:
         """What the city loses if one of its guards, worth `held` points inside it, walks out while others stay: the
         risk with the rest (`_guards_as`) against the risk as it stands, times what is at stake - `leave_loss` where it
-        is the last."""
+        is the last - and, where it says more, the duel's: the life it is against the assaults (`fall`), the measure the
+        emergency purchase priced it by (`cheapest_adequate`'s `duel_worth`). On the curve a second guard adds only its
+        SPARE share, so the guard bought by the duel was broken up as it came out and bought again: b129 s1 Memphis t505
+        bought Riflemen for 131 gold beside its Mech. Inf. (gain 20), broke it up t506 ("retire, worth 36 net of the
+        city's loss") and bought another t507; 58 such retirements in b129, 14 of b134's 20."""
         if held <= 0 or not self.guards:
             return 0.0
         rest = list(self.guards)
         rest.pop(min(range(len(rest)), key=lambda i: abs(rest[i] - held)))
         if not rest:
             return self.leave_loss(held)
-        return max(0.0, self._guards_as(rest).risk() - self.risk()) * self.at_stake
+        curve = self._guards_as(rest).risk() - self.risk()
+        duel = self.fall(rest) - self.fall(self.guards)
+        return max(0.0, curve, duel) * self.at_stake
 
     def exposure(self) -> float:
         """What the city stands to lose as it is: its risk times what is at stake."""

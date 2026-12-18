@@ -19352,6 +19352,20 @@ class WaryDefenceTest(unittest.TestCase):
         self.assertEqual(sorted(a.task.kind.value for a in out.assignments.values()),
                          [TaskKind.GARRISON.value, TaskKind.PICKET.value])
 
+    def test_a_second_guard_is_charged_on_leaving_what_its_purchase_priced_it_at(self) -> None:
+        """b129 s1 Memphis t505-507: a Riflemen bought by the duel beside the city's Mech. Inf. (gain 20 for 131 gold)
+        was broken up the turn after, charged only the curve's SPARE share of it, and another bought. What the city
+        loses without a guard is the duel's life where the duel says more - what `cheapest_adequate` bought it for."""
+        st = defence.Standing("Memphis", Position(94, 38), strength=27.0 + 0.25 * 22.5, support=10.0, pressure=12.0,
+                              evidence=10.0, at_stake=400.0, ground=1.0, walls=True, attacker=30.0,
+                              guards=(27.0, 22.5))
+        before = replace(st, strength=27.0, guards=(27.0,))
+        curve = (before.risk() - st.risk()) * st.at_stake
+        self.assertLess(curve, 0.2 * before.duel_worth(22.5))
+        self.assertAlmostEqual(st.loss_without(22.5), before.duel_worth(22.5), places=6)
+        quiet = replace(st, attacker=0.0)                 # no attacker known: the curve alone, as before
+        self.assertAlmostEqual(quiet.loss_without(22.5), curve, places=6)
+
     def test_a_guard_bought_for_its_city_leaves_it_only_for_more_than_the_city_loses(self) -> None:
         """b716 s1: 12 Mech. Inf. bought in 7 cities that fell all the same - the gold bought the city's risk down,
         not a unit for the realm's pool. A guard bound to the city that paid for it goes out to a post only where the
