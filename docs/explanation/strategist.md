@@ -661,6 +661,11 @@ panel's unit row, `CityMood.from_units`), and `weariness` prices a turn of it - 
 short of its margin, the riot it cannot prevent, `WEARY_CALM` of an entertainer where it is not - which the
 allocator takes off any task away from our cities over `WEARY_TURNS` and offers as a place in the nearest city
 (H136: a republic's city is charged only for a unit out beyond its first - `weariness_out` for a unit out now).
+The experiment `CIV2BOT_WEARY_BY_PLAN` (H213, drawn by match) charges such a unit at least what its city's discontent
+costs the realm by the peace plan's own reckoning (`mood.unit_out_cost`, `bot.weary_by_plan`): the plan's cost with
+the city's margin lowered by the unit's citizens, less its cost as it stands - for a unit out now, what bringing it
+home saves. Under a democracy a city the plan would leave short is the government's fall, so the plan carries it with
+the whole realm's luxury rate, a price an entertainer's tile does not come near.
 A ship that can attack is such a unit at sea (`weary`): it is offered the nearest port of ours on its waters
 (`home_port`, a hold there), and a city prices one built to explore the sea less that charge
 (`Needs.weary_away`) - the hull that costs no mood is built where there is one, none where the exploring is not

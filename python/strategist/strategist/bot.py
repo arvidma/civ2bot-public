@@ -1035,7 +1035,7 @@ class StrategistBot(BotBase[Topic]):
     # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
     # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "starving_out_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
@@ -15649,6 +15649,13 @@ class StrategistBot(BotBase[Topic]):
                 charged[at] = max(out[at], min(self.city_stake(at, m.size), fall) / WEARY_TURNS)
                 if on:
                     out[at] = charged[at]
+        # H213: ... and at least what the unit costs the realm by the peace plan's own reckoning (mood.unit_out_cost):
+        # under a democracy a city the plan leaves short is carried by the whole realm's luxury rate
+        if self.experiments.plays(Experiment.H213):
+            plan = self.weary_by_plan(per_unit, out_now)
+            for at, cost in plan.items():
+                if at in out and cost > out[at]:
+                    out[at] = cost
         if charged and self.belief is not None and getattr(self, "starving_out_said", -1) != self.belief.turn:
             self.starving_out_said = self.belief.turn
             self.log.info(Topic.CITIES, f"H211 starving out: {len(charged)} cities whose next unit out starves them "
@@ -15786,6 +15793,33 @@ class StrategistBot(BotBase[Topic]):
             self.review_mood()
             self.review_rates()
             self.secure_peace(rate_before, again=False)
+
+    def weary_by_plan(self, steps: int, home: bool) -> dict[Position, float]:
+        """H213: what a unit of each city out in the field costs the realm a turn by the peace plan (mood.unit_out_cost,
+        from the plan's last inputs): `steps` more unhappy citizens at home, or with `home` what one out now saves
+        coming back - worked out once a turn each way, and the cities where it beats the entertainers' price said
+        once a turn."""
+        inputs = getattr(self, "peace_inputs", None)
+        if inputs is None or self.belief is None or self.strategy is None:
+            return {}
+        turn = self.belief.turn
+        cache: dict[bool, tuple[int, dict[Position, float]]] = getattr(self, "weary_plan", {})
+        if home in cache and cache[home][0] == turn:
+            return cache[home][1]
+        cities, realm_trade, rate_before, floor, penalty, price = inputs
+        costs = {c.at: mood.unit_out_cost(cities, c.at, steps, realm_trade, self.strategy.weights, rate_before, floor,
+                                          penalty, price, home=home) for c in cities}
+        costs = {at: v for at, v in costs.items() if v > 0.0}
+        cache[home] = (turn, costs)
+        self.weary_plan = cache
+        if costs and getattr(self, "weary_plan_said", -1) != turn:
+            self.weary_plan_said = turn
+            top = sorted(costs.items(), key=lambda kv: -kv[1])[:5]
+            self.log.info(Topic.CITIES, f"H213 weariness by the plan: {len(costs)} cities whose unit "
+                                        f"{'brought home saves' if home else 'sent out costs'} the realm, the most "
+                                        f"{', '.join(f'{p} {v:.0f}' for p, v in top)} a turn",
+                          cities=len(costs), home=home, most=round(top[0][1]))
+        return costs
 
     def work_relief(self, at: Position) -> dict[int, float]:
         """What a work keeping 1, 2 or 3 citizens of the city content saves the realm a turn by the peace plan

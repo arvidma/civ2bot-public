@@ -21257,6 +21257,45 @@ class RulesMeasuredTest(unittest.TestCase):
         self.assertAlmostEqual(on.weariness()[at], max(plain, stake / WEARY_TURNS))           # type: ignore[attr-defined]
         self.assertGreater(on.weariness()[at], plain)                                         # type: ignore[attr-defined]
 
+    def test_h213_a_democracy_s_unit_out_is_charged_the_luxury_rate_its_city_holds_up(self):
+        """H213 (b137 s3: 60 % luxury over 89 cities, 3-4 of them short even so, most for units away): a unit out of a
+        city the democracy's plan carries with the realm's rate is charged that rate's share; a calm city's unit
+        out costs the plan nothing and keeps its old price; off the arm the old price everywhere."""
+        from strategist import mood
+        from strategist.mood import CityMood
+        from strategist.value import Weights
+        w = Weights()
+        holder, calm = Position(20, 20), Position(30, 30)
+        # the holder: a city of one at peace at 40 %; a unit out of it (two unhappy) leaves it short at 40 % even
+        # with its one worker an entertainer - the plan's way out is the realm's rate raised
+        cities = [CityMood(holder, 1, 1, 0, 0.2, 2.0, 20.0, 40),
+                  *[CityMood(Position(30 + i, 30), 8, 8, 6, 0.5, 2.0, 20.0, 40) for i in range(20)]]
+        cities[1] = replace(cities[1], at=calm)
+        trade = 2000.0
+        penalty = trade * w.trade * 0.5
+        out = mood.unit_out_cost(cities, holder, 2, trade, w, 40, 0, penalty)
+        self.assertGreater(out, 0.05 * trade * w.trade)      # a step of the realm's rate, or the fall
+        self.assertEqual(mood.unit_out_cost(cities, calm, 2, trade, w, 40, 0, penalty), 0.0)
+        home = mood.unit_out_cost(cities, holder, 2, trade, w, 40, 0, penalty, home=True)
+        self.assertGreaterEqual(home, 0.0)
+
+        def bot(on: bool) -> "object":
+            b = self._bot(0, False)
+            b.experiments = experiments.arms({experiments.Experiment.H136.value: "off",       # type: ignore[attr-defined]
+                                              experiments.Experiment.H211.value: "off",
+                                              experiments.Experiment.H213.value: "on" if on else "off"})
+            b.government_now = self.D                                                         # type: ignore[attr-defined]
+            b.moods = {c.at: (0, replace(c, government=self.D)) for c in cities}             # type: ignore[attr-defined]
+            b.peace_inputs = (cities, trade, 40, 0, penalty, 0.0)                             # type: ignore[attr-defined]
+            b.standings = {}                                                                  # type: ignore[attr-defined]
+            b.strategy = mock.Mock(weights=w)                                                 # type: ignore[attr-defined]
+            b.log = mock.Mock()                                                               # type: ignore[attr-defined]
+            return b
+        off, on = bot(False).weariness(), bot(True).weariness()                               # type: ignore[attr-defined]
+        self.assertAlmostEqual(on[holder], max(off[holder], out))
+        self.assertGreater(on[holder], 10 * off[holder])
+        self.assertEqual(on[calm], off[calm])
+
 
 class DuelBuildTest(unittest.TestCase):
     """H107: a further guard asked for and built at the duel's worth where it is more than the risk curve's."""

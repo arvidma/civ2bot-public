@@ -16,6 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   a stronger enemy, and under the conquest's pricing a war's cost is shared only by the cities it is expected to
   take; bloodlust's waived entry into its next war covers only a war expected to hold at least half of what it takes.
   A fresh peace with a nuclear power was broken at a war charged nothing, and cost four cities in two turns.
+- The experiment `CIV2BOT_WEARY_BY_PLAN` (H213), drawn by match: under a republic or a democracy, a unit sent out of
+  a city is charged at least what the discontent it leaves at home costs the whole realm in luxuries. A democracy of 89
+  cities ran 60 % luxury for 70 turns while a race was on, held up by a few cities unhappy for their units away.
 
 ## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
 

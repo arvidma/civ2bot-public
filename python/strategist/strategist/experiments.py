@@ -148,6 +148,10 @@ class Experiment(Enum):
                                          # (war.nuclear_might), and under H67 (e) a war's cost shared only by the cities it
                                          # is expected to take - the cities it opens by the hold of every power in it
                                          # (campaign.conquest_sharers' `hold`, bot.victory_sharers)
+    H213 = "CIV2BOT_WEARY_BY_PLAN"       # under a senate, a unit out in the field charged at least what its home city's
+                                         # war weariness costs the realm by the peace plan's own reckoning
+                                         # (mood.unit_out_cost, bot.weary_by_plan): a democracy carries a city left
+                                         # short with the whole realm's luxury rate
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

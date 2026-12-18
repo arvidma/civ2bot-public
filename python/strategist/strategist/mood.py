@@ -297,6 +297,23 @@ def work_relief(cities: Sequence[CityMood], at: Position, steps: int, realm_trad
     return max(0.0, before - after)
 
 
+def unit_out_cost(cities: Sequence[CityMood], at: Position, steps: int, realm_trade: float, weights: Weights,
+                  rate_before: int, floor: int = 0, unmet_penalty: float = 0.0, trade_price: float = 0.0,
+                  home: bool = False) -> float:
+    """H213: what a unit of the city at `at` out in the field costs the realm a turn by the peace plan's own reckoning
+    (famine counted, as the plan is made): the `steps` citizens it makes unhappy at home (a senate's war weariness)
+    lowering the city's margin - the plan's cost so less its cost as it stands; with `home`, for a unit out now, what
+    bringing it home saves (the margin raised by the steps). Under a democracy a city the plan leaves short is the
+    government's fall (`unmet_penalty`), so the plan carries it with the whole realm's luxury rate: b137 s3 (King, 89
+    cities) ran 60 % luxury t399-471 with 3-4 cities short even so, 13 of the 18 disorders read put there by the units
+    row (Turin, New Ghent, size 11: content after the improvements, 5-6 unhappy from units away), while the allocator
+    charged such a unit an entertainer's tile or its city's output."""
+    before = plan_peace(cities, realm_trade, weights, rate_before, floor, unmet_penalty, trade_price, famine=True).cost
+    moved = [replace(c, margin=c.margin + (steps if home else -steps)) if c.at == at else c for c in cities]
+    after = plan_peace(moved, realm_trade, weights, rate_before, floor, unmet_penalty, trade_price, famine=True).cost
+    return max(0.0, before - after) if home else max(0.0, after - before)
+
+
 def programme_relief(cities: Sequence[CityMood], steps: int, realm_trade: float, weights: Weights, rate_before: int,
                      floor: int = 0, unmet_penalty: float = 0.0, trade_price: float = 0.0) -> tuple[float, frozenset[Position]]:
     """H79: what a programme of calming works saves the realm a turn by the peace plan's own reckoning, a holder's
