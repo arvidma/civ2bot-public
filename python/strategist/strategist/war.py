@@ -54,6 +54,9 @@ NUCLEAR_MIGHT = 1.5                  # H212: a power reported using nuclear weap
                                      # cities and advances against ours - while their two wars with Future Technology and
                                      # nuclear strikes took 4-13 of our cities and lost none; a cautious guess, the
                                      # same for every kind of opponent, to refit from the "front" lines
+WAIVE_HOLD = 0.5                     # H212: the least share of the cities a war opens it must be expected to hold
+                                     # (front_hold) for bloodlust to waive its entry (bot.entry_peoples): t212p001a's
+                                     # war on the Carthaginians held 0.00 and was waived whole as the cheapest entry
 CITY_WEIGHT = 0.5                    # how much their cities against ours count in their might (an exponent: the cities
                                      # we know of a people undercount it, the far ones unseen)
 TECH_WEIGHT = 1.0                    # ... and their advances against ours, where an embassy shows them: a people ahead

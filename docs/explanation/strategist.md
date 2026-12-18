@@ -1133,8 +1133,9 @@ go-ahead to break a treaty alike (`bot.attack_worth`): a campaign begins where i
 the war is expected to bring, beat the cities of ours it is expected to cost. The experiment `CIV2BOT_WAR_HELD_SHARE`
 (H212, drawn by match) shares it only by the cities the war is expected to take - those it opens by the chance what
 it takes is held against the might of every power in it (`bot.war_held`, `war.front_hold`) - and reads a power the
-Defense Minister has reported using nuclear weapons at `NUCLEAR_MIGHT` times its might (`war.nuclear_might`), so a
-fresh peace with a nuclear power that outweighs us is not broken at a war charged nothing. A campaign against a people at peace is
+Defense Minister has reported using nuclear weapons at `NUCLEAR_MIGHT` times its might (`war.nuclear_might`); on it the
+conquest's entry below is waived only for a people whose war holds at least `WAIVE_HOLD` of the cities it opens
+(`bot.entry_peoples`), so a fresh peace with a nuclear power that outweighs us is not broken at a war charged nothing. A campaign against a people at peace is
 not begun at a worth below what its drop would throw away.
 Under bloodlust the realm does not keep a total peace while a war can be won. Every rival must be fought, so a war's beginning - the treaty broken, the senate's revolution and
 the worse government (`bot.senate_price`), the war on the victory's scale - is owed by the victory whichever target is

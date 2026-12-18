@@ -6908,12 +6908,39 @@ class StrategistBot(BotBase[Topic]):
             held = self.experiments.plays(Experiment.H212)
             out: dict[int, float] = {}
             for civ in cities:
-                joins = war.joining(civ, self.alliances, {c: belief.hostility(c) for c in self.bystanders(civ, losses)},
-                                    at_war, self.unseen_allies(civ))
+                joins = self.war_joins(civ, at_war, losses)
                 hold = self.war_held(civ, joins) if held else 1.0
                 out[civ] = campaign.conquest_sharers(joins, cities, hold)
             return out
         return {civ: campaign.victory_sharers(urgency, n) for civ, n in cities.items()}
+
+    def war_joins(self, civ: int, at_war: "set[int] | None" = None,
+                  losses: "Mapping[int, float] | None" = None) -> dict[int, float]:
+        """The powers a war begun on `civ` brings in, each at its chance (war.joining): its allies, the bystanders by
+        their hostility, those at war with us already. `at_war` and `losses` where the caller has them read."""
+        assert self.belief is not None
+        belief = self.belief
+        if at_war is None:
+            at_war = {p.civ for p in belief.world.powers if belief.at_war_with(p.civ)}
+        if losses is None:
+            losses = self.war_losses()
+        return war.joining(civ, self.alliances, {c: belief.hostility(c) for c in self.bystanders(civ, losses)},
+                           at_war, self.unseen_allies(civ))
+
+    def entry_peoples(self) -> frozenset[int]:
+        """The peoples the conquest's entry is waived for (conquest_entry, entry_waived): the rivals a war can be won
+        against (war_winnable_peoples) - on H212's arm, under the conquest's pricing, only those whose war holds at
+        least war.WAIVE_HOLD of the cities it opens (war_held). t212p001a t540-547 (b144's save, H212 on): the war on
+        the Carthaginians held 0.00 against four powers' might 3.2 and its bill rose to 10478-11378, but as the
+        cheapest entry it was waived whole, and the fresh peace's break still read "war 0" - a war that keeps nothing
+        it takes is not one the conquest can be won by."""
+        winnable = self.war_winnable_peoples()
+        if self.belief is None or not self.experiments.plays(Experiment.H212) or not self.conquest_priced():
+            return winnable
+        at_war = {p.civ for p in self.belief.world.powers if self.belief.at_war_with(p.civ)}
+        losses = self.war_losses()
+        return frozenset(civ for civ in winnable
+                         if self.war_held(civ, self.war_joins(civ, at_war, losses)) >= war.WAIVE_HOLD)
 
     def war_held(self, civ: int, joins: Mapping[int, float]) -> float:
         """H212: the chance what a war begun on the power takes is held (war.front_hold) against the might of every
@@ -13240,7 +13267,7 @@ class StrategistBot(BotBase[Topic]):
         accounts: list[tuple[KnownCity, dict[str, float]]] = []
         campaign.candidates(self.belief, self.begin_again_tolls(), {}, self.favour(), self.breach(), self.prizes(),
                             self.fleet(), self.arms_charged(), self.war_bills(alone=True), accounts=accounts)
-        entry = campaign.conquest_entry(accounts, self.war_winnable_peoples())
+        entry = campaign.conquest_entry(accounts, self.entry_peoples())
         self.entry_read = (self.belief.turn, entry)
         return entry
 
@@ -13253,7 +13280,7 @@ class StrategistBot(BotBase[Topic]):
         entry = self.conquest_entry()
         if entry is None or entry.cost <= 0.0:
             return {}
-        return {civ: entry.cost for civ in self.war_winnable_peoples()}
+        return {civ: entry.cost for civ in self.entry_peoples()}
 
     def say_conquest_war(self, begun: Campaign | None, refused: "tuple[campaign.Refused, ...]" = ()) -> None:
         """Under bloodlust, once a turn, the realm's decision on its next war and why (campaign.ConquestWar): what the

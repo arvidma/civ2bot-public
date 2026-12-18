@@ -881,6 +881,31 @@ class LastResortTest(unittest.TestCase):
                              len(said))                                           # once a turn per power
         bot.victory_read = (-1, 0.0)
 
+    def test_h212_the_entry_is_not_waived_for_a_war_that_holds_nothing(self) -> None:
+        """H212, t212p001a t540-547: the war on the Carthaginians held 0.00 (four powers, might 3.2) and its bill rose
+        to ~11000 - but as the cheapest entry the conquest waived it whole, so the fresh peace's break read "war 0" as
+        off the arm. On the arm only a people whose war holds WAIVE_HOLD of what it opens is waived for; off it every
+        winnable one, as before."""
+        from strategist import experiments, war
+        bot = self.bot()
+        civs = [p.civ for p in bot.belief.world.powers if p.civ != bot.belief.my_civ][:2]
+        self.assertEqual(len(civs), 2)
+        held = {civs[0]: 0.0, civs[1]: war.WAIVE_HOLD}
+        with mock.patch.object(bot, "war_winnable_peoples", return_value=frozenset(civs)), \
+                mock.patch.object(bot, "conquest_priced", return_value=True), \
+                mock.patch.object(bot, "war_losses", return_value={}), \
+                mock.patch.object(bot, "war_held", side_effect=lambda civ, joins: held[civ]):
+            bot.experiments = experiments.Arms(frozenset())
+            self.assertEqual(bot.entry_peoples(), frozenset(civs))
+            bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H212}))
+            self.assertEqual(bot.entry_peoples(), frozenset({civs[1]}))
+            with mock.patch.object(bot, "conquest_priced", return_value=False):
+                self.assertEqual(bot.entry_peoples(), frozenset(civs))
+            with mock.patch.object(bot, "conquest_entry", return_value=campaign.Entry(
+                    next(iter(bot.belief.world.known_cities)), 11000.0, 0.94, 1540.0)), \
+                    mock.patch.object(bot, "conquest_mandate", return_value=True):
+                self.assertEqual(bot.entry_waived(), {civs[1]: 11000.0})
+
     def test_h67d_under_bloodlust_the_search_for_unseen_peoples_cities_is_priced(self) -> None:
         """H67 (d): b801's Romans knew none of six peoples' cities to t300 (5-7 % of the map explored), so every H67 term
         priced nothing. The search is worth FIND_SHARE of the unseen peoples' victory: two ships sail for it, each

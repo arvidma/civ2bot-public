@@ -14,7 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   a peace taken for gold was broken on the third turn at no price to our word.
 - The experiment `CIV2BOT_WAR_HELD_SHARE` (H212), drawn by match: a power reported using nuclear weapons is reckoned
   a stronger enemy, and under the conquest's pricing a war's cost is shared only by the cities it is expected to
-  take. A fresh peace with a nuclear power was broken at a war charged nothing, and cost four cities in two turns.
+  take; bloodlust's waived entry into its next war covers only a war expected to hold at least half of what it takes.
+  A fresh peace with a nuclear power was broken at a war charged nothing, and cost four cities in two turns.
 
 ## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
 
