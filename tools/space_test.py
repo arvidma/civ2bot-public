@@ -19,12 +19,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "strategist")]   # the projects it imports
 if "--coverage" in sys.argv:                     # before the library is imported: it starts recording as it loads
     os.environ["CIV2BOT_COVERAGE"] = str(ROOT / "arena/coverage/space-test")
 
 from civ2bot import Civ2Error, Player                # noqa: E402
-from civ2bot.bots.strategist import space as plan    # noqa: E402
+from strategist import space as plan    # noqa: E402
 from civ2bot.dev.host import screen_size          # noqa: E402
 from civ2bot.match import Match                      # noqa: E402
 from civ2bot.plans import ModalWindowOpen, PlanRejected   # noqa: E402

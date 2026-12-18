@@ -37,11 +37,11 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "civ2arena")]   # the projects it imports
 
 from civ2bot import Civ2Error, Player, logs                # noqa: E402
-from civ2bot.dev import logstore                           # noqa: E402
-from civ2bot.dev.arena import GAME_PORT, Arena, SupervisorTopic, free_port  # noqa: E402
+from civ2arena import logstore                           # noqa: E402
+from civ2arena.arena import GAME_PORT, Arena, SupervisorTopic, free_port  # noqa: E402
 from civ2bot.dev.host import check_game_dir, volume        # noqa: E402
 from civ2bot.dev.ui import GameUI                          # noqa: E402
 from civ2bot.lobby import GameSetup                        # noqa: E402

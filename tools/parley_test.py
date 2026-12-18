@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "strategist")]   # the projects it imports
 if "--coverage" in sys.argv:                     # before the library is imported: it starts recording as it loads
     os.environ["CIV2BOT_COVERAGE"] = str(ROOT / "arena/coverage/parley-test")
 
@@ -21,7 +21,7 @@ from civ2bot.match import Match                      # noqa: E402
 from civ2bot.plans import PlanRejected               # noqa: E402
 from civ2bot.proposals import OfferKind              # noqa: E402
 from civ2bot.turn import Attention                   # noqa: E402
-from civ2bot.bots.strategist.negotiation import Move, marked, next_move   # noqa: E402
+from strategist.negotiation import Move, marked, next_move   # noqa: E402
 from civ2bot.diplomacy import ParleyAction, ParleyButton   # noqa: E402
 from civ2bot.world import Treaty                     # noqa: E402
 

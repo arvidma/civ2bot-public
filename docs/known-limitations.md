@@ -67,6 +67,11 @@ What they say:
   of the seat's minutes out of the match; the cause is in the game or its network DLL and is not found.
 - **Snapshots taken while the game works** (another power's turn) can be inconsistent: read when `Attention` says
   the game is waiting.
+- **Simultaneous moves** ("Humans Move Units at the Same Time") are played, but the game offers them only to a
+  host whose `CIV.INI` says `Simultaneous=1` at the start, and `tools/arena.py` sets up no such game itself: a match
+  plays one from a simultaneous `.net` it is given (`--save`). There every seat's game shows its own move, so
+  `Attention` is each seat's own and the other human acts while we read: a snapshot of their units can be stale by
+  the time it is acted on (`StaleSnapshot`). The AI peoples still move one after another, after the humans.
 - **The wonder movies** are never shown: the container leaves them out.
 - **On a heavily loaded machine the API is slower, and a few calls give up where the game is slower still.**
   Measured at a load average of 45 on 6 cores: `tools/api_test.py` takes 1.7 times as long, a Strategist's turns
@@ -115,7 +120,16 @@ known.
 - **Tested hosts:** Fedora x86_64 with rootless Podman (SELinux enforcing) and macOS on Apple Silicon (Podman with a
   libkrun VM). **Windows hosts and Docker on Linux are untested**; on Windows the tools' `-v` arguments built from
   `C:\...` paths are expected to fail.
-- **The images are built locally** and are large: the game image is 3.5 GB on arm64 and about 5 GB on amd64. No
+- **The images are built locally** and are large: the game image is 3.5 GB on arm64 and about 4.3 GB on amd64. No
   images are published.
 - **The game files are yours to supply:** Civilization II: Multiplayer Gold Edition 5.4.0f (Patch 3) only. Other
   versions are refused.
+
+## Left out on purpose
+
+- **A standalone client without a game instance** (it would mean mapping the network protocol, several hundred
+  hours). A real game instance per player gives everything needed.
+- **A rules engine of our own for predicting outcomes.** `evaluate()` asks the game itself instead.
+- **All of Civilization II UI Additions as a requirement.** The project ports the individual fixes it needs to its DLL.
+- **Typed views for the city screen's `Map` and `View`.** They are redundant: the surrounding map is the world
+  snapshot, and the buildings are the `City Improvements` list.

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "civ2bot-strategist"
+dynamic = ["version"]
+description = "The Strategist: the reference bot for civ2bot, a bot package (bot.toml) and a Python package"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = ["civ2bot"]
+
+[tool.setuptools.dynamic]
+version = { attr = "strategist.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["strategist*"]
+
+[tool.setuptools.package-data]
+strategist = ["py.typed"]
+
+[tool.mypy]
+strict = true
+files = ["strategist", "bot.py"]
+mypy_path = "$MYPY_CONFIG_FILE_DIR/../civ2bot"

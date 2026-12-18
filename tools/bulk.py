@@ -7,8 +7,10 @@ settings - to reach the situations in the API that a short check never does.
   tools/bulk.py capacity [--days D]                                      turns per hour by seats running: what sets --max-seats
   tools/bulk.py status                                                   the campaign's matches and the machine's load
   tools/bulk.py queue [NAME --seats N --until T --env K=V -- ARENA_ARGS]  a reprise ahead of the next match, within the cap
-  tools/bulk.py target SPEC [--pairs N]                                  on/off pairs of a targeted series (TARGETED) into
-                                                                         the queue, on one fixed kind of world
+  tools/bulk.py target SPEC|--arm HNNN [--save FILE] [--turns T] [--pairs N]
+                                                                         on/off pairs of a targeted series into the queue:
+                                                                         a TARGETED spec or an open experiment's switch,
+                                                                         on new worlds of one kind or from one save
   tools/bulk.py plan [N]                                                 the next N settings the campaign would start
   tools/bulk.py turns [--csv FILE]                                       every turn's length, and how referee.stall_limit
                                                                          fits them (for tuning it)
@@ -26,9 +28,10 @@ on the smallest map there is. `tools/arena.py supervise --resume` watches each m
 over, `down` keeps its saves in saves/. The match's log - the bots', the referee's, the supervisor's - is in the log
 store (arena/logs/NAME/, read with tools/logs.py); `tools/harvest.py` reads all of it.
 
-The bots run a copy of the library (arena/bulk/code/<time>-<commit>/civ2bot), not the working tree: a game revived
-while a change was half written took the half with it once. `deploy` makes a new copy, points the running matches at
-it and makes their bots anew; the games and referees go on (a referee takes the copy when its match is resumed).
+The bots run a copy of the code (arena/bulk/code/<time>-<commit>/: the library, civ2bot/, and the Strategist's bot
+package, strategist/), not the working tree: a game revived while a change was half written took the half with it
+once. `deploy` makes a new copy, points the running matches at it and makes their bots anew; the games and referees go
+on (a referee takes the copy when its match is resumed).
 
 Every eighth match (REPRISE_EVERY) goes on from a late save of an earlier one instead of a new world (`reprise`): the
 end of a game is where the rare things happen, and a match takes a day to get there. The seats of a network save take
@@ -74,10 +77,11 @@ from typing import Any, Callable, Iterable
 
 ROOT = Path(__file__).resolve().parent.parent
 ARENA = ROOT / "tools" / "arena.py"
-sys.path.insert(0, str(ROOT / "python"))
-from civ2bot.dev.arena import DEFAULT_PORT_BASE, STATUS_OFFSET, STATUS_TOKEN, Arena, SupervisorTopic, free_port   # noqa: E402  (the referee's status port and token's name)
-from civ2bot.bots.strategist.topics import Topic   # noqa: E402
-from civ2bot.dev import capacity, logserver, logstore, results, standing   # noqa: E402
+sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "civ2arena", "strategist")]   # the projects it imports
+from civ2arena.arena import DEFAULT_PORT_BASE, STATUS_OFFSET, STATUS_TOKEN, Arena, SupervisorTopic, free_port   # noqa: E402  (the referee's status port and token's name)
+from strategist.experiments import Experiment   # noqa: E402
+from strategist.topics import Topic   # noqa: E402
+from civ2arena import capacity, logserver, logstore, results, standing   # noqa: E402
 from civ2bot.lobby import Difficulty   # noqa: E402
 from civ2bot.logs import ApiTopic, Level, Stream   # noqa: E402
 from civ2bot.referee import RefereeTopic   # noqa: E402
@@ -93,8 +97,25 @@ REPRISE_MARK = "queued-reprise.json"         # in a reprise's directory once the
 REPRISE_DONE = REPRISE_MARK + ".done"        # the mark of one taken down: its result is filed (file_results)
 CODE = BULK / "code"                 # the library the campaign's bots run: a copy per deploy (see deploy)
 DEPLOYED = CODE / "deployed"         # every copy the campaign was given, one name a line (a bench's copies are not)
-RESULTS = BULK / "results.jsonl"     # how each seat of each archived match ended (civ2bot.dev.results)
+RESULTS = BULK / "results.jsonl"     # how each seat of each archived match ended (civ2arena.results)
 LIBRARY_IN_IMAGE = "/usr/local/lib/python3.13/site-packages/civ2bot"
+LIBRARY_TREE = ROOT / "python" / "civ2bot" / "civ2bot"      # the library in the working tree
+STRATEGIST_TREE = ROOT / "python" / "strategist"            # the Strategist's bot package in the working tree ...
+STRATEGIST_GIVEN = "bots/strategist"                        # ... as the campaign's books and the queue name it (a link)
+#: a copy made while the Strategist lived inside the library (civ2bot/bots/strategist): the bot package of that time,
+#: written beside it when a match is started on it (`bot_package`)
+OLD_BOT_TOML = """[bot]
+name = "strategist"
+version = "0.1.0"
+entry = "bot:StrategistBot"
+api = "2"
+description = "Plans on three levels: posture and research, operations with reconsidered unit tasks, tactics per unit."
+author = "civ2bot"
+"""
+OLD_BOT_PY = """from civ2bot.bots.strategist import StrategistBot
+
+__all__ = ["StrategistBot"]
+"""
 LOAD = BULK / "load.csv"                     # the machine's load every LOAD_EVERY s, with the seats running then
 LOAD_EVERY = 600.0
 TURNS = BULK / "turns.csv"                   # every turn measured, kept across the referees' restarts (bulk.py turns)
@@ -419,17 +440,52 @@ def library() -> Path:
 
 
 def copy_library() -> Path:
-    """A copy of python/civ2bot as it is now, named by the time and the commit, made the current one."""
+    """A copy of the library (python/civ2bot/civ2bot) as it is now, named by the time and the commit, made the current
+    one - and beside it the Strategist's bot package (bot.toml, bot.py, strategist/), so that the bot's code is frozen
+    with the library's (`bot_package`)."""
     sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(["git", "status", "--porcelain", "python"], cwd=ROOT, capture_output=True, text=True).stdout
     version = f"{time.strftime('%Y%m%d-%H%M%S')}-{sha or 'nogit'}{'-dirty' if dirty.strip() else ''}"
     dest = CODE / version / "civ2bot"
-    shutil.copytree(ROOT / "python" / "civ2bot", dest, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(LIBRARY_TREE, dest, ignore=shutil.ignore_patterns("__pycache__"))
+    bot = CODE / version / "strategist"
+    shutil.copytree(STRATEGIST_TREE / "strategist", bot / "strategist", ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("bot.toml", "bot.py"):
+        shutil.copy2(STRATEGIST_TREE / name, bot / name)
     (dest / BUILD_FILE).write_text(version + "\n")         # the bots say it when they start: a deploy checks it
     (CODE / "current").write_text(version + "\n")
     with DEPLOYED.open("a") as f:
         f.write(version + "\n")
     return dest
+
+
+def bot_package(copy: Path) -> Path:
+    """The Strategist's bot package that goes with a copy of the code (CODE/<version>): the one copied with it, or - for
+    a copy made while the Strategist lived inside the library - the bot package of that time, written beside it once
+    (CODE/<version>/bot)."""
+    own = copy / "strategist"
+    if (own / "bot.toml").is_file() or not (copy / "civ2bot" / "bots" / "strategist").is_dir():
+        return own
+    shim = copy / "bot"
+    if not (shim / "bot.toml").is_file():
+        shim.mkdir(exist_ok=True)
+        (shim / "bot.py").write_text(OLD_BOT_PY)
+        (shim / "bot.toml").write_text(OLD_BOT_TOML)
+    return shim
+
+
+def on_copy(start: list[str], copy: Path) -> list[str]:
+    """arena.py start's arguments with the Strategist, as the books name it (bots/strategist), given as the bot package
+    of the copy the match runs (`bot_package`): its code is the copy's, not the working tree's."""
+    out, i = list(start), 0
+    while i < len(out):
+        if out[i].startswith("-"):
+            i += 1 if out[i] in ARENA_FLAGS or "=" in out[i] else 2
+            continue
+        if out[i].rstrip("/") == STRATEGIST_GIVEN:
+            out[i] = str(bot_package(copy))
+        i += 1
+    return out
 
 
 def mounted(container: str) -> str:
@@ -466,17 +522,32 @@ def campaign_copy(source: str) -> bool:
     Anything else is a seat's library of its own (arena.py start --seat-library: an older bot on its era's copy), which
     no deploy may change."""
     path = Path(source)
-    return path == ROOT / "python" / "civ2bot" or CODE in path.parents
+    return path in (LIBRARY_TREE, ROOT / "python" / "civ2bot") or CODE in path.parents
+
+
+def campaign_bot(source: str) -> bool:
+    """Whether a bot mount's source is the Strategist a deploy moves on: the working tree's (python/strategist, or
+    bots/strategist when it was a directory of its own) or a copy's (CODE). Any other bot is left alone."""
+    path = Path(source)
+    return path in (STRATEGIST_TREE, ROOT / STRATEGIST_GIVEN) or (CODE in path.parents and (path / "bot.toml").is_file())
 
 
 def point_at(compose: Path, dest: Path) -> dict[str, Any]:
     """The match's compose file with every service's library mount on the copy `dest` - a seat's library of its own
-    left alone (`campaign_copy`) - written back; the spec."""
+    left alone (`campaign_copy`) - and the Strategist's bot mount on the copy's bot package (`bot_package`), written
+    back; the spec."""
     ours = re.compile(r"^([^:]+)(:" + re.escape(LIBRARY_IN_IMAGE) + r":.*)$")
+    bot = re.compile(r"^([^:]+)(:/bot:.*)$")
+    package = bot_package(dest.parent)
     spec: dict[str, Any] = json.loads(compose.read_text())
     for service in spec["services"].values():
-        service["volumes"] = [ours.sub(lambda v: f"{dest}{v.group(2)}" if campaign_copy(v.group(1)) else v.group(0), v)
-                              if isinstance(v, str) else v for v in service.get("volumes", [])]
+        volumes = service.get("volumes", [])
+        if own_library(service):                     # a seat on a library of its own keeps its bot too
+            continue
+        volumes = [ours.sub(lambda v: f"{dest}{v.group(2)}" if campaign_copy(v.group(1)) else v.group(0), v)
+                   if isinstance(v, str) else v for v in volumes]
+        service["volumes"] = [bot.sub(lambda v: f"{package}{v.group(2)}" if campaign_bot(v.group(1)) else v.group(0), v)
+                              if isinstance(v, str) else v for v in volumes]
     compose.write_text(json.dumps(spec, indent=2) + "\n")
     return spec
 
@@ -540,7 +611,7 @@ def deploy(args: argparse.Namespace) -> int:
         if stopped:
             print(f"{name}: seats {stopped} stopped, left on their copy (tools/arena.py restart --recreate "
                   f"--game-name {name} SEAT to start one on the new)")
-            restarted += [(name, n) for n in seats if n not in left]
+        restarted += [(name, n) for n in seats if n not in left]
         stale = stale_dll(name)
         if stale:
             print(f"{name}: {stale}")
@@ -734,7 +805,7 @@ def run(args: argparse.Namespace) -> int:
             slot = next(i for i in itertools.count() if i not in used and Arena(name, PORT_BASE + PORT_STEP * i).ports_free())
             (BULK / name).mkdir(parents=True, exist_ok=True)
             os.environ["CIV2BOT_LIBRARY"] = str(library())    # the copy deployed last, also since run began
-            cmd = start_command(name, PORT_BASE + PORT_STEP * slot, s)
+            cmd = on_copy(start_command(name, PORT_BASE + PORT_STEP * slot, s), library().parent)
             # The match is written down before its containers are made: a start takes minutes, and a run stopped
             # meanwhile (a deploy) left a match running that no state knew of - its name given out again, the next
             # start refused, seven seats playing six hours unsupervised (b061). Adopted or taken down at the next run.
@@ -902,7 +973,7 @@ def keep_turns() -> list[tuple[str, int, int, int, float]]:
 
 
 def turns(args: argparse.Namespace) -> int:
-    sys.path.insert(0, str(ROOT / "python"))
+    sys.path.insert(0, str(ROOT / "python/civ2bot"))
     from civ2bot.referee import stall_limit
     rows = keep_turns()
     if args.csv:
@@ -1015,12 +1086,14 @@ def placement(args: argparse.Namespace) -> int:
 
 
 # Targeted series (`target`): an A/B arm whose situation random worlds rarely make, measured on worlds made for it -
-# each pair of matches on the same settings, one with the arm's switch "on", the other "off". The matches go through
-# the queue (started within the cap, taken down when done, like a reprise) and are filed in TARGETED_FILE.
+# each pair of matches on the same settings, one with the arm's switch "on", the other "off". A series is a spec below
+# or any open experiment (`--arm HNNN`, its switch from the registry), on new worlds or from one save (`--save`). The
+# matches go through the queue (started within the cap, taken down when done, like a reprise) and are filed in
+# TARGETED_FILE.
 _TARGET_WORLD = ["--world-size", "Normal", "--land-form", "varied", "--land-mass", "normal",
                  "--climate", "normal", "--temperature", "temperate", "--age", "middle",
                  "--barbarians", "roving-bands"]
-TARGETED = {
+TARGETED: dict[str, dict[str, Any]] = {
     # H136 (a republic's first unit out of each city is free of discontent): a realm under a republic to t300 - on
     # the levels the goal names, one seat a match, so that a pair fits beside the campaign's matches within the seats
     # kept for the queue
@@ -1056,42 +1129,151 @@ def targeted() -> dict[str, dict]:
     return json.loads(TARGETED_FILE.read_text()) if TARGETED_FILE.exists() else {}
 
 
+SAVE_AT = re.compile(r"-t(\d+)\.(net|sav)$", re.IGNORECASE)   # a save's turn in its name (w1-t000.sav)
+ARM_TURNS = 305                                 # an arm's series played to t305, so that a t300 checkpoint is read
+
+
+def arm_series(name: str, seats: int = 1, levels: Iterable[str] = ("Prince", "King"), turns: int = ARM_TURNS,
+               barbarians: str | None = None) -> dict[str, Any]:
+    """A targeted series for an open experiment named by its hypothesis (`target --arm H192`), the shape of a TARGETED
+    spec: the switch the experiments' registry gives it (`Experiment`, as the campaign draws it), its matches named
+    t<number>p<pair><a|b> (t192p001a), on TARGETED's world kind unless the barbarians are given."""
+    try:
+        e = Experiment[name.upper()]
+    except KeyError:
+        raise ValueError(f"{name} is no experiment of the registry ({', '.join(x.name for x in Experiment)})") from None
+    world = list(_TARGET_WORLD)
+    if barbarians is not None:
+        if barbarians not in BARBARIANS:
+            raise ValueError(f"--barbarians {barbarians}: one of {', '.join(BARBARIANS)}")
+        world[world.index("--barbarians") + 1] = barbarians
+    return {"hypothesis": e.name, "switch": e.value, "prefix": f"t{e.name[1:]}p", "seats": seats, "civs": 7,
+            "levels": list(levels), "turns": turns, "world": world}
+
+
+def save_level(save: Path, books: dict[str, dict[str, Any]]) -> tuple[str | None, str]:
+    """The level and the rules of the match a save is of, where the books know it (a campaign match's or a queued
+    one's save, NAME-auto-tNNN): (None, "") for a save of no match known, whose level the caller is to say."""
+    m = re.match(r"^(.+?)-auto-t\d+", save.name, re.IGNORECASE)
+    settings = (books.get(m.group(1)) or {}).get("settings") or {} if m else {}
+    level = settings.get("difficulty")
+    return (str(level) if level else None), str(settings.get("rules") or "")
+
+
+def target_start(spec: dict[str, Any], level: str, save: Path | None, until: int | None) -> list[str]:
+    """arena.py start's arguments for one match of a series, without ports and bots: a new world of the spec's kind
+    at `level`, or the save given, played to the turn `until` (the series' turns when None). From a save its
+    level, peoples and world are the save's; --turns counts from the save's turn (`reprise_turns`)."""
+    last = spec["turns"] if until is None else until
+    if save is None:
+        return ["--turns", str(last), "--save-every", str(SAVE_EVERY), "--difficulty", level,
+                "--civs", str(spec["civs"]), *spec["world"]]
+    start = ["--save", str(save)]
+    return [*start, *reprise_turns(start, last), "--save-every", str(SAVE_EVERY)]
+
+
 def target(args: argparse.Namespace) -> int:
-    """`--pairs` on/off pairs of a targeted series (TARGETED) put in the queue: the same settings in both, the levels
-    taken in turn, the arm by the spec's switch ("on" in a, "off" in b), each on ports no running or queued match
-    holds."""
-    spec = TARGETED[args.spec]
+    """`--pairs` on/off pairs of a targeted series put in the queue: a TARGETED spec, or an open experiment's
+    (`--arm`); on new worlds (the levels taken in turn) or from one save (`--save`, its level the save's). The arm by
+    the series' switch ("on" in a, "off" in b), the two halves on the same start and salt, each on ports no running
+    or queued match holds; filed in TARGETED_FILE with the series, its hypothesis, the arm and the level. Where the
+    ports run out, the pairs that fit are queued and the rest skipped (said on stderr); none fitting is an error."""
+    try:
+        if (args.spec is None) == (args.arm is None):
+            raise ValueError("give a SPEC or --arm HNNN, one of the two")
+        levels = args.level or None
+        if args.spec is not None:
+            spec = dict(TARGETED[args.spec])
+            name = args.spec
+            if args.barbarians is not None:
+                raise ValueError("--barbarians goes with --arm (a SPEC carries its world)")
+        else:
+            spec = arm_series(args.arm, barbarians=args.barbarians)
+            name = spec["hypothesis"]
+        if levels:
+            for lv in levels:
+                if lv not in [d.value for d in Difficulty]:
+                    raise ValueError(f"--level {lv}: one of {', '.join(d.value for d in Difficulty)}")
+            spec["levels"] = levels
+        save: Path | None = None
+        rules = ""
+        if args.save is not None:
+            save = Path(args.save).resolve()
+            if not save.is_file():
+                raise ValueError(f"{args.save} is no file")
+            if args.barbarians is not None:
+                raise ValueError("--barbarians goes with new worlds (a save carries its own)")
+            if SAVE_AT.search(save.name) is None:
+                raise ValueError(f"{save.name}: a save whose name carries its turn (-tNNN.sav) - --turns counts to it")
+            known, rules = save_level(save, all_books())
+            if BARRED_RULE in rules:
+                raise ValueError(f"{save.name} is a save of a {BARRED_RULE} match: no series from it")
+            if known is not None and levels and levels != [known]:
+                raise ValueError(f"{save.name} is a {known} save, not {', '.join(levels)}")
+            if known is None and (not levels or len(levels) != 1):
+                raise ValueError(f"{save.name}: say its level (--level LEVEL, one): no match known makes it")
+            spec["levels"] = [known] if known is not None else [levels[0]] if levels else []
+        start_of = {lv: target_start(spec, lv, save, args.turns) for lv in spec["levels"]}
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     filed = targeted()
     entries = queued()
-    n = 1 + max((int(m.group(1)) for name in filed if (m := re.fullmatch(rf"{spec['prefix']}(\d+)[ab]", name))),
+    n = 1 + max((int(m.group(1)) for x in filed if (m := re.fullmatch(rf"{spec['prefix']}(\d+)[ab]", x))),
                 default=0)
+    placed = 0
     for k in range(args.pairs):
         level = spec["levels"][(n + k - 1) % len(spec["levels"])]
-        for half, arm in (("a", "on"), ("b", "off")):
-            name = f"{spec['prefix']}{n + k:03d}{half}"
-            start = ["--turns", str(spec["turns"]), "--save-every", str(SAVE_EVERY), "--difficulty", level,
-                     "--civs", str(spec["civs"]), *spec["world"]]
-            entry: dict = {}
-            for base in TARGET_PORTS:
-                pair = f"{spec['prefix']}{n + k:03d}"
-                # the pair's salt filed with the entry: the two halves draw every other experiment alike, whichever
-                # run starts them
-                entry = {"name": name, "seats": spec["seats"], "env": {spec["switch"]: arm, "CIV2BOT_AB_SALT": pair},
-                         "pair": pair, "args": [*start, "--port-base", str(base), *["bots/strategist"] * spec["seats"]]}
-                if ports_clash(entry, entries) is None:
-                    break
-            else:
-                print(f"error: no free ports for {name} in {TARGET_PORTS}", file=sys.stderr)
-                return 2
+        start = start_of[level]
+        pair = f"{spec['prefix']}{n + k:03d}"
+        halves = pair_entries(pair, spec, start, entries)
+        if halves is None:
+            # what fits is queued; a pair goes whole or not at all
+            print(f"no free ports for {pair} in {TARGET_PORTS}: {args.pairs - k} pair(s) of {args.pairs} skipped",
+                  file=sys.stderr)
+            break
+        for entry, arm in zip(halves, ("on", "off")):
             entries.append(entry)
-            filed[name] = {"spec": args.spec, "hypothesis": spec["hypothesis"], "arm": arm, "difficulty": level,
-                           "settings": start, "queued": time.time()}
-            print(f"{name}: {level}, {spec['switch']}={arm}, {' '.join(entry['args'])}")
+            filed[entry["name"]] = target_row(name, spec, arm, level, start, rules)
+            print(f"{entry['name']}: {level}, {spec['switch']}={arm}, {' '.join(entry['args'])}")
+        placed += 1
+    if placed == 0:
+        print("error: nothing queued", file=sys.stderr)
+        return 2
     write_queue(entries)
     tmp = TARGETED_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(filed, indent=1))
     tmp.replace(TARGETED_FILE)
     return 0
+
+
+def pair_entries(pair: str, spec: dict[str, Any], start: list[str],
+                 entries: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """The queue entries of an on/off pair ("on" in a, "off" in b), each on the first of TARGET_PORTS that no running
+    or queued match holds (`entries`, the halves placed before it counted) - None when either half finds none."""
+    out: list[dict[str, Any]] = []
+    for half, arm in (("a", "on"), ("b", "off")):
+        for base in TARGET_PORTS:
+            # the pair's salt filed with the entry: the two halves draw every other experiment alike, whichever
+            # run starts them
+            entry = {"name": pair + half, "seats": spec["seats"], "pair": pair,
+                     "env": {spec["switch"]: arm, "CIV2BOT_AB_SALT": pair},
+                     "args": [*start, "--port-base", str(base), *["bots/strategist"] * spec["seats"]]}
+            if ports_clash(entry, [*entries, *out]) is None:
+                out.append(entry)
+                break
+        else:
+            return None
+    return out
+
+
+def target_row(name: str, spec: dict[str, Any], arm: str, level: str, start: list[str], rules: str) -> dict[str, Any]:
+    """A series' match as TARGETED_FILE files it (read by `books_of` and the arms' counts): the series, its hypothesis
+    and arm, the level, the start's arguments (a save's --turns counts from its turn) and the seats; from a save, the
+    rules of the match it is of where known (the save carries them; the start does not say them)."""
+    row = {"spec": name, "hypothesis": spec["hypothesis"], "arm": arm, "difficulty": level, "settings": start,
+           "seats": spec["seats"], "queued": time.time()}
+    return row | ({"rules": rules} if rules else {})
 
 
 def queued() -> list[dict]:
@@ -1284,7 +1466,8 @@ def start_queued(max_seats: int, reserve_gb: float, booked: int = 0) -> bool:
             # in that switch alone.
             # Detached, always: an attached start blocks the campaign's loop for as long as the reprise plays (h14k,
             # h14l - and the queue entry outlived the loop's restart, so it was started a second time)
-            code = subprocess.call([sys.executable, str(ARENA), "start", "--game-name", e["name"], "-d", *e["args"]],
+            code = subprocess.call([sys.executable, str(ARENA), "start", "--game-name", e["name"], "-d",
+                                    *on_copy(e["args"], library().parent)],
                                    cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
                                    env={**os.environ, "CIV2BOT_AB_SALT": e.get("pair", e["name"]), **e["env"],
                                         "CIV2BOT_LIBRARY": str(library())})
@@ -1627,12 +1810,14 @@ def books_of(mark: dict, filed: dict | None, done_at: float | None) -> dict | No
         s.setdefault("difficulty", filed.get("difficulty"))
         s["targeted"] = {"spec": filed.get("spec"), "hypothesis": filed.get("hypothesis"), "arm": filed.get("arm")}
         if not s["bots"]:                    # the row files the start without its bots: the series' seats
-            s["bots"] = ["bots/strategist"] * int((TARGETED.get(str(filed.get("spec"))) or {}).get("seats") or 0)
+            s["bots"] = ["bots/strategist"] * int(filed.get("seats")
+                                                  or (TARGETED.get(str(filed.get("spec"))) or {}).get("seats") or 0)
     if entry.get("env"):
         s["env"] = dict(entry["env"])
     if "turns" in s and not s.get("save"):
         s["stopped_at"] = s["turns"]
-    elif "turns" in s and (saved := logstore.SAVE_TURN.search(str(s["save"]))):    # --turns counts from the save's
+    elif "turns" in s and (saved := logstore.SAVE_TURN.search(str(s["save"])) or SAVE_AT.search(str(s["save"]))):
+        # --turns counts from the save's
         s["stopped_at"] = int(saved[1]) + s["turns"]
     books = {"settings": s, "started": mark.get("started") or (filed or {}).get("queued"), "queued": True}
     finished = mark.get("finished") or done_at
@@ -1832,8 +2017,14 @@ def main() -> int:
     pl.add_argument("--reprises", action="store_true", help="matches started from a save too")
     pl.add_argument("--bloodlust", action="store_true", help="matches under bloodlust too")
     pl.add_argument("--write", action="store_true", help="file the placements read from the logs into the rows")
-    tg = sub.add_parser("target", help="on/off pairs of a targeted series into the queue (TARGETED)")
-    tg.add_argument("spec", choices=sorted(TARGETED))
+    tg = sub.add_parser("target", help="on/off pairs of a targeted series into the queue (a TARGETED spec, or --arm)")
+    tg.add_argument("spec", nargs="?", choices=sorted(TARGETED))
+    tg.add_argument("--arm", metavar="HNNN", help="an open experiment's series, its switch from the registry")
+    tg.add_argument("--save", metavar="FILE", help="every pair from this save (its name says its turn: -tNNN.sav)")
+    tg.add_argument("--turns", type=int, metavar="T", help="the turn the matches stop at (default: the series')")
+    tg.add_argument("--level", action="append", metavar="LEVEL",
+                    help="the level (repeated: taken in turn); from a save, its level where no match known says it")
+    tg.add_argument("--barbarians", choices=BARBARIANS, help="an --arm series' barbarians (default roving-bands)")
     tg.add_argument("--pairs", type=int, default=1)
     pa = sub.add_parser("pause", help="hold new campaign matches back, and freeze the matches named whole")
     pa.add_argument("names", nargs="*")

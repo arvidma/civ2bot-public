@@ -51,8 +51,9 @@ is never shown in the GUI; `survey()` finds it out the only way the game offers:
   the city screen draws. The totals are read from the window's text.
 - Land: terrain and improvements come from the player's *known* map (`PlayerView.known_map()`), not the tile's
   real state. Unexplored land has `terrain=None`.
-- That a free tile is occupied by a neighbouring city or an enemy is not visible in the city screen. It is discovered on
-  attempt (`TileTaken`), just as for a human.
+- That a free tile is occupied by a neighbouring city is not visible in the city screen. It is discovered on
+  attempt (`TileTaken`), just as for a human. A foreign unit is drawn on the tile, so a tile it bars is known
+  (`CityTile.barred`).
 - Memory reading is allowed where it gives the same information as the GUI shows; every such read must be
   traceable to something the player sees.
 

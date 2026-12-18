@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TypeVar
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path.insert(0, str(ROOT / "python/civ2bot"))
 
 from civ2bot.lobby import (Age, Barbarians, Climate, Difficulty, GameSetup, LandForm, LandMass,   # noqa: E402
                            Temperature, WorldSize)

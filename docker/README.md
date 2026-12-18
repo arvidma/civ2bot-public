@@ -78,7 +78,7 @@ How the cycles are kept short:
   applies the overlay, i.e. a freshly built DLL: ~2 s. `civ2ctl` also restores `CIV2.DAT`, where
   the game keeps its options and the latest menu choices, from the project's preferences (`civ2dat` in the image
   writes the file from a table of the options) – whatever the player's own installation had.
-- **No fixed pauses.** `python/civ2bot/dev/ui.py` asks the bot server which dialog is shown
+- **No fixed pauses.** `python/civ2bot/civ2bot/dev/ui.py` asks the bot server which dialog is shown
   (`DIALOG` = section name in GAME.TXT, `WINDOWS` = window titles) and waits for exactly that one before anything
   is pressed. All input goes through the bot server (`KEY`, `TEXT`, `CLICK`) – the same channel the bots use.
 - **The LAN test starts from a saved network game** (`tools/fixtures/lanfix.net`, turn 1, two human
@@ -138,8 +138,8 @@ podman exec -u civ civ2 import -display :0 -window root /tmp/s.png && podman cp 
 
 ### Known quirks
 
-- The image is about 3.5 GB on arm64 (the Hangover package) and 4.8 GB on amd64 (Wine with its recommended
-  libraries for both amd64 and i386). The Podman VM needs a few GB free when building; clean up with
+- The image is about 3.5 GB on arm64 (the Hangover package) and 4.3 GB on amd64 (Wine for both amd64 and i386,
+  with only the recommended libraries the game uses: no OpenGL/Vulkan). The Podman VM needs a few GB free when building; clean up with
   `podman image prune` on "no space left on device".
 - **A Wine virtual desktop** the size of the screen is set in the prefix: Wine places and maximises the game's windows
   itself instead of asking the window manager (openbox), which does not always comply in time. The bot API recognises

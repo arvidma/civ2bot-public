@@ -98,9 +98,9 @@ self.log.info(Topic.PLAN, f"{len(world.cities)} cities, {len(world.units)} units
 
 - [Bot API overview](../bot-api.md) walks through all the domains: `p.world`, `p.units`, `p.cities`, `p.production`,
   `p.realm`, `p.diplomacy`, `p.science`, `p.advisors` ...
-- Read the source of `python/civ2bot/bots/simple.py` and `python/civ2bot/bots/expansion.py` - small bots on `BotBase` that found
+- Read the source of `python/civ2bot/civ2bot/bots/simple.py` and `python/civ2bot/civ2bot/bots/expansion.py` - small bots on `BotBase` that found
   cities, measure a city's land, search for city sites with Go To, manage builds and explore.
-- For a bot that plays a whole game, [the Strategist](../explanation/strategist.md) (`python/civ2bot/bots/strategist/`) keeps a
+- For a bot that plays a whole game, [the Strategist](../explanation/strategist.md) (`python/strategist/strategist/`) keeps a
   belief of the world, chooses a posture from it and turns that into tasks - and shows how the API's shape carries over
   into a bot's own.
 - When the bot is worth showing off: [Sharing a bot](../guides/sharing-a-bot.md).

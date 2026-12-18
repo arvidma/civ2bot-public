@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BOTS, LOCK = ROOT / "bots", ROOT / "bots.lock"
 MAX_FILES, MAX_BYTES = 200, 2_000_000
-sys.path.insert(0, str(ROOT / "python"))
+sys.path.insert(0, str(ROOT / "python/civ2bot"))
 
 
 def manifest(package: Path) -> dict[str, str]:

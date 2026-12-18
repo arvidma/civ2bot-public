@@ -15,7 +15,7 @@ repository root, with `podman compose` or `docker compose`.
 
 `tools/arena.py start` writes the match's compose file to `arena/compose.json` (`arena/NAME-compose.json` for a match
 given `--game-name NAME`, whose containers and project carry the name too) (JSON, which compose reads as YAML),
-from `civ2bot.dev.arena.compose_spec`; the project is named `civ2-arena`. For N seats (1-7) it holds:
+from `civ2arena.arena.compose_spec`; the project is named `civ2-arena`. For N seats (1-7) it holds:
 
 | Service | Container | What |
 |---|---|---|
@@ -31,8 +31,10 @@ for a person in the game's lobby (`--humans 1 --human-wait SECONDS` in its comma
 added: `game1` publishes the game's own port, for the person's own copy of the game to join through.
 
 The bot's volumes: the package at `/bot` (read-only), the seat's data directory `arena/seatN/` at `/data` (writable;
-`CIV2BOT_DATA=/data`) and the library over the image's copy (read-only): the repository's `python/civ2bot`, or the copy
-`CIV2BOT_LIBRARY` names (`tools/bulk.py deploy`), so a restarted bot runs the library as it stands there. The referee
+`CIV2BOT_DATA=/data`) and the library over the image's copy (read-only): the repository's `python/civ2bot/civ2bot`, or the
+copy `CIV2BOT_LIBRARY` names (`tools/bulk.py deploy`), so a restarted bot runs the library as it stands there. The
+Strategist's code comes in its bot package at `/bot` (`python/strategist`, or the copy a deploy made beside the
+library's). The referee
 gets the library the same way. Both have a
 writable `/coverage` too (`arena/coverage/<match>-seatN/`, `.../<match>-referee/`, `CIV2BOT_COVERAGE=/coverage`): the
 record of what they exercised, kept from match to match for `tools/coverage.py`.
@@ -47,7 +49,7 @@ Read from `docker/.env` (created by `tools/arena.py`; the file is excluded from 
 | `CIV2_REFEREE` | the referee's own token: it may save and load where a bot may not (the checkpoints are the referee's) |
 | `CIV2_STATUS` | the token `tools/arena.py supervise` shows the referee for the seats' state; never given to a bot |
 | `CIV2_MOUNT_OPTS` | appended to every bind mount's options in `docker/compose.yaml`: `,z` relabels for SELinux. `tools/arena.py` writes the same options straight into the arena's file |
-| `CIV2BOT_LIBRARY` | a copy of `python/civ2bot` to mount instead of the working tree (`tools/bulk.py deploy`), so that a long campaign runs the code deployed, not the code half-edited |
+| `CIV2BOT_LIBRARY` | a copy of `python/civ2bot/civ2bot` to mount instead of the working tree (`tools/bulk.py deploy`), so that a long campaign runs the code deployed, not the code half-edited |
 
 Compose passes the tokens on: the game instance gets its own as `CIV2BOT_TOKEN` and the referee's as
 `CIV2BOT_REFEREE`, the bot the seat's as `CIV2BOT_TOKEN` (`Civ2Client` reads it), and the referee all of them as

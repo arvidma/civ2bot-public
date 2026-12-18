@@ -31,10 +31,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "civ2arena")]   # the projects it imports
 
 from civ2bot.botkit import KitTopic  # noqa: E402
-from civ2bot.dev import logstore  # noqa: E402
+from civ2arena import logstore  # noqa: E402
 from civ2bot.logs import ApiTopic, Level  # noqa: E402
 from civ2bot.referee import Rejoin, RefereeTopic  # noqa: E402
 
@@ -72,11 +72,12 @@ def blank(text: str) -> str:
 
 
 def where(frames: list[tuple[str, str, str]]) -> str:
-    """The innermost frame in the library, else in the bot."""
-    for want in ("/civ2bot/", "/bots/"):
+    """The innermost frame in the library or the Strategist (in the sandbox its package is /bot/strategist/; an older
+    copy's was civ2bot/bots/strategist/), else in the bot."""
+    for wants in (("/civ2bot/", "/bot/strategist/"), ("/bots/", "/bot/")):
         for path, line, fn in reversed(frames):
-            if want in path and "/dev/" not in path:
-                short = path.split("/python/")[-1].split("/bots/")[-1]
+            if any(want in path for want in wants) and "/dev/" not in path:
+                short = path.split("/python/")[-1].split("/bots/")[-1].split("/bot/")[-1]
                 return f"{short}:{fn}"
     return "?"
 

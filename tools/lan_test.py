@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path.insert(0, str(ROOT / "python/civ2bot"))
 if "--coverage" in sys.argv:                     # before the library is imported: it starts recording as it loads
     os.environ["CIV2BOT_COVERAGE"] = str(ROOT / "arena/coverage/lan-test")
 
@@ -403,6 +403,12 @@ def main() -> int:
     if len(listed[0]) != 1 or len(listed[1]) != 1 or listed[0] == listed[1] or hp.chat.is_open() or cp.chat.is_open():
         errors.append(f"the players as the chat lists them: host {listed[0]}, client {listed[1]}")
     lap("chat in both directions, and who the other players are")
+    # the game's profile, as a player looks it up in the Game menu: a saved turn-based game says so on both sides
+    from civ2bot.lobby import MoveOrder
+    profiles = (hp.lobby.game_profile(), cp.lobby.game_profile())
+    if any(pr.move_order is not MoveOrder.TURN_BASED for pr in profiles) or hp.dialog() or cp.dialog():
+        errors.append(f"the game profile: {[pr.lines for pr in profiles]}")
+    lap(f"the game profile on both sides: {profiles[0].move_order}")
     # THREADS reaches below the wait loop: the host's game thread shows the frames that called it (the turn loop's,
     # 0x48A000-0x48AFFF, while the host waits on its own move) - what tells a stalled host's nested wait (findings: a
     # host that would not end its turn)

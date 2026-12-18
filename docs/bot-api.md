@@ -1,6 +1,6 @@
 # The API for writing a bot
 
-The library is called `civ2bot` and lives in `python/`. It requires Python 3.11+ and no third-party packages.
+The library is called `civ2bot` and lives in `python/civ2bot/`. It requires Python 3.11+ and no third-party packages.
 A bot connects to the bot server in a running game instance (start one with `tools/match.py` or
 `tools/quick.py`, see [tools.md](tools.md)).
 
@@ -154,6 +154,10 @@ name alone (`town.known` is False) - that is all a player has too.
 `attention()`, `wait(timeout)`, `end_turn()`, `close_city()`, `close_window()`. A file dialog standing (the game's
 own save, the referee's) is left alone for `FILE_DIALOG_GRACE` seconds before a bot acts on it. `close_window()` tells
 whether the window is gone: a Close pressed as a dialog of the game's comes up over the window waits behind it.
+`end_turn()` presses Enter only at the status panel's End of Turn prompt (on a bare map Enter opens the city under the
+cursor); with "Viewing Pieces" and no prompt it presses Move Pieces first. Once our End has taken and the game waits
+on the other humans - a network game shows our move until they have ended, a simultaneous one always - `attention()`
+says `WAITING` (`handed_over()`).
 
 ### `p.screen()` – the screen as a state (`screen.py`)
 
@@ -280,7 +284,7 @@ match d.question:
 - *A city:* `NameCity`, `CityNews`, `ChooseTradeGoods` (a caravan finished: `goods` on offer) and
   `ConfirmTradeGoods`, `CaravanArrives` (a caravan walked into a city: `options` by `Delivery`, absent where the city
   offers no such thing), `ChooseSpaceshipPart` (which kind a finished part becomes; `built` how many of each the ship
-  has, `scarcest` completes a pair or a set), `FundsLow` (`go_on`, or `change_rate`).
+  has, `scarcest` completes a pair or a set, `best` of a module beyond whole sets keeps the chance of success), `FundsLow` (`go_on`, or `change_rate`).
 - *An audience:* `AudienceRequest` (`grant`/`refuse`), `ReplyToEmissary` (our lines, by `Reply`), `FavourToAsk`
   (`options` by `Request`: exchange knowledge, share maps, declare war - the negotiation window's enum too),
   `EnemyToAttack` (`peoples`), `GiftToOffer` (`options` by `Exchange`: knowledge, money, units), `MoneyToOffer`
@@ -453,7 +457,10 @@ scenario.title, scenario.briefing, scenario.powers   # "Alexander the Great", wh
 
 # network game (TCP/IP in the same network)
 room = host.lobby.host_new_game(GameSetup(turn_timer=TurnTimer.MINUTE_1), net_name="host", game_name="botgame")
-games = guest.lobby.find_games(net_name="guest")     # GameListing(name, details)
+room = host.lobby.host_new_game(GameSetup(premade_world="WORLD_S.MP"))   # LAN's "Start on Premade World"
+room = host.lobby.host_new_game(GameSetup(multiplayer_features={SIMULTANEOUS_MOVES: True}))   # the humans move at
+                                            #   once - offered only where CIV.INI says Simultaneous=1 at the start
+games = guest.lobby.find_games(net_name="guest")     # GameListing(name, details); .move_order as its details say
 guest.lobby.join("botgame")
 host.lobby.waiting_room().players ; host.lobby.start_game()
 while not all(p.lobby.setup_step(GameSetup(tribe=t)) for p, t in ...): ...   # all players, until True
@@ -462,6 +469,8 @@ while not all(p.lobby.setup_step(GameSetup(tribe=t)) for p, t in ...): ...   # a
 # its people back in the game in progress - the AI has ruled it meanwhile, and the host plays on:
 guest.lobby.rejoin("botgame", People.named("Babylonians"), net_name="guest")   # Joined(people) | NotJoined(why)
 guest.lobby.in_game()                       # a game runs here (the map loaded, no game start question up)
+guest.lobby.game_profile()                  # Game → Game Profile: GameProfile(lines, move_order) - MoveOrder.TURN_BASED,
+                                            #   or SIMULTANEOUS: every seat's game then shows its own move at once
 ```
 
 In a network game the seats come and go as events: `ConnectionLost(player="client1")` when another seat is lost
@@ -791,6 +800,7 @@ city.happiness.final                        # Moods(happy, content, unhappy, ang
 city.happiness.after(Step.IMPROVEMENTS)     # ... and after each step of the reckoning (the Happy panel's rows)
 city.happiness.settled(Step.MARTIAL_LAW)    # unhappy citizens that step turns content; cheered(): content turned happy
 city.worked_tiles, city.free_tiles, city.specialists, city.arrangement
+city.stale_tiles                            # worked tiles a foreign unit stands on (network games; see below)
 plan = city.plan().move(TileOffset(1, 1), TileOffset(2, 2)).assign(0, Specialist.SCIENTIST)
 plan.problems                               # () or e.g. "no idle citizen ..."
 p.cities.evaluate(plan).delta               # {'food_surplus': -1, 'trade': +1, ...} – the city is put back
@@ -802,7 +812,16 @@ p.cities.auto_arrange("Madrid")             # the game's own arrangement
 
 The yield of a tile nobody is working is never shown in the GUI; `survey()` finds it out the only way
 the game offers. That a free tile is occupied by a neighbouring city or an enemy is only discovered on attempt
-(`Outcome.why`: `TileTaken` and the other `CityStop`s).
+(`Outcome.why`: `TileTaken` and the other `CityStop`s), unless the map draws on it a unit that bars it
+(`CityTile.barred`: on land, a unit that can attack, of a people we are not allied with).
+In a network game a city may keep a worker on a tile another player's unit has stepped onto (`city.stale_tiles`):
+released, the game will not let the citizen back, so `evaluate` and `attempt` do not release it (`why`
+`StaleWorker`, nothing clicked) and `commit` releases it for good. A tile a foreign unit steps onto while a plan
+is tried is left to an entertainer by the undo (`Outcome.evicted`). The game's own pass through our cities at
+the start of our move rearranges a city as it sees fit; an undo that meets such an arrangement stops with `why`
+`ChangedByGame` (where the undo stopped, and the plan's own stop) and the city stands as the game left it, to be
+read again. City plans are best made once the game has given us our move and gone through our cities
+(`BotBase.await_turn_begun`).
 Use `totals.food_surplus`, not `totals.food` (the game does not redraw that line in an open window).
 
 `happiness` is the Happy panel in numbers: the citizens' moods after the base contentment, the luxuries, the city's
@@ -908,7 +927,7 @@ The safe answers are what every bot needs to know about the game's questions, ea
 override: `answer_long_move` ("Continue moving unit?" - yes a few times, then the journey is called off: a unit already
 where it was sent asks again for ever), `answer_city_news` (Continue, not Zoom to City: the city window would hold the
 turn up), `answer_council` (No thanks: the High Council's screen covers the map), `answer_spaceship_part` (the
-scarcest kind), `answer_city_name` (a new name when another city of ours has the suggested one),
+scarcest kind; a module beyond whole sets keeps the chance of success), `answer_city_name` (a new name when another city of ours has the suggested one),
 `answer_unasked_bribe`, `answer_tired_attack`, `answer_landfall`, and `answer_city_window_in_the_way` (Close City
 Window, where the game will not go on with the city window open). At the start of
 each turn a city window left open is closed, pending questions are answered (`answer_pending()`) and cities that share
@@ -920,7 +939,8 @@ with a casualty report - the `OurTurn` event; a hosted game with one human seat 
 cities, a report at a time, and a unit can read as up between two reports: the turn's start (`await_city_pass()`)
 waits until a unit stays up, or the End of Turn prompt shows, for `CITY_PASS_QUIET` with no new report, the reports
 answered as they come (at most `CITY_PASS_WAIT`). Where that wait ran out, `waiting_for_move()` reads the turn as
-before the move.
+before the move. `await_turn_begun()` waits for both before a turn's first city plan: the game's pass rearranges a
+city under a plan half done, and a city window open while the word is due holds the game's start of the turn back.
 
 **The unit loop.** The game brings a unit up again and again where an order does not hold (Sleep on a ship's deck, a
 unit with no moves left, End Player Turn unheard). `BotBase` keeps that bounded, in pieces a bot's own `on_unit` can
@@ -952,7 +972,7 @@ The example bots are built on it:
 - `civ2bot/bots/simple.py` (`SimpleBot`) - the smallest bot that plays complete turns: founds cities, fortifies
   units, measures a new city's land and moves a worker. It is an example, not a base: inherit from `BotBase`.
 - `civ2bot/bots/expansion.py` (`ExpansionBot`) - SimpleBot grown: city sites by Go To, builds, exploration.
-- `civ2bot/bots/strategist/` (`StrategistBot`) - [plans a whole game](explanation/strategist.md).
+- `python/strategist/` (`StrategistBot`, the package `strategist`) - [plans a whole game](explanation/strategist.md).
 
 ## Limitations
 

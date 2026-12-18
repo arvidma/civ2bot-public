@@ -23,7 +23,7 @@ x-civ2: &civ2
     CIV2BOT_REFEREE: ${CIV2BOT_REFEREE:-}
 
 # The arena (bots in sandboxes, 1-7 seats) is not here: tools/arena.py generates its compose file per match
-# (arena/compose.json, from python/civ2bot/dev/arena.py), one game instance, bot and network per seat.
+# (arena/compose.json, from python/civ2arena/civ2arena/arena.py), one game instance, bot and network per seat.
 
 services:
   # Builds the DLL (native/out/wsock32.dll) from source:  podman compose -f docker/compose.yaml run --rm build

@@ -1,9 +1,9 @@
 # The Strategist: architecture of a planning bot
 
-`civ2bot.bots.strategist` (`StrategistBot`, package `bots/strategist`) is the example bot that tries to play a
-whole game well enough to beat the game's own AI at the lower difficulty levels. It plans on three levels -
-strategic, operational and tactical - for expansion, economy, research, defence and attack, pursues its plans over
-many turns and reconsiders them every turn.
+`strategist` (`StrategistBot`; the project `python/strategist`, which is also the bot package `bots/strategist`) is
+the example bot that tries to play a whole game well enough to beat the game's own AI at the lower difficulty
+levels. It plans on three levels - strategic, operational and tactical - for expansion, economy, research, defence
+and attack, pursues its plans over many turns and reconsiders them every turn.
 
 The bot is also a worked example of how the API's shape ([snapshots, plans, executors](../api-design.md)) carries
 over into a bot: almost all of its reasoning is pure functions over frozen dataclasses, and a thin layer (`bot.py`)
@@ -167,20 +167,22 @@ pays it (under despotism as many units as the city's size, `civilopedia.free_sup
 unit the cities ask for the share of our cities whose free support is full (`wanted_paid`); a unit-support log
 line gives, under each government that keeps units free, the support pooled and city by city beside what the city
 windows read; the
-peace's luxuries - the citizens it keeps content, two luxuries each, as many under any government and so a smaller share of a larger trade (`_luxuries`) - are spared by Fundamentalism and partly by martial law (`MARTIAL_SAVE`); a government the realm has had is taken at the luxury share measured under it, but only for a realm of the size it was measured on - the rest of the weight, by the square of the smaller citizenry over the larger, goes to what the luxuries needed now say of it, bounded by the measure on the side the realm moved (a realm grown since needs no smaller share than was measured, a shrunk one no larger) (`luxury_seen_now`); a republic's attackers in
+peace's luxuries - the citizens it keeps content, two luxuries each, as many under any government and so a smaller share of a larger trade (`_luxuries`) - are spared by Fundamentalism and partly by martial law (`MARTIAL_SAVE`); a government the realm has had is taken at the luxury share measured under it, but only for a realm of the size it was measured on - the rest of the weight, by the square of the smaller citizenry over the larger, goes to what the luxuries needed now say of it, bounded by the measure on the side the realm moved (a realm grown since needs no smaller share than was measured, a shrunk one no larger) (`luxury_seen_now`); under Fundamentalism, whose cities show no discontent to read, the experiment `CIV2BOT_FUND_LUXURY` (H210, drawn by match) adds to a Democracy's share the shortfall the switches from Fundamentalism ran beyond the valuation (`LUXURY_UNREAD`); a republic's attackers in
 the field make a citizen unhappy each after a city's first (the experiment H136, `Polity.out_by_city`; the game's rule,
 `weariness_free`), a democracy's two each (`WEARINESS`, an `ENTERTAINER` each) -
 those whose home city's mood the luxury guess reads are priced (`units_out_cost`) by that guess's
 peace plan alone, its rate and the entertainers it adds for them, not an entertainer each besides. The guess for a senate brings home the units out whose task is worth
 less a turn than the discontent they make (an `ENTERTAINER` for each citizen, as the allocator weighs them under a
-senate: `bot.weariness`) and charges their tasks' worth instead (`units_kept_out`, `Polity.home_cost`); a log line on
+senate: `bot.weariness`; under a democracy, where the city's calm for one more unit out would starve it away, the
+experiment `CIV2BOT_STARVING_OUT` - H211, drawn by match - charges the cheaper of the city's stake and the
+democracy's fall over the turns a unit is counted out, `CityMood.out_starves`) and charges their tasks' worth instead (`units_kept_out`, `Polity.home_cost`); a log line on
 the units brought home gives the guessed rate both ways. A senate costs a war
 of our choosing against a treaty partner its whole worth and a war under way `SENATE_CEASEFIRE` of it (the war's
 worth a turn: the campaign's expected outcome over `CAMPAIGN_TURNS`); a democracy pays its fragility - the share of
 cities the peace plan cannot keep calm and the turns with a riot of late (`RIOT_WINDOW`) - times the anarchy of its
 fall. The realm keeps its government unless another is worth more a turn and more by enough over
 `HORIZON` turns to pay for the revolution - each of those turns counted for the share of the realm still ours by then at the rate cities are being taken from us (`government.counted_turns`, `loss_rate` over `LOSS_RATE_TURNS`), so a realm falling city by city takes no anarchy for a gain it will not live to see - a government taken within `SETTLE_TURNS` is kept while no danger presses (`SETTLE_DANGER`), its measures settling - (`revolution_cost`: `ANARCHY_TURNS` at `ANARCHY_KEPT` of what it makes, and in danger `ANARCHY_DANGER` of
-the realm's worth at risk besides; nothing with our Statue of Liberty); a government the realm had before is weighed by what it adds as read now and as read under it then of the government there is now, the two shares averaged, the old reading fading over `VIEW_MEMORY` turns (`government.gain`, `bot.read_views`) - each side's guess of the other favoured the other, and realms went back and forth; the trade shares are the measured ones (`CORRUPTION`: a democracy's corruption a fifth, a Fundamentalism's small and flat, despotism's trade whole), the revolution's patience shrinks as the gain pays for it (`government.patience`), no margin is asked beyond the revolution's cost, a democracy falls at the measured rate (`MEASURED_FALL_RATE`), the science and the taxes count what the realm's buildings make of them as the windows read it (`made_by_buildings`), and while the space race is still to be run a government that halves the science owes a second revolution, the way back (`way_back`); the upkeep counts the guards the cities ask for as well as the units there are
+the realm's worth at risk besides; nothing with our Statue of Liberty); a government the realm had before is weighed by what it adds as read now and as read under it then of the government there is now, the two shares averaged, the old reading fading over `VIEW_MEMORY` turns (`government.gain`, `bot.read_views`) - each side's guess of the other favoured the other, and realms went back and forth; the trade shares are the measured ones (`CORRUPTION`: a democracy's corruption a fifth, a Fundamentalism's small and flat, despotism's trade whole), the revolution's patience shrinks as the gain pays for it (`government.patience`), no margin is asked beyond the revolution's cost but the readings' noise - a change must gain `SWITCH_MARGIN` of the larger worth a turn, unless the government held is failing (`government.failing`: danger pressing, cities being taken, a senate overruling our war, a democracy near its fall), and the change wanted on the turns before stays the aim while another is not above it by that margin - a democracy falls at the measured rate (`MEASURED_FALL_RATE`), the science and the taxes count what the realm's buildings make of them as the windows read it (`made_by_buildings`), and while the space race is still to be run a government that halves the science owes a second revolution, the way back (`way_back`); the upkeep counts the guards the cities ask for as well as the units there are
 (`wanted_units`) - less those that only replace a guard the city holds (obsolete, of another age, to modernise:
 `Needs.replacing`, `Polity.replacing`) - and leaves out the Diplomats, Spies, Caravans and Freight, which cost no upkeep
 (`upkept_units`); the choice and every
@@ -209,7 +211,7 @@ Every unit has one **task** (`operations.py`); a task names a target and is valu
 |---|---|---|
 | Settle a site | walk there → Build New City | the site is taken, the path or site becomes dangerous, a better site turns up, the game refuses to found there |
 | Garrison a city | walk there → fortify; the city's need grows with threat, size and (after the opening) coast | a more valuable garrison slot or a campaign wants the unit |
-| Explore | walk (or sail) to the nearest edge of the known world; the units that explore for good - an Explorer, a Diplomat, a Spy - are worth what the land not yet seen is taken to hold (`operations.explore_worth`: the sites the settlers are short of in the land the unit opens, and the peoples not met - a meeting each, to an agent the embassy too, with the embassies wanted of peoples met whose cities are unseen, and the rivals' search - whole for the realm's first scout and less in proportion for each agent or Explorer it has already, in service and in production, down to the unit's own share of the hidden land from the number the realm has use for: `agent_brake` against `agents_wanted`, one for every `OPTION_PER_CITIES` cities and one for every `AGENT_MAP_TILES` map tiles), an agent never sent to a tile it would flee from; a frontier is its scout's own until it is reached, barred or left for a task worth more (no other unit is given a goal within its room); each city is named the open frontiers no such unit is at and no agent at hand on the land is free for (`Needs.scouts`) and builds for the best after its walk, each further scout for the next, none where the map is known - and where the city would otherwise build a settler for a site, or a guard for itself standing empty or at risk, that comes first; the guard's explorer need is met only by a unit that explores for good (an Explorer, or one that has kept the task since an earlier turn - not a guard given it this turn, nor a ship) | nothing is left to explore (the Apollo Program shows every player the whole map) or the unit is needed elsewhere |
+| Explore | walk (or sail) to the nearest edge of the known world; the units that explore for good - an Explorer, a Diplomat, a Spy - are worth what the land not yet seen is taken to hold (`operations.explore_worth`: the sites the settlers are short of in the land the unit opens, and the peoples not met - a meeting each, to an agent the embassy too, with the embassies wanted of peoples met whose cities are unseen, and the rivals' search - whole for the realm's first scout and less in proportion for each agent or Explorer it has already, in service and in production, down to the unit's own share of the hidden land from the number the realm has use for: `agent_brake` against `agents_wanted`, one for every `OPTION_PER_CITIES` cities and one for every `AGENT_MAP_TILES` map tiles), an agent never sent to a tile it would flee from; a frontier is its scout's own until it is reached, barred or left for a task worth more (no other unit is given a goal within its room); each city is named the open frontiers no such unit is at and no agent at hand on the land is free for (`Needs.scouts`) and builds for the best after its walk, each further scout for the next, none where the map is known; a city exposed - its own guard still asked at a risk of loss of `UNDER_ATTACK` or more - is offered only what its own frontier opens while a safe city with a frontier of its own can take the realm's share (`broker.realm_share_elsewhere`), and a scout under way in a threatened city nobody holds gives way to its guard bought - and where the city would otherwise build a settler for a site, or a guard for itself standing empty or at risk, that comes first; the guard's explorer need is met only by a unit that explores for good (an Explorer, or one that has kept the task since an earlier turn - not a guard given it this turn, nor a ship) | nothing is left to explore (the Apollo Program shows every player the whole map) or the unit is needed elsewhere |
 | Improve land | walk to the tile and irrigate, mine or build a road (the improvement plan) | a site or another job is worth more |
 | Retire | walk to a city and join its people, or be broken up there for half the shields | – |
 | Hold | stay where it stands; an idle fighter in the open walks to the nearest city of ours first | any task worth more |
@@ -527,7 +529,15 @@ assaults of the strongest attacker the city may meet - the strongest a hostile p
 game fights (`civilopedia.attack_odds`) against the best defender left, `ASSAULTS_PER_ATTACKER` assaults for each
 attacker's worth of evidence, so a strong guard outlasts several assaults and a Warriors in the age of Cannon none
 (the evidence is bare attack and the attacker its attack value, times hit points and firepower, so a Howitzer
-seen stands for a sixth of an assault);
+seen stands for a sixth of an assault; the experiment `CIV2BOT_FRONT_UNITS` (H195, off unless set on) fights the
+duel in the attacker's own terms where that attacker is a power's at war with us - the attackers the evidence stands
+for, each making up to its moves' fights in a turn at its own combat hit points, firepower and veterancy, every
+round by the game's draw (`civilopedia.draw_chance`), a won fight's wear carried into the next and a lost one's into
+the defender, the game's AI pressing on after a win only while the combat hit points it has lost are at most 10
+for each move it has left, less `AI_PRESS_MARGIN` at firepower one (a player's attacker always) and fighting with each of its one-move attackers beside the city at `AI_ONE_MOVE_SHARE` in a turn
+(a player's all of them): the fall it reads is the next enemy phase's, since every decision that weighs it acts
+again before the phase after - and against one City Walls do not
+stop, the Howitzer, counts the guards without their walls: `defence.front_attacker`, `defence.Front`, `_front_fall`);
 and a guard's attack is worth what it may win back, `COUNTER_SHARE` of the stake at risk by its attack against that
 attacker (`counter_worth`) - its odds against that attacker's
 defence in the open, where its stack dies with it, times what one attacker's worth of assaults fewer takes off the
@@ -670,7 +680,7 @@ the cities that stand to grow would gain, counted where the rate reaches the cit
 `reaches`: half its citizens happy at the rate - and `CELEBRATE_ODDS` of the cities whose mood is not known, each
 worth `value.citizen_worth`, against the luxury rate's share of the realm's trade for the burst - only the share beyond the rate the peace alone takes, which the rates review sets either way, and the cities counted at the higher of the two rates), reading the game's own `Celebration` notices to see whether
 the rate reached the cities; the luxuries come down in steps afterwards, and after riots each step is held
-`RIOT_HOLD` turns.
+`RIOT_HOLD` turns - except under Fundamentalism, where no citizen is ever unhappy and the riots' rate goes at once.
 
 **Trade routes** (`trade.py`). A route pays twice: gold when the caravan arrives and trade to both cities every
 turn after, both weighed in the common currency by the formula players worked out for Civ2 (distance, the two
@@ -842,8 +852,11 @@ arithmetic: the first - every city asks for at least one guard, the first place 
 that first place. A campaign takes a city's last guard only where it is worth more than the danger left behind: the
 city's risk empty against its risk held, times what it is worth - seldom, but a defender beside an enemy city emptied
 by the assaults, with no other threat known, may take it. Who guards a city is one question with one answer
-(`guarded`): a guard inside, or one given the garrison and no more than `GUARD_EN_ROUTE` tiles off; a unit inside
-takes its garrison from one still on its way (`IN_PLACE_BONUS`). The realm's **danger**, which decides whether it
+(`guarded`): a guard inside, or one given the garrison and no more than `GUARD_EN_ROUTE` tiles off (one step,
+`GUARD_AT_GATE`, for a city at risk on the evidence) with a way in that the zones of control allow as we see them
+(`gets_in`: from two tiles off, a free tile between that it may step onto - a step from beside a rival's unit to
+beside one is refused, a step into a city never); a unit inside takes its garrison from one still on its way
+(`IN_PLACE_BONUS`). The realm's **danger**, which decides whether it
 goes over to defending, leaves out the powers bound to us by a treaty; the garrisons still count their units a
 little (`Belief.wariness`, from the ledger below).
 
@@ -1134,7 +1147,18 @@ orders which war comes first; a target the force cannot take, or no strike the r
 allocator would give), opens none. A senate - which overrules a war begun on a treaty partner and forces the
 cease-fires of one under way - forecloses the only win whenever the realm has a war to fight (a war of ours under way, a
 campaign, or a people a war on can be won: `bot.senate_forecloses`): it costs what the realm makes a turn
-(`government.conquest_overruled`), so the realm leaves it and does not go back to one between two wars. Each turn the decision is logged as
+(`government.conquest_overruled`), so the realm leaves it and does not go back to one between two wars. Behind the
+experiment `CIV2BOT_SENATE_DELIVERY` (H209, off unless set on) that price, the victory shares foreclosed and the slot
+campaign's worth are charged at the share the war has earned by what it delivers (`campaign.senate_delivery`,
+`bot.senate_delivery`): the cities we took - captured, or a revolt our agent bought - over our last `DELIVERY_TURNS` turns with a campaign under way (within
+`DELIVERY_REACH` turns) against one each `CAMPAIGN_TURNS`, both with `DELIVERY_PRIOR` added, at most the whole -
+and the whole where no campaign has been under way of late. The window is always the whole `DELIVERY_TURNS`: its
+campaign turns not yet read (a war just begun) count as delivered, so the share falls from the whole as campaign
+turns pass with nothing taken, and each city taken adds one over the window's expectation rather than making the share
+whole again. The record (`campaign.WarDelivery`, `bot.war_delivery`) is part of the bot's memory, so a restarted bot
+reads the share where it left it. A running campaign's own loss to a senate
+(`campaigns.senate_breaks`) carries its odds already and is charged as it is. The `GOVERNMENT` line's `delivery`
+gives the share, and the `METRICS` line's every turn. Each turn the decision is logged as
 `BLOODLUST WAR` with its `decision` (`campaign.ConquestWar`: begun, kept, busy, none winnable, not fielded), our
 cities (`ours`) and each winnable people with the test that held (`winnable`: `campaign.WinnableBy`, cities or arms),
 its known cities and its lead in advances.
@@ -1237,7 +1261,13 @@ an attacker that dies raises the force the campaign asks for and lowers what it 
 turns. A city dropped before costs what beginning it again throws away while nothing has changed since (`begin_again_toll`:
 `DROP_TOLL` of its force's shields for each drop remembered, fading `DROP_FADE` a turn, nothing once the realm has the
 attackers to send) - a cost, never a bar (`BARRED_TURNS` and the old price are not used). The campaign moves through GATHER at the staging city, MARCH to a
-siege tile next to the target, ASSAULT from there (`force_for` the force it asks); attackers get the task from the
+siege tile next to the target, ASSAULT from there (`force_for` the force it asks); where fewer than half of its
+force (the attackers it holds and those whose attack the allocation withheld) can reach the staging city or the
+siege tile under the zones of control, the rally moves to the city of ours or the tile beside the target that most
+of them reach (`bot.rally_in_reach`, `campaign.staging_in_reach`, `campaign.siege_in_reach`) - only for a force of
+`RALLY_FORCE` or more, to a place `RALLY_MARGIN` more of it reach and half of it at least, so that a rally does not
+swing back and forth; a campaign whose force strikes this turn is neither turned on another city nor dropped that
+turn (`campaign.reconsider`); attackers get the task from the
 allocator like any other, missing attackers become build requests, and a defender escorts the force. A people bound
 to us by a treaty is a target only where breaking the treaty pays (`breach`): a good neighbour as a rule, up to the
 point where an easy war is worth more. A pause we signed is broken only against what it was signed at, fading over a cease-fire's length, and at least what it is worth now by the same reckoning (`bot.word_given`); any other treaty that stands costs its broken word: its worth over war times our own word and the partner's, little where either is already poor (`bot.broken_word`) - and that word is in the price when a people winning a war against us asks for a treaty of ours cancelled or a war on a third as its pause's price: the war it risks with the third, plus the word given them, plus what a pause signed with the third within `FRESH_PAUSE_TURNS` spared (a treaty signed this turn is not in the snapshot yet), plus the peace a betrayal forecloses with them for the rest of the game (the war's price with them times `PEACE_FORECLOSED`, where they make peace with us still), against the pause spared only as far as the asker's own word holds (its `reliability`). A people at peace with us asking the same is refused unpriced. A side taken in a war at one people's price (`sides_taken`) binds for `SIDE_TAKEN_TURNS`: the other side's price against that people is an infinite risk, never paid. Under a republic or a democracy - whose senate overrules an attack on a treaty
@@ -1379,7 +1409,8 @@ killed this turn, growing by
 `REINFORCE` a turn ahead; veterans where an agent saw barracks or an attack was beaten off; the walls the map draws
 and the fortress, SAM battery and SDI an agent saw. The sequence of attacks is then fought out `RUNS` times on a
 fixed seed (the same plan, the same answer): each attacker meets the defender the game would choose against it, the
-battle round by round as the game fights it, the winner keeping its damage - the library's rule of a battle
+battle round by round as the game fights it, the winner keeping its damage and a defender that beats an attack off
+becoming a veteran for the next about half the time (`strike.PROMOTED`, the game's rate) - the library's rule of a battle
 (`civilopedia.strengths`, `best_defender`, `fight_out`), which every odds the bot reads go through: aircraft pass the
 walls but meet the SAM battery, ships the coastal fortress at firepower one, Pikemen hold against horse; a missile is
 spent, a nuclear weapon kills all but behind an SDI; a land unit with less than a whole move left strikes tired, at
@@ -1388,13 +1419,19 @@ aircraft and missiles first, since what they wear down stays worn, a ground unit
 the back what costs more than it adds. The line is planned with every attacker whole; one activated with a fraction
 of a move is ordered again as it stands, and holds for the turn where it is no longer the first blow.
 
-**The combat model** (`civilopedia.CombatModel`). The Strategist weighs every fight by the manual's model, the
-default of `civilopedia.combat_model`: a round won with A / (A + D), every unit in a city fortified, a river x1.5,
-walls in place of being dug in, the defender sent the one the attacker is least likely to beat. Its bars on a fight's
+**The combat model** (`civilopedia.CombatModel`). The default of `civilopedia.combat_model` is the manual's
+model: a round won with A / (A + D), every unit in a city fortified, a river x1.5,
+walls in place of being dug in, the defender sent the one of the greatest defence in the battle times its share of
+health left, the first of equals (`strike.sent_rank`; its hit points whole do not count). Its bars on a fight's
 odds (`tactics.ATTACK_FLOOR`, `SIEGE_FLOOR`, `belief.CLEAR_FLOOR`, `air.STRIKE_ODDS`,
-`MISSILE_ODDS`, `shelter.RAID_ODDS`) are set on its readings. The measured model, the rules the combat lab read from
+`MISSILE_ODDS`, `shelter.RAID_ODDS`) were set on its readings. The measured model, the rules the combat lab read from
 the game's fights (`docs/reference/game-internals.md`, "Combat, measured"), is `civilopedia`'s for the combat lab
-and any bot that sets it ([Bot API](../bot-api.md)); the Strategist does not.
+and any bot that sets it ([Bot API](../bot-api.md)). The Strategist sets it at the game's level for its whole
+run: every strike, sortie, counterstrike, single attack and
+assault plan, and the enemy's attacks on our cities, are weighed by it, the bars standing as set - they name a
+fight's chance, which the measured model reads lower than the manual's where the attacker is the weaker and higher
+where it is the stronger. The calibration lines (`STRIKE odds ... → won|lost`) carry `weaker` (the attacker's
+strength below the defence it meets) and `measured`.
 
 **When the force strikes** (`operation.py`). Where the garrison can be fought out, the stages turn on value, not on
 shares of the force in place: every turn from now to `HORIZON` (or the last resort's deadline, the rival's landing
@@ -1432,8 +1469,60 @@ dies with the defender that loses (`Garrison.stack`), so the line is our units b
 until it is gone, where its shields - and as much again for the threat (`THREAT_WORTH`) - outweigh the losses
 expected (`LOSS_WORTH`). A guard goes out of its city only for a gain net of what the city risks by it
 (`Standing.sortie_cost`): beaten, its city stands without it - and where it was the last guard and the stack struck
-reaches the city within its moves, the city falls. Another player's units massed beside a city of ours
+reaches the city within its moves, the city falls. A stack whose map shield is doubled holds more than its top unit,
+and the best of them defends: the hidden unit is taken for the stronger of the owner's best seen and the defender of
+the era its cities are drawn in or its kinds seen imply, whichever is later (`tactics.covering_defender`,
+`garrison.implied_era`: a people fielding Howitzers holds the advances of the Mech. Inf.'s era; where none of its
+cities is known and its kinds seen say no more than the ancient era, our own best if only its attackers have been
+seen; a barbarian band keeps the kinds seen) - one such unit a tile, however
+many tops a client seat's lagging stack chain shows there. The experiment `CIV2BOT_COVER_SHARE` (H200, off
+unless set on; on with `CIV2BOT_ACTIVE_DEFENCE`) weighs an AI's hidden unit at the chance it is that defender (`garrison.cover_share`: `COVER_SHARE_AI`,
+`COVER_SHARE_AI_MODERN` for a cover as strong as the Mech. Inf.), in the other runs a unit no stronger than the top;
+a player's stack keeps its cover for certain. Another player's units massed beside a city of ours
 (`MASSED_UNITS` within `MASSED_REACH`) count as a threat whatever its record (`MASSED_HOSTILITY`). A counterstrike breaks no treaty: where the game asks whether its attack may break one (a stack the snapshot still shows at war after a pause), it cancels - the break is the campaign's own strike's to make, on the campaign's worth.
+Behind the experiment `CIV2BOT_ACTIVE_DEFENCE` (H198, off unless set on) the counterstrike reaches further: a stack
+also counts where its slowest attacker's walk reaches a city of ours within `ARRIVAL_TURNS` turns
+(`tactics.stack_arrives`), the line is drawn from every ground unit that can walk beside the stack this turn with a
+whole move left (`tactics.counter_walk`: our own steps, round the zones of control, to a tile with no other enemy
+beside it) - each walks there, then strikes - and the line's odds are the measured combat model's. A walker leaves
+its city whatever its fight brings: its sortie is priced as the city without it - lost, for good; won, for the turn
+until it is back (`Sortie.leaves`, `Standing.away_cost`) - and the city's standing is recounted as it goes out. The
+turn away after a win is priced on the evidence, with the struck stack's own share of the city's pressure taken out
+(`Sortie.relief`, `defence.seen_threat`): a stack that is dead no longer walks in. A city's last guard is priced the
+same way, never barred: out of a quiet city it goes, out of one under threat of its own it stays where the strike
+does not pay, and the "not made" line names it. What the kill takes off the nearby cities' risk for a turn
+(`relieves`, `Standing.relief_worth` summed, the walker's own city among them) is in the line's gain at the chance
+the stack dies, beside the stack's worth (`defence.sortie_line`'s `relief`), and the made and not-made lines log it.
+The walker's turn away is priced on its city relieved, never the relief itself, so nothing is counted twice.
+
+**The active-defence pool** (stage B of the active defence, behind the lab switch `CIV2BOT_ACTIVE_POOL` - H202, off
+unless set on - `pool.py`, `bot.read_pool`). Our cities are grouped into
+clusters by reach: the city whose pool unit (the ground attacker we can build with the most attack and moves a
+shield, `pool.fill_score`) reaches the most worth within `ARRIVAL_TURNS` over the known roads and railways is a
+hub, the cities it reaches its cluster, and so on with the rest (`pool.clusters`: every city within reach of its
+hub, no chain). A cluster's pool is every ground attacker of ours whose own walk reaches one of its cities in time,
+whatever its task. A cost function sets how many it wants: each city's worth (its stake, the shields of its
+buildings and of the land works around it, `PRODUCTION_TURNS` of its production) against the threat - the raids
+expected a turn (the barbarians' rate, the hazard of a neighbour bound by no treaty), each taking the city at its
+guards' duel against `RAID_ATTACKERS` of the raiders' strongest attacker, an assault each (the barbarians' strongest
+kind shown, scaled by the level, for their raids; for theirs the strongest of the neighbours bound by no
+treaty, each at the strongest attacker it showed - a kind at a veteran's attack where a veteran of it was seen
+within the memory, whichever of them is in view - or the era's share of our own best where it showed none:
+`pool.raid_attackers`, `pool.raid_mix`) and otherwise wrecking
+`RAID_WORKS_SHARE` of its works, over `POOL_HORIZON`; and the chance a turn the city falls on the evidence, over
+`SEEN_HORIZON`. The k-th unit takes `CATCH` of the loss the units before it leave (the seen loss shared over the
+stacks seen in reach), and is wanted while that relief exceeds its shields and its upkeep over `POOL_HORIZON`
+(`pool.wanted`): a poor, safe cluster wants none, a rich one at peace one against the barbarians, a rich,
+threatened one several. The wanted units are places at the hub the allocator offers our ground attackers
+(`POOL_SLOT`, each the k-th unit's relief). Where a hostile stack seen reaches the cluster in time, the places are a
+claim a campaign must outbid; valued by the quiet threat alone, they are offered only to an attacker no campaign
+counts on (neither enlisted nor given a share of a strike), so they yield to the campaigns - and the first stack
+seen re-claims the unit. A short pool is a build in the
+cluster's city with the most production, at the next unit's relief less its upkeep (`Needs.pool`,
+`Purpose.POOL`), priced like any build. A city whose build is decided before the broker weighs any offer - a yard
+of the spaceship plan, a city keeping a wonder for the shields in it (`bot.builds_held`) - is passed over for the
+next producer of the cluster (`pool.fill_city`), where the offer is weighed. One `POOL` line a cluster a turn (DEFENCE): its cities, worth, threat,
+stacks, wanted, have, places and offer.
 
 **Cities on the way** (`tactics.cities_on_the_way`, `bot.consider_waypoint`). The cheapest way to the target is
 searched once more with the foreign cities as nodes: a city costs the turns its garrison takes to clear at the
@@ -1669,8 +1758,8 @@ gift only defers (`RefusalJump.deferred`, the in-audience difference above the 3
 attackers beside our cities strike at once (`truce_exposure`) and added to the refusal's side (`give_in`, `pay_tribute`;
 the demand line's `class`, `averts`, `now`, `deferred`, `blow`)), and in a cease-fire the likelier the nearer its end, `_war_chance`: peace bought is the war its
 expiry brings averted - as far as the asker's word holds, `negotiation.refusal_adds`, `_truce_word`: given, a
-cease-fire with a power that breaks its treaties ends in war all the same; infinite at war with them or while a city of ours taken lately rankles, `GRUDGE_TURNS`). A
-cease-fire or peace is weighed by expected loss (`worth_signing`): unsigned, the war goes on with `WAR_GOES_ON`
+cease-fire with a power that breaks its treaties ends in war all the same; infinite at war with them or while a city of ours taken lately rankles, `GRUDGE_TURNS`).
+A cease-fire or peace is weighed by expected loss (`worth_signing`): unsigned, the war goes on with `WAR_GOES_ON`
 (`WAR_GOES_ON_LOSING` while that people takes our cities, `TRUCE_ENDS_IN_WAR` for a peace offered in a cease-fire,
 which expires into war) and costs what the pause would spare (`_pause_worth`, never less than the cities that
 people took from us in the last `TOLL_TURNS` turns, a turn's worth: `war_toll`) and what their attackers within
@@ -2075,7 +2164,7 @@ The Strategist writes its records with `self.log` (stream BOT, `civ2bot.logs`), 
 | RESEARCH | the research goal, the advances chosen |
 | GOVERNMENT | the government wanted, revolutions |
 | EVENTS | the game's notices that called for no decision |
-| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn; `explored`: the share of the map known, `met`: the peoples met, `agents_out` and `explorers_out`: the agents and Explorers that came out, `land_exploring`: the land units exploring, `explorers_wanted`: the explorer need) |
+| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn; `explored`: the share of the map known, `met`: the peoples met, `agents_out` and `explorers_out`: the agents and Explorers that came out, `land_exploring`: the land units exploring, `explorers_wanted`: the explorer need; `delivery`: the share of the senate's war price charged, 1 off H209's arm) |
 | STANDING | how we stand as the World menu shows it, every `STANDING_EVERY` (10) turns and at the first: `difficulty`, `civs` (the peoples known), `score`, `score_parts` (by `ScoreItem`), `ranks` and `values` (by `Measure`), `top_cities` and `wonders` (by people), `top_cities_ours`, `wonders_ours`, `cities_seen` (the cities of each people met we know of, by people) and `cities_ours`, `seconds`; and each historian's list (`historian`, `ranking`, `order`, our `place` and `of`). `tools/logs.py standing` follows them |
 | ADVISORS | the other advisors' reports (city status, defence, trade goods), every `ADVISORS_EVERY` (25) turns, read so that each is exercised |
 | TURN | the turn's end, its time, the moves tally, reads that failed |

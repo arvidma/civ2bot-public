@@ -39,7 +39,7 @@ site on its own:
 | The map press's Shift read `0x410C5F` | unmodified: `call [GetAsyncKeyState]` after `push 10h` | `6A 10 FF 15 64 7D 6E 00` | installs the Shift-drag (`shiftdrag=ours`): the call goes to the DLL, which answers Shift down for the one press the bot server's `DRAG` arms and asks Windows otherwise. See "Go To to an arbitrary tile" below |
 
 A new variant is added in two places: the site's function in `civ2patch.c` and the site's table in
-`python/civ2bot/dev/host.py` (`EDITBOX_VARIANTS`), with a unit test in `python/tests/test_host.py`.
+`python/civ2bot/civ2bot/dev/host.py` (`EDITBOX_VARIANTS`), with a unit test in `python/civ2bot/tests/test_host.py`.
 `inspect_game_exe()` names the variant of a file.
 
 The movies (`VIDEO/`, `*.AVI`) are played through a COM media object (the call at `0x46DC39`; `0x80040154` =
@@ -80,7 +80,7 @@ with their factory values. `t_preferences` in `tools/api_test.py` reads the dial
 
 ### Game state
 
-The fields' offsets are in `python/civ2bot/layout.py`; the same constants are in `native/wsock32-shim/viewfilter.c`.
+The fields' offsets are in `python/civ2bot/civ2bot/layout.py`; the same constants are in `native/wsock32-shim/viewfilter.c`.
 
 | Structure | Address | Size | Note |
 |---|---|---|---|
@@ -247,6 +247,8 @@ ranges), the IAT entry `0x6E7E04`. The CPU fix replaces all four calls and rests
 | The game | TCP 4993 |
 | Socket buffer | `SO_SNDBUF`/`SO_RCVBUF` must be set to and **read as** `0x2000` |
 | The bot server (ours) | TCP 4950 |
+| "Simultaneous moves offered" (`CIV.INI` read at the start) | `0x6C3160` (dword), read by the setup dialogs (`0x445BA0`, `0x445D7F`) |
+| The game's move order (1: simultaneous) | `0x6AD684` (byte), set from the host's tick (`0x654C7C`), sent in message `0x33` |
 
 ## Dialogs
 
@@ -467,7 +469,7 @@ turns (tools/fixtures/history.sav is a turn before one).
   there are unit slots, the step `NextInStack` (`0x5B2C82`, which the game's loops call as `u = NextInStack(u)`
   until -1) answers -1 after as many chained calls, and `CheckAndRepairUnitStack` is skipped where a chain from its
   unit does not reach -1 within the table's size (`civ2patch.c`, `stackwalk=ours`). The evidence at a revive samples
-  `THREADS` three times and runs the units table through `civ2bot.dev.arena.stack_cycles` and `stack_exits`.
+  `THREADS` three times and runs the units table through `civ2arena.arena.stack_cycles` and `stack_exits`.
 - A game in progress can be joined ("Hot Join"): the LAN menu's game list shows it ("lantest (Open Game)", "Basic
   Game (3800 B.C.)", "Civilizations: 7 (Humans: 1)"), and after Join the client answers `GAMEPROFILE`, picks a
   people in the "Player 2:" list ("Babylonians (Hammurabi) (1 Cities, 1 Units)"), a gender and a name, and waits
@@ -653,7 +655,14 @@ turns (tools/fixtures/history.sav is a turn before one).
   and empty the moment the reports were through). A city read or changed during the wait is the previous turn's: a
   full box changed then delivers the new build instead. Until the word no unit is up and the status
   panel shows "Viewing Pieces" without its "End of Turn (Press ENTER)" lines (in our move one or the other shows; the
-  menu offers Activate Unit from when the turn is ours, some seconds before the first unit), and a unit clicked can come up with Moves: 0 (b821; `BotBase.await_our_move` waits for the move). The host's pass through its cities follows its word exactly as a client's does (pass 686, duel.sav hosted; `BotBase.await_city_pass` waits it out). After our End press a unit with no
+  menu offers Activate Unit from when the turn is ours, some seconds before the first unit), and a unit clicked can come up with Moves: 0 (b821; `BotBase.await_our_move` waits for the move). The host's pass through its cities follows its word exactly as a client's does (pass 686, duel.sav hosted; `BotBase.await_city_pass` waits it out). That pass also rearranges a city where it
+  sees fit - a worker off a tile a foreign unit bars, a city grown, starved or celebrating - and it does so while a
+  plan of ours is half done in the city if one is (b081-auto-t350, seat 2: the cities governed before the word and
+  the undo of a plan meeting the game's arrangement in the second of the word and 8 s after it). A city window open
+  defers the game's start of our turn (it asks for the window to be closed, CITYMODAL1), so governing cities before
+  the word lengthens the very wait it races; `BotBase.await_turn_begun` holds the city plans until the pass is
+  through. Seen from the seat, the gap before the word reads as Attention END_OF_TURN with no dialog and every unit
+  spent, without the End of Turn prompt. After our End press a unit with no
   moves can stay up until every other player has ended.
 - `End Player Turn` also skips units with a Go To in progress. Go To continues only if the units get their turn (orders,
   `Skip Turn` or `Wait`) and the turn is ended at the End of Turn prompt.
@@ -770,7 +779,10 @@ standard rules, normal combat.
   hit points left // hit points whole. That picks 213 of 216 choices recorded in cities of three and four mixed
   defenders (a fresh Phalanx sent before a veteran Musketeers at 45 % health, a fresh Warriors before a veteran
   Musketeers at 20 %); the three it misses are a point apart (36 against 37). The Pikemen's bonus against horse does
-  not count in the choice (194 of 216 with it), nor does health left out (137). A defender that beats
+  not count in the choice (194 of 216 with it), nor does health left out (137). Hit points whole do not count either:
+  in 104 fights against rebuilt AI stacks in the open, of two equals on defence the one with fewer hit points went out
+  (a Caravan before Settlers, a veteran Legion dug in before Musketeers dug in) - by those or by the stack's order,
+  the fights do not tell. A defender that beats
   attacks off can be promoted to veteran in the middle of the turn.
 - **A hurt defender defends at full strength**, as a hurt attacker attacks (Musketeers at half health against a
   Legion: 0.628 [0.568, 0.684], the draw 0.609; against Horsemen 0.345 [0.301, 0.393], the draw 0.312).
@@ -875,11 +887,37 @@ standard rules, normal combat.
   again). `CityScreen.builds_on_its_own` says so, and "Change" presses it under either name.
 - The click areas come from the game's own hit table `TCitySprites` (see above), not from fixed coordinates.
 - **A click on a free city tile with no idle citizen triggers the game's auto-arrange.**
+- **A foreign unit on a city's tile, and a worked tile under one.** A land tile cannot be taken by a citizen when
+  the unit the map draws on it (a stack's top unit) can attack and belongs to a people we are not allied with - at
+  peace, in a cease-fire, at contact or at war. An ally's units bar nothing, military or not; Diplomats, Settlers or
+  an Explorer, alone or stacked, leave the tile to the city, worked or free; and so does a ship on the ocean
+  (b081-auto-t350, measured in the city's own game: Riflemen alone or on top of a mixed stack bar at peace and at
+  contact and not when allied, a stack of four Diplomats bars at no treaty level). Air units have not been measured;
+  one that can attack is taken to bar like a land unit. Cancelling an alliance moves no unit out, whatever
+  `CANCELALLIANCE0` says: the former ally's units stay where they stand and from then on bar. When such a unit steps
+  onto a worked tile, the game moves the worker to another tile of its own choosing at once - but only in the game
+  that makes the move. In a network game each human seat's game is its own process: another seat's unit reaches
+  ours as a unit position, and our city keeps its worker on the tile, under the unit. The host's game makes the AIs'
+  moves, so there only the other human seats leave such workers; in every other seat the AIs' units do too. The
+  worker can be released, but the game will not let a citizen back onto the tile while the unit stands there
+  (b089-auto-t395, four seats: a Cannon of seat 1 moved onto Buhen's worked tile, and in seat 4's game the tile
+  stayed worked; released, it "cannot be worked"). The player sees both: the map draws the unit on the tile, and the
+  city window shows the tile worked. Such a worker yields nothing for long: the city's own game moves it off at the
+  start of its turn (with the production following the new tile), and opening the city window during its own turn
+  moves it at once. A window opened while another seat moves leaves it. `CityDetail.stale_tiles` names such tiles;
+  a trial (`evaluate`, `attempt`) does not release them, and an undo that meets one leaves its citizen an
+  entertainer (`Outcome.evicted`).
 - **A famine takes a specialist, not a worked tile.** A starving city's food box runs below zero first (the window
   shows the negative store, `FOODSHORTAGE` warns), and at the next turn's change `FAMINE1` shrinks it by one: an
   entertainer goes and the tiles worked stay as they were (senate.sav: three cities of six, one tile worked and five
   entertainers each, starved to the famine). A city supporting Settlers loses the unit first (`FAMINE0`).
   Entertainers that starve a city are not put back on the land by the game.
+- **Under size 5 a click makes no taxman or scientist, but the game keeps those it had.** A city that shrank below
+  5 keeps its taxmen and scientists (the famine takes the last specialist). A tile clicked takes the last specialist
+  onto the land, and a release puts an entertainer at the end. A click on an entertainer there changes nothing, so a
+  taxman taken onto the land cannot be made again (a city of size 4 with two taxmen and two entertainers, three
+  tiles worked and released: one taxman and three entertainers). `city.role_holds` lets an entertainer stand for it
+  there.
 - **A calming work bought in disorder stands before the mood is reckoned.** On the turn after a city's riot (its
   disorder bit `0x01` of the city's attributes set, `CIVILDISORDER` told) the game takes a purchase as on any
   other turn - no `COMPLETE2` - and at the next turn's change it builds the work first (`CityBuilt`) and then
@@ -892,8 +930,10 @@ standard rules, normal combat.
   no buy option) for the whole turn, even after entertainers end the disorder in the window: the bit stays set until
   the next turn's change. A Temple is bought on the same turn, calmed or not. A riot begun during the turn (a unit
   taken out under martial law, the luxury rate lowered) leaves the bit clear, and a unit and a Temple are both bought
-  (senior.sav at King, Madrid under Monarchy and Democracy, 32 runs, deterministic). Other improvements and wonders
-  were not tried.
+  (senior.sav at King, Madrid under Monarchy and Democracy, 32 runs, deterministic). Under Communism the rule is the
+  same (a unit refused 8/8, a Temple bought 8/8). Only units are refused: City Walls and a wonder (Lighthouse) are
+  bought in such a city (8/8 each). Under Fundamentalism a city never falls into disorder (sizes 8 and 12 tried), so
+  the bit is never set there.
 - **Units present:** 18 icons, in two offset, overlapping layers (5+5 and 4+4); a click in the middle of the area hits
   the right icon. **Supported units:** 8 icons. Units beyond that cannot be reached from the city screen.
 - **Agents and caravans cost no upkeep.** Under each supported unit the window draws the shields it costs (and the
@@ -1212,13 +1252,45 @@ What the measures say about a civilization:
   `0x2000` on every socket and reports `0x2000` in `getsockopt`; Civ2-UI-Additions' `UiaPatchMultiplayer` (MIT) does
   the same from its own DLL by redirecting XDaemon's six `socket` calls, and is how players' own installations get it.
 - XDaemon receives on its own threads, not via window messages; the game polls the network in the wait loop.
-- **One power moves at a time.** The human players do not move together: every people, human or AI, takes its move
-  in the order of the peoples' numbers, and a human player's move begins only when the one before it has ended its
+- **One power moves at a time - in a turn-based game, the default.** The human players do not move together: every
+  people, human or AI, takes its move in the order of the peoples' numbers, and a human player's move begins only when the one before it has ended its
   turn (`OURTURNTOMOVE` is shown then). A network game's turn therefore lasts as long as all its human players' moves
   together plus the AI peoples' moves; a seat's move starts within a second of the previous seat's end where no AI
   people comes between them. Measured on the bulk matches with three seats: the turn is the seats' moves summed (88-125
   s a turn at t100-300) plus the AI's (5-30 s; 60-240 s in one 7-people match), and the seat whose move it is waits for
   a processor about as long as it runs while the machine carries some 25 runnable threads on 6 cores.
+- **Simultaneous moves ("Humans Move Units at the Same Time").** The engine has a second move order, in which every
+  human moves at once and the AI peoples after them (read from the disassembly and measured with two seats of our
+  own and with Strategist matches of 80 turns):
+    - **Offered only by `CIV.INI`.** At every start, lobby or not, the game reads `Simultaneous` from
+      `[Civilization Gold]` in `CIV.INI` (the Windows directory; `0x41FB05`) and **erases the key** once it has read a
+      positive value (`0x41FB3C`): only the next start sees it. With it, the host's Select Multiplayer Features
+      (`ADVANCEDMP`) gets a seventh checkbox, built in code (LABELS.TXT): "Humans Move Units at the Same Time"
+      (`lobby.SIMULTANEOUS_MOVES` in `GameSetup.multiplayer_features`). Without a tick the game is turn-based.
+    - **Kept with the game.** A saved network game keeps its move order: a simultaneous `.net` hosted again moves
+      simultaneously without the key, and a turn-based one stays turn-based with it (loading offers no
+      `ADVANCEDMP`).
+    - **What a player sees of it.** Game → Game Profile (`GAMEPROFILE`, `Lobby.game_profile`) says it beside the
+      difficulty: "Chieftan (Simultaneous)" or "Chieftan (Turn Based)"; the game list's description of a game says
+      the same. Multiplayer Options does not show it. The host gets the tutorial note `SIMULTUT` at the start where
+      tutorial help is on.
+    - **Every seat's game shows its own move.** The game header's current people (`+0x1D`) is the seat's own on every
+      seat while the humans move, so whose move it is cannot be read from it, and two seats' games never show the
+      same mover (`civ2arena.arena.out_of_step` compares only the turn there). Both seats are at a unit at the same
+      moment; `OURTURNTOMOVE` comes to all at once.
+    - **The end of a move.** The seat that ends first gets `WAITHUMANMOVES` ("Waiting on Humans to Move", OK); its
+      OK does not take the end back. The AIs move once every human has ended (`WAITAIMOVES` to the others), then
+      `WAITPRODUCTION`. A turn of two Strategist seats took some 20 % less wall time than turn-based (t41-80: a
+      median of 9.3 s against 12-14 s); the game state of host and client agreed at every probe.
+    - **The map can stand in view mode in our move** with no unit up and no End of Turn prompt (its main map follows
+      the other human's units): View → Move Pieces brings the unit or the prompt back (`BotBase.await_our_move`).
+- **After our End the game shows our move, without its prompt.** In a network game, once the End of Turn prompt has
+  been answered, the status panel shows "Viewing Pieces" without "End of Turn (Press ENTER)", no unit is up, and the
+  game header still names our people - until every other human has ended (measured on a turn-based client and a
+  simultaneous host). **Enter there is no end of turn: it opens the city under the cursor** (a simultaneous host
+  pressed it every three seconds for ten hours, its city window opening and closing by turns, and the turn never
+  came round). `Player.end_turn` presses Enter only at the prompt, and `TurnKeeper.handed_over` reports the state as
+  `Attention.WAITING`; Move Pieces there changes nothing (measured on both move orders).
 - **The Game menu, measured with the game at rest:**
 
     | | Save Game | Load Game | Join Game | Change Timer | Retire / Quit |
@@ -1359,7 +1431,7 @@ What the measures say about a civilization:
 `READ` is accepted only within known areas (`viewfilter.c`): the rule tables, the string pool, the map header and
 the map pointers, the city screen's `CityIndex` and hit table, and the city radius spiral. Units, cities, civilizations,
 map tiles and the game header are handed out as sanitised copies – own entries whole, foreign ones only as far as the map and
-the advisors show them. The rules are mirrored in `python/civ2bot/view.py` and must be kept in sync. `CIV2BOT_DEBUG=1`
+the advisors show them. The rules are mirrored in `python/civ2bot/civ2bot/view.py` and must be kept in sync. `CIV2BOT_DEBUG=1`
 (`tools/quick.py --debug`) turns the boundary off; `POST`, `SEND` and `SCREENTEXT 0` are debug commands, and `COMMAND`
 refuses the Cheat and Editor menus without debug mode.
 

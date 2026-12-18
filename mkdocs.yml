@@ -47,7 +47,7 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
-          paths: [python]
+          paths: [python/civ2bot]
           options:
             show_source: false
             show_root_heading: true
@@ -102,4 +102,5 @@ nav:
       - Roadmap: ROADMAP.md
   - Weekly:
       - All issues: weekly/index.md
+      - "Issue 2, 17 December 2026": weekly/2026-12-17.md
       - "Issue 1, 10 December 2026": weekly/2026-12-10.md

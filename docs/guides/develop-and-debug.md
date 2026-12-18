@@ -14,7 +14,7 @@ tools/arena.py restart 1                               # the same game, the chan
 tools/arena.py shell 1                                 # a shell in the bot's container, to look around
 ```
 
-- **Code** is read from the host: `bots/my-bot` is mounted read-only at `/bot`, and the library `python/civ2bot` over
+- **Code** is read from the host: `bots/my-bot` is mounted read-only at `/bot`, and the library `python/civ2bot/civ2bot` over
   the image's copy, so a change in either takes effect at the next restart without building the image again.
 - **The log**: the bot writes with `self.log` (its topics), the library writes each command, each action on the game
   and each turn's summary by itself, and all of it is read with `tools/logs.py` - follow it, read one turn, see what
@@ -100,7 +100,7 @@ reaches dialogs and races that a short check never does.
 ## Testing
 
 ```sh
-python3 -m unittest discover -s python -t python    # logic without the game (<1 s)
+tools/unit.py                                        # logic without the game: the three projects' suites, mypy, the boundaries (~2 min)
 tools/api_test.py -k TEXT                            # the API against real games; -k runs a subset, -j 3 all of it in ~2 min
 ```
 
@@ -137,8 +137,8 @@ of yours follows a push of this one. The convention is the same for everyone:
 
 - Paths inside `notes/` are written from this repository's root (`notes/tools/NAME.py`, `tools/logs.py`), as the
   tools are run from there.
-- The dependency goes one way: a tool in `notes/` imports `civ2bot` as the tools in `tools/` do (the root's `python/`
-  on `sys.path`) and reads the matches' data in `arena/`; nothing in this repository imports from `notes/` or needs
+- The dependency goes one way: a tool in `notes/` imports `civ2bot` as the tools in `tools/` do (the projects it uses,
+  `python/<project>`, on `sys.path`) and reads the matches' data in `arena/`; nothing in this repository imports from `notes/` or needs
   it to build, to test or to run.
 - A comment in the code may cite a note as the source of a decision (`notes/campaigns-design.md, section 2`); those
   are the maintainer's notes, which are not published - the comment has to stand without them. The documentation

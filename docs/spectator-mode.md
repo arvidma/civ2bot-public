@@ -117,7 +117,7 @@ flowchart LR
   scoreboard -- "watch-only RFB" --> vncgrid
 ```
 
-The service `scoreboard` (`python -m civ2bot.dev.scoreboard`, image `civ2-scoreboard` from
+The service `scoreboard` (`python -m civ2arena.scoreboard`, image `civ2-scoreboard` from
 `docker/scoreboard/Dockerfile`: Python, Pillow and the DejaVu fonts) draws a dark panel, "What the bots are telling
 us", with one card per seat:
 

@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "python"))
+sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "strategist")]   # the projects it imports
 if "--coverage" in sys.argv:                     # before the library is imported: it starts recording as it loads
     os.environ["CIV2BOT_COVERAGE"] = str(ROOT / "arena/coverage/duel-test")
 
@@ -116,20 +116,20 @@ def host_turn_start(spanish: Player, japanese: Player) -> str:
     bot.city, turn0 = city.name, w.clock.turn
     bot.turn_started = turn0                             # this turn is played: the watch is on the next
     spanish.turn.end_turn()
-    end, japanese_ended = time.time() + 180, False
+    # the Japanese (the first row) move first in the next turn, before the host: their seat is ended whenever it is up
+    # until the host's turn starts - never taken for done on a WAITING read once the clock has moved, which comes
+    # between the turn's change and their move coming up
+    end = time.time() + 180
     while bot.turn_started == turn0:
         assert time.time() < end, "the host's next turn did not start"
-        if not japanese_ended:
-            a = japanese.turn.attention()
-            if a in (Attention.UNIT, Attention.END_OF_TURN):
-                japanese.turn.end_turn()
-                time.sleep(0.5)
-            elif a is Attention.WAITING and spanish.world.clock().turn > turn0:
-                japanese_ended = True
-            elif a is Attention.DECISION:
-                d = japanese.decisions.pending()
-                if d is not None and not d.options:
-                    japanese.decisions.decide(d)
+        a = japanese.turn.attention()
+        if a in (Attention.UNIT, Attention.END_OF_TURN):
+            japanese.turn.end_turn()
+            time.sleep(0.5)
+        elif a is Attention.DECISION:
+            d = japanese.decisions.pending()
+            if d is not None and not d.options:
+                japanese.decisions.decide(d)
         bot.step(spanish.turn.attention())
         time.sleep(0.05)
     assert bot.seen is not None
@@ -151,7 +151,7 @@ def until(probe, timeout: float = 20):
 def peace_at_war(spanish: Player, japanese: Player) -> str:
     """The Spanish ask the Japanese for a parley at war and offer peace at once - no cease-fire first."""
     import threading
-    from civ2bot.bots.strategist.negotiation import Move, marked, next_move
+    from strategist.negotiation import Move, marked, next_move
     from civ2bot.diplomacy import ParleyAction, ParleyButton
     from civ2bot.proposals import OfferKind
     from civ2bot.questions import AudienceRequest
