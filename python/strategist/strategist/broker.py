@@ -1430,6 +1430,9 @@ def keeps_box_in_caravan(current: Buildable, item: Buildable, stored: int, carav
     return loss > max(0, caravan_cost - stored) * FALLBACK_WAIT_PRICE
 
 
+ARMS_EVERYONE = frozenset({I.MANHATTAN_PROJECT})   # wonders whose effect arms every people (wonders.py prices it
+                                                  # UNPRICED): never a stopgap for a wonder's box
+
 def fallback_build(available: frozenset[Buildable], knowledge: Knowledge, current: Buildable, posture: Posture,
                    needs: Needs, city: Position, size: int, guarded: bool = True, quiet: bool = False,
                    stored: int = 0, short: bool = False, land_jobs: bool = True,
@@ -1514,7 +1517,11 @@ def _fallback_build(available: frozenset[Buildable], knowledge: Knowledge, curre
         # a wonder's box (a race lost, a part no longer wanted) goes whole into another wonder on the list, the
         # cheapest to finish, rather than half into a stopgap of another kind: b017 s4 Edfu t285 "Copernicus'
         # Observatory -> Bank (fallback), 112 of 225 shields lost"; 17 such losses in b017 (Berlin 116, Capua 93)
-        others = [n for n in available if n != current and build_category(n) == "wonder"]
+        # - never the Manhattan Project: it arms every people with the bomb, not only us (b133 t400, far ahead at
+        # Future Tech: Hlobane's Apollo Program box of 599 went into it, and two rivals nuked the realm from t416;
+        # 95 cities fell to 19)
+        others = [n for n in available if n != current and build_category(n) == "wonder"
+                  and not (isinstance(n, ImprovementType) and n.key in ARMS_EVERYONE)]
         if others:
             return min(others, key=lambda n: (max(0, knowledge.cost_of(n) - stored), str(n)))
     coinage = as_built(COINAGE, available)

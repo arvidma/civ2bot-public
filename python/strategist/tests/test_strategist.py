@@ -4813,6 +4813,21 @@ class FallbackTest(unittest.TestCase):
         self.assertEqual(box_loss(lost, T("Bank"), 224), 112.0)
         self.assertEqual(box_loss(lost, T("Great Library"), 224), 0.0)
 
+    def test_a_wonder_s_box_never_goes_into_the_manhattan_project(self):
+        """b133 t400: "Hlobane: Apollo Program -> Manhattan Project (fallback) ... stored=599" - far ahead at Future
+        Tech, the box armed every people with the bomb; two rivals nuked the realm from t416 (95 cities to 19). The
+        stopgap takes the box instead, half lost."""
+        from civ2bot.production import build_category
+        none = Needs({}, settlers=0, explorers=0, workers=0)
+        lost = T("Apollo Program")
+        only_bomb = frozenset({T("Manhattan Project"), T("Temple"), T("Warriors")})
+        pick = fallback_build(only_bomb, KNOWLEDGE, lost, Posture.BUILD_UP, none, "Rome", 8, stored=599)
+        self.assertNotEqual(pick, T("Manhattan Project"))
+        self.assertNotEqual(build_category(pick), "wonder")
+        with_other = frozenset({T("Manhattan Project"), T("Women's Suffrage"), T("Temple")})
+        self.assertEqual(fallback_build(with_other, KNOWLEDGE, lost, Posture.BUILD_UP, none, "Rome", 8, stored=599),
+                         T("Women's Suffrage"))
+
     def test_a_build_nobody_needs_is_not_kept(self):
         available = frozenset({T("Settlers"), T("Warriors"), T("Temple")})
         none = Needs({}, settlers=0, explorers=0, workers=0)
