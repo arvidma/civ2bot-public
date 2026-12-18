@@ -10958,6 +10958,72 @@ class BerserkTest(unittest.TestCase):
         with mock.patch.object(StrategistBot, "assess_rival", return_value=(elsewhere, None)):
             self.assertIsNone(bot.begun_again(mock.MagicMock(), launch, tagged, 0.0))
 
+    def test_d8_the_force_is_read_through_the_anarchy_a_senate_s_war_brings(self) -> None:
+        """D8 (b148 s1 t412, b141 s1 t448, b137 s1 t446): three senate last resorts set off the anarchy their own
+        breach brought and dropped across it, the force read at the anarchy's income and yards for the whole span
+        ("0 in the strike in 0"). The anarchy lasts until the next government comes in (b148: fell t412, anarchy
+        t413-415, the Republic t416); its turns bring ANARCHY_INCOME of the income and ANARCHY_YARDS of the yards,
+        the turns after it the realm's own."""
+        from strategist import berserk
+        self.assertEqual(berserk.anarchy_ahead(412, 412), 3)        # b148: begun and fallen t412 - t413, t414, t415
+        self.assertEqual(berserk.anarchy_ahead(450, 450), 1)        # b141: fallen t450 - t451, Communism t452
+        self.assertEqual(berserk.anarchy_ahead(414, 413), 1)        # b148 in it at t414: t415 left
+        self.assertEqual(berserk.anarchy_ahead(415, 414), 0)        # ... at t415: the Republic next
+        near = [(0, object()), (2, object())]
+        # no anarchy: the gold at hand first, then 81 a turn (unchanged)
+        plain = berserk._purchases(near, 100.0, 150, 81, 10)  # type: ignore[arg-type]
+        self.assertEqual(plain, berserk._purchases(near, 100.0, 150, 81, 10, 0, 0))  # type: ignore[arg-type]
+        self.assertEqual(plain, [1, 4, 3, 7, 6, 9, 8, 12])
+        dry = berserk._purchases(near, 100.0, 150, 81, 10, 3, 31)  # type: ignore[arg-type]
+        self.assertEqual(dry, [1, 5, 5, 8, 8, 11, 10])              # the gold at hand buys the first all the same
+        self.assertEqual(berserk._income_turns(100.0, 81, 3, 31), 4)  # 31 x 3 = 93, then 81: the fourth turn
+        self.assertEqual(berserk._income_turns(100.0, 81, 0, 0), 2)
+        self.assertEqual(berserk._income_turns(60.0, 81, 3, 31), 2)
+        self.assertIsNone(berserk._income_turns(100.0, 0, 3, 31))
+        # the yards: 10 shields a turn, 8 in three turns of anarchy, then 12.5 (the realm's 149 over the 119 in it)
+        self.assertEqual(berserk._shield_turns(40.0, 10.0, 0, 1.0, 1.0), 4)
+        self.assertEqual(berserk._shield_turns(40.0, 10.0, 3, 0.8, 1.0), 5)    # 24 in three, 16 more in two
+        self.assertEqual(berserk._shield_turns(16.0, 10.0, 3, 0.8, 1.0), 2)
+        self.assertEqual(berserk._shield_turns(40.0, 10.0, 1, 1.0, 1.25), 4)   # in it: 10, then 12.5 a turn
+
+    def test_d8_the_last_resort_reads_its_means_through_the_anarchy(self) -> None:
+        """D8: under a senate, a last resort on a treaty partner reads its force through the anarchy its war brings;
+        in an anarchy with a last resort under way, the turns after it at the income and the shields of the turn
+        before it fell (b148 s1: 81 gold and 149 shields a turn, 31 and 119-126 in the anarchy); nothing with the Statue of
+        Liberty or at war under a monarchy."""
+        from strategist import berserk
+        from strategist.bot import StrategistBot
+        from civ2bot.world import Government
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.belief = mock.MagicMock(turn=412)
+        bot.belief.world.cities = [replace(self.rome, shields_per_turn=149)]
+        bot.belief.senate_holds = lambda owner: owner == 2
+        bot.wonders_ours = []
+        bot.campaigns = {}
+        bot.government_now = Government.DEMOCRACY
+        means = berserk.Means(178, (30, 1), income=81, builds=berserk.BUILD_SHARE)
+        cut = bot.berserk_anarchy(means, 2)
+        self.assertEqual((cut.anarchy, cut.anarchy_income, cut.anarchy_yards, cut.income, cut.yards),
+                         (3, int(81 * berserk.ANARCHY_INCOME), berserk.ANARCHY_YARDS, 81, 1.0))
+        self.assertEqual(bot.berserk_anarchy(means, 3), means)       # no treaty with them: no senate's war
+        bot.government_now = Government.MONARCHY
+        self.assertEqual(bot.berserk_anarchy(means, 2), means)
+        # in the anarchy, the last resort under way: the income and shields before it after its turns
+        bot.government_now = Government.ANARCHY
+        bot.belief.turn = 414
+        bot.belief.world.cities = [replace(self.rome, shields_per_turn=126)]
+        bot.resort_before = (81, 149.0)
+        self.assertEqual(bot.berserk_anarchy(replace(means, income=31), 2), replace(means, income=31))  # none begun
+        with mock.patch.object(StrategistBot, "last_resort", new_callable=mock.PropertyMock, return_value=object()):
+            in_it = bot.berserk_anarchy(replace(means, income=31), 2)
+            self.assertEqual((in_it.anarchy, in_it.anarchy_income, in_it.anarchy_yards, in_it.income),
+                             (1, 31, 1.0, 81))
+            self.assertAlmostEqual(in_it.yards, 149 / 126)
+            bot.belief.world.cities = [replace(self.rome, shields_per_turn=100)]
+            self.assertAlmostEqual(bot.berserk_anarchy(means, 2).yards, 1 / berserk.ANARCHY_YARDS)   # at most the cut
+            bot.wonders_ours = [mock.MagicMock(key=ImprovementKey.STATUE_OF_LIBERTY)]
+            self.assertEqual(bot.berserk_anarchy(means, 2), means)
+
     def test_the_worth_weighs_the_war_a_failure_leaves(self) -> None:
         """H9: odds x the realm saved against the chance of failing x the war provoked (at most the realm), less the
         cost of trying - said, not the bar: begun at BEGIN_ODDS (user 2026-10-26: 2 % too low, about a third the

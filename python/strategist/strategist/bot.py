@@ -1600,6 +1600,8 @@ class StrategistBot(BotBase[Topic]):
         self.thefts_said: set[tuple[int, int]] = set()
         self.taker_names: dict[int, str] = {}            # a people's key → its name, for the log
         self.berserk_strike_by: int | None = None           # the soonest strike the last resort under way has promised
+        self.resort_before: tuple[int, float] | None = None  # D8: the income and the realm's shields on the last turn
+                                                             # before an anarchy (berserk_anarchy)
         self.berserk_held_odds: tuple[float, float] | None = None   # our ship's chance and the odds a last resort held at, said
         self.fallback_said: dict[int, int] = {}          # unit → turn its refused action and the fallback were said
         self.boxed: dict[int, tuple[int, int]] = {}       # unit → (first turn, last turn) it was boxed in on its task
@@ -5261,6 +5263,8 @@ class StrategistBot(BotBase[Topic]):
         """Another people's spaceship is on its way (berserk.py): when ours cannot land first, and the odds of taking
         their capital before theirs lands clear the bar our treaty with them sets, everything goes into that."""
         assert self.belief is not None and self.knowledge is not None
+        if self.government_now is not Government.ANARCHY:
+            self.resort_before = (max(0, self.net_income), self.realm_shields())     # D8: what an anarchy cuts
         self.launches = {p: l for p, l in self.launches.items() if l.arrival >= world.clock.year}
         expected = self.expected_launches(world)
         self.observe_race(world, expected)
@@ -5293,6 +5297,19 @@ class StrategistBot(BotBase[Topic]):
             if judged is not None and soonest == self.berserk_people:
                 judged = (self.berserk_judged(judged[0]), judged[1])
             regained = self.berserk_race(world, ships, soonest, judged, best[1] if best is not None else None, measured)
+            # D8: the begin's trial (every attacker of ours) is asked before either way down - the race regained on
+            # the tagged force's odds as much as no odds left: b148 s1 t414 stood down at "our ship lands first at
+            # 32 % - the last resort 0 %" in the anarchy its own war brought, nothing tagged yet; the trial holds it
+            # where it would begin it again, our ship not the better chance against the trial's odds either
+            again = None
+            if soonest is not None and soonest == self.berserk_people and judged is not None \
+                    and (not judged[0].held or (best is not None and regained is not None
+                                                and space.race_regained(*regained))):
+                p_first = space.first_chance(best[1], ships[soonest].arrival, measured,
+                                             self.theirs_sigma(ships[soonest])) if best is not None else 0.0
+                again = self.begun_again(world, ships[soonest], judged[0], p_first)
+                if again is not None and space.race_regained(p_first, again.odds):
+                    again = None
             if self.berserk_people not in ships and (late := {**expected, **self.launches}.get(self.berserk_people)) is not None:
                 self.log.important(Topic.STRATEGY, f"BERSERK over: the {self.berserk_people} ship lands in {late.arrival}, after "
                                                    f"the game's end ({clock:.0f})", arrival=late.arrival, clock=round(clock))
@@ -5300,6 +5317,16 @@ class StrategistBot(BotBase[Topic]):
             elif self.berserk_people not in ships:
                 self.log.important(Topic.STRATEGY, f"BERSERK over: the {self.berserk_people} spaceship is no longer on its way")
                 self.end_berserk(campaigns.Ending.STOOD_DOWN, "their ship is no longer on its way")
+            elif again is not None and judged is not None:
+                # the tagged force reads no odds, but the begin's own trial over every attacker would begin it again
+                # next turn: the drop is priced by the switch both ways for nothing (b715 s1 t441-489 flapped four
+                # times, "0 in the strike in 0" with 60-126 attackers about, re-begun at 81-99 %) - held, and the
+                # allocator's offers (every attacker's estimate) tag the force again, on the reckoning a begin
+                # would have
+                self.reckon_berserk(again)
+                self.log.info(Topic.STRATEGY, f"BERSERK holds: the tagged force reads {judged[0].odds:.0%}, every "
+                                              f"attacker of ours {again.odds:.0%} - it would begin again",
+                              resort=round(judged[0].odds, 3), trial=round(again.odds, 3))
             elif best is not None and regained is not None and space.race_regained(*regained):
                 p_ship, resort = regained
                 # our ship is the better chance, or the favourite outright: the chance it lands first, the estimates'
@@ -5313,19 +5340,6 @@ class StrategistBot(BotBase[Topic]):
                                                    f"{resort:.0%} (the {soonest} ship the soonest)",
                                    p_ship=round(p_ship, 3), resort=round(resort, 3))
                 self.end_berserk(campaigns.Ending.STOOD_DOWN, f"our ship lands first at {p_ship:.0%}")
-            elif soonest == self.berserk_people and judged is not None and not judged[0].held \
-                    and (begun_again := self.begun_again(world, ships[soonest], judged[0], space.first_chance(
-                        best[1], ships[soonest].arrival, measured, self.theirs_sigma(ships[soonest]))
-                        if best is not None else 0.0)) is not None:
-                # the tagged force reads no odds, but the begin's own trial over every attacker would begin it again
-                # next turn: the drop is priced by the switch both ways for nothing (b715 s1 t441-489 flapped four
-                # times, "0 in the strike in 0" with 60-126 attackers about, re-begun at 81-99 %) - held, and the
-                # allocator's offers (every attacker's estimate) tag the force again, on the reckoning a begin
-                # would have
-                self.reckon_berserk(begun_again)
-                self.log.info(Topic.STRATEGY, f"BERSERK holds: the tagged force reads {judged[0].odds:.0%}, every "
-                                              f"attacker of ours {begun_again.odds:.0%} - it would begin again",
-                              resort=round(judged[0].odds, 3), trial=round(begun_again.odds, 3))
             elif soonest == self.berserk_people and judged is not None and not judged[0].held:
                 # worth less than it risks, by the same measure that began it (H9): the odds fallen below the bar -
                 # the force not going, the capital stronger than counted - or the war it leaves us in dearer than
@@ -5582,7 +5596,40 @@ class StrategistBot(BotBase[Topic]):
         turns = max(1, last.timing.when) if last is not None and last.timing is not None else BREAK_LEAD
         means = replace(means, attrition=attrition,
                         passage=tuple(sorted(self.passage_prices(at, owner, turns, means.drift).items())))
+        means = self.berserk_anarchy(means, owner)
         return replace(means, menace=self.war_menace(at, frozenset(side) if attrition > 0 else frozenset()))
+
+    def berserk_anarchy(self, means: berserk.Means, owner: int) -> berserk.Means:
+        """D8: the last resort's means read through the anarchy a senate's war brings or one under way. Under a
+        senate, a war on a power it holds us to (Belief.senate_holds) brings the government down - begun, the
+        GOVERNMENT plan reads "war 5000 against a treaty", and the first breach falls into anarchy until the next
+        government comes in (berserk.anarchy_ahead): those turns at ANARCHY_INCOME and ANARCHY_YARDS. In an anarchy
+        with a last resort under way, the income and the yards read now are the anarchy's: the turns after it at what
+        the realm made the turn before it fell (`resort_before`). Three of three senate last resorts dropped
+        across their anarchy on the force read at the anarchy's rates for the whole span: b148 s1 (t412-414, "our ship
+        lands first at 32 % - the last resort 0 %"), b141 s1 (t448-451) and b137 s1 (t446-448), "0 in the strike in 0".
+        Nothing with the Statue of Liberty (no anarchy)."""
+        assert self.belief is not None
+        turn = self.belief.turn
+        if any(w.key is ImprovementKey.STATUE_OF_LIBERTY for w in self.wonders_ours):
+            return means
+        if self.government_now is Government.ANARCHY:
+            if self.last_resort is None or self.resort_before is None:
+                return means
+            income, shields = self.resort_before
+            now = self.realm_shields()
+            return replace(means, anarchy=berserk.anarchy_ahead(turn, turn - 1), anarchy_income=means.income,
+                           anarchy_yards=1.0, income=income,
+                           yards=min(1.0 / berserk.ANARCHY_YARDS, shields / now) if now > 0 else 1.0)
+        if self.government_now not in government.SENATE or not self.belief.senate_holds(owner):
+            return means
+        return replace(means, anarchy=berserk.anarchy_ahead(turn, turn),
+                       anarchy_income=int(means.income * berserk.ANARCHY_INCOME), anarchy_yards=berserk.ANARCHY_YARDS)
+
+    def realm_shields(self) -> float:
+        """The shields our cities make a turn, as their windows read."""
+        assert self.belief is not None
+        return float(sum(max(0, c.shields_per_turn) for c in self.belief.world.cities))
 
     def berserk_means(self) -> berserk.Means:
         """What the last resort's force is raised and moved with (berserk.Means): one reading for its odds

@@ -65,6 +65,10 @@ SATURATION_ODDS = 0.99               # the chance its force is sized for: its bi
                                      # there, the realm's other resources free for other campaigns (user 2026-10-26)
 FORCE_MARGIN = 2                     # attackers wanted beyond what the city calls for: this attack must not fall short
 BUILD_SHARE = 0.5                    # the share of the cities' shields the last resort's force is built with
+ANARCHY_INCOME = 0.4                 # D8: the share of the treasury's income an anarchy leaves, and of the yards' shields -
+ANARCHY_YARDS = 0.8                  # b148 s1 t412-416: income 81 -> 31, shields 149 -> 119-126 in the anarchy a breach
+                                     # of the senate's treaty brought, back to 148 the turn the Republic came in
+OEDO_PERIOD = 4                      # a government comes in only on every fourth turn (strategy.anarchy_ends_next_turn)
 STAND_REACH = 3                      # tiles from a provisional target within which the force waits on a safe stand
 LANDING_REACH = 3                    # tiles from an enemy capital within which a ship sets its force down
 SEA_UNKNOWN = 10 ** 6                # sea steps to a port no known water joins to the capital's shore
@@ -360,6 +364,11 @@ class Means:
     passage: tuple[tuple[int, float], ...] = ()  # a third party's price of a step through its zones or units, in moves
                                      # (Belief.passage), by what its war would take off the odds: the force's way
                                      # avoids it where that is cheap and fights through where going round costs more
+    anarchy: int = 0                 # D8: turns of anarchy ahead, from the next (anarchy_ahead): the senate's war on a
+                                     # treaty partner brings one down, or one stands - in them the treasury brings
+    anarchy_income: int = 0          # ... this a turn (`income` after them) ...
+    anarchy_yards: float = 1.0       # ... and the yards make this share of the shields read, `yards` of it after them
+    yards: float = 1.0               # (the realm's shields before the anarchy over those in it, where one stands)
 
 
 @dataclass(frozen=True)
@@ -415,21 +424,46 @@ def force_account(f: Force, means: Means, left: float = 1.0) -> str:
         if f.overseas and f.crossing_keep < 1.0 else ""
     return (f"force {len(f.arrivals)}{when} (standing {by[operation.Source.STANDING]}, bought "
             f"{by[operation.Source.BOUGHT]}, built {by[operation.Source.BUILT]}), reach {f.reach}, {where}{crossing}; "
-            f"cheapest {made}, gold {means.gold}, income {means.income}, left {left:.2f}")
+            f"cheapest {made}, gold {means.gold}, income {means.income}, left {left:.2f}"
+            + (f", {means.anarchy} turn(s) of anarchy (income {means.anarchy_income}, yards {means.anarchy_yards:.2f}, "
+               f"then {means.yards:.2f})" if means.anarchy else ""))
 
 
 def _eta(moves: float, speed: int) -> int:
     return int(-(-moves // max(1, speed)))
 
 
-def _purchases(near: "list[tuple[int, City]]", price: float, gold: int, income: int, turns: int) -> list[int]:
+def anarchy_ahead(turn: int, falls: int) -> int:
+    """D8: the turns of anarchy from the turn after `turn` where the government falls on turn `falls` (this turn or
+    the next): the anarchy holds until the next turn a government comes in (OEDO_PERIOD) after the first turn in it -
+    b148 s1 fell at t412 (anarchy t413-415, the Republic t416), b141 s1 at t450 (anarchy t451, Communism t452)."""
+    first = falls + 1
+    comes_in = (first // OEDO_PERIOD + 1) * OEDO_PERIOD
+    return max(0, comes_in - turn - 1)
+
+
+def _income_turns(need: float, income: int, anarchy: int, anarchy_income: int) -> int | None:
+    """The turns of income that bring `need` gold: `anarchy_income` a turn for the first `anarchy`, `income` after;
+    None where they never do."""
+    dry = anarchy_income * anarchy
+    if anarchy_income > 0 and need <= dry:
+        return int(-(-need // anarchy_income))
+    if income <= 0:
+        return None
+    return anarchy + int(-(-(need - max(0, dry)) // income))
+
+
+def _purchases(near: "list[tuple[int, City]]", price: float, gold: int, income: int, turns: int,
+               anarchy: int = 0, anarchy_income: int = 0) -> list[int]:
     """The turns the treasury's purchases stand beside the goal: the gold at hand first, then each turn's income,
     one a city a turn, the nearest cities first, each with its walk. The gold at hand alone counted b382's reprise
-    h9m none at 65 gold, while an income of 17-36 a turn bought eleven Artillery in eighteen turns (t393-411)."""
+    h9m none at 65 gold, while an income of 17-36 a turn bought eleven Artillery in eighteen turns (t393-411).
+    D8: the first `anarchy` turns bring `anarchy_income` a turn (Means.anarchy)."""
     out: list[int] = []
     for k in range(len(near) * turns):
         need = (k + 1) * price - gold
-        turn = 1 if need <= 0 else (1 + int(-(-need // income)) if income > 0 else turns + 1)
+        paid = _income_turns(need, income, anarchy, anarchy_income) if need > 0 else 0
+        turn = 1 if need <= 0 else (1 + paid if paid is not None else turns + 1)
         turn = max(turn, 1 + k // len(near))
         if turn > turns:
             break
@@ -437,8 +471,17 @@ def _purchases(near: "list[tuple[int, City]]", price: float, gold: int, income: 
     return out
 
 
+def _shield_turns(need: float, rate: float, anarchy: int, in_anarchy: float, after: float) -> int:
+    """The turns a city making `rate` shields a turn takes to `need`: at `in_anarchy` of the rate for the first
+    `anarchy` turns, `after` of it after them (Means.anarchy_yards, Means.yards)."""
+    dry = rate * in_anarchy * anarchy
+    if in_anarchy > 0 and need <= dry:
+        return int(-(-need // (rate * in_anarchy)))
+    return anarchy + int(-(-(need - dry) // (rate * after)))
+
+
 def _builds(belief: Belief, near: "list[tuple[int, City]]", cost: int, builds: float, spent: float,
-            turns: int) -> list[int]:
+            turns: int, anarchy: int = 0, in_anarchy: float = 1.0, after: float = 1.0) -> list[int]:
     """The turns the attackers the cities build stand beside the goal, each city at its pace and with its walk: a
     city already building a ground attacker at its whole production, its first copy due with the shields it has
     stored (the build's lead); the others share `builds` of their shields as one pool, spent where the broker builds
@@ -446,7 +489,10 @@ def _builds(belief: Belief, near: "list[tuple[int, City]]", cost: int, builds: f
     ports put into transports over the turns. Every first copy a whole build away, the stored shields uncounted, the
     forecast stood still turn after turn while the cities built; and the share spread over every city finished no
     attacker in the horizon where the cities are small (b581: barbarian Ravenna in the Roman core, 40 cities of 5-10
-    shields at a quarter each - "0 with 0" - and ten campaigns dropped while gathering, t81-363)."""
+    shields at a quarter each - "0 with 0" - and ten campaigns dropped while gathering, t81-363). D8: the first
+    `anarchy` turns at `in_anarchy` of each city's rate, the rest at `after` of it (Means.anarchy)."""
+    a = min(anarchy, turns)
+    span = in_anarchy * a + after * (turns - a)               # the turns' shields, in turns of the rate read
     pool = builds * sum(max(0, c.shields_per_turn) for _, c in near if not _on_attacker(belief, c))
     rates: list[tuple[int, City, float]] = []
     for walk, c in near:                                # nearest first (near is sorted by the walk)
@@ -457,18 +503,18 @@ def _builds(belief: Belief, near: "list[tuple[int, City]]", cost: int, builds: f
             take = min(whole, pool)
             pool -= take
             rates.append((walk, c, take))
-    total = sum(r for _, _, r in rates) * turns
+    total = sum(r for _, _, r in rates) * span
     share = max(0.0, 1.0 - spent / total) if total > 0 else 0.0
     out: list[int] = []
     for walk, c, rate in rates:
         rate *= share
-        if rate <= 0 or cost <= 0:
+        if rate <= 0 or cost <= 0 or span <= 0:
             continue
         st = belief.knowledge.unit(c.building) if _on_attacker(belief, c) and isinstance(c.building, UnitType) else None
         first = max(0, st.cost - c.shields_stored) if st is not None else cost
         need = float(first)
-        while need <= rate * turns:
-            out.append(walk + max(1, int(-(-need // rate))))
+        while need <= rate * span:
+            out.append(walk + max(1, _shield_turns(need, rate, a, in_anarchy, after)))
             need += cost
     return sorted(out)
 
@@ -699,8 +745,10 @@ def _force_from(belief: Belief, capital: KnownCity, turns_left: int, means: Mean
                       key=lambda e: (e[0], e[1].position))
         turns = window if overseas and sails_after else turns_left - reach
         if stats is not None and near:
-            buys = _purchases(near, price, means.gold, max(0, means.income), turns)
-            builds = _builds(belief, near, cheapest[0], means.builds, spent, turns)
+            buys = _purchases(near, price, means.gold, max(0, means.income), turns, means.anarchy,
+                              max(0, means.anarchy_income))
+            builds = _builds(belief, near, cheapest[0], means.builds, spent, turns, means.anarchy,
+                             means.anarchy_yards, means.yards)
             for eta, source in sorted([(e, operation.Source.BOUGHT) for e in buys]
                                       + [(e, operation.Source.BUILT) for e in builds],
                                       key=lambda e: e[0])[:len(near) * turns]:

@@ -19,6 +19,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The experiment `CIV2BOT_WEARY_BY_PLAN` (H213), drawn by match: under a republic or a democracy, a unit sent out of
   a city is charged at least what the discontent it leaves at home costs the whole realm in luxuries. A democracy of 89
   cities ran 60 % luxury for 70 turns while a race was on, held up by a few cities unhappy for their units away.
+- A last resort against a rival's spaceship reads its force through the anarchy a republic's or a democracy's war
+  on a treaty partner brings, and once that anarchy is under way, through the turns left of it rather than as if it
+  lasted to the landing. Three such last resorts set off their government's fall and were dropped in the anarchy the
+  next turn, the force read at the anarchy's income and shields for the whole span.
 
 ## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
 
