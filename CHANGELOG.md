@@ -23,6 +23,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   on a treaty partner brings, and once that anarchy is under way, through the turns left of it rather than as if it
   lasted to the landing. Three such last resorts set off their government's fall and were dropped in the anarchy the
   next turn, the force read at the anarchy's income and shields for the whole span.
+- In the negotiation window with a person (or another bot) it trades: knowledge for knowledge, knowledge for gold
+  either way, and maps for maps, each priced as the AI's offers of the same are, the maps shown on cautious terms.
+  Before, every trade a person offered was declined.
+
+### The API
+- `parley_barter` and `parley_map_exchange` build a barter (advances, gold or a map each way) or a proposed map
+  exchange to the page Transmit Offer sends; a long list in the window is read whole and scrolled to the row ticked;
+  `Parley.greyed` names a button drawn greyed out (Accept Offer on an offer asking for what we lack), which `buttons`
+  and `accept` leave out; a proposed map exchange reads as the same map in `gives` and `wants`.
+- `tools/parley_test.py` trades knowledge, gold and maps between two seats on the new fixture `parley.sav`.
 
 ## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
 

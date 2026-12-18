@@ -1713,8 +1713,16 @@ those the strike waits for are not moved.
 When another player asks for an audience (`AudienceRequest`) the bot grants it unless a campaign of ours - the slot's or one beside it (`_campaigns_on`) - is on that
 people's city and we are not losing to them (`_not_talking`); a march whose every campaign on the people has had
 `FIGHT_ON_PROOF` turns to field its force and stands below `HOPELESS_ODDS` is no reason to refuse - the talks are
-heard, and a pause is still priced by its reckoning. In the negotiation window it accepts an offer of a cease-fire or a peace treaty and a gift, declines
-anything else, and, holding the floor, offers once per counterpart and turn the highest treaty above the one
+heard, and a pause is still priced by its reckoning. In the negotiation window it accepts an offer of a cease-fire or a peace treaty and a gift; a trade of
+knowledge or of maps where it is worth it (`parley_deal`, priced as the AI's exchanges are: nothing for a people that
+bought a city of ours under a treaty; an advance for an advance unless ours is a research goal traded for one off the
+goals' way or speeds their space race more than theirs gives us - never more of ours than of theirs new to us; our
+advance for their gold where the gold outweighs what the advance hands them, priced as a demand's gift is; theirs for
+our gold at no more than `SALE_SHARE` of the treasury and what the advance gives us; maps for maps only, ours on
+cautious terms the same for every player (`map_shown`): the land at peace, where our cities stand at peace with a
+player its record trusts or in an alliance, our units only to a trusted ally, nothing in a cease-fire or at war or
+to a people with an army massed beside our cities). It declines anything else, and an offer whose Accept Offer the
+window greys out. Holding the floor, offers once per counterpart and turn the highest treaty above the one
 standing that it would sign itself (`next_move`) - peace at war, with no cease-fire first, which a human seat may
 accept at once; an alliance only to a player its record trusts, and nothing to a player that betrayed us lately.
 The treaty page refuses some marks and keeps the earlier one on (Peace Treaty at peace leaves Strategic Alliance

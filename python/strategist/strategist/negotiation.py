@@ -4,7 +4,10 @@ The game opens the window when two human players meet and one of them asks for a
 floor builds an offer; the other accepts it, declines it or counters. The Strategist keeps it short:
 
   - an offer of a cease-fire or a peace treaty is accepted, unless we are marching on that people's city;
-  - a gift is accepted; anything else (a trade, a demand, a joint war) is declined;
+  - a gift is accepted; a trade of knowledge (an advance for an advance, or for gold either way) or of maps is
+    accepted where the bot's pricing finds it worth it (`deal`: bot.parley_deal, with `trade_holds` and
+    `map_shown` here); anything else (a demand, a joint war, units or cities) is declined - and so is an offer whose
+    Accept Offer the window greys out (it asks for what we do not have);
   - holding the floor, it offers the highest treaty above the one standing that it would accept itself (peace at
     war or in a cease-fire, an alliance only to a player whose record earns it) - once per counterpart and turn, so
     that two bots do not hand offers back and forth for ever;
@@ -23,7 +26,7 @@ from enum import Enum
 
 from civ2bot import civilopedia
 from civ2bot.diplomacy import Parley, ParleyAction, ParleyButton
-from civ2bot.proposals import OfferKind
+from civ2bot.proposals import MapScope, OfferKind
 from civ2bot.rulebook import Advance
 from civ2bot.world import Treaty
 from .belief import THREATENED
@@ -39,14 +42,16 @@ class Move:
 
 
 def next_move(talk: Parley, hostile: bool, done: bool, patient: bool = True, again: bool = False,
-              trusted: bool = False, shunned: bool = False, standing: frozenset[Treaty] = frozenset()) -> Move | None:
+              trusted: bool = False, shunned: bool = False, standing: frozenset[Treaty] = frozenset(),
+              deal: bool = False) -> Move | None:
     """What to do in the window now. `hostile`: we are at war with them by choice (a campaign against their city).
     `done`: we have already made or taken an offer from them this turn. `patient`: we have not yet waited too long
     for their move. `again`: a second window with them this turn, ended at once. `trusted`: their record makes an
     alliance worth having (image.py); `shunned`: they betrayed us lately, and no treaty with them is signed until
     the betrayal is answered or has faded. `standing`: the treaties in force with them - only one above them is
     offered (the page lists Peace Treaty with a peace or an alliance standing and will not keep it marked: b030,
-    8 windows ended so). None = wait (their move)."""
+    8 windows ended so). `deal`: the bot's priced verdict on a trade or a map exchange standing in the box
+    (bot.parley_deal). None = wait (their move)."""
     buttons = talk.buttons
     treaties = TREATIES + ((Treaty.ALLIANCE,) if trusted else ())
     held = max((_TREATY_RANK.get(t, 0) for t in standing), default=0)
@@ -54,11 +59,12 @@ def next_move(talk: Parley, hostile: bool, done: bool, patient: bool = True, aga
     end = Move("press", ParleyButton.END) if ParleyButton.END in buttons else None
     if again:
         return end
-    if ParleyButton.ACCEPT in buttons:
+    if ParleyButton.DECLINE in buttons:              # an offer stands: Accept Offer greyed is no yes
         o = talk.offer
-        good = o is not None and not hostile and (o.kind is OfferKind.GIFT
-                                                  or (o.kind is OfferKind.TREATY and o.treaty in treaties
-                                                      and not shunned))
+        good = ParleyButton.ACCEPT in buttons and o is not None and not hostile \
+            and (o.kind is OfferKind.GIFT
+                 or (o.kind is OfferKind.TREATY and o.treaty in treaties and not shunned)
+                 or (o.kind in (OfferKind.TRADE, OfferKind.MAPS) and deal and not shunned))
         return Move("press", ParleyButton.ACCEPT if good else ParleyButton.DECLINE)
     if talk.waiting:
         return None if patient else end
@@ -480,3 +486,40 @@ def trade_wars(war_chance: float, risked: float, averted: float) -> bool:
     cities more lost to them; b364 t330 accepted the Greeks' cancel knowing no alliance, and five peoples declared
     within four turns - 1 city lost in the 50 turns before, 17 after."""
     return war_chance * risked < averted
+
+
+# --- a human player's trade in the negotiation window ---------------------------------------------
+MAP_REVEAL = {MapScope.TERRAIN: 0, MapScope.TERRAIN_AND_CITIES: 1, MapScope.ENTIRE: 2}   # what a map of ours shows:
+                                     # the land; and where our cities stand; and our units too
+MAP_HOSTILITY_CAP = 0.5              # a people this hostile (Belief.hostility: a record of broken words, an army massed
+                                     # beside a city of ours) is shown no map of ours
+
+
+def map_shown(scope: MapScope, standing: frozenset[Treaty], trusted: bool, hostility: float) -> bool:
+    """Whether a map of ours of `scope` may go to a player who asks for it in a trade. Another player's plans are
+    not read - a campaign of theirs on our cities is planned out of sight - so a player gets cautious, generic terms
+    (no tuning to any one ruler's ways): the land at peace; where our cities stand only at peace with a player whose
+    record earns trust, or in an alliance; our units' places only to a trusted ally. Nothing in a cease-fire, at war
+    or with no treaty, and nothing to a people as hostile as MAP_HOSTILITY_CAP."""
+    if hostility >= MAP_HOSTILITY_CAP:
+        return False
+    if Treaty.ALLIANCE in standing:
+        limit = 2 if trusted else 1
+    elif Treaty.PEACE in standing:
+        limit = 1 if trusted else 0
+    else:
+        return False
+    return MAP_REVEAL[scope] <= limit
+
+
+SALE_SHARE = 0.3                     # the most of the treasury an advance is bought for (as an AI's sale is answered)
+
+
+def trade_holds(gained: float, cost: float, gold_paid: int, treasury: int) -> bool:
+    """Whether a trade of knowledge or gold priced in shields is worth taking: what it gives us (`gained`: the
+    advances' research to us, their gold at GOLD_PER_SHIELD) at least what it takes (`cost`: our advances priced as a
+    gift to them is, their race and arms; our gold by gold_worth) - and no more than SALE_SHARE of the treasury paid
+    out at once."""
+    if gold_paid > treasury or gold_paid > SALE_SHARE * treasury:
+        return False
+    return gained >= cost

@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
-"""Negotiation between two human players (~60 s). Requires a saved network game where two humans are in contact:
-resources/civ2mpg/MULTIPLAYER.NET (Romans and Aztecs). If the file is missing the test is skipped.
+"""Negotiation between two human players (~1 min; ~2 min with the allies).
+
+Trades: the fixture tools/fixtures/parley.sav (tools/fixture.py parley) hosted as a network game, the Spanish and the
+Japanese at peace in two seats of our own: a barter of knowledge for knowledge, an offer Accept Offer is greyed on
+(it asks what the receiver lacks), knowledge for gold and a map exchange - each built with the API, read on the
+other side as a typed offer, answered as the Strategist would, accepted and seen to transfer.
+
+Allies: a saved network game where two humans are in contact, resources/civ2mpg/MULTIPLAYER.NET (Romans and Aztecs):
+audiences refused and granted, treaties, a gift of money and of knowledge, a counter offer, the attitude. Skipped
+where the file is missing.
 
   tools/parley_test.py [--keep] [--coverage]      --coverage: record what it exercised (tools/coverage.py)
 """
@@ -19,7 +27,7 @@ if "--coverage" in sys.argv:                     # before the library is importe
 from civ2bot.diplomacy import Attitude               # noqa: E402
 from civ2bot.match import Match                      # noqa: E402
 from civ2bot.plans import PlanRejected               # noqa: E402
-from civ2bot.proposals import OfferKind              # noqa: E402
+from civ2bot.proposals import MapScope, OfferKind, Terms   # noqa: E402
 from civ2bot.turn import Attention                   # noqa: E402
 from strategist.negotiation import Move, marked, next_move   # noqa: E402
 from civ2bot.diplomacy import ParleyAction, ParleyButton   # noqa: E402
@@ -51,12 +59,152 @@ def until(probe, timeout: float = 20):
     raise TimeoutError("timed out waiting for the condition")
 
 
+TRADES = "parley.sav"
+SPANISH_ROW, JAPANESE_ROW = 3, 1                     # the rows of the "Player N:" list the two seats take
+
+
 def main() -> int:
-    if not SAVE.is_file():
-        print(f"skipped: {SAVE.name} is missing")
-        return 0
     t0 = time.time()
     m = Match(players=2, slot=3)
+    trades(m)
+    print(f"[{time.time() - t0:5.1f} s] trades OK")
+    if SAVE.is_file():
+        allies(m)
+    else:
+        print(f"allies skipped: {SAVE.name} is missing")
+    print(f"[{time.time() - t0:5.1f} s] negotiation test OK")
+    if "--keep" not in sys.argv:
+        m.stop()
+    return 0
+
+
+def answered(p, topic: str):
+    """The notice of `topic` the seat is shown, acknowledged."""
+    d = until(lambda: (d := p.decisions.pending()) and d.topic == topic and d)
+    p.decisions.decide(d)
+    return d
+
+
+def offer_to(p):
+    """The offer the seat's window shows once it arrives."""
+    return until(lambda: (t := p.diplomacy.parley()) and ParleyButton.DECLINE.value in t.actions and t)
+
+
+def floor(p):
+    """The seat's window once the floor is theirs: a page to build an offer on (Never Mind stands, nothing waits)."""
+    return until(lambda: (t := p.diplomacy.parley()) and ParleyButton.NEVER_MIND.value in t.actions
+                 and not t.waiting and t)
+
+
+def trades(m: Match) -> None:
+    """Knowledge and maps traded between two seats at peace (parley.sav: the Spanish lack Bronze Working, Mysticism
+    and Pottery, which the Japanese know), each offer built by the API, read by the other side and transferred."""
+    m.start(save=TRADES, fresh=True, civs=[SPANISH_ROW, JAPANESE_ROW])
+    spanish, japanese = m.players()
+    for p in (spanish, japanese):
+        settle(p)
+    rules = spanish.rulebook
+    adv = rules.advance_named
+    them, us = rules.people_named("Japanese"), rules.people_named("Spanish")
+    assert spanish.diplomacy.foreign_minister().relation(them).treaty is Treaty.PEACE
+    known_es = set(spanish.science.report().advances)
+    known_jp = set(japanese.science.report().advances)
+    astronomy, bronze, mysticism, flight = adv("Astronomy"), adv("Bronze Working"), adv("Mysticism"), adv("Advanced Flight")
+    assert bronze not in known_es and mysticism not in known_es and astronomy in known_es and astronomy not in known_jp
+    assert flight not in known_es and flight not in known_jp
+    gold_es, gold_jp = spanish.realm.inspect().gold, japanese.realm.inspect().gold
+    tiles_es, tiles_jp = len(spanish.world.survey().map.tiles), len(japanese.world.survey().map.tiles)
+
+    import threading
+    result: list = []
+    asker = threading.Thread(target=lambda: result.append(spanish.diplomacy.request_parley(them)))
+    asker.start()
+    ask = until(lambda: (d := japanese.decisions.pending()) and d.topic == "PARLEYREQUEST" and d, 40)
+    japanese.decisions.decide(ask, option=ask.question.grant)
+    asker.join()
+    talk = result[0]
+    assert talk is not None and talk.counterpart is them, talk
+
+    # 1. Knowledge for knowledge: Astronomy for Bronze Working. The lists are the game's, read whole (the list of
+    # ours scrolls): ours to offer every advance we know, theirs every one we lack (no embassy)
+    talk = spanish.diplomacy.parley_barter(talk, Terms(advances=(astronomy,)), Terms(advances=(bronze,)))
+    ours, theirs = talk.lists
+    assert set(ours.items) == known_es and {bronze, mysticism, flight} <= set(theirs.items) \
+        and not set(theirs.items) & known_es, (ours.items, theirs.items)
+    assert ours.picked_items == (astronomy,) and theirs.picked_items == (bronze,), talk.lists
+    spanish.diplomacy.parley_press(talk, ParleyButton.TRANSMIT)
+    offer = offer_to(japanese)
+    o = offer.offer
+    assert o is not None and o.kind is OfferKind.TRADE and o.gives == Terms(advances=(astronomy,)) \
+        and o.wants == Terms(advances=(bronze,)), offer.message
+    assert ParleyButton.ACCEPT in offer.buttons and not offer.greyed, offer
+    # the Strategist accepts where its pricing finds the trade worth it (bot.parley_deal), and declines otherwise
+    assert next_move(offer, hostile=False, done=False, standing=frozenset({Treaty.PEACE}), deal=True) \
+        == Move("press", ParleyButton.ACCEPT), offer
+    assert next_move(offer, hostile=False, done=False, deal=False) == Move("press", ParleyButton.DECLINE), offer
+    assert next_move(offer, hostile=True, done=False, deal=True) == Move("press", ParleyButton.DECLINE), offer
+    print(f"knowledge for knowledge: {offer.message!r}")
+    japanese.diplomacy.parley_press(offer, offer.accept)
+    answered(spanish, "PARLEYACCEPT")
+    answered(japanese, "PARLEYACCEPT2")
+
+    # 2. The floor passes to the side that accepted. An offer asking what the receiver lacks: its Accept Offer is
+    # greyed, and the Strategist declines it whatever its pricing says
+    talk = floor(japanese)
+    talk = japanese.diplomacy.parley_barter(talk, Terms(advances=(mysticism,)), Terms(advances=(flight,)))
+    japanese.diplomacy.parley_press(talk, ParleyButton.TRANSMIT)
+    offer = offer_to(spanish)
+    assert offer.offer.wants.advances == (flight,) and ParleyButton.ACCEPT.value in offer.greyed, offer
+    assert offer.accept is None and ParleyButton.ACCEPT not in offer.buttons, offer
+    assert next_move(offer, hostile=False, done=False, deal=True) == Move("press", ParleyButton.DECLINE), offer
+    spanish.diplomacy.parley_press(offer, ParleyButton.DECLINE)
+    answered(japanese, "PARLEYNOTHANKS")
+
+    # 3. Knowledge for gold: Mysticism for 30 gold of the Spanish
+    talk = floor(japanese)
+    talk = japanese.diplomacy.parley_barter(talk, Terms(advances=(mysticism,)), Terms(gold=30))
+    assert talk.amount == 30 and talk.lists[0].picked_items == (mysticism,), talk
+    japanese.diplomacy.parley_press(talk, ParleyButton.TRANSMIT)
+    offer = offer_to(spanish)
+    assert offer.offer.kind is OfferKind.TRADE and offer.offer.gives == Terms(advances=(mysticism,)) \
+        and offer.offer.wants == Terms(gold=30) and offer.accept is not None, offer
+    print(f"knowledge for gold: {offer.message!r}")
+    spanish.diplomacy.parley_press(offer, offer.accept)
+    answered(japanese, "PARLEYACCEPT")
+    answered(spanish, "PARLEYACCEPT2")
+    time.sleep(1)
+    assert spanish.realm.inspect().gold == gold_es - 30, (gold_es, spanish.realm.inspect().gold)
+
+    # 4. A map exchange proposed: the same map each way, and both maps grow by the other's
+    talk = floor(spanish)
+    talk = spanish.diplomacy.parley_map_exchange(talk, MapScope.TERRAIN_AND_CITIES)
+    spanish.diplomacy.parley_press(talk, ParleyButton.TRANSMIT)
+    offer = offer_to(japanese)
+    o = offer.offer
+    assert o is not None and o.kind is OfferKind.MAPS and o.gives.maps == o.wants.maps == (MapScope.TERRAIN_AND_CITIES,), \
+        offer.message
+    assert next_move(offer, hostile=False, done=False, deal=True) == Move("press", ParleyButton.ACCEPT), offer
+    print(f"maps: {offer.message!r}")
+    japanese.diplomacy.parley_press(offer, offer.accept)
+    answered(spanish, "PARLEYACCEPT")
+    answered(japanese, "PARLEYACCEPT2")
+    time.sleep(2)
+    grown_es, grown_jp = len(spanish.world.survey().map.tiles), len(japanese.world.survey().map.tiles)
+    assert grown_es > tiles_es and grown_jp > tiles_jp, (tiles_es, grown_es, tiles_jp, grown_jp)
+    print(f"maps exchanged: the Spanish map {tiles_es} → {grown_es} tiles, the Japanese {tiles_jp} → {grown_jp}")
+
+    # the talk ended, each side's advances read again: what was traded has arrived
+    talk = floor(japanese)
+    assert japanese.diplomacy.parley_press(talk, ParleyButton.END) is None
+    answered(spanish, "PARLEYCANCEL")
+    time.sleep(1)
+    now_es, now_jp = set(spanish.science.report().advances), set(japanese.science.report().advances)
+    assert now_es - known_es == {bronze, mysticism}, now_es - known_es
+    assert now_jp - known_jp == {astronomy}, now_jp - known_jp
+    assert japanese.realm.inspect().gold == gold_jp + 30, (gold_jp, japanese.realm.inspect().gold)
+
+
+def allies(m: Match) -> None:
     m.start(save=SAVE.name, fresh=True)
     romans, aztecs = m.players()
     for p in (romans, aztecs):
@@ -221,10 +369,6 @@ def main() -> int:
             side.decisions.decide(d)
     print(f"the offer the Aztecs saw: {offer.message!r}")
     print(f"our attitude towards the Aztecs: {was.value}")
-    print(f"[{time.time() - t0:5.1f} s] negotiation test OK")
-    if "--keep" not in sys.argv:
-        m.stop()
-    return 0
 
 
 def romans_request(romans):

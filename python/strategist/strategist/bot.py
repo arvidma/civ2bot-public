@@ -44,7 +44,7 @@ from civ2bot.rulebook import BARBARIANS
 from civ2bot.rulebook import ImprovementKey as I
 from civ2bot.player import Player
 from civ2bot.production import BuildOption, NotInBuildList, Production, ProductionPlan, build_category
-from civ2bot.proposals import OfferKind, Proposal, ProposalKind, Request
+from civ2bot.proposals import Offer, OfferKind, Proposal, ProposalKind, Request, Terms
 from civ2bot.questions import (Answer, AudienceRequest, CaravanArrives, ChooseAdvanceTaken, ChooseGovernment, ChoosePillage, ChooseResearch, ChooseTradeGoods, ConfirmAttack,
                           FavourToAsk,
                           ConfirmDisband, OfferRevolution, Pretext, Reply, ReplyToEmissary)
@@ -754,6 +754,13 @@ def work_key(item: Buildable) -> ImprovementKey | None:
     and `building in CALMING_WORKS` were never true, and cities on Capitalization were planned purchases that came out
     otherwise, three a turn ending the turn's buying (b381: 122 times, gold idle)."""
     return item.key if isinstance(item, ImprovementType) else None
+
+
+def _terms_text(terms: Terms) -> str:
+    """One side of a trade in words, for the log."""
+    parts = [str(a) for a in terms.advances] + ([f"{terms.gold} gold"] if terms.gold else []) \
+        + [m.value for m in terms.maps]
+    return ", ".join(parts) or "nothing"
 
 
 def _people_key(people: People | None) -> int:
@@ -20004,9 +20011,12 @@ class StrategistBot(BotBase[Topic]):
         trusted = player is not None and self.reputations.trusted(player, turn)
         shunned = player is not None and self.reputations.shunned(player, turn) and not self._losing(civ)
         power = next((p for p in self.belief.world.powers if p.civ == civ), None) if self.belief is not None else None
+        offer = talk.offer if ParleyButton.DECLINE in talk.buttons else None
+        deal = offer is not None and offer.kind in (OfferKind.TRADE, OfferKind.MAPS) \
+            and ParleyButton.ACCEPT in talk.buttons and self.parley_deal(offer, people, trusted)
         move = negotiation.next_move(talk, self._not_talking(people), self.parleyed.get(civ) == turn, patient,
                                      again=self.parley_window[1], trusted=trusted, shunned=shunned,
-                                     standing=power.treaties if power is not None else frozenset())
+                                     standing=power.treaties if power is not None else frozenset(), deal=deal)
         if move is None:
             time.sleep(0.5)                                # their move
             return
@@ -20059,6 +20069,90 @@ class StrategistBot(BotBase[Topic]):
             # an alliance is bought on the trust record for longer (Reputations.trusted): its line with the answer
             self._log_breaker_record(civ, player, image.BreakerMoment.ALLIANCE_OFFERED, what is ParleyButton.ACCEPT)
         self.p.diplomacy.parley_press(talk, what)
+
+    def parley_deal(self, offer: Offer, people: People | None, trusted: bool = False) -> bool:
+        """Whether a trade or a map exchange a player offers in the negotiation window is worth taking, priced as the
+        AI's proposals are (_accept's ADVANCE_EXCHANGE and ADVANCE_SALE) - its hostility and a betrayal refused by
+        next_move's `hostile` and `shunned`:
+
+          - nothing for a people that bought a city of ours under a treaty (H140: its research is not helped);
+          - an advance for an advance: what ours speeds of their space race (_race_gift_term) against what theirs
+            gives us (_advance_gained_worth), and none of our research plan's goals for one off its way
+            (negotiation.exchange) - never more of ours than of theirs new to us;
+          - gold for our advance: their gold at least what the advance costs us handed over (_advance_given_worth:
+            our lead, their race, the arms it opens; with the goals kept as in an exchange); our gold for theirs: no
+            more than SALE_SHARE of the treasury, at most what the advance gives us (negotiation.trade_holds);
+          - maps for maps only, ours shown as far as negotiation.map_shown allows the player (cautious, generic terms).
+
+        Units, cities, wars and treaties in a trade are not priced: declined. Logged on Topic.DIPLOMACY."""
+        gives, wants = offer.gives, offer.wants
+        verdict, why = self._parley_price(gives, wants, people, trusted)
+        self.log.info(Topic.DIPLOMACY, f"negotiation with the {people}: {offer.kind.value} - they give "
+                                       f"{_terms_text(gives)}, want {_terms_text(wants)}: {why} → "
+                                       f"{'accept' if verdict else 'decline'}",
+                      people=str(people), kind=offer.kind.value, accept=verdict,
+                      gives_advances=len(gives.advances), wants_advances=len(wants.advances),
+                      gives_gold=gives.gold, wants_gold=wants.gold,
+                      gives_map=gives.maps[0].value if gives.maps else "", wants_map=wants.maps[0].value if wants.maps else "")
+        return verdict
+
+    def _parley_price(self, gives: Terms, wants: Terms, people: People | None, trusted: bool) -> tuple[bool, str]:
+        """parley_deal's reckoning: the verdict and the words the log gives it."""
+        if self.belief is None or people is None:
+            return False, "not placed"
+        if gives.units or gives.cities or gives.war_on or wants.units or wants.cities or wants.war_on:
+            return False, "units, cities or wars are not traded"
+        if gives.is_empty or wants.is_empty:
+            return False, "not a trade"
+        turn = self.belief.turn
+        if (worst := self.reputations.of(people).betrayal(turn)) > 0.0:
+            return False, f"they bought a city of ours under a treaty (severity {worst:.0f})"
+        power = self.belief.world.power_of(people)
+        hostility = self._demand_hostility(people)
+        if gives.maps or wants.maps:
+            if gives.advances or gives.gold or wants.advances or wants.gold or not gives.maps or not wants.maps:
+                return False, "maps are traded for maps only"
+            shown = negotiation.map_shown(wants.maps[0], power.treaties if power is not None else frozenset(),
+                                          trusted, hostility)
+            return shown, f"our {wants.maps[0].value} {'may' if shown else 'may not'} be shown " \
+                          f"(hostility {hostility:.2f}{', trusted' if trusted else ''})"
+        known = self.known
+        if known is None:
+            return False, "our own advances not yet read"
+        if any(a not in known for a in wants.advances):
+            return False, "they ask for an advance we do not know"
+        new = tuple(a for a in gives.advances if a not in known)
+        treasury = self.p.realm.inspect().gold
+        if wants.gold > treasury:
+            return False, f"they ask for {wants.gold} gold of {treasury}"
+        if wants.gold and wants.advances:
+            return False, "gold and advances asked together are not priced"
+        if len(wants.advances) > len(new) and not gives.gold:
+            return False, "more of ours than of theirs new to us"
+        goals = self.research_goals()
+        prerequisites = self.knowledge.prerequisites if self.knowledge is not None else {}
+        race_cost = sum(self._race_gift_term(a, people) or 0.0 for a in wants.advances)
+        gained = sum(self._advance_gained_worth(a) for a in new)
+        if new and wants.advances:
+            kept = [a for a in wants.advances
+                    if not any(negotiation.exchange(a, b, goals, prerequisites, race_cost, gained) for b in new)]
+            if kept:
+                return False, f"{', '.join(str(a) for a in kept)} kept (a goal, or the race: {race_cost:.0f} " \
+                              f"against {gained:.0f})"
+            return True, f"an exchange: the race {race_cost:.0f}, theirs gives us {gained:.0f}"
+        if wants.advances:                                   # our advance for their gold
+            if any(a in goals for a in wants.advances):
+                return False, "a goal of our research is not sold"
+            cost = sum(self._advance_given_worth(a, people, hostility, self._race_gift_term(a, people)) or 0.0
+                       for a in wants.advances)
+            paid = gives.gold / negotiation.GOLD_PER_SHIELD
+            return negotiation.trade_holds(paid, cost, 0, treasury), f"their {gives.gold} gold worth {paid:.0f} " \
+                                                                     f"against ours handed over at {cost:.0f}"
+        if not new:
+            return False, "nothing new to us"
+        cost = negotiation.gold_worth(wants.gold, treasury)
+        return negotiation.trade_holds(gained, cost, wants.gold, treasury), \
+            f"{wants.gold} of {treasury} gold worth {cost:.0f} for {gained:.0f}"
 
     def _count_war(self, e: TreatyChanged) -> None:
         """A war between us and another people begun (declared, a treaty cancelled, a cease-fire run out): the

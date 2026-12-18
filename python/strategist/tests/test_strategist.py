@@ -19237,6 +19237,106 @@ class RetaskNoMovesTest(unittest.TestCase):
         self.assertEqual(self.bot.spent, {1: self.bot.belief.turn})
 
 
+class ParleyTradeTest(unittest.TestCase):
+    """A player's trade in the negotiation window (bot.parley_deal, negotiation.next_move's `deal`): knowledge for
+    knowledge or gold, maps for maps - priced as the AI's exchanges are, the maps on cautious terms."""
+
+    def setUp(self) -> None:
+        from unittest import mock
+        from types import SimpleNamespace
+        from strategist.bot import StrategistBot
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.belief = mock.MagicMock(turn=200)
+        bot.belief.world.power_of.return_value = SimpleNamespace(treaties=frozenset({Treaty.CONTACT, Treaty.PEACE}))
+        bot.reputations = mock.MagicMock()
+        bot.reputations.of.return_value.betrayal.return_value = 0.0
+        bot.known = frozenset({A["Astronomy"], A["Alphabet"], A["Monarchy"], A["Writing"]})
+        bot.knowledge = None
+        bot.race = None
+        bot.research_goals = mock.MagicMock(return_value=(A["Monarchy"],))   # type: ignore[method-assign]
+        bot._race_gift_term = mock.MagicMock(return_value=None)               # type: ignore[method-assign]
+        bot._demand_hostility = mock.MagicMock(return_value=0.2)              # type: ignore[method-assign]
+        bot._advance_given_worth = mock.MagicMock(return_value=100.0)         # type: ignore[method-assign]
+        bot.log = mock.MagicMock()
+        bot.p = mock.MagicMock()
+        bot.p.realm.inspect.return_value.gold = 500
+        self.bot = bot
+
+    def deal(self, gives: "Terms", wants: "Terms", trusted: bool = False) -> bool:
+        from civ2bot.proposals import Offer, OfferKind
+        kind = OfferKind.MAPS if gives.maps and gives.maps == wants.maps else OfferKind.TRADE
+        return self.bot.parley_deal(Offer(kind, None, gives, wants, ""), N("Japanese"), trusted)
+
+    def test_an_advance_for_an_advance_is_taken_unless_ours_is_a_goal(self) -> None:
+        from civ2bot.proposals import Terms
+        self.assertTrue(self.deal(Terms(advances=(A["Bronze Working"],)), Terms(advances=(A["Astronomy"],))))
+        self.assertFalse(self.deal(Terms(advances=(A["Bronze Working"],)), Terms(advances=(A["Monarchy"],))))
+        # two of ours for one of theirs, one we already know, one we do not have to give: declined
+        self.assertFalse(self.deal(Terms(advances=(A["Bronze Working"],)),
+                                   Terms(advances=(A["Astronomy"], A["Alphabet"]))))
+        self.assertFalse(self.deal(Terms(advances=(A["Writing"],)), Terms(advances=(A["Astronomy"],))))
+        self.assertFalse(self.deal(Terms(advances=(A["Bronze Working"],)), Terms(advances=(A["Pottery"],))))
+        # the space race ours speeds outweighs what theirs gives us (_race_gift_term, as an AI's exchange)
+        self.bot._race_gift_term.return_value = 5000.0
+        self.assertFalse(self.deal(Terms(advances=(A["Bronze Working"],)), Terms(advances=(A["Astronomy"],))))
+
+    def test_a_people_that_bought_a_city_of_ours_gets_nothing(self) -> None:
+        """H140: no exchange with a people that bought a city of ours under a treaty."""
+        from civ2bot.proposals import Terms
+        self.bot.reputations.of.return_value.betrayal.return_value = 2.0
+        self.assertFalse(self.deal(Terms(advances=(A["Bronze Working"],)), Terms(advances=(A["Astronomy"],))))
+
+    def test_gold_for_knowledge_either_way(self) -> None:
+        from civ2bot.proposals import Terms
+        # theirs for our gold: at most SALE_SHARE of the treasury, and less than the advance gives us
+        self.assertTrue(self.deal(Terms(advances=(A["Bronze Working"],)), Terms(gold=100)))
+        self.assertFalse(self.deal(Terms(advances=(A["Bronze Working"],)), Terms(gold=200)))
+        self.assertFalse(self.deal(Terms(advances=(A["Astronomy"],)), Terms(gold=50)))      # known: nothing new
+        # ours for their gold: their gold at least what ours costs us handed over (100 shields: 200 gold)
+        self.assertTrue(self.deal(Terms(gold=250), Terms(advances=(A["Astronomy"],))))
+        self.assertFalse(self.deal(Terms(gold=150), Terms(advances=(A["Astronomy"],))))
+        self.assertFalse(self.deal(Terms(gold=900), Terms(advances=(A["Monarchy"],))))       # a goal is not sold
+
+    def test_maps_on_cautious_terms(self) -> None:
+        from types import SimpleNamespace
+        from civ2bot.proposals import MapScope, Terms
+        terrain, cities, entire = (Terms(maps=(m,)) for m in (MapScope.TERRAIN, MapScope.TERRAIN_AND_CITIES,
+                                                               MapScope.ENTIRE))
+        self.assertTrue(self.deal(terrain, terrain))
+        self.assertFalse(self.deal(cities, cities))                  # where our cities stand: a trusted player only
+        self.assertTrue(self.deal(cities, cities, trusted=True))
+        self.assertFalse(self.deal(entire, entire, trusted=True))    # our units: a trusted ally only
+        self.assertTrue(self.deal(entire, terrain))                  # theirs whole for our land
+        self.assertFalse(self.deal(Terms(advances=(A["Bronze Working"],)), terrain))   # maps for maps only
+        self.bot.belief.world.power_of.return_value = SimpleNamespace(treaties=frozenset({Treaty.CONTACT, Treaty.ALLIANCE}))
+        self.assertTrue(self.deal(cities, cities))
+        self.assertTrue(self.deal(entire, entire, trusted=True))
+        self.bot._demand_hostility.return_value = 0.8                # an army massed beside a city of ours
+        self.assertFalse(self.deal(terrain, terrain))
+        self.bot.belief.world.power_of.return_value = SimpleNamespace(treaties=frozenset({Treaty.CONTACT, Treaty.CEASE_FIRE}))
+        self.bot._demand_hostility.return_value = 0.2
+        self.assertFalse(self.deal(terrain, terrain))
+
+    def test_each_verdict_is_logged(self) -> None:
+        from civ2bot.proposals import Terms
+        self.deal(Terms(advances=(A["Bronze Working"],)), Terms(advances=(A["Astronomy"],)))
+        fields = self.bot.log.info.call_args.kwargs
+        self.assertEqual((fields["kind"], fields["accept"], fields["gives_advances"]), ("trade", True, 1))
+
+    def test_the_window_accepts_a_trade_only_on_the_verdict(self) -> None:
+        text = ("We offer a fair and reasonable trade.\n\nWe will give you the following knowledge:\nBronze Working"
+                "\n\nBut only if you give us the following knowledge:\nAstronomy")
+        actions = ("End Negotiations", "Accept Offer", "No Thanks", "Make Counter Offer")
+        offer = Parley(N("Japanese"), None, (), text, (), None, actions, rules=RULES)
+        self.assertEqual(next_move(offer, hostile=False, done=False, deal=True), Move("press", ParleyButton.ACCEPT))
+        self.assertEqual(next_move(offer, hostile=False, done=False), Move("press", ParleyButton.DECLINE))
+        self.assertEqual(next_move(offer, hostile=False, done=False, deal=True, shunned=True),
+                         Move("press", ParleyButton.DECLINE))
+        # Accept Offer greyed (they ask for what we lack): declined whatever the verdict
+        greyed = Parley(N("Japanese"), None, (), text, (), None, actions, rules=RULES, greyed=("Accept Offer",))
+        self.assertEqual(next_move(greyed, hostile=False, done=False, deal=True), Move("press", ParleyButton.DECLINE))
+
+
 class WaryDefenceTest(unittest.TestCase):
     """The menace reported and the last guard kept home."""
 
