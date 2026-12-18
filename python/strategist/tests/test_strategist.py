@@ -5100,6 +5100,24 @@ class BuyTest(unittest.TestCase):
         worthy = replace(lagash, gain=300.0)                             # worth more than the delay costs
         self.assertEqual(plan_purchases([samarra, worthy], 141, 20, 0.93, income=18), [worthy])
 
+    def test_the_guards_in_danger_bought_are_those_worth_most_together(self) -> None:
+        """b134 t392: Veii, Tarentum and Pompeii's guards (gain 278, 188, 147 for 41, 28, 81 gold) were bought, the
+        best gain a gold first, while Rome's Mech. Inf. (gain 626 at 105) no longer fitted the 155 gold - Rome and
+        Veii together (904 at 146) did, and Rome fell empty with the ship that turn."""
+        rome = replace(self.build(1, Purpose.DEFEND, Urgency.EMERGENCY, turns=15, price=105), gain=626.0)
+        veii = replace(self.build(2, Purpose.DEFEND, Urgency.EMERGENCY, turns=2, price=41), gain=278.0)
+        tarentum = replace(self.build(3, Purpose.DEFEND, Urgency.EMERGENCY, turns=2, price=28), gain=188.0)
+        pompeii = replace(self.build(4, Purpose.DEFEND, Urgency.EMERGENCY, turns=3, price=81), gain=147.0)
+        plan = plan_purchases([rome, veii, tarentum, pompeii], 155, 20, 0.93, income=88)
+        self.assertEqual(sorted(c.city for c in plan), sorted([rome.city, veii.city]))
+        # with gold for all of them, all are bought, the best a gold first as before
+        self.assertEqual(plan_purchases([rome, veii, tarentum, pompeii], 400, 20, 0.93),
+                         [veii, tarentum, rome, pompeii])
+        # a guard the income soon buys is still saved for: the set takes none worth less than its delay costs
+        samarra = replace(self.build(5, Purpose.DEFEND, Urgency.EMERGENCY, turns=17, price=218), gain=382.0)
+        lagash = replace(self.build(6, Purpose.DEFEND, Urgency.EMERGENCY, turns=9, price=131), gain=15.0)
+        self.assertEqual(plan_purchases([samarra, lagash], 141, 20, 0.93, income=18), [])
+
     def test_a_gold_is_worth_what_it_could_buy(self) -> None:
         from strategist.broker import GOLD_WORTH_MAX, gold_worth
         from strategist.value import GOLD_IN_SHIELDS

@@ -1992,6 +1992,7 @@ def plan_purchases(candidates: "Iterable[PurchaseCandidate]", gold: int, reserve
     rank = {Urgency.EMERGENCY: 0, Urgency.URGENT: 1, Urgency.NORMAL: 2}
     ordered = sorted(candidates, key=lambda c: (rank[c.urgency], -purchase_gain(c, discount) / max(1, c.price),
                                                 c.city))
+    ordered = danger_first(ordered, gold, discount, income)
     out: list[PurchaseCandidate] = []
     start = gold
     saving = float("inf")                             # the cheapest guard in danger the treasury falls short of
@@ -2017,6 +2018,42 @@ def plan_purchases(candidates: "Iterable[PurchaseCandidate]", gold: int, reserve
             out.append(c)
             gold = after
     return out
+
+
+def danger_first(ordered: "Sequence[PurchaseCandidate]", gold: int, discount: float,
+                 income: int) -> list[PurchaseCandidate]:
+    """The purchases in `plan_purchases`' order with the guards in danger that are worth most together within the
+    treasury put first: the set of the most gain the gold buys (a knapsack over the few guards in danger), not the
+    best gain a gold first until the gold runs out. b134 t392: Veii, Tarentum and Pompeii's guards (gain 278, 188 and
+    147 for 150 of 155 gold) went before Rome's Mech. Inf. (gain 626 at 105) - Rome and Veii's (904 at 146) fitted,
+    and Rome, the capital with the ship, fell empty that turn. A guard in danger the treasury falls short of that the
+    income soon buys (as `plan_purchases` saves for it) keeps out of the set those worth less than the delay costs it
+    (`saving_cost`). The rest keep their order behind the set."""
+    danger = [c for c in ordered if c.urgency is Urgency.EMERGENCY and c.price > 0]
+    if sum(c.price for c in danger) <= gold:
+        return list(ordered)                          # every guard in danger is bought: the order is the plan's
+    saved = next((c for c in danger if c.price > gold and income > 0 and c.price <= SAVE_REACH * gold
+                  and -(-(c.price - gold) // income) < c.turns), None)
+    fits = [i for i, c in enumerate(ordered) if c.urgency is Urgency.EMERGENCY and 0 < c.price <= gold
+            and (saved is None or purchase_gain(c, discount) >= saving_cost(saved, c.price, income, discount))]
+    # the Pareto front of (gold spent → the most gain, the guards taken): a handful of guards, a few states
+    front: dict[int, tuple[float, tuple[int, ...]]] = {0: (0.0, ())}
+    for i in fits:
+        c = ordered[i]
+        gain = max(0.0, purchase_gain(c, discount))
+        for spent, (got, taken) in list(front.items()):
+            now = spent + c.price
+            if now <= gold and (now not in front or front[now][0] < got + gain):
+                front[now] = (got + gain, taken + (i,))
+        kept: dict[int, tuple[float, tuple[int, ...]]] = {}
+        most = -1.0
+        for spent in sorted(front):                   # a state that spends more for no more gain is dropped
+            if front[spent][0] > most:
+                kept[spent], most = front[spent], front[spent][0]
+        front = kept
+    best = max(front.values(), key=lambda v: (v[0], -sum(ordered[i].price for i in v[1])))[1]
+    chosen = set(best)
+    return [ordered[i] for i in sorted(chosen)] + [c for i, c in enumerate(ordered) if i not in chosen]
 
 
 def saving_cost(saved: PurchaseCandidate, price: int, income: int, discount: float) -> float:
