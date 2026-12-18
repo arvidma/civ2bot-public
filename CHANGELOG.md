@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## Unreleased
 
+### The Strategist
+- A wonder's shields left over (a race lost) never go into the Manhattan Project: it arms every people with the bomb.
+- The experiment `CIV2BOT_FUND_LUXURY` (H210) is retired off: no effect seen.
+
 ## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
 
 ### The repository

@@ -260,6 +260,12 @@ class Experiment(Enum):
 # charged city (29 a turn) sent its unit out all the same, and two were read only after theirs had gone (`2 - margin`
 # counted one entertainer where a size-2 city needed two: the unit's unhappiness falls on the worker left). The
 # switch stays for labs
+# H210 (a Democracy's unread luxury under Fundamentalism) retired off on its cost: at its bulk checkpoint (on 10 / off
+# 8 seats past t400) no on-arm Fundamentalism seat went to a Democracy and no off-arm Democracy taken from it churned
+# back; its save pair t210p001a/b (b043-auto-t325) left Fundamentalism on the same turn on both arms - the off arm for a
+# Democracy, the on arm for Communism under a wider war, where the arm's ~130 moved the choice by less than the gap.
+# The off arm's Democracy ran 30 % luxury for eight turns, 10 % after (forecast 0). No effect seen; the switch stays
+# for labs
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
@@ -275,7 +281,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H187: "on", Experiment.H190: "off", Experiment.H202: "off",
                                      Experiment.H200: "off", Experiment.H195: "off",
                                      Experiment.H198: "off", Experiment.H209: "off",
-                                     Experiment.H211: "off"}
+                                     Experiment.H210: "off", Experiment.H211: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 
