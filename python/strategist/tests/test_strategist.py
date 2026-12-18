@@ -8829,16 +8829,20 @@ class FightOnTest(unittest.TestCase):
         self.assertAlmostEqual(bot.word_turns(5), 1.0, places=3)          # nothing kept since the last breach
         bot.belief = belief(world(cities=[rome], powers=[greeks], turn=105))
         bot.word_read.clear()
-        self.assertEqual(bot.word_given(5), bot.broken_word(5))   # past its expected length: the treaty's word only
+        # past its expected length: the treaty's word and the pause's stake fading, by our word and theirs (fresh_break,
+        # little with a power that breaks them) - not the signing worth over WORD_TURNS
+        self.assertEqual(bot.word_given(5), max(bot.broken_word(5), bot.fresh_break(5, (100, 2400.0))))
+        self.assertLess(bot.word_given(5), 2400.0 * (1 - 5 / WORD_TURNS) / 2)
         bot.reputations.ledgers.clear()
         self.assertEqual(bot.word_turns(5), WORD_TURNS)                   # a power that broke none: the whole length
 
     def test_a_fresh_pause_broken_costs_its_stake_and_twice_its_payment_by_both_words(self) -> None:
         """h151s1b t326 broke the Aztecs' cease-fire two turns after signing it for 50 gold at a word of 56. Within
         FRESH_PAUSE_TURNS the break costs the stake and twice the payment, times our word and theirs: little where
-        either is poor; nothing extra later."""
+        either is poor; after it the price fades to nothing at WORD_TURNS (b144 t531: the Carthaginian peace broken
+        three turns after 750 gold was taken for it, its word 7195 on t530 and 0 on t531)."""
         from strategist import image
-        from strategist.bot import FRESH_PAUSE_TURNS, StrategistBot
+        from strategist.bot import FRESH_PAUSE_TURNS, WORD_TURNS, StrategistBot
         greeks = ForeignPower(5, People(5, "Greeks", "Greek", ""), frozenset({Treaty.CEASE_FIRE}), None)
         rome = City("Rome", Position(20, 20), 8, T("Legion"), 0, 0)
         bot = StrategistBot(None)  # type: ignore[arg-type]
@@ -8850,9 +8854,29 @@ class FightOnTest(unittest.TestCase):
         self.assertGreater(clean, 90.0)                                     # both words good: ~2 x 50
         for t in range(60, 100, 4):
             bot.reputations.of(image.ME).add(image.Deed.TREATY_BROKEN, t, greeks.people, "cease-fire")
-        self.assertLess(bot.fresh_break(5, (100, 0.0)), clean)              # our word already poor: less of it
+        poor = bot.fresh_break(5, (100, 0.0))
+        self.assertLess(poor, clean)                                        # our word already poor: less of it
         bot.belief = belief(world(cities=[rome], powers=[greeks], turn=100 + FRESH_PAUSE_TURNS + 1))
-        self.assertEqual(bot.fresh_break(5, (100, 0.0)), 0.0)
+        later = bot.fresh_break(5, (100, 0.0))
+        self.assertGreater(later, 0.0)                                      # a turn past fresh: no cliff ...
+        self.assertLess(later, poor)                                        # ... but fading
+        bot.belief = belief(world(cities=[rome], powers=[greeks], turn=100 + WORD_TURNS))
+        self.assertEqual(bot.fresh_break(5, (100, 0.0)), 0.0)               # a cease-fire's length on: nothing extra
+
+    def test_a_paid_pause_s_word_holds_past_its_fresh_turns_where_their_treaty_is_short(self) -> None:
+        """b144 t531: the Carthaginian peace taken for 750 gold read word 7195 for two turns and 0 on the third, the
+        span word_given owes the signing worth over cut to their treaty's short expected length. The stake and the
+        payment are owed, fading, past FRESH_PAUSE_TURNS whatever that span."""
+        from strategist.bot import FRESH_PAUSE_TURNS, StrategistBot
+        greeks = ForeignPower(5, People(5, "Greeks", "Greek", ""), frozenset({Treaty.PEACE}), None)
+        rome = City("Rome", Position(20, 20), 8, T("Legion"), 0, 0)
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.strategy = GrandStrategy(Posture.DEFEND, 0)
+        bot.belief = belief(world(cities=[rome], powers=[greeks], turn=100 + FRESH_PAUSE_TURNS + 1))
+        bot.pauses_signed[5] = (100, 0.0)
+        bot.pauses_paid = {5: 750.0}
+        bot.word_turns = lambda civ: 1.0  # type: ignore[method-assign]   # their treaty expected to hold a turn
+        self.assertGreater(bot.word_given(5), 1000.0)
 
     def test_an_attacker_beside_many_cities_strikes_one(self) -> None:
         """h12a: the Spanish attackers counted whole at every city in their reach, a breach exposed 90,000-104,000

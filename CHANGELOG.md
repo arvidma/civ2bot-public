@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The experiment `CIV2BOT_FUND_LUXURY` (H210) is retired off: no effect seen.
 - A treaty that stands beside a vendetta earns the partner's trust for every turn it holds. A peace signed after a
   war read as about to break for as long as it lasted, and breaking it was priced as a free war.
+- Breaking a pause we were paid for costs our word for a cease-fire's length, fading, not only in the first two turns:
+  a peace taken for gold was broken on the third turn at no price to our word.
 
 ## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
 

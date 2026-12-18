@@ -20242,7 +20242,7 @@ class StrategistBot(BotBase[Topic]):
         signed = self.pauses_signed.get(civ)
         span = self.word_turns(civ)
         if signed is None or not (self.belief.under_treaty(civ) or civ in self.pauses_standing) \
-                or (self.belief.turn - signed[0] > span and self.belief.turn - signed[0] > FRESH_PAUSE_TURNS):
+                or (self.belief.turn - signed[0] > span and self.belief.turn - signed[0] > WORD_TURNS):
             # no pause of ours to owe (none signed, or long past): an old treaty still stands, and its break is a
             # broken word all the same (the user's rule) - its marginal price by our word and theirs (broken_word)
             return self.broken_word(civ)
@@ -20259,7 +20259,7 @@ class StrategistBot(BotBase[Topic]):
             self.log.info(Topic.DIPLOMACY, f"word on power {civ}: a pause signed {self.belief.turn - signed[0]} turn(s) "
                                            f"ago, broken now costs {fresh:.0f} (its stake + twice the "
                                            f"{getattr(self, 'pauses_paid', {}).get(civ, 0.0):.0f} paid, by our word and "
-                                           f"theirs) against {word:.0f}",
+                                           f"theirs, fading over {WORD_TURNS} turns) against {word:.0f}",
                           civ=civ, fresh=round(fresh), word=round(word), age=self.belief.turn - signed[0])
             word = fresh
         self.word_read[civ] = (self.belief.turn, word)
@@ -20272,8 +20272,16 @@ class StrategistBot(BotBase[Topic]):
         times the chance our own word is still read as holding and theirs as holding - where our standing is already
         poor, or the partner unreliable, little of it is left (the pause's marginal worth, word_given's other terms,
         then rules). h151s1b t326 broke the Aztecs' cease-fire two turns after signing it for 50 gold at a word of 56.
-        0 past FRESH_PAUSE_TURNS."""
-        if self.belief is None or self.belief.turn - signed[0] > FRESH_PAUSE_TURNS:
+        Whole for FRESH_PAUSE_TURNS, then fading to 0 at WORD_TURNS, as the worth a pause was signed at is owed:
+        b144 t531 broke the Carthaginian peace three turns after taking 750 gold for it, its word read 7195 on t530
+        and 0 on t531 (their treaty's expected length, the span word_given owes the signing worth over, a turn), and
+        lost thirteen cities and its capital in the war that followed."""
+        if self.belief is None:
+            return 0.0
+        age = self.belief.turn - signed[0]
+        fade = 1.0 if age <= FRESH_PAUSE_TURNS else max(0.0, 1.0 - (age - FRESH_PAUSE_TURNS) /
+                                                       (WORD_TURNS - FRESH_PAUSE_TURNS))
+        if fade <= 0.0:
             return 0.0
         paid = float(getattr(self, "pauses_paid", {}).get(civ, 0.0))
         spared = self.pauses_spared.get(civ)
@@ -20282,7 +20290,7 @@ class StrategistBot(BotBase[Topic]):
         power = next((p for p in self.belief.world.powers if p.civ == civ), None)
         theirs = self.reputations.of(power.people).word(self.belief.turn) \
             if power is not None and power.people in self.reputations.ledgers else 1.0
-        return max(0.0, stake + 2.0 * paid) * ours * theirs
+        return max(0.0, stake + 2.0 * paid) * ours * theirs * fade
 
     def broken_word(self, civ: int) -> float:
         """What breaking the treaty that stands with the power costs our word, whenever and by whomever it was
