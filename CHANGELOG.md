@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   war read as about to break for as long as it lasted, and breaking it was priced as a free war.
 - Breaking a pause we were paid for costs our word for a cease-fire's length, fading, not only in the first two turns:
   a peace taken for gold was broken on the third turn at no price to our word.
+- The experiment `CIV2BOT_WAR_HELD_SHARE` (H212), drawn by match: a power reported using nuclear weapons is reckoned
+  a stronger enemy, and under the conquest's pricing a war's cost is shared only by the cities it is expected to
+  take. A fresh peace with a nuclear power was broken at a war charged nothing, and cost four cities in two turns.
 
 ## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
 

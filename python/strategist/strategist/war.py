@@ -48,6 +48,12 @@ JOIN_CHANCE = 0.3                    # the chance another people joins a war of 
                                      # declared war within six turns of our attack on the Zulus)
 MIGHT_FLOOR = 0.3                    # a war against the weakest still costs this share of its loss ...
 MIGHT_CAP = 4.0                      # ... and against the strongest at most this many times it
+NUCLEAR_MIGHT = 1.5                  # H212: a power reported using nuclear weapons (the "... use nuclear weapons!" notice
+                                     # on our screen: bot.nuclear_used) is a war this many times its might (nuclear_might):
+                                     # b144 and d5l1 (b129's world, Prince) read the Carthaginians at 0.85-0.99 - their
+                                     # cities and advances against ours - while their two wars with Future Technology and
+                                     # nuclear strikes took 4-13 of our cities and lost none; a cautious guess, the
+                                     # same for every kind of opponent, to refit from the "front" lines
 CITY_WEIGHT = 0.5                    # how much their cities against ours count in their might (an exponent: the cities
                                      # we know of a people undercount it, the far ones unseen)
 TECH_WEIGHT = 1.0                    # ... and their advances against ours, where an embassy shows them: a people ahead
@@ -172,6 +178,12 @@ def might(their_cities: float, our_cities: int, their_advances: int | None, our_
     race = (max(1, their_advances) / max(1, our_advances)) ** TECH_WEIGHT \
         if their_advances is not None and our_advances > 0 else 1.0
     return float(min(MIGHT_CAP, max(floor, size * race * (1.0 + defence.WEAK_PER_RANK * weakness))))
+
+
+def nuclear_might(might: float) -> float:
+    """H212: the might of a war against a power heard using nuclear weapons - its own (`might`) NUCLEAR_MIGHT times,
+    at most MIGHT_CAP: what its cities and advances against ours read leaves out the strikes no defender stops."""
+    return float(min(MIGHT_CAP, might * NUCLEAR_MIGHT))
 
 
 def refusal_share(our_cities: int, might: float) -> float:

@@ -779,9 +779,11 @@ class LastResortTest(unittest.TestCase):
         # a people alone, nobody else coming in: its own cities share it; nothing to share, nothing below 0
         self.assertAlmostEqual(campaign.conquest_sharers({4: 1.0}, {4: 1}), 0.0)
         self.assertEqual(campaign.conquest_sharers({}, {}), 0.0)
-        # the bot: under bloodlust every city the war opens
+        # the bot: under bloodlust every city the war opens (off H212's arm: held or not)
+        from strategist import experiments
         bot = self.bot()
         bot.campaign = None
+        bot.experiments = experiments.Arms(frozenset())
         with mock.patch.object(bot, "_bloodlust", return_value=True):
             bot.victory_read = (-1, 0.0)
             on = bot.victory_sharers()
@@ -794,6 +796,89 @@ class LastResortTest(unittest.TestCase):
                 self.assertAlmostEqual(on[civ], campaign.conquest_sharers(
                     war.joining(civ, bot.alliances, hostility, at_war, bot.unseen_allies(civ)), known))
             self.assertTrue(on)
+        bot.victory_read = (-1, 0.0)
+
+    def test_h212_a_fresh_peace_with_a_nuclear_power_is_not_broken_for_free(self) -> None:
+        """H212, d5l1 t555 (b144's save, Prince bloodlust): the break of the Carthaginians' fresh peace (Future
+        Technology, nuclear strikes, Neapolis taken; 24 cities, might 0.99) went ahead at "worth 193 ... charged 0 of
+        the war's 11387": the war x their nuclear-capped word (0.4) shared by ~55 cities of four peoples at odds ~1
+        (bill ~82), under the entry waived (162) - and 4 cities of ours fell in two turns, none of theirs. Shared only by
+        the cities the war is expected to take (the hold against every power in it) and the nuclear power at
+        NUCLEAR_MIGHT, the go-ahead is below nothing; (b) alone leaves it above."""
+        from strategist import war
+        from strategist.belief import NUCLEAR_HOSTILITY
+        whole, word, entry, worth = 11387.0, 1.0 - NUCLEAR_HOSTILITY, 162.0, 193.0
+        joins = {6: 1.0, 7: war.ALLY_JOINS, 3: 0.15, 2: 0.25}      # the Carthaginians, their ally, two by hostility
+        cities = {6: 24, 7: 20, 3: 10, 2: 47}
+        mights = {6: 0.99, 7: 0.54, 3: 0.4, 2: 0.96}
+
+        def go_ahead(might: float, hold: float) -> float:
+            charged = max(0.0, campaign.war_share(whole, word, campaign.conquest_sharers(joins, cities, hold)) - entry)
+            held = worth * war.front_hold(might) if might > war.FRONT_EVEN else worth   # contested: no front beside
+            return held - charged
+
+        def hold(m: dict[int, float]) -> float:
+            return war.front_hold(sum(p * m[c] for c, p in joins.items()))
+        self.assertAlmostEqual(go_ahead(0.99, 1.0), worth)                        # off the arm: d5l1's reading
+        self.assertLess(campaign.war_share(whole, word, campaign.conquest_sharers(joins, cities)), entry)
+        nuclear = {**mights, 6: war.nuclear_might(0.99)}
+        self.assertGreater(nuclear[6], war.FRONT_EVEN)                           # contested now
+        self.assertEqual(hold(nuclear), 0.0)                                      # nothing it takes is held
+        self.assertLess(go_ahead(nuclear[6], hold(nuclear)), -1000.0)            # (a) + (b): no free break
+        self.assertGreater(go_ahead(nuclear[6], 1.0), 0.0)                       # (b) alone: still goes ahead
+        self.assertLess(hold(mights), 0.5)                                       # (a) alone halves it at the least
+        self.assertEqual(war.nuclear_might(3.0), war.MIGHT_CAP)
+
+    def test_h212_a_bloodlust_war_on_a_weak_power_still_goes_ahead(self) -> None:
+        """H212 leaves a war it can hold alone: a weak target (6 cities, might at the floor), its ally (4) and one
+        hostile power - the might in it under FRONT_EVEN, every city it opens shares the war as before, and the
+        go-ahead is the same above nothing."""
+        from strategist import war
+        joins = {4: 1.0, 5: war.ALLY_JOINS, 3: 0.1}
+        cities = {4: 6, 5: 4, 3: 30}
+        mights = {4: war.MIGHT_FLOOR, 5: war.MIGHT_FLOOR, 3: 0.8}
+        hold = war.front_hold(sum(p * mights[c] for c, p in joins.items()))
+        self.assertEqual(hold, 1.0)
+        on, off = campaign.conquest_sharers(joins, cities, hold), campaign.conquest_sharers(joins, cities)
+        self.assertEqual(on, off)
+        self.assertGreater(400.0 - max(0.0, campaign.war_share(3000.0, 1.0, on) - 100.0), 0.0)
+        # a war it cannot hold opens nothing beyond its first city
+        self.assertEqual(campaign.conquest_sharers(joins, cities, 0.0), 0.0)
+        self.assertAlmostEqual(campaign.conquest_sharers(joins, cities, 0.5), 0.5 * (off + 1.0) - 1.0)
+
+    def test_h212_the_bot_reads_nuclear_use_and_the_war_held(self) -> None:
+        """H212 on the bot: a power heard using nuclear weapons reads NUCLEAR_MIGHT times its might on the arm only,
+        and under H67 (e) the sharers of a war whose powers outweigh us are fewer on the arm, said once a turn."""
+        from strategist import experiments, war
+        bot = self.bot()
+        bot.campaign = None
+        civ = next(p.civ for p in bot.belief.world.powers if p.civ != bot.belief.my_civ)
+        off_arms = experiments.Arms(frozenset())
+        on_arms = experiments.Arms(frozenset({experiments.Experiment.H212}))
+        bot.experiments = off_arms
+        plain = bot.war_might(civ)
+        bot.nuclear_used = {civ: (bot.belief.turn,)}
+        self.assertEqual(bot.war_might(civ), plain)
+        bot.experiments = on_arms
+        self.assertAlmostEqual(bot.war_might(civ), war.nuclear_might(plain))
+        bot.nuclear_used = {}
+        with mock.patch.object(bot, "_bloodlust", return_value=True), \
+                mock.patch.object(bot, "war_might", return_value=1.8), \
+                mock.patch.object(bot.log, "info") as info:
+            bot.experiments = off_arms
+            bot.victory_read = (-1, 0.0)
+            off = bot.victory_sharers()
+            bot.experiments = on_arms
+            bot.victory_read = (-1, 0.0)
+            on = bot.victory_sharers()
+            self.assertTrue(off)
+            self.assertTrue(all(on[c] <= off[c] for c in off))
+            self.assertTrue(any(on[c] < off[c] for c in off if off[c] > 0.0))
+            said = [c.args[1] for c in info.call_args_list if c.args[1].startswith("H212 war held")]
+            self.assertTrue(said)
+            bot.victory_sharers()
+            self.assertEqual(len([c for c in info.call_args_list if c.args[1].startswith("H212 war held")]),
+                             len(said))                                           # once a turn per power
         bot.victory_read = (-1, 0.0)
 
     def test_h67d_under_bloodlust_the_search_for_unseen_peoples_cities_is_priced(self) -> None:

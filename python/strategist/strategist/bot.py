@@ -1035,7 +1035,7 @@ class StrategistBot(BotBase[Topic]):
     # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
     # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "starving_out_said", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "starving_out_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
@@ -1637,6 +1637,9 @@ class StrategistBot(BotBase[Topic]):
         self.demographics_read: tuple[Demographic, ...] = ()  # H108: the last Demographics read (report_standing)
         self.top_city_peoples: frozenset[People] = frozenset()   # H108: the peoples with a city in the top five
         self.unseen_said: dict[int, tuple[int, float]] = {}   # H108: power → (turn, cities estimated) last said
+        self.war_held_said: dict[int, int] = {}          # H212: power → the turn its war's hold was last said (war_held)
+        self.war_held_read: dict[tuple[int, tuple[tuple[int, float], ...]], float] = {}   # H212: this turn's holds
+        self.war_held_turn = -1                          # ... and the turn they were read
         self.strike_turn: tuple[int, Position] | None = None   # (turn, target) the turn began with the strike due
         self.exposure_said = 0.0                         # the last break_exposure attack_worth weighed (the log)
         self.break_hold: str | None = None               # why the last resort's break waits, as attack_worth last said
@@ -4194,9 +4197,13 @@ class StrategistBot(BotBase[Topic]):
         power = next((p for p in self.belief.world.powers if p.civ == civ), None)
         seen = sum(1 for k in self.belief.world.known_cities if k.owner == civ)
         theirs = self.unseen_estimate(civ, seen)
-        return war.might(theirs, len(self.belief.world.cities),
-                         power.intelligence.advances if power is not None and power.intelligence is not None else None,
-                         len(self.known or ()), self.weakness, floor)
+        might = war.might(theirs, len(self.belief.world.cities),
+                          power.intelligence.advances if power is not None and power.intelligence is not None else None,
+                          len(self.known or ()), self.weakness, floor)
+        if civ in self.nuclear_used and self.experiments.plays(Experiment.H212):
+            # H212: a power heard using nuclear weapons (the notice on our screen) fights with what no defender stops
+            might = war.nuclear_might(might)
+        return might
 
     def unseen_estimate(self, civ: int, seen: int) -> float:
         """How many cities the power likely has (war.unseen_cities) from the last
@@ -6898,12 +6905,40 @@ class StrategistBot(BotBase[Topic]):
             at_war = {p.civ for p in belief.world.powers if belief.at_war_with(p.civ)}
             losses = self.war_losses()
             cities.pop(BARBARIANS_CIV, None)
-            return {civ: campaign.conquest_sharers(war.joining(civ, self.alliances,
-                                                               {c: belief.hostility(c)
-                                                                for c in self.bystanders(civ, losses)},
-                                                               at_war, self.unseen_allies(civ)), cities)
-                    for civ in cities}
+            held = self.experiments.plays(Experiment.H212)
+            out: dict[int, float] = {}
+            for civ in cities:
+                joins = war.joining(civ, self.alliances, {c: belief.hostility(c) for c in self.bystanders(civ, losses)},
+                                    at_war, self.unseen_allies(civ))
+                hold = self.war_held(civ, joins) if held else 1.0
+                out[civ] = campaign.conquest_sharers(joins, cities, hold)
+            return out
         return {civ: campaign.victory_sharers(urgency, n) for civ, n in cities.items()}
+
+    def war_held(self, civ: int, joins: Mapping[int, float]) -> float:
+        """H212: the chance what a war begun on the power takes is held (war.front_hold) against the might of every
+        power in it - each one it brings in (`joins`: war.joining) at its chance, as far as it reaches us (front_reach),
+        and the fronts it is fought beside (fronts) - so that under H67 (e) only the cities it is expected to take share
+        its cost (campaign.conquest_sharers). Said once a turn per power where less than whole."""
+        assert self.belief is not None
+        if self.war_held_turn != self.belief.turn:
+            self.war_held_turn, self.war_held_read = self.belief.turn, {}
+        key = (civ, tuple(sorted(joins.items())))
+        if key in self.war_held_read:
+            return self.war_held_read[key]
+        fronts = self.fronts(civ)
+        might = sum(max(0.0, min(1.0, p)) * self.war_might(c) * self.front_reach(c)
+                    for c, p in joins.items() if c not in fronts) + sum(fronts.values())
+        hold = war.front_hold(might)
+        if hold < 1.0 and self.war_held_said.get(civ) != self.belief.turn:
+            self.war_held_said = {k: v for k, v in self.war_held_said.items() if v == self.belief.turn}
+            self.war_held_said[civ] = self.belief.turn
+            self.log.info(Topic.DIPLOMACY, f"H212 war held: a war on power {civ} against might {might:.2f} "
+                                           f"({len(joins)} power(s) in it, {len(fronts)} front(s) beside) holds "
+                                           f"{hold:.2f} of the cities it opens",
+                          civ=civ, might=round(might, 3), hold=round(hold, 3), joins=len(joins), fronts=len(fronts))
+        self.war_held_read[key] = hold
+        return hold
 
     def victory_war(self, costs: dict[int, float]) -> dict[int, float]:
         """`costs` (war_costs) shared under bloodlust's clock by the cities each war is for (victory_sharers)."""

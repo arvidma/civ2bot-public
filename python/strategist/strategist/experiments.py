@@ -144,6 +144,10 @@ class Experiment(Enum):
     H211 = "CIV2BOT_STARVING_OUT"        # under a democracy, a unit sent out of a city whose calm it would starve away
                                          # is charged the city (or the fall, the cheaper) over WEARY_TURNS (bot.weariness,
                                          # CityMood.out_starves)
+    H212 = "CIV2BOT_WAR_HELD_SHARE"      # a power heard using nuclear weapons a war of NUCLEAR_MIGHT times its might
+                                         # (war.nuclear_might), and under H67 (e) a war's cost shared only by the cities it
+                                         # is expected to take - the cities it opens by the hold of every power in it
+                                         # (campaign.conquest_sharers' `hold`, bot.victory_sharers)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
