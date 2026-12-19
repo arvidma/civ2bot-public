@@ -25,6 +25,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   gold it keeps no preference for the rates in force. A democracy at war kept 20 % taxes with an empty treasury for
   twenty turns while three guards in danger stood unbought, and seven cities fell.
 - The tax review reads the treasury as the turn's purchases left it, not as it stood before them.
+- The space race reads our own spaceship as it stands this turn, not as last turn's report showed it. On every turn
+  a part was finished, the city that built it had emptied its box while the part was not yet counted in the ship,
+  and our landing read seven to twelve years late (the launch turn's complete ship among them), with every choice
+  priced by the race swinging with it.
 - The experiment `CIV2BOT_FUTILE_GUARD` (H215), drawn by match: a city's fall is read in the attacking units' own
   terms (hit points, firepower, veterancy; walls not counted against a Howitzer), and a guard in danger that would not
   change that fall, even three such guards more, is no emergency purchase: it is bought only where the fall it takes

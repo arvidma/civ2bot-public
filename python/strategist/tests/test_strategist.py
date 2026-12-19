@@ -20990,6 +20990,68 @@ class BloodlustSpaceTest(unittest.TestCase):
         self.assertIn("bloodlust", self.log.info.call_args[0][1])
 
 
+class ShipReadTest(unittest.TestCase):
+    """b156 s1 (Prince, won by space): the race read our landing 2006 / 1999 / 2009 / 2000 / 2013 at t437 / 438 /
+    440 / 441 / 444 against the game's 2001 - late on each turn a module was finished, the launch turn's complete
+    ship as "2013". The race was read on last turn's report while the yard that had finished the part had emptied
+    its box: the report is read before the race now, once a turn."""
+
+    def bot(self) -> "StrategistBot":
+        from strategist.bot import StrategistBot
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.ship, bot.ship_read, bot.ship_tried, bot.report_failures = None, -1, -1, 0
+        bot.launched = bot.launch_inferred = False
+        bot.log = mock.MagicMock()
+        bot.answer_pending = mock.MagicMock()                       # type: ignore[method-assign]
+        bot.p = mock.MagicMock()
+        return bot
+
+    def test_the_report_is_read_once_a_turn(self) -> None:
+        bot = self.bot()
+        world = mock.MagicMock(clock=mock.MagicMock(turn=437))
+        self.assertTrue(bot.read_ship(world))
+        self.assertTrue(bot.read_ship(world))
+        self.assertEqual(bot.p.space.own.call_count, 1)
+        self.assertIs(bot.ship, bot.p.space.own.return_value)
+
+    def test_a_failed_read_is_tried_once_a_turn(self) -> None:
+        from civ2bot.client import Civ2Error
+        bot = self.bot()
+        bot.ship = mock.MagicMock()
+        bot.p.space.own.side_effect = Civ2Error("no report")
+        world = mock.MagicMock(clock=mock.MagicMock(turn=437))
+        self.assertFalse(bot.read_ship(world))
+        self.assertFalse(bot.read_ship(world))
+        self.assertEqual(bot.report_failures, 1)                    # one turn's failure: no launch inferred from it
+        self.assertFalse(bot.launched)
+
+    def test_the_race_reads_this_turns_ship(self) -> None:
+        from strategist.bot import StrategistBot
+        bot = self.bot()
+        bot.buildable = {ImprovementType(ImprovementKey.SS_MODULE.value, "SS Module", 320, 0, None, False, True)}
+        bot.launches, bot.government_now = {}, mock.MagicMock()
+        bot.belief = bot.knowledge = mock.MagicMock()
+        bot.expected_launches = mock.MagicMock(return_value={})    # type: ignore[method-assign]
+        bot._bloodlust = mock.MagicMock(return_value=False)         # type: ignore[method-assign]
+        seen: list[object] = []
+
+        class Stop(Exception):
+            pass
+
+        def race(world: object, expected: object) -> None:
+            seen.append(bot.ship)
+            raise Stop
+        bot.observe_race = race                                     # type: ignore[method-assign]
+        bot.resort_before = (0, 0)
+        bot.net_income = 0
+        bot.realm_shields = mock.MagicMock(return_value=0)          # type: ignore[method-assign]
+        world = mock.MagicMock(clock=mock.MagicMock(turn=444, year=1992))
+        with self.assertRaises(Stop):
+            StrategistBot.consider_berserk(bot, world)
+        self.assertEqual(seen, [bot.p.space.own.return_value])
+        self.assertEqual(bot.ship_read, 444)
+
+
 class FollowThroughTest(unittest.TestCase):
     """H58 slice (1), kept (pass 217): the build side and the allocator value a campaign's attacker by one
     measure; a campaign is begun, turned and dropped by the terms it is kept by."""

@@ -1047,7 +1047,7 @@ class StrategistBot(BotBase[Topic]):
     # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
     # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
@@ -1362,6 +1362,7 @@ class StrategistBot(BotBase[Topic]):
         self.program_box: tuple[Position, list[tuple[int, int]]] | None = None   # the Apollo Program's city and its
                                                          # box (turn, shields stored) per turn it was building it
         self.ship_read = -1                              # the turn the report was last read
+        self.ship_tried = -1                             # the turn it was last tried (read_ship)
         self.space_opened = False                        # the cities have been looked over for spaceship parts
         self.space_design: space.Design | None = None    # the ship the program builds, chosen once and held
         self.space_given_up = False                      # no ship of ours can land before the game ends
@@ -5290,6 +5291,9 @@ class StrategistBot(BotBase[Topic]):
             self.resort_before = (max(0, self.net_income), self.realm_shields())     # D8: what an anarchy cuts
         self.launches = {p: l for p, l in self.launches.items() if l.arrival >= world.clock.year}
         expected = self.expected_launches(world)
+        if works(self.buildable) & set(space.PARTS) and not self._bloodlust() \
+                and not (self.launched and not self.launch_inferred):
+            self.read_ship(world)                          # the race on this turn's ship, a part just finished in it
         self.observe_race(world, expected)
         # a ship landing after the game's end (its last turn, or A.D. 2020: space.clock_landing) wins nothing, and
         # no last resort is wanted against it: b1038 s1 (King) went berserk t410-420 on the Indians' ship "landing
@@ -5807,6 +5811,49 @@ class StrategistBot(BotBase[Topic]):
                 else EMBASSY_WORTH if power.people in racing else EMBASSY_ANY_WORTH
         return out
 
+    def read_ship(self, world: World) -> bool:
+        """Our spaceship's report, read once a turn (and tried once): True when it was read this turn. The race
+        (observe_race, our_arrival) reads it before the program does: b156 s1 read the race on last turn's
+        ship while the yard that had finished a part had emptied its box, and every part's turn put our landing
+        7-12 years late ("ours 2006 / 1999 / 2009 / 2000 / 2013", the launch turn's ship complete as "2013")."""
+        if self.ship_read == world.clock.turn:
+            return True
+        if self.ship_tried == world.clock.turn:
+            return False                                   # failed this turn: a second read would count it twice
+        self.ship_tried = world.clock.turn
+        # read past the game's questions: two of them in two turns had the Romans of replay2b237 believe their
+        # ship, three parts short, was on its way - and stop building it
+        error: Exception | None = None
+        for attempt in range(READ_ATTEMPTS):
+            self.answer_pending()
+            try:
+                self.ship = self.p.space.own()
+                error = None
+                break
+            except (Civ2Error, PlanRejected) as e:
+                error = e
+                if not isinstance(e, QuestionPending):
+                    break
+        if error is not None:
+            if isinstance(error, QuestionPending):
+                self.log.warning(Topic.SPACE, f"space: the report could not be read ({error})")   # a question stood: no word on the ship
+                return False
+            self.report_failures += 1
+            if self.ship is not None and self.report_failures >= 2 and not self.launched:
+                # a ship begun whose report the game no longer opens has been sent (in a turn cut short) - as
+                # far as we can tell: the report is tried again each turn, and a ship still there is not launched
+                self.launched = self.launch_inferred = True
+                self.log.info(Topic.SPACE, "space: our ship shows no report any more - it is on its way, as far as we can tell")
+            elif not self.launched:
+                self.log.warning(Topic.SPACE, f"space: the report could not be read ({error})")
+            return False
+        if self.launch_inferred:
+            self.launched = self.launch_inferred = False
+            self.log.info(Topic.SPACE, "space: our ship's report is back - it was not launched after all")
+        self.ship_read = world.clock.turn
+        self.report_failures = 0
+        return True
+
     def space_program(self, world: World) -> None:
         """The spaceship (space.py): once the race is open to us (the Apollo Program built by anyone, the A.D.
         years), every city's build is looked over for the parts; then the ship's report is read each turn (a few
@@ -5827,50 +5874,20 @@ class StrategistBot(BotBase[Topic]):
             return
         if self.launched and not self.launch_inferred:
             return                                         # a ship on its way has no report to read, nor parts to build
-        if self.ship_read != world.clock.turn:
-            # read past the game's questions: two of them in two turns had the Romans of replay2b237 believe their
-            # ship, three parts short, was on its way - and stop building it
-            error: Exception | None = None
-            for attempt in range(READ_ATTEMPTS):
-                self.answer_pending()
-                try:
-                    self.ship = self.p.space.own()
-                    error = None
-                    break
-                except (Civ2Error, PlanRejected) as e:
-                    error = e
-                    if not isinstance(e, QuestionPending):
-                        break
-            if error is not None:
-                if isinstance(error, QuestionPending):
-                    self.log.warning(Topic.SPACE, f"space: the report could not be read ({error})")   # a question stood: no word on the ship
-                    return
-                self.report_failures += 1
-                if self.ship is not None and self.report_failures >= 2 and not self.launched:
-                    # a ship begun whose report the game no longer opens has been sent (in a turn cut short) - as
-                    # far as we can tell: the report is tried again each turn, and a ship still there is not launched
-                    self.launched = self.launch_inferred = True
-                    self.log.info(Topic.SPACE, "space: our ship shows no report any more - it is on its way, as far as we can tell")
-                elif not self.launched:
-                    self.log.warning(Topic.SPACE, f"space: the report could not be read ({error})")
-                return
-            if self.launch_inferred:
-                self.launched = self.launch_inferred = False
-                self.log.info(Topic.SPACE, "space: our ship's report is back - it was not launched after all")
-            self.ship_read = world.clock.turn
-            # the pace is measured while the program runs - and has a part to build: a turn every missing part waits
-            # on an advance is no step either. b718 s1 (Prince, 61 cities) had built all but the modules by t375,
-            # Superconductor 24 turns off: those turns measured the yards at nothing, "ours could land in 2167",
-            # the program waited on the Zulus' ship (1983), and with the plan empty the measure never came back -
-            # 95 turns without a part, the game ended unwon
-            if self.outpaced is None and space.has_work(self.space_design, self.ship, works(self.buildable)):
-                self.ship_pace = [(t, s) for t, s in self.ship_pace if t < world.clock.turn][-2 * space.PACE_WINDOW:]
-                # the ship's shields and those in the yards' boxes for a part: the parts alone measured nothing while
-                # the first ones were building (b327's second seat: "ours could land in 13898", the turn after 1802)
-                boxed = sum(c.shields_stored for c in world.cities
-                            if c.position in self.space_yards and work_key(c.building) in space.PARTS)
-                self.ship_pace.append((world.clock.turn, space.shields_built(self.ship) + boxed))
-            self.report_failures = 0
+        if not self.read_ship(world):
+            return
+        # the pace is measured while the program runs - and has a part to build: a turn every missing part waits
+        # on an advance is no step either. b718 s1 (Prince, 61 cities) had built all but the modules by t375,
+        # Superconductor 24 turns off: those turns measured the yards at nothing, "ours could land in 2167",
+        # the program waited on the Zulus' ship (1983), and with the plan empty the measure never came back -
+        # 95 turns without a part, the game ended unwon
+        if self.outpaced is None and space.has_work(self.space_design, self.ship, works(self.buildable)):
+            self.ship_pace = [(t, s) for t, s in self.ship_pace if t < world.clock.turn][-2 * space.PACE_WINDOW:]
+            # the ship's shields and those in the yards' boxes for a part: the parts alone measured nothing while
+            # the first ones were building (b327's second seat: "ours could land in 13898", the turn after 1802)
+            boxed = sum(c.shields_stored for c in world.cities
+                        if c.position in self.space_yards and work_key(c.building) in space.PARTS)
+            self.ship_pace.append((world.clock.turn, space.shields_built(self.ship) + boxed))
         if self.launch_if_first(world):
             return
         yards = [space.Yard(c.position, c.shields_per_turn, c.building, c.shields_stored)
