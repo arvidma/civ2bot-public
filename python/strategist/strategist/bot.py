@@ -15122,10 +15122,11 @@ class StrategistBot(BotBase[Topic]):
             self.futile_said[city.position] = turn
             self.log.info(Topic.BUILD, f"H215 guard would not change the fall: {city.name} falls {now:.0%} with "
                                        f"{len(st.guards)} guard(s), {one:.0%} with a {item} more, {more:.0%} with "
-                                       f"{defence.FUTILE_LOOK} - bought by its gain ({gain:.0f}), not in an emergency",
+                                       f"{defence.FUTILE_LOOK} - bought by its gain ({gain:.0f}), not in an emergency"
+                                       f"{f' (front {st.front.said()})' if st.front is not None else ''}",
                           experiment="H215", city=city.name, fall=round(now, 3), fall_one=round(one, 3),
                           fall_more=round(more, 3), guards=len(st.guards), gain=round(gain, 1),
-                          stake=round(st.at_stake))
+                          stake=round(st.at_stake), front=st.front.said() if st.front is not None else None)
         return gain
 
     def _guard_counts_said(self, city: City, st: "defence.Standing", strength: float) -> None:
@@ -15141,9 +15142,10 @@ class StrategistBot(BotBase[Topic]):
         self.futile_said[city.position] = turn
         more = st.fall((*st.guards, *(strength,) * defence.FUTILE_LOOK), evidence=st.threat)
         self.log.info(Topic.BUILD, f"H215 guard counts: {city.name} falls {now:.0%} with {len(st.guards)} guard(s), "
-                                   f"{more:.0%} with {defence.FUTILE_LOOK} more (attackers {st.front_attackers():.1f})",
+                                   f"{more:.0%} with {defence.FUTILE_LOOK} more (attackers {st.front_attackers():.1f}, "
+                                   f"front {st.front.said()})",
                       experiment="H215", city=city.name, fall=round(now, 3), fall_more=round(more, 3),
-                      guards=len(st.guards), attackers=round(st.front_attackers(), 2))
+                      guards=len(st.guards), attackers=round(st.front_attackers(), 2), front=st.front.said())
 
     def purchase_candidate(self, city: City, besieged: bool) -> PurchaseCandidate | None:
         """The city's build as a purchase, or None where it is not one to buy. A guard in an emergency is the one

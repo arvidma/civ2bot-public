@@ -14309,6 +14309,7 @@ class OpeningTest(unittest.TestCase):
         said = [call for call in bot.log.info.call_args_list if "H215 guard counts" in call.args[1]]
         self.assertEqual(len(said), 1)
         self.assertGreater(said[0].kwargs["fall"], said[0].kwargs["fall_more"] + defence.FUTILE_DROP)
+        self.assertEqual(said[0].kwargs["front"], "2 hp, firepower 2, 2 fight(s), walls not counted")
 
     def test_h204_a_bare_city_at_war_buys_its_guard_in_place_of_a_scout(self) -> None:
         """H204: a scout under way in a city nobody holds at risk gives way to its guard bought, as a campaign's

@@ -369,6 +369,12 @@ class Front:
     share: float = 1.0               # H195 rev 4: the chance each attacker fights at all in the turn (AI_ONE_MOVE_SHARE
                                      # for the game's AI's one-move attackers; 1 for the rest and for a player)
 
+    def said(self) -> str:
+        """The front in the log's words: hit points, firepower, fights a turn and whether City Walls stop it (one
+        fight with the walls not counted is a bomber's front, `_front_of`)."""
+        return (f"{self.hit_points} hp, firepower {self.firepower}, {self.fights} fight(s)"
+                f"{', walls not counted' if self.walls_ignored else ''}")
+
 
 @dataclass(frozen=True)
 class Standing:
