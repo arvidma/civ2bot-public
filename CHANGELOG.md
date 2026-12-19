@@ -23,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   on a treaty partner brings, and once that anarchy is under way, through the turns left of it rather than as if it
   lasted to the landing. Three such last resorts set off their government's fall and were dropped in the anarchy the
   next turn, the force read at the anarchy's income and shields for the whole span.
+- A last resort whose force stands at its target's border under a treaty remembers that stand once it is dropped:
+  the begin reads the war its break brings as the dropped one did. Three last resorts were dropped at no odds the
+  turn after the break's go-ahead and begun again at full odds the next, the stand forgotten with the campaign, the
+  yards switched from our own spaceship to the force and back each time.
 - In the negotiation window with a person (or another bot) it trades: knowledge for knowledge, knowledge for gold
   either way, and maps for maps, each priced as the AI's offers of the same are, the maps shown on cautious terms.
   Before, every trade a person offered was declined.

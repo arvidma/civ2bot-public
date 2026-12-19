@@ -1641,6 +1641,8 @@ class StrategistBot(BotBase[Topic]):
         self.spent: dict[int, int] = {}
         self.force_nearest: dict[int, tuple[float, float]] = {}  # turn → the last resort's nearest attacker's moves
                                                              # in, and its best assault's value (_force_closing)
+        self.stands_seen: dict[int, Position] = {}       # D9: owner → the capital the last resort's force last stood
+                                                         # before under their treaty (_stood_under_treaty)
         self.striking = False                            # within execute_strike: a break comes with the strike itself
         self.countering = False                          # within a counterstrike's attack: it breaks no treaty
         self.demographics_read: tuple[Demographic, ...] = ()  # H108: the last Demographics read (report_standing)
@@ -5595,7 +5597,7 @@ class StrategistBot(BotBase[Topic]):
         # their chance, known and unseen: in the odds, each later strike thinned by it (operation.thinned) - where
         # the war is on, or where the force stood last turn under the treaty (the go-ahead breaks it now: h9o t411-413,
         # the Spanish came in with their ally and killed 15 of a force that stood beside Delhi)
-        stood = self.belief.under_treaty(owner) and not self._force_closing(self.belief.turn - 1)
+        stood = self._stood_under_treaty(at, owner)
         attrition = self.side_attrition(at, owner) if self.belief.at_war_with(owner) or stood else 0.0
         side = {c for c, q in self.war_side(owner).items() if q > 0} if attrition > 0 else set()
         # a third party in the way priced by what its war takes off the odds: gone round where that is cheap
@@ -20657,15 +20659,44 @@ class StrategistBot(BotBase[Topic]):
         estimate, read before its own: berserk_estimate)."""
         if self.belief is None:
             return True
-        turn = self.belief.turn if turn is None else turn
+        read = self._closing_read(self.belief.turn if turn is None else turn)
+        return True if read is None else read
+
+    def _closing_read(self, turn: int) -> bool | None:
+        """_force_closing as the records of `turn` and the CLOSING_TURNS before it tell it; None where they cannot:
+        no attacker of the force on the target's land that turn, or too few turns read."""
         now = self.force_nearest.get(turn)
         if now is None:
-            return True                                    # no attacker of the force on the target's land yet
+            return None
         then = [r for t, r in self.force_nearest.items() if turn - CLOSING_TURNS <= t < turn]
         if len(then) < CLOSING_TURNS:
-            return True
+            return None
         floor = min(b for _, b in then)
         return now[0] < max(w for w, _ in then) or now[1] > floor + operation.WAIT_MARGIN * abs(floor) + 1.0
+
+    def _stood_under_treaty(self, at: Position, owner: int) -> bool:
+        """Whether the last resort's force against `at` stands under the treaty with its `owner`, so that the go-ahead
+        breaks it now and the war's attrition is in the odds (berserk_means_at): the force stood last turn
+        (_closing_read), or - where last turn's records cannot tell (no force of a last resort on the target's land:
+        the one that stood was dropped) - it stood the last time they could, against the same capital under the same
+        treaty (`stands_seen`). D9: d8l1 t426-428 and d8l2 t426-428 and t430-431 gave the standing force the go-ahead,
+        read the next turn's strike at the break's attrition, 0 %, and dropped the last resort; the begin's trial the
+        turn after, its force's records gone with the campaign, read it at peace at 98-100 % and began it again - the
+        stand forgotten, the yards switched from the ship to the force and back each time (d8l2: our landing 1989 ->
+        1997). A force that closes in again, or the treaty's end, forgets the stand."""
+        assert self.belief is not None
+        if not self.belief.under_treaty(owner):
+            self.stands_seen.pop(owner, None)
+            return False
+        read = self._closing_read(self.belief.turn - 1)
+        if read is None:
+            return self.stands_seen.get(owner) == at
+        if self.campaign is not None and self.campaign.target == at:
+            if read:
+                self.stands_seen.pop(owner, None)
+            else:
+                self.stands_seen[owner] = at
+        return not read
 
     def _worth_parts(self, civ: int) -> str:
         """What attack_worth is made of, for the log: the measure of a war's cost against what the war then took

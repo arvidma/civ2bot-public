@@ -10986,6 +10986,42 @@ class BerserkTest(unittest.TestCase):
         self.assertEqual(berserk._shield_turns(16.0, 10.0, 3, 0.8, 1.0), 2)
         self.assertEqual(berserk._shield_turns(40.0, 10.0, 1, 1.0, 1.25), 4)   # in it: 10, then 12.5 a turn
 
+    def test_d9_a_stand_under_the_treaty_outlives_the_dropped_last_resort(self) -> None:
+        """D9 (d8l1 t426-428, d8l2 t426-428 and t430-431): the force stood at the border under the treaty, the go-ahead
+        came, the next turn read the strike at the break's attrition (0 %) and dropped it - and the begin's trial the
+        turn after, the force's records gone with the campaign, read it at peace and began it again. The stand is
+        remembered against the same capital under the same treaty until the force closes in or the treaty ends."""
+        from strategist.bot import StrategistBot
+        babylon, other = Position(68, 28), Position(50, 20)
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.belief = mock.MagicMock(turn=426)
+        bot.belief.under_treaty = lambda owner: owner == 2
+        bot.campaign = mock.MagicMock(target=babylon)
+        bot.stands_seen = {}
+        # t423-425: the nearest attacker 4 moves in, the best assault the same - it stands
+        bot.force_nearest = {423: (4.0, 100.0), 424: (4.0, 100.0), 425: (4.0, 100.0)}
+        self.assertTrue(bot._stood_under_treaty(babylon, 2))
+        self.assertEqual(bot.stands_seen, {2: babylon})
+        self.assertFalse(bot._stood_under_treaty(babylon, 3))        # no treaty with them: no break to make
+        # t428: dropped at t427, no record of the force since - the stand is still the fact
+        bot.belief.turn, bot.campaign = 428, None
+        self.assertTrue(bot._stood_under_treaty(babylon, 2))
+        self.assertFalse(bot._stood_under_treaty(other, 2))         # another capital: not the stand seen
+        # a force that closes in again forgets it
+        bot.belief.turn, bot.campaign = 431, mock.MagicMock(target=babylon)
+        bot.force_nearest = {428: (6.0, 100.0), 429: (6.0, 100.0), 430: (3.0, 100.0)}
+        self.assertFalse(bot._stood_under_treaty(babylon, 2))
+        self.assertEqual(bot.stands_seen, {})
+        # and so does the treaty's end
+        bot.stands_seen = {2: babylon}
+        bot.belief.under_treaty = lambda owner: False
+        self.assertFalse(bot._stood_under_treaty(babylon, 2))
+        self.assertEqual(bot.stands_seen, {})
+        # no force on the land yet, no stand seen: at peace, as before
+        bot.belief.under_treaty = lambda owner: owner == 2
+        bot.force_nearest = {}
+        self.assertFalse(bot._stood_under_treaty(babylon, 2))
+
     def test_d8_the_last_resort_reads_its_means_through_the_anarchy(self) -> None:
         """D8: under a senate, a last resort on a treaty partner reads its force through the anarchy its war brings;
         in an anarchy with a last resort under way, the turns after it at the income and the shields of the turn
