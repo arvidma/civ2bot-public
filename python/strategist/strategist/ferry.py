@@ -514,7 +514,7 @@ def advance(f: Ferry, belief: Belief) -> Ferry | None:
                            and not aboard(belief, units[i]) and not boardable(belief, units[i]))
         if buried:
             f = replace(f, passengers=f.passengers - buried)
-    riders =[units[i] for i in f.passengers if i in units]
+    riders = [units[i] for i in f.passengers if i in units]
     if ship is None or not riders:
         return None
     on_board = [r for r in riders if aboard(belief, r) and r.position == ship.position]

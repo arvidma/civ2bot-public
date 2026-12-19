@@ -18624,7 +18624,10 @@ class StrategistBot(BotBase[Topic]):
                         continue
                 elif not isinstance(e, NotActivated) or isinstance(e, NotPickable):   # NotActivated: it has moved
                                                           # this turn already - the task waits for the next
-                    self.log.warning(Topic.UNITS, f"#{u.id}: could not activate for {a.task} ({e})")
+                    # the unit's orders said: a ferry's ship below its tile's shown top - asleep, or on its way
+                    # under the game's Go To (the t215 pairs: full Transports with an escort on their tile, no. 10)
+                    self.log.warning(Topic.UNITS, f"#{u.id}: could not activate for {a.task} ({e}; orders "
+                                                  f"{u.orders.value})", unit=u.id, orders=u.orders.value)
                     self.failed_activation(u.id, world.clock.turn)
                     if a.task.doing is TaskKind.FERRY and isinstance(e, NotPickable):
                         # a passenger below the stack's shown units leaves the ferry, for one the game lets us pick:
