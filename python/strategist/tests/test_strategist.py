@@ -10986,41 +10986,39 @@ class BerserkTest(unittest.TestCase):
         self.assertEqual(berserk._shield_turns(16.0, 10.0, 3, 0.8, 1.0), 2)
         self.assertEqual(berserk._shield_turns(40.0, 10.0, 1, 1.0, 1.25), 4)   # in it: 10, then 12.5 a turn
 
-    def test_d9_a_stand_under_the_treaty_outlives_the_dropped_last_resort(self) -> None:
-        """D9 (d8l1 t426-428, d8l2 t426-428 and t430-431): the force stood at the border under the treaty, the go-ahead
-        came, the next turn read the strike at the break's attrition (0 %) and dropped it - and the begin's trial the
-        turn after, the force's records gone with the campaign, read it at peace and began it again. The stand is
-        remembered against the same capital under the same treaty until the force closes in or the treaty ends."""
-        from strategist.bot import StrategistBot
-        babylon, other = Position(68, 28), Position(50, 20)
+    def test_d10_the_last_resort_under_a_treaty_reads_the_break_s_attrition(self) -> None:
+        """D10 (d8l1-d8l4, b148-auto-t400): the begin read the last resort on Babylon at peace (no attrition) at
+        98-100 %, and once the force stood at the border the strike read the break's war, "88% of the field lost a
+        turn", at 0 %. Under a treaty the begin and the estimate charge the target's side's attrition from the break
+        (war_lead BREAK_LEAD beyond the walk in); at war from now."""
+        from strategist import berserk
+        from strategist.bot import BREAK_LEAD, StrategistBot
+        babylon = Position(68, 28)
         bot = StrategistBot.__new__(StrategistBot)
-        bot.belief = mock.MagicMock(turn=426)
-        bot.belief.under_treaty = lambda owner: owner == 2
-        bot.campaign = mock.MagicMock(target=babylon)
-        bot.stands_seen = {}
-        # t423-425: the nearest attacker 4 moves in, the best assault the same - it stands
-        bot.force_nearest = {423: (4.0, 100.0), 424: (4.0, 100.0), 425: (4.0, 100.0)}
-        self.assertTrue(bot._stood_under_treaty(babylon, 2))
-        self.assertEqual(bot.stands_seen, {2: babylon})
-        self.assertFalse(bot._stood_under_treaty(babylon, 3))        # no treaty with them: no break to make
-        # t428: dropped at t427, no record of the force since - the stand is still the fact
-        bot.belief.turn, bot.campaign = 428, None
-        self.assertTrue(bot._stood_under_treaty(babylon, 2))
-        self.assertFalse(bot._stood_under_treaty(other, 2))         # another capital: not the stand seen
-        # a force that closes in again forgets it
-        bot.belief.turn, bot.campaign = 431, mock.MagicMock(target=babylon)
-        bot.force_nearest = {428: (6.0, 100.0), 429: (6.0, 100.0), 430: (3.0, 100.0)}
-        self.assertFalse(bot._stood_under_treaty(babylon, 2))
-        self.assertEqual(bot.stands_seen, {})
-        # and so does the treaty's end
-        bot.stands_seen = {2: babylon}
-        bot.belief.under_treaty = lambda owner: False
-        self.assertFalse(bot._stood_under_treaty(babylon, 2))
-        self.assertEqual(bot.stands_seen, {})
-        # no force on the land yet, no stand seen: at peace, as before
-        bot.belief.under_treaty = lambda owner: owner == 2
-        bot.force_nearest = {}
-        self.assertFalse(bot._stood_under_treaty(babylon, 2))
+        bot.belief = mock.MagicMock(turn=410)
+        bot.belief.at_war_with = lambda owner: owner == 3
+        bot.estimate_read = None
+        bot.berserk_means = lambda: berserk.Means(gold=500)  # type: ignore[method-assign]
+        bot.side_attrition = lambda at, owner, stand_in=True: 0.88  # type: ignore[method-assign]
+        bot.war_side = lambda owner: {owner: 1.0}  # type: ignore[method-assign]
+        bot.passage_prices = lambda at, owner, turns, drift: {}  # type: ignore[method-assign]
+        bot.berserk_anarchy = lambda means, owner: means  # type: ignore[method-assign]
+        bot.war_menace = lambda at, side=frozenset(): 0.0  # type: ignore[method-assign]
+        under = bot.berserk_means_at(babylon, 2)
+        self.assertEqual((under.attrition, under.war_lead), (0.88, BREAK_LEAD))
+        at_war = bot.berserk_means_at(babylon, 3)
+        self.assertEqual((at_war.attrition, at_war.war_lead), (0.88, None))
+
+    def test_d10_under_a_treaty_the_force_is_exposed_from_the_break_only(self) -> None:
+        """D10: under a treaty a unit standing now is exposed only from the break - its walk in plus the lead - not
+        from now to a strike 15 turns off (the over-count of a force waiting at peace for its builds)."""
+        from strategist import operation
+        cannon = _stats("Cannon", 8, 1, hp=2, cost=40, moves=1)
+        standing = tuple(operation.Arrival(i, cannon, 3) for i in range(1, 11))
+        self.assertEqual(len(operation.thinned(standing, 15, 0.2)), 0)            # 10 x 0.8^15: all gone
+        self.assertEqual(len(operation.thinned(standing, 15, 0.2, lead=2)), 3)    # 10 x 0.8^5
+        self.assertEqual(len(operation.thinned(standing, 3, 0.2, lead=2)), 5)     # the war not longer than the wait
+        self.assertEqual(len(operation.thinned(standing, 15, 0.9, lead=2)), 0)    # d8l4's stand: nothing left
 
     def test_d8_the_last_resort_reads_its_means_through_the_anarchy(self) -> None:
         """D8: under a senate, a last resort on a treaty partner reads its force through the anarchy its war brings;

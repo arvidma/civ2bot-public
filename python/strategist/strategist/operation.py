@@ -202,17 +202,22 @@ def _assault_cached(g: Garrison, ready: tuple[Arrival, ...], worth: float, t: in
         - upkeep, out
 
 
-def thinned(ready: Sequence[Arrival], t: int, attrition: float) -> tuple[Arrival, ...]:
+def thinned(ready: Sequence[Arrival], t: int, attrition: float, lead: int | None = None) -> tuple[Arrival, ...]:
     """The attackers of `ready` expected still standing at turn t where the enemy's side kills `attrition` of the
     force in the field a turn: each unit of ours survives (1 - attrition) a turn it stands out - one standing now
     every turn to t, one bought or built from the turn it sets out (a turn before it arrives) - and the strike goes
     in with as many as are expected to survive (rounded), those exposed least kept, in their order otherwise. The
     target's allies attack the force, they do not only cost a war (the user, 2026-10-26): h9o t411-413, the Spanish
-    came in by their alliance after the break and killed 15 of the force beside Delhi before it struck."""
+    came in by their alliance after the break and killed 15 of the force beside Delhi before it struck. `lead`: under
+    a treaty, the war comes with its break, at most the walk in of the attackers on hand plus `lead` turns before the
+    strike (the last resort's hold, BREAK_LEAD) - no unit is exposed longer than that; None: the war is on, each
+    exposed from now (D10: d8l4 t410-421 began at peace at 100 %, and the stand at the border read 88 % of the field
+    lost a turn)."""
     if attrition <= 0.0 or t <= 0 or not ready:
         return tuple(ready)
     keep = max(0.0, 1.0 - min(1.0, attrition))
-    exposed = [t if a.source is Source.STANDING else min(t, max(0, t - a.eta) + 1) for a in ready]
+    war = t if lead is None else min(t, lead + max((a.eta for a in ready if a.source is Source.STANDING), default=0))
+    exposed = [min(war, t if a.source is Source.STANDING else min(t, max(0, t - a.eta) + 1)) for a in ready]
     left = round(sum(keep ** e for e in exposed))
     order = sorted(range(len(ready)), key=lambda i: (exposed[i], i))[:left]
     return tuple(ready[i] for i in sorted(order))
@@ -220,7 +225,7 @@ def thinned(ready: Sequence[Arrival], t: int, attrition: float) -> tuple[Arrival
 
 def decide(g: Garrison, force: Sequence[Arrival], worth: float, deadline: int | None = None,
            drift: float = DRIFT, horizon: int = HORIZON, early: int | None = None, menace: float = 0.0,
-           attrition: float = 0.0, sea: "Sequence[tuple[int, float]]" = ()) -> Timing:
+           attrition: float = 0.0, sea: "Sequence[tuple[int, float]]" = (), lead: int | None = None) -> Timing:
     """The best turn to strike, weighed at every turn the force grows (an arrival) from now to the horizon (and no
     later than the deadline), each turn waited costed (`value_at`). `drift` 0: our Leonardo's Workshop keeps the
     force up to date as it waits. The last resort weighs to its deadline (berserk.timing): its force is the one its
@@ -233,7 +238,7 @@ def decide(g: Garrison, force: Sequence[Arrival], worth: float, deadline: int | 
     now) kills a turn before the strike - in the odds, not as a cost: each later assault goes in with the attackers
     expected to survive to it (thinned). `sea`: (turn, shields) a force across the sea is expected to lose on the
     crossing for the attackers landing by that turn (berserk.Force.at_sea) - each assault charged the losses of the
-    lifts it waits for."""
+    lifts it waits for. `lead`: under a treaty, the attrition from the break only (thinned)."""
     horizon = min(horizon, deadline if deadline is not None else horizon)
     turns = sorted({0} | {a.eta for a in force if 0 <= a.eta <= horizon})
     values: list[tuple[float, int, int, strike.Outcome | None]] = []
@@ -241,7 +246,7 @@ def decide(g: Garrison, force: Sequence[Arrival], worth: float, deadline: int | 
         # no later assault can be worth more than the city's worth discounted to it: past that, nothing to weigh
         if values and t > 0 and (DISCOUNT * (1.0 - drift)) ** t * worth <= max(v[0] for v in values):
             break
-        ready = list(thinned([a for a in force if a.eta <= t], t, attrition))
+        ready = list(thinned([a for a in force if a.eta <= t], t, attrition, lead))
         v, out = _assault(g, ready, worth, t, len(force), drift, survival(t, deadline, early), menace)
         v -= sum(lost for eta, lost in sea if eta <= t) * strike.LOSS_WORTH
         values.append((v, t, len(ready), out))

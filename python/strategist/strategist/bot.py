@@ -1641,8 +1641,6 @@ class StrategistBot(BotBase[Topic]):
         self.spent: dict[int, int] = {}
         self.force_nearest: dict[int, tuple[float, float]] = {}  # turn → the last resort's nearest attacker's moves
                                                              # in, and its best assault's value (_force_closing)
-        self.stands_seen: dict[int, Position] = {}       # D9: owner → the capital the last resort's force last stood
-                                                         # before under their treaty (_stood_under_treaty)
         self.striking = False                            # within execute_strike: a break comes with the strike itself
         self.countering = False                          # within a counterstrike's attack: it breaks no treaty
         self.demographics_read: tuple[Demographic, ...] = ()  # H108: the last Demographics read (report_standing)
@@ -5594,16 +5592,19 @@ class StrategistBot(BotBase[Topic]):
         assert self.belief is not None
         means = self.berserk_means()
         # the target's side attacks the force in the field once at war - the target, our enemies, its allies at
-        # their chance, known and unseen: in the odds, each later strike thinned by it (operation.thinned) - where
-        # the war is on, or where the force stood last turn under the treaty (the go-ahead breaks it now: h9o t411-413,
-        # the Spanish came in with their ally and killed 15 of a force that stood beside Delhi)
-        stood = self._stood_under_treaty(at, owner)
-        attrition = self.side_attrition(at, owner) if self.belief.at_war_with(owner) or stood else 0.0
+        # their chance, known and unseen: in the odds, each later strike thinned by it (operation.thinned) - from now
+        # where the war is on, and under a treaty from the break the last resort brings (h9o t411-413, the Spanish
+        # came in with their ally and killed 15 of a force that stood beside Delhi): the war comes with every last
+        # resort, so the begin reads it as the estimate once begun does. D10: d8l1-d8l4 (b148-auto-t400) began on
+        # Babylon at peace at 98-100 %, broke the treaty by sabotage, and dropped it at 0 % once the force stood at
+        # the border (d8l4 t421: "88% of the field lost a turn") - our ship's landing 8-11 years later for nothing
+        attrition = self.side_attrition(at, owner)
+        lead = None if self.belief.at_war_with(owner) else BREAK_LEAD
         side = {c for c, q in self.war_side(owner).items() if q > 0} if attrition > 0 else set()
         # a third party in the way priced by what its war takes off the odds: gone round where that is cheap
         last = self.estimate_read
         turns = max(1, last.timing.when) if last is not None and last.timing is not None else BREAK_LEAD
-        means = replace(means, attrition=attrition,
+        means = replace(means, attrition=attrition, war_lead=lead,
                         passage=tuple(sorted(self.passage_prices(at, owner, turns, means.drift).items())))
         means = self.berserk_anarchy(means, owner)
         return replace(means, menace=self.war_menace(at, frozenset(side) if attrition > 0 else frozenset()))
@@ -20673,30 +20674,6 @@ class StrategistBot(BotBase[Topic]):
             return None
         floor = min(b for _, b in then)
         return now[0] < max(w for w, _ in then) or now[1] > floor + operation.WAIT_MARGIN * abs(floor) + 1.0
-
-    def _stood_under_treaty(self, at: Position, owner: int) -> bool:
-        """Whether the last resort's force against `at` stands under the treaty with its `owner`, so that the go-ahead
-        breaks it now and the war's attrition is in the odds (berserk_means_at): the force stood last turn
-        (_closing_read), or - where last turn's records cannot tell (no force of a last resort on the target's land:
-        the one that stood was dropped) - it stood the last time they could, against the same capital under the same
-        treaty (`stands_seen`). D9: d8l1 t426-428 and d8l2 t426-428 and t430-431 gave the standing force the go-ahead,
-        read the next turn's strike at the break's attrition, 0 %, and dropped the last resort; the begin's trial the
-        turn after, its force's records gone with the campaign, read it at peace at 98-100 % and began it again - the
-        stand forgotten, the yards switched from the ship to the force and back each time (d8l2: our landing 1989 ->
-        1997). A force that closes in again, or the treaty's end, forgets the stand."""
-        assert self.belief is not None
-        if not self.belief.under_treaty(owner):
-            self.stands_seen.pop(owner, None)
-            return False
-        read = self._closing_read(self.belief.turn - 1)
-        if read is None:
-            return self.stands_seen.get(owner) == at
-        if self.campaign is not None and self.campaign.target == at:
-            if read:
-                self.stands_seen.pop(owner, None)
-            else:
-                self.stands_seen[owner] = at
-        return not read
 
     def _worth_parts(self, civ: int) -> str:
         """What attack_worth is made of, for the log: the measure of a war's cost against what the war then took

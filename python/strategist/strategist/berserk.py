@@ -362,7 +362,10 @@ class Means:
     income: int = 0                  # the treasury's net income a turn: what buys attackers after the gold at hand
     menace: float = 0.0              # what a turn waited costs the force in the field to wars others bring (operation.menace)
     attrition: float = 0.0           # the share of the force in the field the target's side kills a turn before the strike:
-                                     # at war with it, or a break now (operation.thinned) - its allies, known and unseen
+                                     # at war with it, or the break a last resort under a treaty brings (operation.thinned)
+                                     # - its allies, known and unseen
+    war_lead: int | None = None      # D10: under a treaty, the turns before the strike beyond the walk in that the break
+                                     # comes (BREAK_LEAD): the attrition only from then; None: at war, from now
     stuck: frozenset[int] = frozenset()  # attackers whose march the game refused lately: no arrival until they move again
     stuck_at: frozenset[Position] = frozenset()   # tiles a march found no way from lately: their cities send no attacker
     passage: tuple[tuple[int, float], ...] = ()  # a third party's price of a step through its zones or units, in moves
@@ -818,7 +821,7 @@ def timing(belief: Belief, capital: KnownCity, turns_left: int, means: Means, f:
     if arms is None or arms.attacker is None or g is None:
         return None
     return operation.decide(g, f.arrivals, VALUE, deadline=turns_left, drift=means.drift, horizon=max(0, turns_left),
-                            early=early, menace=means.menace, attrition=means.attrition)
+                            early=early, menace=means.menace, attrition=means.attrition, lead=means.war_lead)
 
 
 def earliest_landing(parts: "Counter[ImprovementKey]", year: int, years_per_turn: float) -> int:
