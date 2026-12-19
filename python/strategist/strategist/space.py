@@ -236,6 +236,11 @@ def flight_years(design: Design, ship: Spaceship | None) -> float:
     return years_flown(mass, design.pairs, design.fusion)
 
 
+def fusion_years(design: Design, ship: Spaceship | None) -> float:
+    """The years Fusion Power takes off the design's flight: flown without it less flown with it (D11)."""
+    return max(0.0, flight_years(replace(design, fusion=False), ship) - flight_years(replace(design, fusion=True), ship))
+
+
 DESIGN_HOLD_TURNS = 1.0              # a design held gives way only to one landing this many turns sooner: the plan
                                      # turns its yards with the design, and each part dropped loses half its box
 
@@ -754,6 +759,8 @@ class Race:
                                   # alone decides whether the Program opens a race (gate_opens) - a guess closes nothing
     ours_sigma: float | None = None     # years either way `ours` is known to where no yards' estimate (a landing to
                                         # come: to_come_sigma); None: SIGMA_MEASURED or SIGMA_NOMINAL by `measured`
+    fusion_years: float = 0.0     # the years Fusion Power would take off our ship's flight while we lack it (0 once known)
+    to_launch: float = 0.0        # turns to our launch: an advance learned later flies nothing of ours
 
     def ours_spread(self) -> float:
         """The years either way our landing is known to."""
@@ -805,6 +812,24 @@ class Race:
         sooner = min(self.theirs, arrival - turns * self.years_per_turn)
         return self.stake * max(0.0, first_chance(self.ours, self.theirs, self.measured, self.theirs_sigma, self.ours_sigma)
                                 - first_chance(self.ours, sooner, self.measured, self.theirs_sigma, self.ours_sigma))
+
+    def sooner_worth(self, years: float) -> float:
+        """What landing `years` sooner is worth: the chance of landing first it adds, at the stake - and never less
+        than a turn sooner's floor for each turn of it (turn_worth)."""
+        if years <= 0.0:
+            return 0.0
+        sooner = first_chance(self.ours - years, self.theirs, self.measured, self.theirs_sigma, self.ours_sigma)
+        chance = self.stake * max(0.0, sooner - first_chance(self.ours, self.theirs, self.measured, self.theirs_sigma, self.ours_sigma))
+        return max(chance, WIN_TURN_SHARE * self.landing_worth() * years / max(1.0, self.years_per_turn))
+
+    def fusion_worth(self, learn_turns: float) -> float:
+        """What Fusion Power learned in `learn_turns` is worth to the race: the years it takes off our flight
+        (`fusion_years`, the flight's quarter) at the landing they move - where it is learned before our launch, nothing
+        after (D11: d8l6 s1 had it on offer from t405, took Guerrilla Warfare, Recycling, Labor Union and Combined Arms,
+        launched t425 without it for 1995 - its 21.0 years 15.7 with it - and the Babylonians landed in 1994)."""
+        if self.fusion_years <= 0.0 or learn_turns > self.to_launch:
+            return 0.0
+        return self.sooner_worth(self.fusion_years)
 
     def beaker_worth(self, beakers_per_turn: float) -> float:
         """What a beaker a turn more is worth while the advances bind: the advances are a share nearer by the share

@@ -30,6 +30,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A spaceship flies a third slower without Fusion Power, and every design, our own and a rival's read from its
   report, is now flown so. Before, a ship was always flown at Fusion Power's pace: a realm without it read its
   landing five years early, chose too few component pairs, and a rival's ship read nine years early.
+- In a space race, research prices Fusion Power by the landing its quarter off the flight moves, where it can be
+  learned before our launch. Before, it weighed nothing in a race bound by the yards: a ship launched without it,
+  the advance on offer for twenty turns, and lost the race by a year.
 - In the negotiation window with a person (or another bot) it trades: knowledge for knowledge, knowledge for gold
   either way, and maps for maps, each priced as the AI's offers of the same are, the maps shown on cautious terms.
   Before, every trade a person offered was declined.

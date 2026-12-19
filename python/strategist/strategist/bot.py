@@ -4952,7 +4952,9 @@ class StrategistBot(BotBase[Topic]):
                                civilopedia.calendar_rate(launch, self.years_per_turn), space.race_stake(design), bound,
                                max(1.0, civilopedia.turns_between(world.clock.year, launch, self.years_per_turn)
                                    + space.flight_years(design, self.ship)), counted, sigma,
-                               program_wait, before, ours_sigma)
+                               program_wait, before, ours_sigma,
+                               space.fusion_years(design, self.ship) if not self.knows(A.FUSION_POWER) else 0.0,
+                               max(0.0, civilopedia.turns_between(world.clock.year, launch, self.years_per_turn)))
         self.race_landings = landings
         self.race_paced = frozenset(p for p, l in ships.items() if l.measured)
         said = (ours, theirs, bound, bool(counted))
@@ -4967,7 +4969,10 @@ class StrategistBot(BotBase[Topic]):
             mine = f"{ours}" + (f" ({ours_sigma:.0f} years either way)" if ours_sigma is not None else "")
             self.log.info(Topic.SPACE, f"race: ours {mine} against {against}, a turn sooner worth {r.turn_worth():.0f} "
                                        f"({'the advances' if bound else 'the yards'} bind: a beaker "
-                                       f"{r.beaker_worth(self.beakers_now()):.2f}, {yards})",
+                                       f"{r.beaker_worth(self.beakers_now()):.2f}, {yards})"
+                                       + (f"; Fusion Power {r.fusion_years:.1f} years off the flight, "
+                                          f"{r.to_launch:.0f} turns to the launch" if r.fusion_years > 0.0 else ""),
+                          fusion_years=round(r.fusion_years, 1), to_launch=round(r.to_launch, 1),
                           ours=ours, theirs=round(theirs), clock=round(clock), turn_worth=round(r.turn_worth(), 1),
                           landing_worth=round(r.landing_worth()), research_bound=bound, yards_to_come=len(self.yards_to_come),
                           prior=before is not None,
@@ -6473,6 +6478,10 @@ class StrategistBot(BotBase[Topic]):
                     continue
                 steps = wonders.advances_to(a, self.knowledge, known)
                 boosts[a] = max(boosts.get(a, 0.0), race_turn / negotiation.ADVANCE_WORTH * BOOST_NEAR ** max(0, steps - 1))
+        # D11: Fusion Power by the years it takes off our flight, where it comes before our launch - bound by the
+        # yards or the advances (d8l6 s1: on offer from t405, launched t425 without it, outraced by a year)
+        if (fusion := self.race_fusion()) is not None:
+            boosts[fusion[0]] = max(boosts.get(fusion[0], 0.0), fusion[1])
         # the advance that opens a growth gate (Construction the Aqueduct, Sanitation the Sewer): by the share of our
         # cities near the size it gates - good land, room and irrigation, and the cities stood at the gate while
         # the plan's Construction came in its order
@@ -15936,6 +15945,21 @@ class StrategistBot(BotBase[Topic]):
         if race is None or not race.research_bound or self.space_urgency() <= 0.0:
             return 0.0
         return race.turn_worth() * self.research_turns
+
+    def race_fusion(self) -> tuple[Advance, float] | None:
+        """Fusion Power and its research weight while the open race would fly our ship without it (D11): the landing
+        the flight's years it saves move (space.Race.fusion_worth), learned at our research pace before our launch, in
+        advances' research (negotiation.ADVANCE_WORTH) - None with no race open, under bloodlust, once it is known, or
+        where it comes after the launch."""
+        race = self.race
+        if race is None or race.fusion_years <= 0.0 or self.knowledge is None or self.space_urgency() <= 0.0:
+            return None
+        fusion = self.knowledge.advance(A.FUSION_POWER)
+        if fusion is None or fusion in (self.known or ()):
+            return None
+        steps = wonders.advances_to(fusion, self.knowledge, self.known or frozenset())
+        worth = race.fusion_worth(steps * self.research_turns)
+        return (fusion, worth / negotiation.ADVANCE_WORTH) if worth > 0.0 else None
 
     def race_lead(self) -> bool:
         """Whether the race opens to us before Space Flight - with Space Flight within RACE_LEAD advances (itself

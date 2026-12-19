@@ -10803,6 +10803,37 @@ class SpaceProgramTest(unittest.TestCase):
         self.assertGreater(design.pairs, 3)
         self.assertTrue(1.0 < without - with_it < 21.0 - 15.7)
 
+    def test_d11_fusion_power_is_worth_the_flight_it_saves_before_the_launch(self) -> None:
+        # d8l6 s1: Fusion Power on offer from t405, the ship (1 set, 3 pairs) launched t425 without it for 1995 -
+        # 21.0 years of flight, 15.7 with it - and the Babylonians landed in 1994
+        from strategist.space import Design, Race, fusion_years, race_stake
+        design = Design(1, 3)
+        self.assertAlmostEqual(fusion_years(design, None), 21.0 - 15.7, delta=0.1)
+        stake = race_stake(design)
+        race = Race(1995.0, 1994.0, True, 1.0, stake, False, 21.0, fusion_years=fusion_years(design, None), to_launch=8.0)
+        worth = race.fusion_worth(6.0)                        # an advance's research: learned before the launch
+        self.assertGreater(worth, 0.3 * stake)                # a race lost by a year turns into one won by four
+        self.assertGreater(worth, 5 * race.turn_worth() * 0.5)
+        self.assertEqual(race.fusion_worth(9.0), 0.0)         # learned after the launch: it flies nothing of ours
+        self.assertEqual(replace(race, fusion_years=0.0).fusion_worth(1.0), 0.0)   # known: nothing to gain
+        # a race won by far is still worth the sooner win's floor, a turn sooner's for each year
+        ahead = Race(1960.0, 2010.0, True, 1.0, stake, False, 21.0, fusion_years=5.3, to_launch=8.0)
+        self.assertAlmostEqual(ahead.fusion_worth(6.0), 5.3 * ahead.turn_worth(), delta=1.0)
+
+    def test_d11_the_race_s_fusion_weight_outweighs_the_plan_s_goals(self) -> None:
+        from strategist import negotiation
+        from strategist.space import Design, Race, fusion_years, race_stake
+        from strategist.strategy import choose_research
+        fusion, guerrilla = A["Fusion Power"], A["Guerrilla Warfare"]
+        prereqs = _FULL.prerequisites
+        known = frozenset(a for a in prereqs if a not in (fusion, guerrilla))
+        design = Design(1, 3)
+        race = Race(1995.0, 1994.0, True, 1.0, race_stake(design), False, 21.0,
+                    fusion_years=fusion_years(design, None), to_launch=8.0)
+        weight = race.fusion_worth(6.0) / negotiation.ADVANCE_WORTH
+        self.assertEqual(choose_research((fusion, guerrilla), (guerrilla,), prereqs, known), guerrilla)
+        self.assertEqual(choose_research((fusion, guerrilla), (guerrilla,), prereqs, known, {fusion: weight}), fusion)
+
     def test_a_rival_s_report_without_fusion_power_lands_later(self) -> None:
         from strategist.berserk import expected_from_report
         fast = self.ship(structurals=10, propulsion=2, fuel=2, habitation=1, life_support=1, solar_panels=0)
