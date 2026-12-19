@@ -10021,6 +10021,25 @@ class PeaceTest(unittest.TestCase):
         bot.sue_for_peace()
         self.assertEqual(asked, ["Egyptians"])
 
+    def test_our_advance_counts_as_known_before_the_research_question(self):
+        """d8l7 s1 t412: the notice of Fusion Power came, then the game asked what to research next - with the
+        advisor not read again the choice still weighed Fusion Power as its heaviest goal. Ours counts at once,
+        another people's not."""
+        from types import SimpleNamespace
+        from civ2bot.events import AdvanceDiscovered
+        bot, _, _ = self.bot([])
+        bot.known = frozenset({A["Nuclear Power"]})
+        bot._ours = lambda people: people == N("Romans")  # type: ignore[method-assign]
+        theirs = SimpleNamespace(topic="CIVADVANCE", question=None, speaker=None,
+                                 event=AdvanceDiscovered("CIVADVANCE", N("Babylonians"), A["Superconductor"]))
+        bot._note(theirs)  # type: ignore[arg-type]
+        self.assertNotIn(A["Superconductor"], bot.known)
+        ours = SimpleNamespace(topic="CIVADVANCE", question=None, speaker=None,
+                               event=AdvanceDiscovered("CIVADVANCE", N("Romans"), A["Fusion Power"]))
+        bot._note(ours)  # type: ignore[arg-type]
+        self.assertEqual(bot.known, frozenset({A["Nuclear Power"], A["Fusion Power"]}))
+        self.assertTrue(bot.known_stale)                 # the advisor is still read again
+
     def test_a_people_that_took_a_city_is_a_menace_at_peace(self):
         """The Chinese took Kish, made peace, demanded 100 gold - refused, as from a people that could not hurt us -
         and came back."""

@@ -22428,6 +22428,11 @@ class StrategistBot(BotBase[Topic]):
         elif isinstance(e, (AdvanceDiscovered, GiftReceived)) or isinstance(d.question, ChooseAdvanceTaken):
             if isinstance(e, GiftReceived):
                 self.note_deed(d.speaker, Deed.GIFT, image.US)
+            # an advance of our own counts as known at once: the game asks what to research next right after the
+            # notice, before the advisor is read again - d8l7 s1 t412 chose with Fusion Power, learned that moment,
+            # still its heaviest goal (and its race boost), and took Recycling off the plan's way
+            if isinstance(e, AdvanceDiscovered) and self.known is not None and self._ours(e.people):
+                self.known = self.known | {e.advance}
             self.known_stale = True
         elif isinstance(e, GovernmentChanged):
             self.log.info(Topic.EVENTS, f"{e.people} government: {e.government.value}")
