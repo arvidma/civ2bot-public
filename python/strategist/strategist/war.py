@@ -48,12 +48,14 @@ JOIN_CHANCE = 0.3                    # the chance another people joins a war of 
                                      # declared war within six turns of our attack on the Zulus)
 MIGHT_FLOOR = 0.3                    # a war against the weakest still costs this share of its loss ...
 MIGHT_CAP = 4.0                      # ... and against the strongest at most this many times it
-NUCLEAR_MIGHT = 1.5                  # H212: a power reported using nuclear weapons (the "... use nuclear weapons!" notice
+NUCLEAR_MIGHT = 2.0                  # H212: a power reported using nuclear weapons (the "... use nuclear weapons!" notice
                                      # on our screen: bot.nuclear_used) is a war this many times its might (nuclear_might):
                                      # b144 and d5l1 (b129's world, Prince) read the Carthaginians at 0.85-0.99 - their
                                      # cities and advances against ours - while their two wars with Future Technology and
-                                     # nuclear strikes took 4-13 of our cities and lost none; a cautious guess, the
-                                     # same for every kind of opponent, to refit from the "front" lines
+                                     # nuclear strikes took 4-13 of our cities and lost none; L140 read the two breaks of
+                                     # their fresh peace (b144, t212p003b) at 10.6 and 14.2 cities lost a 30 turns against
+                                     # REFUSAL_CITIES_LOST's 5.8 for an equal - might 1.8-2.5, ~2.2 the median; the
+                                     # rounded, cautious fit, the same for every kind of opponent
 WAIVE_HOLD = 0.5                     # H212: the least share of the cities a war opens it must be expected to hold
                                      # (front_hold) for bloodlust to waive its entry (bot.entry_peoples): t212p001a's
                                      # war on the Carthaginians held 0.00 and was waived whole as the cheapest entry

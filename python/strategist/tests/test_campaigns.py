@@ -779,12 +779,11 @@ class LastResortTest(unittest.TestCase):
         # a people alone, nobody else coming in: its own cities share it; nothing to share, nothing below 0
         self.assertAlmostEqual(campaign.conquest_sharers({4: 1.0}, {4: 1}), 0.0)
         self.assertEqual(campaign.conquest_sharers({}, {}), 0.0)
-        # the bot: under bloodlust every city the war opens (off H212's arm: held or not)
-        from strategist import experiments
+        # the bot: under bloodlust every city the war opens, where the war holds what it takes (H212's hold whole)
         bot = self.bot()
         bot.campaign = None
-        bot.experiments = experiments.Arms(frozenset())
-        with mock.patch.object(bot, "_bloodlust", return_value=True):
+        with mock.patch.object(bot, "_bloodlust", return_value=True), \
+                mock.patch.object(bot, "war_held", return_value=1.0):
             bot.victory_read = (-1, 0.0)
             on = bot.victory_sharers()
             known: dict[int, int] = {}
@@ -819,7 +818,7 @@ class LastResortTest(unittest.TestCase):
 
         def hold(m: dict[int, float]) -> float:
             return war.front_hold(sum(p * m[c] for c, p in joins.items()))
-        self.assertAlmostEqual(go_ahead(0.99, 1.0), worth)                        # off the arm: d5l1's reading
+        self.assertAlmostEqual(go_ahead(0.99, 1.0), worth)                        # without H212: d5l1's reading
         self.assertLess(campaign.war_share(whole, word, campaign.conquest_sharers(joins, cities)), entry)
         nuclear = {**mights, 6: war.nuclear_might(0.99)}
         self.assertGreater(nuclear[6], war.FRONT_EVEN)                           # contested now
@@ -847,46 +846,41 @@ class LastResortTest(unittest.TestCase):
         self.assertAlmostEqual(campaign.conquest_sharers(joins, cities, 0.5), 0.5 * (off + 1.0) - 1.0)
 
     def test_h212_the_bot_reads_nuclear_use_and_the_war_held(self) -> None:
-        """H212 on the bot: a power heard using nuclear weapons reads NUCLEAR_MIGHT times its might on the arm only,
-        and under H67 (e) the sharers of a war whose powers outweigh us are fewer on the arm, said once a turn."""
-        from strategist import experiments, war
+        """H212 on the bot: a power heard using nuclear weapons reads NUCLEAR_MIGHT times its might, and under H67 (e)
+        the sharers of a war whose powers outweigh us are fewer than where every city it opens were held, said once a
+        turn."""
+        from strategist import war
         bot = self.bot()
         bot.campaign = None
         civ = next(p.civ for p in bot.belief.world.powers if p.civ != bot.belief.my_civ)
-        off_arms = experiments.Arms(frozenset())
-        on_arms = experiments.Arms(frozenset({experiments.Experiment.H212}))
-        bot.experiments = off_arms
         plain = bot.war_might(civ)
         bot.nuclear_used = {civ: (bot.belief.turn,)}
-        self.assertEqual(bot.war_might(civ), plain)
-        bot.experiments = on_arms
         self.assertAlmostEqual(bot.war_might(civ), war.nuclear_might(plain))
         bot.nuclear_used = {}
         with mock.patch.object(bot, "_bloodlust", return_value=True), \
                 mock.patch.object(bot, "war_might", return_value=1.8), \
                 mock.patch.object(bot.log, "info") as info:
-            bot.experiments = off_arms
-            bot.victory_read = (-1, 0.0)
-            off = bot.victory_sharers()
-            bot.experiments = on_arms
+            with mock.patch.object(bot, "war_held", return_value=1.0):
+                bot.victory_read = (-1, 0.0)
+                whole = bot.victory_sharers()
             bot.victory_read = (-1, 0.0)
             on = bot.victory_sharers()
-            self.assertTrue(off)
-            self.assertTrue(all(on[c] <= off[c] for c in off))
-            self.assertTrue(any(on[c] < off[c] for c in off if off[c] > 0.0))
-            said = [c.args[1] for c in info.call_args_list if c.args[1].startswith("H212 war held")]
+            self.assertTrue(whole)
+            self.assertTrue(all(on[c] <= whole[c] for c in whole))
+            self.assertTrue(any(on[c] < whole[c] for c in whole if whole[c] > 0.0))
+            said = [c.args[1] for c in info.call_args_list if c.args[1].startswith("war held")]
             self.assertTrue(said)
             bot.victory_sharers()
-            self.assertEqual(len([c for c in info.call_args_list if c.args[1].startswith("H212 war held")]),
+            self.assertEqual(len([c for c in info.call_args_list if c.args[1].startswith("war held")]),
                              len(said))                                           # once a turn per power
         bot.victory_read = (-1, 0.0)
 
     def test_h212_the_entry_is_not_waived_for_a_war_that_holds_nothing(self) -> None:
         """H212, t212p001a t540-547: the war on the Carthaginians held 0.00 (four powers, might 3.2) and its bill rose
         to ~11000 - but as the cheapest entry the conquest waived it whole, so the fresh peace's break read "war 0" as
-        off the arm. On the arm only a people whose war holds WAIVE_HOLD of what it opens is waived for; off it every
-        winnable one, as before."""
-        from strategist import experiments, war
+        before H212. Now only a people whose war holds WAIVE_HOLD of what it opens is waived for; outside the
+        conquest's pricing every winnable one."""
+        from strategist import war
         bot = self.bot()
         civs = [p.civ for p in bot.belief.world.powers if p.civ != bot.belief.my_civ][:2]
         self.assertEqual(len(civs), 2)
@@ -895,9 +889,6 @@ class LastResortTest(unittest.TestCase):
                 mock.patch.object(bot, "conquest_priced", return_value=True), \
                 mock.patch.object(bot, "war_losses", return_value={}), \
                 mock.patch.object(bot, "war_held", side_effect=lambda civ, joins: held[civ]):
-            bot.experiments = experiments.Arms(frozenset())
-            self.assertEqual(bot.entry_peoples(), frozenset(civs))
-            bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H212}))
             self.assertEqual(bot.entry_peoples(), frozenset({civs[1]}))
             with mock.patch.object(bot, "conquest_priced", return_value=False):
                 self.assertEqual(bot.entry_peoples(), frozenset(civs))

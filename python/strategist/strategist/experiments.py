@@ -144,10 +144,6 @@ class Experiment(Enum):
     H211 = "CIV2BOT_STARVING_OUT"        # under a democracy, a unit sent out of a city whose calm it would starve away
                                          # is charged the city (or the fall, the cheaper) over WEARY_TURNS (bot.weariness,
                                          # CityMood.out_starves)
-    H212 = "CIV2BOT_WAR_HELD_SHARE"      # a power heard using nuclear weapons a war of NUCLEAR_MIGHT times its might
-                                         # (war.nuclear_might), and under H67 (e) a war's cost shared only by the cities it
-                                         # is expected to take - the cities it opens by the hold of every power in it
-                                         # (campaign.conquest_sharers' `hold`, bot.victory_sharers)
     H213 = "CIV2BOT_WEARY_BY_PLAN"       # under a senate, a unit out in the field charged at least what its home city's
                                          # war weariness costs the realm by the peace plan's own reckoning
                                          # (mood.unit_out_cost, bot.weary_by_plan): a democracy carries a city left
@@ -247,6 +243,11 @@ class Experiment(Enum):
 # H204 (an exposed city leaves the realm's share of a scout to a safe yard) folded in: no effect seen at its bulk
 # checkpoint (its event a few times a match), the peoples met no later, the scout's guard bought never - kept on its
 # logic (broker.realm_share_elsewhere, bot.purchase_candidate)
+# H212 (a war shared by the cities it can hold, a nuclear power's might) folded in: at its bulk checkpoint no level held
+# bloodlust seats of both arms (on Prince / Warlord, off King) - no effect seen; its save series kept the nuclear
+# power's fresh peace on both on seats (lost 0 / 0) where one off seat broke it and lost 9, and the runs past that
+# peace lost 0 held against 9-14 a 30 turns broken - kept on its logic, NUCLEAR_MIGHT refit 1.5 -> 2.0 from those
+# breaks (bot.war_held, bot.entry_peoples, war.nuclear_might)
 # H208 (a cease-fire's cities press ours as a war foreseen) is retired off and removed: a quarter of cease-fires go to
 # war within ten turns, but the losses are spread across the war, not bunched at its start; drawn in bulk, the arm's
 # reach was at most 0.04 cities a hundred turns against a spread of 1.7, and its calibrated form sized about a twentieth

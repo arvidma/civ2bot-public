@@ -1110,7 +1110,7 @@ def conquest_sharers(joins: Mapping[int, float], cities: Mapping[int, int], hold
     cities of ours it is expected to cost: h252a's first weight (18.66) made a war of ~620 cost ~11600 against one
     city's 4661-6287, paid by that city alone at the clock's floor (CONQUEST_FLOOR) - no war could be begun.
     H212: only the cities the war is expected to take share it - those cities by `hold`, the chance what the war takes
-    is held against the might of every power in it (war.front_hold; 1 off the arm): d5l1 t555 shared the break of the
+    is held against the might of every power in it (war.front_hold): d5l1 t555 shared the break of the
     Carthaginians' fresh peace (Future Technology, nuclear strikes, our Neapolis taken) over ~55 cities of four peoples
     at odds ~1, charged it 0 after the entry waived, and lost 4 cities in two turns while taking none."""
     opened = sum(max(0.0, min(1.0, p)) * max(0, cities.get(civ, 0)) for civ, p in joins.items())

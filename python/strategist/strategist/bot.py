@@ -4209,7 +4209,7 @@ class StrategistBot(BotBase[Topic]):
         might = war.might(theirs, len(self.belief.world.cities),
                           power.intelligence.advances if power is not None and power.intelligence is not None else None,
                           len(self.known or ()), self.weakness, floor)
-        if civ in self.nuclear_used and self.experiments.plays(Experiment.H212):
+        if civ in self.nuclear_used:
             # H212: a power heard using nuclear weapons (the notice on our screen) fights with what no defender stops
             might = war.nuclear_might(might)
         return might
@@ -6963,7 +6963,8 @@ class StrategistBot(BotBase[Topic]):
 
     def victory_sharers(self) -> dict[int, float]:
         """Under bloodlust, how many campaigns besides one share each people's war (H67): every city the war opens,
-        its joiners' at their chance, in full (campaign.conquest_sharers)."""
+        its joiners' at their chance, by the share of them the war is expected to hold (war_held, H212;
+        campaign.conquest_sharers)."""
         urgency = self.victory_urgency()
         if self.belief is None or urgency <= 0.0:
             return {}
@@ -6977,11 +6978,10 @@ class StrategistBot(BotBase[Topic]):
             at_war = {p.civ for p in belief.world.powers if belief.at_war_with(p.civ)}
             losses = self.war_losses()
             cities.pop(BARBARIANS_CIV, None)
-            held = self.experiments.plays(Experiment.H212)
             out: dict[int, float] = {}
             for civ in cities:
                 joins = self.war_joins(civ, at_war, losses)
-                hold = self.war_held(civ, joins) if held else 1.0
+                hold = self.war_held(civ, joins)
                 out[civ] = campaign.conquest_sharers(joins, cities, hold)
             return out
         return {civ: campaign.victory_sharers(urgency, n) for civ, n in cities.items()}
@@ -7001,13 +7001,13 @@ class StrategistBot(BotBase[Topic]):
 
     def entry_peoples(self) -> frozenset[int]:
         """The peoples the conquest's entry is waived for (conquest_entry, entry_waived): the rivals a war can be won
-        against (war_winnable_peoples) - on H212's arm, under the conquest's pricing, only those whose war holds at
-        least war.WAIVE_HOLD of the cities it opens (war_held). t212p001a t540-547 (b144's save, H212 on): the war on
+        against (war_winnable_peoples) - under the conquest's pricing, only those whose war holds at least
+        war.WAIVE_HOLD of the cities it opens (war_held; H212). t212p001a t540-547 (b144's save, H212 on): the war on
         the Carthaginians held 0.00 against four powers' might 3.2 and its bill rose to 10478-11378, but as the
         cheapest entry it was waived whole, and the fresh peace's break still read "war 0" - a war that keeps nothing
         it takes is not one the conquest can be won by."""
         winnable = self.war_winnable_peoples()
-        if self.belief is None or not self.experiments.plays(Experiment.H212) or not self.conquest_priced():
+        if self.belief is None or not self.conquest_priced():
             return winnable
         at_war = {p.civ for p in self.belief.world.powers if self.belief.at_war_with(p.civ)}
         losses = self.war_losses()
@@ -7032,7 +7032,7 @@ class StrategistBot(BotBase[Topic]):
         if hold < 1.0 and self.war_held_said.get(civ) != self.belief.turn:
             self.war_held_said = {k: v for k, v in self.war_held_said.items() if v == self.belief.turn}
             self.war_held_said[civ] = self.belief.turn
-            self.log.info(Topic.DIPLOMACY, f"H212 war held: a war on power {civ} against might {might:.2f} "
+            self.log.info(Topic.DIPLOMACY, f"war held: a war on power {civ} against might {might:.2f} "
                                            f"({len(joins)} power(s) in it, {len(fronts)} front(s) beside) holds "
                                            f"{hold:.2f} of the cities it opens",
                           civ=civ, might=round(might, 3), hold=round(hold, 3), joins=len(joins), fronts=len(fronts))

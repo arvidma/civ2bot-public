@@ -12,10 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   war read as about to break for as long as it lasted, and breaking it was priced as a free war.
 - Breaking a pause we were paid for costs our word for a cease-fire's length, fading, not only in the first two turns:
   a peace taken for gold was broken on the third turn at no price to our word.
-- The experiment `CIV2BOT_WAR_HELD_SHARE` (H212), drawn by match: a power reported using nuclear weapons is reckoned
-  a stronger enemy, and under the conquest's pricing a war's cost is shared only by the cities it is expected to
-  take; bloodlust's waived entry into its next war covers only a war expected to hold at least half of what it takes.
-  A fresh peace with a nuclear power was broken at a war charged nothing, and cost four cities in two turns.
+- A power reported using nuclear weapons is reckoned twice as strong an enemy, and under the conquest's pricing a
+  war's cost is shared only by the cities it is expected to take; bloodlust's waived entry into its next war covers
+  only a war expected to hold at least half of what it takes. A fresh peace with a nuclear power was broken at a war
+  charged nothing, and cost four cities in two turns; the seats that kept such a peace lost none, those that broke it
+  lost 9 to 14 cities in 30 turns. (The experiment `CIV2BOT_WAR_HELD_SHARE`, H212, folded in.)
 - The experiment `CIV2BOT_WEARY_BY_PLAN` (H213), drawn by match: under a republic or a democracy, a unit sent out of
   a city is charged at least what the discontent it leaves at home costs the whole realm in luxuries. A democracy of 89
   cities ran 60 % luxury for 70 turns while a race was on, held up by a few cities unhappy for their units away.
