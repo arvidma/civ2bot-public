@@ -561,6 +561,7 @@ class Line(StrEnum):
     EXIT = 'Exit'
     FOOD = 'Food'
     FOREIGN_MINISTER = 'Foreign Minister'
+    FUSION_POWERED = 'Fusion Powered!'          # the spaceship report's fuel line where its people know Fusion Power
     GOAL = 'Goal'
     GO_TO = 'Go To'
     GAME_PROFILE = 'Game Profile'                # the Game menu's item in a network game: the game's setup in words

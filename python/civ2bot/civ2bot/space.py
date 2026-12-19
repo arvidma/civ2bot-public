@@ -53,7 +53,8 @@ TYPING_CLICKS = 8                           # clicks at most to have the report 
 CLOSE_TRIES = 4                             # safe clicks at most to close the typed report
 _NUMBER = re.compile(r"-?[\d,]+(?:\.\d+)?")
 
-# --- the physics of a ship (Civ2's rules, as the game's own reports confirm: 500 tons and no pair fly 28.0 years) ---
+# --- the physics of a ship (Civ2's rules, as the game's own reports confirm: 500 tons and no pair fly 28.0 years
+# with Fusion Power, 37.5 without) ---
 #: shields of each part (RULES.TXT: 8, 16, 32 x 10) and its mass in tons
 PART_COST: Mapping[ImprovementKey, int] = {ImprovementKey.SS_STRUCTURAL: 80, ImprovementKey.SS_COMPONENT: 160,
                                            ImprovementKey.SS_MODULE: 320}
@@ -75,9 +76,17 @@ def ship_mass(structurals: int, components: int, modules: int) -> int:
         + modules * PART_MASS[ImprovementKey.SS_MODULE]
 
 
-def flight_years(mass: float, pairs: int) -> float:
-    """How long a ship of that mass flies with that many complete component pairs: mass x 5.6 / F(pairs)."""
-    return mass * 5.6 / THRUST[pairs]
+#: years of flight a ton per unit of thrust: a people that knows Fusion Power flies the faster (its report's fuel line
+#: says "Fusion Powered!"); the reports of our matches' ships read 7.5 before that advance and 5.6 after it,
+#: every seat of a match turning on the turn it learned Fusion Power (b100, b102, b123, b135, b097)
+YEARS_PER_TON_FUSION = 5.6
+YEARS_PER_TON_BARE = 7.5
+
+
+def flight_years(mass: float, pairs: int, fusion: bool = True) -> float:
+    """How long a ship of that mass flies with that many complete component pairs: mass x 5.6 / F(pairs) with
+    Fusion Power, mass x 7.5 / F(pairs) without."""
+    return mass * (YEARS_PER_TON_FUSION if fusion else YEARS_PER_TON_BARE) / THRUST[pairs]
 
 
 def success_chance(habitation: int, life_support: int, solar_panels: int) -> float:
@@ -108,6 +117,9 @@ class Spaceship:
     flight_years: float
     success: int                            # % chance of success
     lines: tuple[str, ...]                  # the report as read, for what the fields do not cover
+    fusion_powered: bool = True             # "Fuel: 0% (Fusion Powered!)": its people knows Fusion Power, the ship
+                                            # flies the faster (flight_years); a report read sets it, a ship made
+                                            # otherwise counts as the faster
 
     @property
     def parts(self) -> int:
@@ -207,7 +219,8 @@ def parse_report(title: str, lines: "list[str] | tuple[str, ...]", rules: Rulebo
         structure_incomplete="*" in fields.get("Structural", ""),
         population=whole("Population"), support=whole("Support"), energy=whole("Energy"), mass=whole("Mass"),
         fuel_supply=whole("Fuel supply"), flight_years=_figure(fields.get("Flight Time", "0")),
-        success=whole("Prob. of Success"), lines=tuple(lines))
+        success=whole("Prob. of Success"), lines=tuple(lines),
+        fusion_powered=_label_key(Line.FUSION_POWERED) in _label_key(fields.get("Fuel supply", "")))
 
 
 class SpaceRace:

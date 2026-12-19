@@ -1092,6 +1092,9 @@ class CivilopediaTest(unittest.TestCase):
         self.assertEqual(space.ship_mass(5, 0, 0), 500)
         self.assertAlmostEqual(space.flight_years(500, 0), 28.0)         # as the game's report has it
         self.assertAlmostEqual(space.flight_years(space.ship_mass(15, 2, 3), 1), (1500 + 800 + 4800) * 5.6 / 1100)
+        # without Fusion Power a third slower (d8l5: 15 structurals, 3+3 components, a module set - 21.0 years)
+        self.assertAlmostEqual(space.flight_years(space.ship_mass(5, 0, 0), 0, fusion=False), 37.5)
+        self.assertAlmostEqual(space.flight_years(space.ship_mass(15, 6, 3), 3, fusion=False), 21.0, delta=0.05)
         self.assertEqual(space.FRAME_STRUCTURALS[1][0], 15)
         self.assertEqual(space.success_chance(1, 1, 1), 1.0)
         self.assertEqual(space.success_chance(2, 1, 1), 0.5 * (2 / 3))

@@ -311,7 +311,10 @@ ranges), the IAT entry `0x6E7E04`. The CPU fix replaces all four calls and rests
   time - Structural, Propulsion, Fuel, Habitation, Life Support, Solar Panel, Population, Support, Energy, Mass, Fuel
   (%), Flight Time, Prob. of Success - at about four letters a second (a full report takes most of a minute): the
   first click on the drawn OK finishes the text, the second closes the window. Escape does not close it. The labels are drawn in red, the values in another
-  colour.
+  colour. The fuel line ends "(Fusion Powered!)" where the ship's people knows Fusion Power, and such a ship flies a
+  third faster: the flight is mass x 5.6 / F(pairs) years with it and mass x 7.5 / F(pairs) without (F = 100, 1100,
+  2100, 3100, 4100, 6100, 8100, 11100, 14100 for 0-8 complete component pairs; every seat's reports turn on the turn
+  it learns Fusion Power).
 - On our own ship once it can fly (every part of a module set and a component pair, joined), the picture shows a
   Launch where the lone OK stands (x 564-625 of 640, 44 px above the bottom; red face 0xB30000) and moves the OK to
   its left (504-551). A click on Launch sends the ship at once, with no confirmation: the picture is drawn again with

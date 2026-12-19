@@ -27,6 +27,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   break brings: the force thinned by the target's side from the break, its walk in and a short lead before the
   strike. Four such last resorts began at peace at full odds, broke the treaty by sabotage, and were dropped at no odds
   once the force stood at the border, our own ship's landing eight to eleven years later for nothing.
+- A spaceship flies a third slower without Fusion Power, and every design, our own and a rival's read from its
+  report, is now flown so. Before, a ship was always flown at Fusion Power's pace: a realm without it read its
+  landing five years early, chose too few component pairs, and a rival's ship read nine years early.
 - In the negotiation window with a person (or another bot) it trades: knowledge for knowledge, knowledge for gold
   either way, and maps for maps, each priced as the AI's offers of the same are, the maps shown on cautious terms.
   Before, every trade a person offered was declined.
@@ -37,6 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `Parley.greyed` names a button drawn greyed out (Accept Offer on an offer asking for what we lack), which `buttons`
   and `accept` leave out; a proposed map exchange reads as the same map in `gives` and `wants`.
 - `tools/parley_test.py` trades knowledge, gold and maps between two seats on the new fixture `parley.sav`.
+- `Spaceship.fusion_powered` (the report's fuel line, "Fusion Powered!") and `space.flight_years(mass, pairs,
+  fusion)`: a ship whose people lacks Fusion Power flies 7.5 years a ton per unit of thrust, not 5.6.
 
 ### The arena
 - `tools/arena.py suspend` pauses a match to go on with it later: the referee saves the turn standing (asked on its

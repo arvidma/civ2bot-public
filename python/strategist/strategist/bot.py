@@ -4869,7 +4869,8 @@ class StrategistBot(BotBase[Topic]):
         # the parts whose advance we have not got wait for it, at the pace we research: b313 and b281 counted on
         # components without Plastics ("ours could land in 1991"), and a last resort ended on it the turn after
         waits = self.part_waits()
-        design, _ = space.fastest(self.ship, shields, gold, len(yards), boxes, self.space_design, at, waits)
+        design, _ = space.fastest(self.ship, shields, gold, len(yards), boxes, self.space_design, at, waits,
+                                  self.knows(A.FUSION_POWER))
         build = space.remaining_turns(design, self.ship, shields, gold, len(yards), boxes, at, waits)
         left = space.missing(design, self.ship)
         if any(waits.get(p, 0.0) > 0.0 for p in left):
@@ -4913,7 +4914,8 @@ class StrategistBot(BotBase[Topic]):
             built, rest = self.factory_split(world)
             design, ours, counted = space.arrival_to_come(apollo, [float(c.shields_per_turn) for c in rest],
                                                           self.treasury, world.clock.year, self.years_per_turn,
-                                                          [float(c.shields_per_turn) for c in built], waits)
+                                                          [float(c.shields_per_turn) for c in built], waits,
+                                                          self.knows(A.FUSION_POWER))
             best = design, ours
             self.yards_to_come = frozenset(c.position for c in sorted(rest, key=lambda c: (-c.shields_per_turn, c.position))[:space.YARDS_TO_COME])
             to_come = [float(c.shields_per_turn) for c in rest if c.position in self.yards_to_come]
@@ -5863,16 +5865,19 @@ class StrategistBot(BotBase[Topic]):
             self.review_now |= {c.position for c in world.cities}     # which cities have a Factory: their lists say
             return
         shields, gold = sum(y.shields_per_turn for y in yards), self.p.realm.inspect().gold
+        fusion = self.knows(A.FUSION_POWER)              # the ship flies a third faster with it (space.Design.fusion)
         if self.space_design is None and self.pace_measured:
-            self.space_design = space.choose_design(shields, gold, len(yards))
+            self.space_design = space.choose_design(shields, gold, len(yards), fusion)
             self.log.info(Topic.SPACE, f"space: the design - {self.space_design}, built in {len(yards)} cities "
                                        f"({self.years_per_turn:.0f} years a turn)")
         if self.space_design is None:
             return
+        if self.space_design.fusion != fusion:
+            self.space_design = replace(self.space_design, fusion=fusion)
         deadline = self.deadline(world)
         boxes = space.boxed(yards)
         if not space.in_time(self.space_design, self.ship, shields, gold, len(yards), self.years_per_turn, deadline, boxes):
-            best, _ = space.fastest(self.ship, shields, gold, len(yards), boxes)
+            best, _ = space.fastest(self.ship, shields, gold, len(yards), boxes, fusion=fusion)
             if space.in_time(best, self.ship, shields, gold, len(yards), self.years_per_turn, deadline, boxes):
                 self.log.info(Topic.SPACE, f"space: {self.space_design} cannot land before the game ends ({deadline.turns} turns, "
                                            f"{deadline.years} years left) - {best} can")
@@ -21010,7 +21015,8 @@ class StrategistBot(BotBase[Topic]):
         built, rest = self.factory_split(world)
         _, ours, _ = space.arrival_to_come(0.0, [float(c.shields_per_turn) for c in rest],
                                            self.treasury, world.clock.year, self.years_per_turn,
-                                           [float(c.shields_per_turn) for c in built], waits)
+                                           [float(c.shields_per_turn) for c in built], waits,
+                                           self.knows(A.FUSION_POWER))
         turns = civilopedia.turns_between(world.clock.year, ours, self.years_per_turn)
         return turns, space.to_come_sigma(turns), float(deadline.turns), 1.0
 

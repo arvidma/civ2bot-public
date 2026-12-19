@@ -1017,7 +1017,9 @@ def expected_from_report(ship: Spaceship, earlier: "tuple[int, Spaceship] | None
     parts = parts_of(ship)
     if sum(parts.values()) == 0:
         return None
-    design = space.Design(1, max(FEARED_PAIRS, min(8, parts[space.COMPONENT] // 2)))
+    # flown as its report says it flies: with Fusion Power or without (d8l5: the Babylonians, without it, read 1985
+    # at Fusion Power's pace and landed in 1994)
+    design = space.Design(1, max(FEARED_PAIRS, min(8, parts[space.COMPONENT] // 2)), ship.fusion_powered)
     left = sum(space.COST[p] * max(0, n - parts[p]) for p, n in design.parts.items())
     built = sum(space.COST[p] * n for p, n in parts.items())
     pace = PACE_FLOOR

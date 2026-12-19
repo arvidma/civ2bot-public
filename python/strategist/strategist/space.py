@@ -8,10 +8,12 @@ the realm.
 game's own reports confirm: 500 tons and no pair fly 28.0 years):
 
     mass   = 100 · structurals + 400 · components + 1600 · modules          (tons)
-    flight = mass · 5.6 / F(pairs)                                          (years)
+    flight = mass · 5.6 / F(pairs)                                          (years; 7.5 for 5.6 without Fusion Power)
     F      = 100, 1100, 2100, 3100, 4100, 6100, 8100, 11100, 14100          (0 to 8 pairs)
 
-and the frame must hold what is built: `STRUCTURALS[sets][pairs]` structurals join `sets` module sets (a habitation,
+- a people that knows Fusion Power flies a third faster than one that does not (its report's fuel line says
+"Fusion Powered!"), so each design is flown as its builder's advances fly it (`Design.fusion`) - and the frame must
+hold what is built: `STRUCTURALS[sets][pairs]` structurals join `sets` module sets (a habitation,
 a life support and a solar panel each) and `pairs` component pairs (a propulsion and a fuel component each), from
 15 for the smallest ship to 39. A structural more than that, or a habitation module without its life support and
 solar panel, only adds mass. The chance of success is min(1, S/H) · min(1, 2P/(S+H)) with H habitation, S life
@@ -48,7 +50,7 @@ from __future__ import annotations
 import math
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Callable, Mapping, Sequence
 
 from civ2bot.civilopedia import LAST_YEAR, calendar_rate, years_after
@@ -72,9 +74,11 @@ PART_VALUE = 30.0                    # shield equivalents per shield of a part o
 
 @dataclass(frozen=True)
 class Design:
-    """A ship: its module sets, its component pairs and the structurals that join them."""
+    """A ship: its module sets, its component pairs and the structurals that join them - and whether its builder
+    knows Fusion Power, which sets how fast it flies but not what it is (two designs of the same parts are equal)."""
     sets: int
     pairs: int
+    fusion: bool = field(default=True, compare=False)
 
     @property
     def structurals(self) -> int:
@@ -94,7 +98,7 @@ class Design:
 
     @property
     def flight_years(self) -> float:
-        return years_flown(self.mass, self.pairs)
+        return years_flown(self.mass, self.pairs, self.fusion)
 
     def __str__(self) -> str:
         return f"{self.sets} module set(s), {self.pairs} component pair(s), {self.structurals} structurals " \
@@ -102,6 +106,12 @@ class Design:
 
 
 DESIGNS = tuple(Design(s, p) for s in STRUCTURALS for p in range(1, 9))
+
+
+def designs(fusion: bool) -> tuple[Design, ...]:
+    """Every design, flown with Fusion Power or without (d8l5 s1, without it: the design read 15.7 years of flight
+    and its report 21.0, "ours could land in 1987" and it landed in 1996 - after the Babylonians)."""
+    return DESIGNS if fusion else tuple(replace(d, fusion=False) for d in DESIGNS)
 
 
 @dataclass(frozen=True)
@@ -223,7 +233,7 @@ def flight_years(design: Design, ship: Spaceship | None) -> float:
     """How long the ship flies once the design is built: parts built beyond the design are mass all the same."""
     have = built(ship)
     mass = sum(MASS[p] * max(n, have[p]) for p, n in design.parts.items())
-    return years_flown(mass, design.pairs)
+    return years_flown(mass, design.pairs, design.fusion)
 
 
 DESIGN_HOLD_TURNS = 1.0              # a design held gives way only to one landing this many turns sooner: the plan
@@ -233,7 +243,7 @@ DESIGN_HOLD_TURNS = 1.0              # a design held gives way only to one landi
 def fastest(ship: Spaceship | None, shields_per_turn: float, gold: int, cities: int,
             boxes: "Mapping[ImprovementKey, Sequence[int]] | None" = None,
             held: Design | None = None, yards: "Sequence[Yard] | None" = None,
-            waits: "Mapping[ImprovementKey, float] | None" = None) -> tuple[Design, float]:
+            waits: "Mapping[ImprovementKey, float] | None" = None, fusion: bool = True) -> tuple[Design, float]:
     """The design that lands soonest from the ship as it stands and the parts in the yards' boxes, and the turns until
     it lands (a year a turn in flight) - the design `held` while none lands DESIGN_HOLD_TURNS sooner. b716 t334: a
     ship short of two components and two modules turned from three component pairs to two as its measured pace fell
@@ -242,7 +252,8 @@ def fastest(ship: Spaceship | None, shields_per_turn: float, gold: int, cities: 
     parts' `waits`) the build is no sooner than their one-part-a-city schedule (remaining_turns)."""
     def turns(d: Design) -> float:
         return remaining_turns(d, ship, shields_per_turn, gold, cities, boxes, yards, waits) + flight_years(d, ship)
-    best = min(((d, turns(d)) for d in DESIGNS), key=lambda t: (t[1], t[0].shields))
+    best = min(((d, turns(d)) for d in designs(fusion)), key=lambda t: (t[1], t[0].shields))
+    held = None if held is None else replace(held, fusion=fusion)
     if held is not None and held in DESIGNS and turns(held) - best[1] < DESIGN_HOLD_TURNS:
         return held, turns(held)
     return best
@@ -265,10 +276,10 @@ def in_time(design: Design, ship: Spaceship | None, shields_per_turn: float, gol
                            flight_years(design, ship), years_per_turn)
 
 
-def choose_design(shields_per_turn: float, gold: int, cities: int) -> Design:
-    """The design that arrives soonest, counted in turns: built, then flown a year a turn. Of two that arrive
-    together, the one with fewer shields."""
-    return min(DESIGNS, key=lambda d: (build_turns(d, shields_per_turn, gold, cities) + d.flight_years, d.shields))
+def choose_design(shields_per_turn: float, gold: int, cities: int, fusion: bool = True) -> Design:
+    """The design that arrives soonest, counted in turns: built, then flown a year a turn (`fusion`: with Fusion
+    Power known). Of two that arrive together, the one with fewer shields."""
+    return min(designs(fusion), key=lambda d: (build_turns(d, shields_per_turn, gold, cities) + d.flight_years, d.shields))
 
 
 def built(ship: Spaceship | None) -> Counter[ImprovementKey]:
@@ -841,7 +852,8 @@ def whole_parts_turns(design: Design, shields: "Sequence[float]", gold: int,
 
 def arrival_to_come(wait_turns: float, shields: "Sequence[float]", gold: int, year: int,
                     years_per_turn: float, yards: "Sequence[float]" = (),
-                    waits: "Mapping[ImprovementKey, float] | None" = None) -> tuple[Design, int, float]:
+                    waits: "Mapping[ImprovementKey, float] | None" = None,
+                    fusion: bool = True) -> tuple[Design, int, float]:
     """Where no city can build a part yet: the design, the year it would land and the shields a turn counted on -
     each part begun once its advances are known (`waits`, turns; none given: every part at `wait_turns`) and the
     Apollo Program stands (`wait_turns`), built by every city (`yards`, those with a Factory, and the rest,
@@ -853,7 +865,7 @@ def arrival_to_come(wait_turns: float, shields: "Sequence[float]", gold: int, ye
     33 cities read 1898. b841 (Prince, 75 cities) read its landing 50 turns late the same way."""
     every = list(yards) + list(shields)
     per_turn = sum(every)
-    design = choose_design(per_turn, gold, len(every))
+    design = choose_design(per_turn, gold, len(every), fusion)
     start = {p: max(wait_turns, (waits or {}).get(p, 0.0)) for p in PARTS}
     pooled = min(start.values()) + build_turns(design, per_turn, gold, len(every))
     turns = max(pooled, whole_parts_turns(design, every, gold, start) if every else 0.0)

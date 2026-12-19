@@ -155,6 +155,18 @@ class SpaceshipPictureTest(unittest.TestCase):
         self.assertEqual((ship.structurals, ship.propulsion, ship.fuel, ship.parts), (1, 1, 0, 2))
         self.assertTrue(ship.structure_incomplete)
         self.assertEqual((ship.mass, ship.fuel_supply, ship.flight_years, ship.success), (500, 0, 28.0, 0))
+        self.assertTrue(ship.fusion_powered)
+
+    def test_a_report_without_fusion_power(self) -> None:
+        from civ2bot.space import parse_report
+        ship = parse_report("R.S.S. Caesar (Roman)", [
+            "Structural: 15", "Propulsion: 3", "Fuel: 3", "Habitation: 1", "Life Support: 1", "Solar Panel: 1",
+            "Population: 10,000", "Support: 100%", "Energy: 100%", "Mass: 8,700 tons", "Fuel: 100%",
+            "Flight Time: 21.0 years", "Prob. of Success:  94%"], RULES)
+        self.assertFalse(ship.fusion_powered)
+        self.assertEqual((ship.fuel_supply, ship.flight_years), (100, 21.0))
+        narrow = parse_report("R.S.S. Caesar (Roman)", ["Fue  : 1", "Fue  : 0% (Fus  on Powered!)"], RULES)
+        self.assertTrue(narrow.fusion_powered)                  # the narrow letters lost, as an older shim reads it
 
     def test_the_report_without_its_narrow_letters(self) -> None:
         from civ2bot.space import parse_report

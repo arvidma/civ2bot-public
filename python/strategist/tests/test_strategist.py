@@ -10782,6 +10782,37 @@ class SpaceProgramTest(unittest.TestCase):
         self.assertAlmostEqual(Design(4, 1).flight_years, 121.6, delta=0.1)
         self.assertEqual(500 * 5.6 / SPEED[0], 28.0)          # the report: one structural and one component
 
+    def test_a_design_flies_as_its_builder_s_advances_fly_it(self) -> None:
+        # d8l5 s1 had no Fusion Power: the design 1 set, 3 pairs read 15.7 years ("ours could land in 1987") and the
+        # report 21.0 (it landed in 1996, after the Babylonians)
+        from dataclasses import replace
+        from strategist.space import Design, choose_design, designs, fastest
+        bare = Design(1, 3, fusion=False)
+        self.assertAlmostEqual(Design(1, 3).flight_years, 15.7, delta=0.05)
+        self.assertAlmostEqual(bare.flight_years, 21.0, delta=0.05)
+        self.assertEqual(bare, Design(1, 3))                   # the same ship: the design held is not changed by it
+        self.assertTrue(all(not d.fusion for d in designs(False)))
+        self.assertFalse(choose_design(400.0, 0, 20, fusion=False).fusion)
+        held, _ = fastest(None, 400.0, 0, 20, held=Design(1, 3), fusion=False)
+        self.assertFalse(held.fusion)
+        ship = self.ship(structurals=15, propulsion=3, fuel=3, habitation=1, life_support=1, solar_panels=1)
+        _, with_it = fastest(ship, 400.0, 0, 20, held=Design(1, 3))
+        _, without = fastest(ship, 400.0, 0, 20, held=replace(Design(1, 3), fusion=False), fusion=False)
+        # later without it - but not the whole 5.3 years: a design of more pairs now lands sooner than the one held
+        design, _ = fastest(ship, 400.0, 0, 20, held=replace(Design(1, 3), fusion=False), fusion=False)
+        self.assertGreater(design.pairs, 3)
+        self.assertTrue(1.0 < without - with_it < 21.0 - 15.7)
+
+    def test_a_rival_s_report_without_fusion_power_lands_later(self) -> None:
+        from strategist.berserk import expected_from_report
+        fast = self.ship(structurals=10, propulsion=2, fuel=2, habitation=1, life_support=1, solar_panels=0)
+        slow = self.ship(structurals=10, propulsion=2, fuel=2, habitation=1, life_support=1, solar_panels=0,
+                         fusion_powered=False)
+        a = expected_from_report(fast, None, turn=410, year=1960, years_per_turn=1.0)
+        b = expected_from_report(slow, None, turn=410, year=1960, years_per_turn=1.0)
+        assert a is not None and b is not None
+        self.assertGreaterEqual(b, a + 3)                       # 13.4 years of flight against 10.0
+
     def test_a_ship_that_lands_first_goes_now(self) -> None:
         from strategist.space import lands_first
         # long run G: 17 structurals, 99 %, 16.8 years in A.D. 216 against a rival landing in 235 - it goes
