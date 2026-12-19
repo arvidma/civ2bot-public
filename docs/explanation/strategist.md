@@ -2217,6 +2217,37 @@ match). Every seat of a match plays the same arm, and each experiment splits the
 every experiment is on. A seat says its arms once a run - `experiment: H149 arm on` under the topic `strategy`, with
 the fields `experiment` and `arm` - so a reader of the logs can split the seats.
 
+## Personas (`persona.py`)
+
+A match of several Strategists against each other would otherwise hold one style of play many times over. A
+*persona* turns the seat's priorities up or down: five multipliers on the base constants of the strategic cost
+functions, each 1.0 in the standard Strategist.
+
+| Knob | What it multiplies |
+|---|---|
+| `expansion` | what a new city is worth, founded or taken (`Weights.expansion` in every posture: a site's worth, the settlers' and explorers' offers, a city bought or conquered), and the EXPAND posture's score |
+| `research` | what a beaker is worth (`Weights.science`: the science buildings and wonders, the rates and the governments' science, the research still to do) |
+| `peace` | what beginning a war costs (`war_costs`, `war_cost_whole`) and what a cease-fire or peace offered spares against fighting on (`_pause_terms`, `_pause_reckoning`) |
+| `anger` | how much a wrong against us weighs (`image.felt`): the grievance that makes the offender's cities worth more to take (`image.retribution`) and that shuts it out of treaties (`image.SHUNNED`) |
+| `memory` | how long a wrong is held: the grudge's turns (`image.grudge_turns`) and a betrayal's shut-out (`Ledger.betrayal`) |
+
+A persona changes what the seat wants, never what it knows or what it may do: the beliefs - a treaty's hazard, the
+chance a war holds what it takes, the combat odds - are the same in every persona, and a treaty is broken only where
+the war's own price says so, at the same price of the breach in the seat's image.
+
+The persona reaches the bot in `CIV2BOT_PERSONA` (`expansion=1.41,peace=0.5`; a knob left out is 1.0), read each time
+it starts; without it the seat is the standard Strategist. The seat says it once a run beside its arms -
+`persona: expansion x1.41 research x1 peace x0.5 anger x1 memory x1` (or `persona: standard`) under the topic
+`strategy`, with each knob as a field. A setting that does not parse is an error in the log, and the seat plays the
+standard.
+
+`tools/bulk.py` gives the campaign's fresh matches personas: the first Strategist seat plays the standard, the second
+too where the match has three or more, so that every persona has a standard seat in its own world to be read
+against; every other Strategist seat draws one, each knob on its own from five levels a factor of √2 apart (0.5,
+0.71, 1, 1.41, 2 - even steps on the log scale), by sha256 of the match's name and the seat. The match is filed with
+its personas (`personas` in its settings, seat → encoding). Matches from a save, targeted pairs and matches started
+by hand play the standard unless asked.
+
 ## Running it
 
 ```sh

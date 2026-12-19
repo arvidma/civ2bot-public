@@ -16,6 +16,7 @@ from civ2bot.world import Government, Position
 from . import campaign, defence
 from .belief import Belief
 from .knowledge import Role
+from .persona import STANDARD, Persona
 from .value import Weights
 
 
@@ -122,14 +123,17 @@ class GrandStrategy:
     max_cities: int = MAX_CITIES
     danger: float = 0.0              # the share of the realm's value at risk when the posture was last weighed
     turns_left: float = 1e9          # turns the game has left (the bot's calendar), carried into the weights
+    persona: Persona = STANDARD      # the seat's priorities (persona.py): its expansion and research in the weights
 
     @property
     def weights(self) -> Weights:
         """The posture's weights, with security rising with the danger before the posture turns to DEFEND: a step
-        from 1.0 to 2.0 at the threshold left the garrisons unpaid for until the cities were falling."""
+        from 1.0 to 2.0 at the threshold left the garrisons unpaid for until the cities were falling. The persona's
+        expansion and research multiply the posture's."""
         w = WEIGHTS[self.posture]
         rising = w.security + (WEIGHTS[Posture.DEFEND].security - w.security) * min(1.0, self.danger / DANGER_ENTER)
-        return replace(w, security=rising, turns_left=self.turns_left)
+        return replace(w, security=rising, turns_left=self.turns_left, expansion=w.expansion * self.persona.expansion,
+                       science=w.science * self.persona.research)
 
     @property
     def research(self) -> tuple[AdvanceKey, ...]:
@@ -199,7 +203,8 @@ def assess(belief: Belief, strategy: GrandStrategy | None, buildable: "frozenset
                      can_attack, hidden_sites, readiness, overseas_sites)
 
 
-def scores(s: Situation) -> dict[Posture, float]:
+def scores(s: Situation, persona: Persona = STANDARD) -> dict[Posture, float]:
+    """Each posture's score; the persona's expansion multiplies EXPAND's."""
     room = s.cities < s.max_cities and (s.good_sites > 0 or s.unexplored or s.overseas_sites >= 1.0)
     # unexplored land counts as the sites it is expected to hold: counted as three whatever it was, it kept a realm of
     # five cities on a small crowded world expanding for 150 turns with one marginal site to go (b194)
@@ -207,7 +212,7 @@ def scores(s: Situation) -> dict[Posture, float]:
     sites = max(s.good_sites + s.overseas_sites, s.hidden_sites if s.unexplored else 0)
     return {
         Posture.DEFEND: DEFEND_SCORE * s.danger / DANGER_ENTER if s.danger >= DANGER_ENTER else 0.0,
-        Posture.EXPAND: (min(sites, 6) * (1.0 if s.cities < 6 else 0.5)) if room else 0.0,
+        Posture.EXPAND: (min(sites, 6) * (1.0 if s.cities < 6 else 0.5)) * persona.expansion if room else 0.0,
         Posture.BUILD_UP: 2.0,
         # the prize, by how ready we are for it and by how safe the realm is to leave: a campaign is paid for with
         # the garrisons' units, so the score falls with the guards missing and with the danger at home - halved at
@@ -220,15 +225,17 @@ def scores(s: Situation) -> dict[Posture, float]:
 
 
 def reconsider(current: GrandStrategy | None, s: Situation, triggered: bool = False,
-               high_turn: int | None = None) -> GrandStrategy:
+               high_turn: int | None = None, persona: Persona = STANDARD) -> GrandStrategy:
     """Choose the posture for the coming turns. `triggered` = something happened that justifies a change at once.
     `high_turn` (H177): the last turn the danger stood at DANGER_ENTER or above - DEFEND's hold below it fades by
     half every DEFEND_FADE turns since (b019 s4 held DEFEND 325 turns at a danger of 0.08-0.16, its score in the band
-    above BUILD_UP's for good: no settler for 250 turns with sites open, no workers, 5th of 5)."""
-    score = scores(s)
+    above BUILD_UP's for good: no settler for 250 turns with sites open, no workers, 5th of 5). `persona`: the seat's
+    (persona.py), carried in the strategy."""
+    score = scores(s, persona)
     if current is None:
         best = max(score, key=lambda p: score[p])
-        return GrandStrategy(best, s.turn, danger=s.danger)
+        return GrandStrategy(best, s.turn, danger=s.danger, persona=persona)
+    current = replace(current, persona=persona)
     urgent = s.danger >= DANGER_ENTER and current.posture is not Posture.DEFEND
     settled = s.turn - current.since_turn >= (3 if current.posture is Posture.DEFEND else MIN_DURATION)
     # an event (a city taken or lost) may call the realm to its defence at once, but not out of it before its turns

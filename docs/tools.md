@@ -338,7 +338,10 @@ running bot and referee anew on the copy, and waits until each bot has said in i
 `RUNNER`, field `library`) that it runs the copy - the copy's name is in its `BUILD` file. A game takes up the DLL in
 `native/out` when its process starts: `deploy` says which games run an older one (a resume from the match's save
 takes it up). Every eighth match goes on from a late save of an earlier one,
-where the rare things happen. When a match ends, `run` files one row for each Strategist seat in
+where the rare things happen. In a fresh match the first Strategist seat plays the standard Strategist, the second
+too where it has three or more, and every other Strategist seat a persona drawn by the match and the seat
+(the Strategist's [personas](explanation/strategist.md#personas-personapy)); the match's settings in the campaign's
+books name them. When a match ends, `run` files one row for each Strategist seat in
 `arena/bulk/results.jsonl` and says it in its own log - a queued match's too when it is taken down, a targeted one's marked with its series, hypothesis and arm (`file` files the rows of queued matches taken down with none); `report` reads the same rows from the log store
 (`civ2arena.results`): how the game ended (won - its spaceship landed -, conquered - every rival destroyed -, outraced by another's landing, survived, destroyed, unscored, cut off, or stopped - at the turn a targeted match's seats were started to stop at), the closing score, the ranks in
 population and manufactured goods (the demographics that compare against the AI), cities at the end and at most, cities

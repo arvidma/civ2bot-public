@@ -91,6 +91,15 @@ class ArenaTest(unittest.TestCase):
             self.assertNotEqual(trial[f"bot{i}"]["environment"]["CIV2BOT_TOKEN"], "mine")
             self.assertNotIn("CIV2BOT_LIBRARY", trial[f"bot{i}"]["environment"])
             self.assertNotIn("CIV2BOT_AB_SALT", trial[f"game{i}"]["environment"])
+        # A setting for one seat alone (a bulk match's persona) reaches that seat's bot and no other's
+        with mock.patch.dict(os.environ, {"CIV2BOT_SEAT2_PERSONA": "peace=2", "CIV2BOT_SEAT3_TOKEN": "mine"}):
+            alone = compose_spec(match, MatchSettings(turns=40, civs=5, save_every=10), mount_opts=",z")["services"]
+        self.assertEqual(alone["bot2"]["environment"]["CIV2BOT_PERSONA"], "peace=2")
+        for i in (1, 3):
+            self.assertNotIn("CIV2BOT_PERSONA", alone[f"bot{i}"]["environment"])
+        for i in (1, 2, 3):
+            self.assertFalse(any(k.startswith("CIV2BOT_SEAT") for k in alone[f"bot{i}"]["environment"]))
+        self.assertNotEqual(alone["bot3"]["environment"]["CIV2BOT_TOKEN"], "mine")   # never a token or a path
         referee = services["referee"]
         # The referee's own token reaches the games and the referee, and no bot: saving and loading are its business
         umpire = referee["environment"]["CIV2BOT_REFEREE"]

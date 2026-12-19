@@ -51,6 +51,8 @@ from enum import Enum
 
 from civ2bot.rulebook import People
 
+from .persona import STANDARD, Persona
+
 FADE = 0.97                          # a deed's weight per turn since it happened: half in some 23 turns
 BREACH_HALF_LIFE = 120              # turns in which a breach's weight in the hazard halves: "not trusted for many
                                      # dozens of turns, perhaps hundreds" (the user, LE) - between the two, on a log scale
@@ -133,10 +135,15 @@ def impact(severity: float) -> float:
     return float((max(0.0, severity) / 50.0) ** 2)
 
 
-def grudge_turns(severity: float) -> int:
+def grudge_turns(severity: float, memory: float = 1.0) -> int:
     """How long a wrong against us is answered before it may be forgiven: some five turns for a slight, 65 for the
-    capital."""
-    return int(round(5 + 60 * (max(0.0, severity) / 100.0) ** 1.5))
+    capital - times the persona's `memory` (persona.py)."""
+    return int(round((5 + 60 * (max(0.0, severity) / 100.0) ** 1.5) * memory))
+
+
+def felt(severity: float, anger: float = 1.0) -> float:
+    """A wrong's severity as the persona feels it (persona.py's `anger`), within 0-100."""
+    return min(100.0, max(0.0, severity) * anger)
 
 
 def retribution(severity: float) -> float:
@@ -250,22 +257,24 @@ class Ledger:
                        + self._weight(Deed.CITY_TAKEN, now, against_us=True)
                        + self._weight(Deed.CITY_BOUGHT, now, against_us=True)))
 
-    def grievance(self, now: int) -> float:
-        """The worst wrong against us still unanswered by time: its severity while its grudge lasts, else 0."""
-        return max((e.severity for e in self.entries
+    def grievance(self, now: int, persona: Persona = STANDARD) -> float:
+        """The worst wrong against us still unanswered by time: its severity while its grudge lasts, else 0 - as the
+        persona feels it (`felt`, its anger) and for as long as it holds it (`grudge_turns`, its memory)."""
+        return max((felt(e.severity, persona.anger) for e in self.entries
                     if e.deed in (Deed.TREATY_BROKEN, Deed.CITY_TAKEN, Deed.WAR_DECLARED) and e.victim == US
-                    and now - e.turn < grudge_turns(e.severity)), default=0.0)
+                    and now - e.turn < grudge_turns(e.severity, persona.memory)), default=0.0)
 
-    def betrayal(self, now: int) -> float:
+    def betrayal(self, now: int, persona: Persona = STANDARD) -> float:
         """H140: the worst city of ours it bought under a treaty, by severity, for BREACH_HALF_LIFE turns: a betrayal
         that shuts it out of treaties, alliances and exchanges that long - and, unlike a grievance, is answered by no
-        war (no retribution: its cities are worth no more for it)."""
-        return max((e.severity for e in self.entries
-                    if e.deed is Deed.CITY_BOUGHT and e.victim == US and now - e.turn < BREACH_HALF_LIFE), default=0.0)
+        war (no retribution: its cities are worth no more for it). The persona's anger and memory as in `grievance`."""
+        return max((felt(e.severity, persona.anger) for e in self.entries
+                    if e.deed is Deed.CITY_BOUGHT and e.victim == US
+                    and now - e.turn < BREACH_HALF_LIFE * persona.memory), default=0.0)
 
-    def betrayed_us(self, now: int, at_least: float = 1.0) -> bool:
+    def betrayed_us(self, now: int, at_least: float = 1.0, persona: Persona = STANDARD) -> bool:
         """A wrong against us of at least that severity whose grudge still lasts."""
-        return self.grievance(now) >= at_least
+        return self.grievance(now, persona) >= at_least
 
     def summary(self, now: int) -> str:
         return (f"{self.player}: reliability {self.reliability(now):.0%} (breaks within {PAUSE_RECALL} turns "
@@ -285,18 +294,18 @@ class Reputations:
     def of(self, player: People) -> Ledger:
         return self.ledgers.setdefault(player, Ledger(player))
 
-    def trusted(self, player: People, now: int) -> bool:
+    def trusted(self, player: People, now: int, persona: Persona = STANDARD) -> bool:
         """Whether its word is good enough for an alliance: its treaty holds an alliance's length (TRUSTED), it is not
-        aggressive, and no betrayal of us."""
+        aggressive, and no betrayal of us (as long as the persona holds one)."""
         ledger = self.of(player)
         return ledger.reliability(now) >= TRUSTED and ledger.aggression(now) < AGGRESSIVE \
-            and ledger.grievance(now) == 0 and ledger.betrayal(now) == 0 and ledger.goodwill(now) >= 0
+            and ledger.grievance(now, persona) == 0 and ledger.betrayal(now, persona) == 0 and ledger.goodwill(now) >= 0
 
-    def shunned(self, player: People, now: int) -> bool:
+    def shunned(self, player: People, now: int, persona: Persona = STANDARD) -> bool:
         """Whether no treaty with it is signed now: a betrayal of us whose grudge lasts (SHUNNED), or a city of ours
         it bought under a treaty (H140, `betrayal`)."""
         ledger = self.of(player)
-        return ledger.betrayed_us(now, SHUNNED) or ledger.betrayal(now) > 0
+        return ledger.betrayed_us(now, SHUNNED, persona) or ledger.betrayal(now, persona) > 0
 
     def threat_weight(self, player: People, now: int, base: float, covered: float = PAUSE_RECALL,
                       reprisal: float = 0.0) -> float:

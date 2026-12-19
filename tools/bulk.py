@@ -80,6 +80,7 @@ ARENA = ROOT / "tools" / "arena.py"
 sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "civ2arena", "strategist")]   # the projects it imports
 from civ2arena.arena import DEFAULT_PORT_BASE, STATUS_OFFSET, STATUS_TOKEN, Arena, SupervisorTopic, free_port   # noqa: E402  (the referee's status port and token's name)
 from strategist.experiments import Experiment   # noqa: E402
+from strategist import persona as personas   # noqa: E402
 from strategist.topics import Topic   # noqa: E402
 from civ2arena import capacity, logserver, logstore, results, standing   # noqa: E402
 from civ2bot.lobby import Difficulty   # noqa: E402
@@ -297,6 +298,28 @@ MATCH_TURNS = 1000
 # turns between the referee's saves: a crash or a stall played again from the save costs at most this many (the save is
 # made while the host waits on another's move, so it costs the match next to nothing)
 SAVE_EVERY = 5
+
+
+def seat_personas(name: str, s: dict) -> dict[str, str]:
+    """The personas of a fresh match's Strategist seats (strategist/persona.py): seat number → the persona's encoding,
+    for the seats that play one. The first Strategist seat plays the standard, the second too where the match has
+    three or more (personas.standard_seats), so that each persona has a standard seat of its own world to be read
+    against; every other draws its own (personas.draw, by the match's name and the seat). A match from a save (a
+    reprise) and every seat outside the campaign's fresh matches play the standard."""
+    if s.get("save"):
+        return {}
+    seats = [i + 1 for i, bot in enumerate(s["bots"]) if bot == STRATEGIST_GIVEN]
+    out: dict[str, str] = {}
+    for seat in seats[personas.standard_seats(len(seats)):]:
+        drawn = personas.draw(name, seat)
+        if not drawn.standard:
+            out[str(seat)] = drawn.encode()
+    return out
+
+
+def persona_environment(s: dict) -> dict[str, str]:
+    """The settings that give each persona seat its persona (arena.seat_environment: CIV2BOT_SEAT<i>_PERSONA)."""
+    return {f"CIV2BOT_SEAT{seat}_PERSONA": code for seat, code in (s.get("personas") or {}).items()}
 
 
 def start_command(name: str, port: int, s: dict) -> list[str]:
@@ -805,6 +828,8 @@ def run(args: argparse.Namespace) -> int:
             slot = next(i for i in itertools.count() if i not in used and Arena(name, PORT_BASE + PORT_STEP * i).ports_free())
             (BULK / name).mkdir(parents=True, exist_ok=True)
             os.environ["CIV2BOT_LIBRARY"] = str(library())    # the copy deployed last, also since run began
+            if (drawn := seat_personas(name, s)):
+                s = dict(s, personas=drawn)                   # filed with the match: the persona reader's split
             cmd = on_copy(start_command(name, PORT_BASE + PORT_STEP * slot, s), library().parent)
             # The match is written down before its containers are made: a start takes minutes, and a run stopped
             # meanwhile (a deploy) left a match running that no state knew of - its name given out again, the next
@@ -820,7 +845,8 @@ def run(args: argparse.Namespace) -> int:
             with open(BULK / name / "start.log", "w") as f:
                 # the match's salt: the Strategist's open experiments draw their arms from it, match by match
                 code = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT,
-                                       env={**os.environ, "CIV2BOT_AB_SALT": str(state["next"])})
+                                       env={**os.environ, "CIV2BOT_AB_SALT": str(state["next"]),
+                                            **persona_environment(s)})
             last_start = time.time()
             cores.samples.clear()                    # judged anew from the time the new match plays in
             if code != 0:
@@ -844,7 +870,8 @@ def describe(s: dict) -> str:
         return (f"{len(s['bots'])} seat(s) [{bots}] from {s['save']}"
                 + (f" as {','.join(s['people'])}" if s.get("people") else "") + (", judged" if s["judged"] else ""))
     world = s["map_size"] or s["world_size"]
-    extra = [x for x in (s["rules"], "judged" if s["judged"] else None) if x]
+    extra = [x for x in (s["rules"], "judged" if s["judged"] else None) if x] \
+        + [f"seat {seat} persona {code}" for seat, code in sorted((s.get("personas") or {}).items())]
     return (f"{len(s['bots'])} seat(s) [{bots}], {s['civs']} civs, {s['difficulty']}, {world} {s['land_form']} "
             f"{s['land_mass']} {s['climate']} {s['temperature']} {s['age']}, {s['barbarians']}"
             + (f", {' '.join(extra)}" if extra else ""))

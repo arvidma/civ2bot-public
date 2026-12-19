@@ -55,6 +55,11 @@ Compose passes the tokens on: the game instance gets its own as `CIV2BOT_TOKEN` 
 `CIV2BOT_REFEREE`, the bot the seat's as `CIV2BOT_TOKEN` (`Civ2Client` reads it), and the referee all of them as
 `CIV2BOT_TOKENS` (comma-separated, host first) with the status token as `CIV2BOT_STATUS_TOKEN`. The match's settings (`--turns`, `--world-size` …) are written into the services' commands.
 
+Every bot also gets the `CIV2BOT_*` settings of whoever starts the match (a match's salt, an experiment's switch),
+never a token or a path. A setting for one seat alone is given as `CIV2BOT_SEAT<i>_<NAME>`: seat *i*'s bot gets it
+as `CIV2BOT_<NAME>`, and no other bot sees it (`tools/bulk.py` gives a seat its persona so, as
+`CIV2BOT_SEAT3_PERSONA`).
+
 ## Ports on the host (only `127.0.0.1`)
 
 | Port | What |

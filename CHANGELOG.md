@@ -56,6 +56,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - In the negotiation window with a person (or another bot) it trades: knowledge for knowledge, knowledge for gold
   either way, and maps for maps, each priced as the AI's offers of the same are, the maps shown on cautious terms.
   Before, every trade a person offered was declined.
+- Personas (`persona.py`): five multipliers on the strategic cost functions' base constants - how much new cities,
+  research and peace are worth, how much a wrong weighs and how long it is held - given in `CIV2BOT_PERSONA` and said
+  once a run in a `persona:` line. They change what a seat wants, never what it believes or may do; without the
+  setting the seat plays the standard Strategist.
 
 ### The API
 - `parley_barter` and `parley_map_exchange` build a barter (advances, gold or a map each way) or a proposed map
@@ -72,6 +76,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   stay. `tools/arena.py resume` starts it again from that save with the same seats, bots and settings, and a seat for
   a person is waited for in the lobby again, its joining instructions printed as at the start. A suspended match
   blocks a `start` of the same name until it is resumed or taken `down`.
+- A setting for one seat alone, `CIV2BOT_SEAT<i>_<NAME>`, reaches seat *i*'s bot as `CIV2BOT_<NAME>` and no other bot.
+- `tools/bulk.py` plays a persona in every Strategist seat of a fresh match beyond the first (and the second, in a match
+  of three or more), drawn by the match and the seat, and files the match with them: the matches of Strategists
+  against each other hold more than one style of play.
 
 ## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
 

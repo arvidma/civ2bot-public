@@ -23618,7 +23618,8 @@ class ExperimentsTest(unittest.TestCase):
         bot.log = mock.MagicMock()
         bot.say_experiments()
         bot.say_experiments()
-        self.assertEqual(bot.log.info.call_count, len(Experiment))
+        self.assertEqual(bot.log.info.call_count, len(Experiment) + 1)        # and the persona's line
+        self.assertIn("persona: standard", bot.log.info.call_args_list[-1].args[1])
         self.assertIn(mock.call(Topic.STRATEGY, "experiment: H149 arm off", experiment="H149", arm="off"),
                       bot.log.info.call_args_list)
         self.assertLessEqual({"experiments", "experiments_said", "peace_inputs"}, bot.NOT_REMEMBERED)

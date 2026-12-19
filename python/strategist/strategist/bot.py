@@ -65,6 +65,8 @@ from .campaign import Campaign, ClockCarried, Stage
 from .topics import Topic
 from . import experiments
 from .experiments import Experiment
+from . import persona as personas
+from .persona import Persona
 from .opponents import FIGURES, Figures, Opponent, by_turn, figures_for, refusal_floor
 from .ferry import ColonyReckoning, Ferry
 from .improvements import Job
@@ -1047,7 +1049,9 @@ class StrategistBot(BotBase[Topic]):
     # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
     # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
+    persona: Persona = personas.STANDARD            # the seat's priorities (persona.py; __init__ reads the settings)
+    persona_unread: str | None = None               # ... why the settings' persona was not read, where it was not
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
@@ -1094,6 +1098,13 @@ class StrategistBot(BotBase[Topic]):
         super().__init__(player, name, Topic)
         self.experiments = experiments.arms(os.environ)  # the arm of every open experiment this seat plays
         self.experiments_said = False                    # ... said in the log once a run
+        # the seat's priorities (persona.py): read from the settings each time the bot starts, as the arms are; one
+        # that does not parse plays the standard and says why with the persona's line
+        self.persona_unread = None
+        try:
+            self.persona = personas.from_env(os.environ)
+        except ValueError as e:
+            self.persona, self.persona_unread = personas.STANDARD, str(e)
         self.h144_home: tuple[int, bool] | None = None   # H144: (turn, a beatable city left on our continents)
         self.h144_known: tuple[frozenset[Position], frozenset[int]] | None = None   # ... the cities, lands known
         # H153: (turn, campaigns under way, the next war, attackers wanted, attackers, kept by their option, surplus)
@@ -2904,7 +2915,7 @@ class StrategistBot(BotBase[Topic]):
         self._read_refusal_wars()
         before = self.strategy
         # the defence picture first: the posture is chosen from the risk of losing a city, and so are the garrisons
-        weights = (before or GrandStrategy(Posture.EXPAND, world.clock.turn)).weights
+        weights = (before or GrandStrategy(Posture.EXPAND, world.clock.turn, persona=self.persona)).weights
         self.landings = {at: t for at, t in self.landings.items() if world.clock.turn - t < defence.LANDING_TURNS}
         self.threat = self.realm_threat()
         self.standings = defence.standings(self.belief, self.walled_cities(), weights,
@@ -2973,7 +2984,7 @@ class StrategistBot(BotBase[Topic]):
                                           f"{self.belief.turn - high} turn(s), its hold x{defend_fade(self.belief.turn - high):.2f} "
                                           f"(arm {'on' if fades else 'off'})", danger=round(situation.danger, 3),
                           turns=self.belief.turn - high, arm="on" if fades else "off")
-        self.strategy = reconsider(self.strategy, situation, self.triggered, high if fades else None)
+        self.strategy = reconsider(self.strategy, situation, self.triggered, high if fades else None, self.persona)
         # the calendar into the weights: a city, a building, a road is worth the turns the game has left at most
         try:
             self.strategy = replace(self.strategy, turns_left=float(self.deadline(world).turns))
@@ -3325,7 +3336,8 @@ class StrategistBot(BotBase[Topic]):
             return {}
         out = {}
         for p in self.belief.world.powers:
-            if p.people in self.players and (worst := self.reputations.of(p.people).grievance(self.belief.turn)):
+            if p.people in self.players and (worst := self.reputations.of(p.people).grievance(self.belief.turn,
+                                                                                               self.persona)):
                 out[p.civ] = image.retribution(worst)
         return out
 
@@ -4596,7 +4608,7 @@ class StrategistBot(BotBase[Topic]):
         paused, _ = self._realm_loss(self.belief.struck(civ, Treaty.CEASE_FIRE))
         stake = max(0.0, at_war - paused) + war.FOG_SHARE * value
         return min(self.provoked_cost(civ, True, floor=stake, own_whole=True), self.war_loss_cap()) \
-            * self.victory_weight()
+            * self.victory_weight() * self.persona.peace
 
     def front_factor(self, civ: int) -> float:
         """How much dearer a war with the power is for the fronts beside it: the might of all of them against its own
@@ -4615,7 +4627,8 @@ class StrategistBot(BotBase[Topic]):
         belief = self.belief
         # H67 (e): under bloodlust the realm's losses on the victory's scale, as the city taken is priced
         # (victory_weight: each city of ours lost to them or their allies one the victory must take back)
-        weight = self.victory_weight()
+        # ... and as the seat's persona values peace (persona.py)
+        weight = self.victory_weight() * self.persona.peace
         cap = self.war_loss_cap()
         return {civ: min(self.provoked_cost(civ, belief.under_treaty(civ)), cap) * weight for civ in self.war_losses()}
 
@@ -4807,7 +4820,7 @@ class StrategistBot(BotBase[Topic]):
             return
         self.reputations.of(player).add(deed, self.belief.turn, victim, note, severity, ally)
         self.log.info(Topic.DIPLOMACY, f"image: the {player} {deed.value}" + (f" ({victim}, {note}, severity {severity:.0f}, grudge "
-                                                        f"{image.grudge_turns(severity)} turns)" if victim == image.US
+                                                        f"{image.grudge_turns(severity, self.persona.memory)} turns)" if victim == image.US
                                                         else f" ({victim})" if victim else ""))
         if victim != image.US or severity < image.SPEAK_OUT or self._player(player) is None:
             return                                         # a slight is not worth a word, nor the AI's ways
@@ -6720,6 +6733,14 @@ class StrategistBot(BotBase[Topic]):
         self.experiments_said = True
         for e, arm in self.experiments.lines():
             self.log.info(Topic.STRATEGY, f"experiment: {e.name} arm {arm}", experiment=e.name, arm=arm)
+        # the persona's line: what a reader splits the seats by besides the arms (a persona seat is no arm's)
+        p = self.persona
+        line = f"persona: {p.describe()}" + (f" ({self.persona_unread}: the standard played)" if self.persona_unread else "")
+        if self.persona_unread:
+            self.log.error(Topic.STRATEGY, line, persona="standard", unread=self.persona_unread)
+        else:
+            self.log.info(Topic.STRATEGY, line, persona=p.encode() or "standard", expansion=p.expansion,
+                          research=p.research, peace=p.peace, anger=p.anger, memory=p.memory)
 
     @property
     def attack_all(self) -> bool:
@@ -20137,8 +20158,8 @@ class StrategistBot(BotBase[Topic]):
             self.parley_wait = time.time()
         patient = time.time() - self.parley_wait < PARLEY_PATIENCE
         player = self._player(people)
-        trusted = player is not None and self.reputations.trusted(player, turn)
-        shunned = player is not None and self.reputations.shunned(player, turn) and not self._losing(civ)
+        trusted = player is not None and self.reputations.trusted(player, turn, self.persona)
+        shunned = player is not None and self.reputations.shunned(player, turn, self.persona) and not self._losing(civ)
         power = next((p for p in self.belief.world.powers if p.civ == civ), None) if self.belief is not None else None
         offer = talk.offer if ParleyButton.DECLINE in talk.buttons else None
         deal = offer is not None and offer.kind in (OfferKind.TRADE, OfferKind.MAPS) \
@@ -20234,7 +20255,7 @@ class StrategistBot(BotBase[Topic]):
         if gives.is_empty or wants.is_empty:
             return False, "not a trade"
         turn = self.belief.turn
-        if (worst := self.reputations.of(people).betrayal(turn)) > 0.0:
+        if (worst := self.reputations.of(people).betrayal(turn, self.persona)) > 0.0:
             return False, f"they bought a city of ours under a treaty (severity {worst:.0f})"
         power = self.belief.world.power_of(people)
         hostility = self._demand_hostility(people)
@@ -20897,7 +20918,8 @@ class StrategistBot(BotBase[Topic]):
         if self.belief.at_war_with(civ):
             spared = max(spared, self._war_on_toll(civ, self._realm_loss(self.belief)[1]))
         exposure = self.truce_exposure(civ)
-        return reliability, unsigned, spared, exposure, self.fight_on_gain(civ)
+        # what the pause spares and keeps off, as the seat's persona values peace (persona.py)
+        return reliability, unsigned, spared * self.persona.peace, exposure * self.persona.peace, self.fight_on_gain(civ)
 
     def _war_on_toll(self, civ: int, value: float) -> float:
         """What a pause spares of a war under way (H40): PAUSE_TURNS of its toll - the cities it took lately
@@ -21516,6 +21538,8 @@ class StrategistBot(BotBase[Topic]):
             negotiation.WAR_GOES_ON_LOSING if self._losing(civ) else negotiation.WAR_GOES_ON)
         spared, exposure, gain = self._pause_terms(civ)[2:] if civ >= 0 else (0.0, 0.0, 0.0)
         if civ >= 0:
+            fronts = spared       # (the fronts' and allies' terms below are what the pause spares too: the persona's
+                                  # peace multiplies them as _pause_terms' own)
             # war capacity: a pause also frees the campaigns on the others of its front (front_toll), or - with a power
             # not yet a front - keeps it from joining as one (new_front_charge): h621a refused the Japanese, French and
             # Indian peace t317-349 and each declared within two turns, four fronts by t358
@@ -21528,6 +21552,7 @@ class StrategistBot(BotBase[Topic]):
             spared += self.coalition_freed(civ)[0]
             # ... and its share of the powers kept out only by pauses with all their partners at war (decision 38)
             spared += self.kept_out_together(civ)
+            spared = fronts + (spared - fronts) * self.persona.peace
         if by_record and civ >= 0:
             spared *= self.pause_holds_share(speaker)
         if civ >= 0 and self.conquest_priced() and (by_record or not self._losing(civ)):
@@ -21817,7 +21842,7 @@ class StrategistBot(BotBase[Topic]):
             return paid
         if kind is ProposalKind.ADVANCE_EXCHANGE:
             if speaker is not None and self.belief is not None \
-                    and (worst := self.reputations.of(speaker).betrayal(self.belief.turn)) > 0.0:
+                    and (worst := self.reputations.of(speaker).betrayal(self.belief.turn, self.persona)) > 0.0:
                 # H140: no exchange with a people that bought a city of ours under a treaty - its research is not helped
                 self.log.info(Topic.DIPLOMACY, f"exchange: the {speaker} bought a city of ours under a treaty "
                                                f"(severity {worst:.0f}) - refused", betrayal=round(worst))

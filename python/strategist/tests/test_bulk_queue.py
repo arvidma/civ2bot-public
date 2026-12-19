@@ -532,3 +532,26 @@ class QueuedResults(unittest.TestCase):
             bulk.file_queued(bulk.argparse.Namespace(matches=[]))
             self.assertEqual(len(filed), 1)                             # filed already
 
+
+
+class Personas(unittest.TestCase):
+    """A fresh bulk match's Strategist seats: the first standard, the second too from three, the rest a persona."""
+    def setUp(self) -> None:
+        self.bulk = bulk_tool()
+
+    def test_which_seats_play_a_persona(self) -> None:
+        from strategist import persona
+        s = lambda *bots: {"bots": list(bots)}                         # noqa: E731
+        st, other = "bots/strategist", "bots/explorer"
+        self.assertEqual(self.bulk.seat_personas("b500", s(st)), {})
+        self.assertEqual(set(self.bulk.seat_personas("b500", s(st, st))) - {"2"}, set())
+        drawn = self.bulk.seat_personas("b501", s(st, st, st, st, other))
+        self.assertTrue(set(drawn) <= {"3", "4"})                      # seats 1 and 2 standard, the other bot none
+        for seat, code in drawn.items():
+            self.assertEqual(persona.parse(code), persona.draw("b501", int(seat)))
+        self.assertEqual(self.bulk.seat_personas("b501", dict(s(st, st, st), save="b001-auto-t200.net")), {})
+        env = self.bulk.persona_environment({"personas": {"3": "peace=2"}})
+        self.assertEqual(env, {"CIV2BOT_SEAT3_PERSONA": "peace=2"})
+        self.assertEqual(self.bulk.persona_environment({}), {})
+        # over many matches a seat past the standard ones nearly always draws one (all five knobs standard: 1 in 625)
+        self.assertGreater(sum(1 for n in range(100) if "3" in self.bulk.seat_personas(f"b{n}", s(st, st, st))), 95)

@@ -32,7 +32,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import IO, Any, Callable
+from typing import IO, Any, Callable, Mapping
 
 from civ2bot.botkit import BotError, BotManifest, read_manifest
 from civ2bot.dev.host import ROOT, SCREEN
@@ -445,6 +445,26 @@ def _referee_token() -> str:
     return "${%s:?run tools/arena.py, or set %s in docker/.env}" % (REFEREE_TOKEN, REFEREE_TOKEN)
 
 
+#: the settings of whoever starts the match a seat's bot never gets: the tokens and paths the arena gives it
+PRIVATE_SETTINGS = frozenset({"CIV2BOT_TOKEN", "CIV2BOT_DATA", "CIV2BOT_COVERAGE", "CIV2BOT_LIBRARY", "CIV2BOT_REFEREE",
+                              "CIV2BOT_TOKENS", "CIV2BOT_STATUS_TOKEN", "CIV2BOT_PORT"})
+SEAT_SETTING = re.compile(r"CIV2BOT_SEAT(\d+)_(\w+)")
+
+
+def seat_environment(environ: Mapping[str, str], seat: int) -> dict[str, str]:
+    """The CIV2BOT_* settings seat `seat`'s bot gets of whoever starts the match: those for every seat, and those
+    for this seat alone - CIV2BOT_SEAT<seat>_X given as CIV2BOT_X, over the one for every seat (a bulk match's
+    persona: CIV2BOT_SEAT3_PERSONA). Another seat's own settings it never sees: what one bot is told of itself
+    stays its own."""
+    out = {k: v for k, v in environ.items()
+           if k.startswith("CIV2BOT_") and k not in PRIVATE_SETTINGS and not SEAT_SETTING.fullmatch(k)}
+    for k, v in environ.items():
+        if (m := SEAT_SETTING.fullmatch(k)) is not None and int(m.group(1)) == seat \
+                and f"CIV2BOT_{m.group(2)}" not in PRIVATE_SETTINGS:
+            out[f"CIV2BOT_{m.group(2)}"] = v
+    return out
+
+
 def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "",
                  scoreboard: bool = True) -> dict[str, Any]:
     """The compose file for a match (JSON is valid YAML: `podman compose` and `docker compose` read it alike).
@@ -523,10 +543,9 @@ def compose_spec(match: list[Seat], settings: MatchSettings, mount_opts: str = "
             "container_name": arena.container(f"bot{i}"),
             "command": ["--bot", "/bot", "--host", f"game{i}", "--turns", str(settings.turns)],
             # ... and the CIV2BOT_* settings of whoever starts the match (CIV2BOT_PROGRESS_STUCK, CIV2BOT_PROFILE,
-            # CIV2BOT_HOLD_END: for trying things in a test match), never its tokens or paths
-            "environment": {**{k: v for k, v in os.environ.items() if k.startswith("CIV2BOT_")
-                               and k not in ("CIV2BOT_TOKEN", "CIV2BOT_DATA", "CIV2BOT_COVERAGE", "CIV2BOT_LIBRARY",
-                                             "CIV2BOT_REFEREE", "CIV2BOT_TOKENS", "CIV2BOT_STATUS_TOKEN", "CIV2BOT_PORT")},
+            # CIV2BOT_HOLD_END: for trying things in a test match), never its tokens or paths; a setting for one seat
+            # alone (CIV2BOT_SEAT<i>_X, seat_environment) reaches that seat as CIV2BOT_X and no other seat
+            "environment": {**seat_environment(os.environ, i),
                             "CIV2BOT_TOKEN": _token(i), "CIV2BOT_DATA": "/data", "CIV2BOT_COVERAGE": "/coverage"},
             "volumes": [f"{seat.bot}:/bot:ro{mount_opts}", f"{seat.data}:/data:rw{mount_opts}",
                         library if seat.library is None else f"{seat.library}:{LIBRARY_IN_IMAGE}:ro{mount_opts}",
