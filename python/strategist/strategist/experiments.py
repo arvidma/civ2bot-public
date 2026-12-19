@@ -148,6 +148,10 @@ class Experiment(Enum):
                                          # war weariness costs the realm by the peace plan's own reckoning
                                          # (mood.unit_out_cost, bot.weary_by_plan): a democracy carries a city left
                                          # short with the whole realm's luxury rate
+    H214 = "CIV2BOT_GUARD_GOLD"          # the rates review counts the reserve and every guard in danger left unbought
+                                         # (broker.danger_gold) as no idle gold, the net that makes it up undamped,
+                                         # and keeps no margin for the rates in force while those guards lack gold
+                                         # (bot.rates_score's `kept`, review_rates)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

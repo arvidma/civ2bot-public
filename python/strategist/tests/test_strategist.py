@@ -5248,6 +5248,36 @@ class BuyTest(unittest.TestCase):
         for gone in ("danger_rate", "earmarked_needs", "science_present_share", "TAX_LAG"):
             self.assertFalse(hasattr(broker, gone), gone)
 
+    def test_h214_b158_t402_the_guards_gold_and_the_reserve_are_no_idle_gold(self) -> None:
+        """b158 s1 t402, a democracy at war at 60 % luxury: treasury 26, reserve 173, nothing earmarked while
+        Augustadorum's, Capua's and Genoa's Riflemen (320 gold each) stood unbought, none worth its price by its gain;
+        the review kept 20/20 (net 3, 245.8) over 30/10 (net 115, 201.7) - the 30/10 net damped as if it piled up
+        idle. H214 counts the reserve and the three guards as gold the treasury spends or keeps: 30/10 scores best, by
+        less than RATES_MARGIN, so the rates in force keep no margin while the guards lack gold."""
+        from strategist.bot import rates_score, RATES_MARGIN
+        from strategist.broker import danger_gold, earmarked_gold
+        guards = [replace(self.build(x, Purpose.DEFEND, Urgency.EMERGENCY, value=10, price=320), gain=g)
+                  for x, g in ((1, 138.0), (2, 148.0), (3, 150.0))]
+        self.assertEqual(earmarked_gold(guards, [], 0.93), 0)                     # none worth its price
+        self.assertEqual(danger_gold(guards, []), 960)                            # ... each bought all the same
+        self.assertEqual(danger_gold(guards, guards[:1]), 640)
+        self.assertEqual(danger_gold([self.build(4, price=90)], []), 0)          # only guards in danger
+        options = [(20, 20, 3, 245.8), (30, 10, 115, 201.7), (40, 0, 226, 114.5)]
+        off, on = {}, {}
+        for t, science, net, logged in options:
+            beakers = 9.7 * science * 1.25
+            off[t] = rates_score(net, beakers, 1.176, 26, 0, 0.0, 1730.0)
+            self.assertAlmostEqual(off[t], logged, delta=0.5)
+            on[t] = rates_score(net, beakers, 1.176, 26, 0, 0.0, 1730.0, kept=173.0 + 960)
+        self.assertEqual(max(off, key=off.__getitem__), 20)
+        self.assertEqual(max(on, key=on.__getitem__), 30)
+        self.assertLess(on[30], on[20] * (1 + RATES_MARGIN))                      # hence no margin while they lack gold
+        # a rich treasury is damped as before: nothing kept beyond what it holds already
+        self.assertAlmostEqual(rates_score(115, 121.25, 1.176, 5000, 0, 0.0, 1730.0, kept=173.0),
+                               rates_score(115, 121.25, 1.176, 5000, 0, 0.0, 1730.0), delta=1.0)
+        self.assertEqual(rates_score(50, 10.0, 1.0, 26, 0, 0.0, 1730.0, kept=0.0),
+                         rates_score(50, 10.0, 1.0, 26, 0, 0.0, 1730.0))
+
     def test_a_shortfall_coming_or_going_reviews_the_rates_early(self) -> None:
         """b839 s2 t128-138: the shortfall arose between routine reviews and waited for the next. Its coming calls a
         review, and so does its going (the taxes it raised come down); not twice in RATES_EARLY_AFTER turns, and no

@@ -1942,6 +1942,16 @@ def earmarked_gold(candidates: "Iterable[PurchaseCandidate]", bought: "Iterable[
     return sum(c.price for c in _earmarked(candidates, bought, discount))
 
 
+def danger_gold(candidates: "Iterable[PurchaseCandidate]", bought: "Iterable[PurchaseCandidate]") -> int:
+    """H214: the gold every guard in danger left unbought would take, worth its price or not - `plan_purchases` buys
+    each one the treasury can pay for, whatever its gain, so gold coming in up to this sum is spent at once, not left
+    idle (earmarked_gold counts only those worth their price). b158 s1 t392-412 (a democracy at war, 60 % luxury):
+    Augustadorum's, Capua's and Genoa's Riflemen 320 gold each stood unbought, none of them earmarked, while the rates
+    kept 20/20 (net 0-9) over 30/10 (net ~115) with 9-33 gold in the treasury; seven cities fell t402-414."""
+    taken = list(bought)
+    return sum(c.price for c in candidates if c not in taken and c.urgency is Urgency.EMERGENCY and c.price > 0)
+
+
 def _earmarked(candidates: "Iterable[PurchaseCandidate]", bought: "Iterable[PurchaseCandidate]",
                discount: float) -> list[PurchaseCandidate]:
     taken = list(bought)

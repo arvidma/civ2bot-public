@@ -618,7 +618,10 @@ press goes to the gold, which buys the parts - and only `FUTURE_TECH_SHARE` of i
 that is left to research, `research_left`, which also scales the science works' worth in the build review), the gold worth less the more the option piles up (the treasury
 `RATES_LOOK` turns on, against `IDLE_GOLD` reserves, `broker.treasury_damping`); the worth of gold is smoothed (`GOLD_WORTH_SMOOTHING`), the
 rates in force stay unless another option scores `RATES_MARGIN` better, and a treasury above twice its reserve may
-run a deficit of `DEFICIT_TURNS`. The open race (`bot.observe_race`, `space.Race`) - a rival's ship launched or
+run a deficit of `DEFICIT_TURNS`. The experiment `CIV2BOT_GUARD_GOLD` (H214, drawn by match) counts the reserve and the price of
+every guard in danger left unbought (`broker.danger_gold`: the purchases buy each one the treasury can pay for, worth
+its price or not) as gold that is spent or kept, not piled up idle: the net that makes it up within `RATES_LOOK`
+turns counts undamped, and while those guards lack gold the rates in force keep no margin. The open race (`bot.observe_race`, `space.Race`) - a rival's ship launched or
 expected from its Spaceships report, the leading people whose ship is not seen read from its advances
 (`bot.rival_prior`; a ship whose pace is not yet measured, read at `PACE_FLOOR`, leaves its people's prior and the
 AI's measured race, `space.unseen_landing`, standing beside it - `berserk.paced`), or, with none of these, the game's
