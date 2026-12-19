@@ -4500,6 +4500,30 @@ class AdequateGuardTest(unittest.TestCase):
         self.assertIsNone(defence.front_attacker(belief(False)))
         self.assertEqual(defence.strongest_attacker_of(belief(True)), (72.0, 12.0, 6.0))
 
+    def test_h215_a_guard_that_does_not_change_the_fall_is_futile(self) -> None:
+        """H215: on the front (H195's reading), a guard more where even FUTILE_LOOK more leave the city falling as it
+        does - veteran Howitzers in number against walled Mech. Inf. - is futile; where the guards outnumber green
+        Howitzers, where the city stands empty, or off the front, the guard counts."""
+        ai = defence.Front(3, 2, 2, True, 0.0)
+        guard = 18.0 * 1.5 * 3 * 1.5
+
+        def city(n: int, howitzers: int, veteran: bool, front: "defence.Front | None" = ai) -> defence.Standing:
+            a = 72.0 * (1.5 if veteran else 1.0)
+            e = howitzers * a / (6.0 * defence.COVER)
+            return defence.Standing("Rome", Position(20, 20), 54.0, 0.0, e, e, 300.0, 1.0, True, attacker=a,
+                                    guards=(guard,) * n, attacker_scale=6.0, front=front)
+        doomed = city(2, 12, True)
+        futile = doomed.futile(guard)
+        self.assertIsNotNone(futile)
+        now, more = futile  # type: ignore[misc]
+        self.assertGreaterEqual(now, defence.FUTILE_FALL)
+        self.assertLess(now - more, defence.FUTILE_DROP)
+        self.assertIsNone(city(2, 2, False).futile(guard))           # H = N green: three more hold it
+        self.assertIsNone(city(3, 1, False).futile(guard))           # not in danger: the old rule decides
+        self.assertIsNone(city(0, 12, True).futile(guard))           # empty: its first guard is no question of odds
+        self.assertIsNone(city(2, 12, True, front=None).futile(guard))   # off the front: as before
+        self.assertIsNone(replace(doomed, danger=0.0).futile(guard))     # no threat
+
     def test_h195_rev5_the_ai_presses_on_by_its_moves_left(self) -> None:
         """H195 rev 5 (the second machine's L113): the game's AI's Armor (3 moves, 30 hit points, firepower one)
         pressed on after a won fight with 11-16 hit points lost at two moves left and never with 7-10 at one;
@@ -14150,6 +14174,37 @@ class OpeningTest(unittest.TestCase):
             if guard_bought:
                 self.assertIs(c.urgency, Urgency.EMERGENCY)
                 self.assertEqual(c.change_from, T("Catapult"))
+
+    def test_h215_a_futile_guard_is_bought_by_its_gain_not_in_an_emergency(self) -> None:
+        """H215: a held city the front dooms whatever guards it buys (veteran Howitzers in number) asks its guard as a
+        build bought by its gain - out of the emergency, so out of H214's danger gold too; off the arm, as before."""
+        from strategist.bot import StrategistBot
+        from strategist.broker import Purpose, Urgency, danger_gold
+        city = replace(self.rome, size=8, building=T("Phalanx"), shields_stored=4, shields_per_turn=2)
+        greeks = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
+        b = belief(world(cities=[city], units=[unit(5, "Phalanx", 20, 20)], turn=150, powers=[greeks]))
+        a = 72.0 * 1.5
+        e = 12 * a / (6.0 * defence.COVER)
+        guard = defence.strength_of(KNOWLEDGE.unit(T("Phalanx")), 1.0, False)
+        doomed = defence.Standing("Rome", city.position, guard, 0.0, e, e, 300.0, 1.0, False, attacker=a,
+                                  guards=(guard,), attacker_scale=6.0, front=defence.Front(3, 2, 2, True, 0.0),
+                                  danger=e, duel_danger=True)
+        self.assertIsNotNone(doomed.futile(guard))
+        for on in (True, False):
+            bot = StrategistBot(None)  # type: ignore[arg-type]
+            bot.knowledge = KNOWLEDGE
+            bot.strategy = GrandStrategy(Posture.DEFEND, 0)
+            bot.belief = b
+            bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H215} if on else ()))
+            bot.standings = {city.position: doomed}
+            bot.purposes = {city.position: Purpose.DEFEND}
+            bot.build_value = {city.position: 30.0}
+            c = bot.purchase_candidate(city, False)
+            assert c is not None
+            self.assertIs(c.urgency, Urgency.NORMAL if on else Urgency.EMERGENCY, on)
+            self.assertEqual(danger_gold([c], []), 0 if on else c.price)
+            if on:
+                self.assertLess(c.gain or 0.0, defence.FUTILE_DROP * doomed.at_stake)
 
     def test_h204_a_bare_city_at_war_buys_its_guard_in_place_of_a_scout(self) -> None:
         """H204: a scout under way in a city nobody holds at risk gives way to its guard bought, as a campaign's

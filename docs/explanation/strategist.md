@@ -550,7 +550,13 @@ the attackers on the threat map, the powers at war and those that took a city of
 neighbours' latent pressure short of war, `defence.war_pressure_parts`), so a quiet city asks no life more than the
 curve does and the ask grows with the threat. Whether a city is under attack - it then builds for its own defence
 only (`broker.UNDER_ATTACK` on `Standing.under_attack`) and its guard is bought as an emergency - is read on the
-greater of the curve and the duel's fall on the threat (`Standing.danger_seen`). The defensive works are weighed in
+greater of the curve and the duel's fall on the threat (`Standing.danger_seen`). The experiment
+`CIV2BOT_FUTILE_GUARD` (H215, drawn by match) reads the duel in the attacker's own terms as `CIV2BOT_FRONT_UNITS` does
+and buys a guard in danger as an emergency only where it changes the city's fall: a city held by guards of its own
+that falls at least `FUTILE_FALL` likely in the next enemy phase on its threat, and loses less than `FUTILE_DROP` off
+that fall with `FUTILE_LOOK` such guards more (`Standing.futile`), asks its guard as any other build, bought where
+the fall that guard takes off, times the stake, is worth its price - and so outside the guards in danger the tax
+review keeps gold for. A city standing empty is never such a case: anything walks into it. The defensive works are weighed in
 the same duel (`Standing.works_worth`): City Walls by what trebling every guard takes off the fall against the strongest attacker
 they stop (a ground unit that does not ignore them), a SAM Missile Battery by doubling them against the strongest
 aircraft or missile, a Coastal Fortress against the strongest ship - the larger of that and the curve's. A city

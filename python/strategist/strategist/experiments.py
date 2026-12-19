@@ -152,6 +152,10 @@ class Experiment(Enum):
                                          # (broker.danger_gold) as no idle gold, the net that makes it up undamped,
                                          # and keeps no margin for the rates in force while those guards lack gold
                                          # (bot.rates_score's `kept`, review_rates)
+    H215 = "CIV2BOT_FUTILE_GUARD"        # the front read in the attacker's own units (H195's, defence.standings
+                                         # front_units) as the information, and a guard in danger that would not
+                                         # change its city's fall on it (defence.Standing.futile) bought by its gain,
+                                         # not in an emergency (bot.purchase_candidate)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

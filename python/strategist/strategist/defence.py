@@ -145,6 +145,11 @@ FRONT_ROUNDS = 10                    # H195 rev 3: the rounds a Civilopedia hit 
 FRONT_PRUNE = 1e-6                   # H195 rev 3: a turn's states of the front's duel less likely than this are dropped
 FRONT_STANDING = 1e-4                # ... and once the city stands in no more than this share, the rest are not fought
 MAX_FRONT_ATTACKERS = 12             # H195 rev 2: the attackers of the front counted in one turn's duel (`_front_fall`)
+FUTILE_LOOK = 3                      # H215: the guards more a city in danger on the front is weighed with - one guard of
+                                     # several that together could hold it is no futile one (`Standing.futile`)
+FUTILE_FALL = 0.5                    # H215: a city held that falls at least this likely in the front's next phase ...
+FUTILE_DROP = 0.1                    # ... and loses less than this off its fall with FUTILE_LOOK such guards more is not
+                                     # held by a guard bought in an emergency: the guard does not change the fall
 CITY_HEAL = 1.0 / 3.0                # the share of its hit points a unit regains a turn in a city without a Barracks (Civ2
                                      # rules: a third in a city, all of it with the Barracks of its kind)
 COUNTER_SHARE = 0.25                 # the share of the stake at risk a guard's attack may win back (counter_worth)
@@ -512,6 +517,22 @@ class Standing:
         (b268, b271). Against attackers that outclass every guard a guard is still a life: a city of three Riflemen
         outlives two assaults of Armor that one Riflemen does not."""
         return max(0.0, self.fall(self.guards) - self.fall((*self.guards, strength))) * self.at_stake
+
+    def futile(self, strength: float) -> "tuple[float, float] | None":
+        """H215: whether one more guard of `strength` would not change the city's fall against the front (`front`, the
+        attacker's own units - H195's reading): the city held by guards of its own, its fall in the next phase on the
+        threat at least FUTILE_FALL, and FUTILE_LOOK such guards more taking less than FUTILE_DROP off it. The fall
+        now and with the guards more where so; None where the guard counts (no front, no threat, the city empty - its
+        first guard is no question of odds: anything walks into an empty city). H195's bulk arm read the front truer
+        and bought more guards for the same losses (2358 against 1019 gold a hundred turns): an emergency guard was
+        bought whatever its gain, and against veteran Howitzers in number a guard more is a guard more lost."""
+        if self.front is None or not self.guards or self.threat <= 0.0 or strength <= 0.0:
+            return None
+        now = self.fall(self.guards, evidence=self.threat)
+        if now < FUTILE_FALL:
+            return None
+        more = self.fall((*self.guards, *(strength,) * FUTILE_LOOK), evidence=self.threat)
+        return (now, more) if now - more < FUTILE_DROP else None
 
     def counter_worth(self, attack: float) -> float:
         """What a guard's attack is worth besides its defence: it strikes the stacks that gather before the city and

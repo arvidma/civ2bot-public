@@ -1047,7 +1047,7 @@ class StrategistBot(BotBase[Topic]):
     # the experiments' arms are the run's, not the memory's: read from the settings each time the bot starts; the
     # peace plan's inputs are the turn's, made again by the next plan - a tuple remembered by an earlier version had
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "danger_gold", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
@@ -1375,6 +1375,7 @@ class StrategistBot(BotBase[Topic]):
         self.treasury = 0                                # gold at hand, as the turn's plan read it
         self.earmarked = 0                               # ... the unbought guards in danger would take (earmarked_gold)
         self.danger_gold = 0                             # ... H214: every unbought guard in danger, worth its price or not
+        self.futile_said: dict[Position, int] = {}       # H215: city → the turn its futile guard was said
         self.earmark_worth = 0.0                         # ... shields a gold of it is worth (broker.earmark_worth)
         self.promised = (0, 0)                           # (turn, gold) the turn's build reviews reckoned on buying with
         self.no_revolt: set[Position] = set()            # enemy cities whose revolt is not for sale, or not for us
@@ -2910,9 +2911,9 @@ class StrategistBot(BotBase[Topic]):
                                            weakness=self.weakness, means=self.enemy_means(), era_attack=self.our_attack(),
                                            threat=self.threat, works_duel=True, counter_duel=True,
                                            ship=self.ship_at_stake(), duel_build=True, duel_danger=True,
-                                           front_units=self.experiments.plays(Experiment.H195))
+                                           front_units=self.front_read())
         self.standings_bare = self.standings
-        if self.experiments.plays(Experiment.H195) and (front := defence.front_attacker(self.belief)) is not None:
+        if self.front_read() and (front := defence.front_attacker(self.belief)) is not None:
             # H195 acted: said once a turn, so the arm's reading can tell the turns it bore on
             walled = sum(1 for st in self.standings.values() if st.walls and st.walls_ignored)
             self.log.info(Topic.DEFENCE, f"defence: the front read in the attacker's units ({front.hit_points} hp,"
@@ -2920,7 +2921,8 @@ class StrategistBot(BotBase[Topic]):
                           f" {'always' if front.press is None else f'while lost <= 10 a move left - {front.press:.0f}'}"
                           f"{', walls not counted' if front.walls_ignored else ''};"
                           f" {walled} walled cities)",
-                          experiment="H195", scale=float(front.hit_points * front.firepower),
+                          experiment="H195" if self.experiments.plays(Experiment.H195) else "H215",
+                          scale=float(front.hit_points * front.firepower),
                           walls_ignored=front.walls_ignored, walled=walled, fights=front.fights,
                           press=-1.0 if front.press is None else front.press)
         self.room = self.room_wanted()
@@ -15054,6 +15056,38 @@ class StrategistBot(BotBase[Topic]):
         return SpareGold(gold, self.purchase_reserve(self.treasury, len(self.belief.world.cities)),
                          self.strategy.weights.discount)
 
+    def front_read(self) -> bool:
+        """Whether the cities' fall is read in the front's own units (defence.standings `front_units`): H195's switch,
+        and H215's arm, which takes that reading as the information its guards are bought by."""
+        return self.experiments.plays(Experiment.H195) or self.experiments.plays(Experiment.H215)
+
+    def futile_guard(self, city: City, st: "defence.Standing", item: Buildable) -> float | None:
+        """H215: where one more guard of `item` would not change the city's fall against the front
+        (`Standing.futile`), what it is worth bought all the same - the fall it takes off times the stake, in shields
+        - and a line once a turn and city; None where the guard counts (or off the arm)."""
+        if not self.experiments.plays(Experiment.H215) or self.knowledge is None or not isinstance(item, UnitType):
+            return None
+        stats = self.knowledge.unit(item)
+        if stats is None:
+            return None
+        strength = defence.strength_of(stats, st.ground, st.walls, horse=st.horse)
+        futile = st.futile(strength)
+        if futile is None:
+            return None
+        now, more = futile
+        one = st.fall((*st.guards, strength), evidence=st.threat)
+        gain = max(0.0, now - one) * st.at_stake
+        turn = self.belief.turn if self.belief is not None else 0
+        if self.futile_said.get(city.position) != turn:
+            self.futile_said[city.position] = turn
+            self.log.info(Topic.BUILD, f"H215 guard would not change the fall: {city.name} falls {now:.0%} with "
+                                       f"{len(st.guards)} guard(s), {one:.0%} with a {item} more, {more:.0%} with "
+                                       f"{defence.FUTILE_LOOK} - bought by its gain ({gain:.0f}), not in an emergency",
+                          experiment="H215", city=city.name, fall=round(now, 3), fall_one=round(one, 3),
+                          fall_more=round(more, 3), guards=len(st.guards), gain=round(gain, 1),
+                          stake=round(st.at_stake))
+        return gain
+
     def purchase_candidate(self, city: City, besieged: bool) -> PurchaseCandidate | None:
         """The city's build as a purchase, or None where it is not one to buy. A guard in an emergency is the one
         `cheapest_adequate` chooses - the build is changed to it when it is bought, in the same window."""
@@ -15144,6 +15178,13 @@ class StrategistBot(BotBase[Topic]):
         if urgency is Urgency.EMERGENCY and purpose is Purpose.DEFEND and isinstance(city.building, UnitType) \
                 and st is not None:
             item, why = self.cheapest_adequate(city, st)
+        futile = self.futile_guard(city, st, item) if urgency is Urgency.EMERGENCY and purpose is Purpose.DEFEND \
+            and st is not None and not empty and not all_out else None
+        if futile is not None:
+            # H215: a guard that does not change the fall is no emergency - bought as any build is, by its gain
+            urgency = Urgency.NORMAL
+            if not self.can_support(city):
+                return None
         if isinstance(item, UnitType) and city.position in self.disorder_at_start:
             # the game refuses a unit's purchase in a city reported in disorder as the turn began, calmed this turn or
             # not (COMPLETE2 "CIVIL DISORDER."; VM2's L73; 146 of 157 refusals b041-b067 on a turn with a city
@@ -15185,6 +15226,8 @@ class StrategistBot(BotBase[Topic]):
                                                                   horse=st.horse))
             if waited > value * (1.0 - self.strategy.weights.discount ** turns if self.strategy is not None else 1.0):
                 gain = waited
+        if gain is None and futile is not None:
+            gain = futile                              # H215: the fall the futile guard takes off, times the stake
         if gain is None and saves is not None:
             gain = saves                               # the disorder the work ends, as the calm priced it
         hurry = getattr(self, "escort_buy", {}).get(city.position, 0.0) if purpose is Purpose.ESCORT else 0.0
@@ -15351,7 +15394,7 @@ class StrategistBot(BotBase[Topic]):
         self.log.info(Topic.BUILD, f"{city.name}: bought {city.building} for {purchases.gold - left} gold ({c.purpose.value}, "
                                    f"{c.urgency.value}, {city.shields_stored} shields in, estimated {c.price}); {left} left",
                       city=city.name, item=city.building, gold=purchases.gold - left, purpose=c.purpose, left=left,
-                      spectators=True)
+                      urgency=c.urgency.value, at=city.position, spectators=True)
         self.note("bought", city=city.name, item=city.building, gold=purchases.gold - left, purpose=c.purpose)
         if c.purpose in CAMPAIGN_PURPOSES:
             self.ledger_spent(city.position, None, bought=1, gold=purchases.gold - left)
