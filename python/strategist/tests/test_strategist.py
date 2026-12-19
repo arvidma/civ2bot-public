@@ -3190,6 +3190,29 @@ class FerryTest(unittest.TestCase):
         line = bot.log.info.call_args_list[-1]
         self.assertEqual((line.kwargs["idle"], line.kwargs["kept"], line.kwargs["founding"]), (1, 1, 60))
 
+    def test_a_rider_resting_below_the_port_s_shown_top_is_not_chosen(self) -> None:
+        """b157 s1 t327-429: Artillery and Cannon at no. 25-72 of a port's 31-79 units were chosen for its war ferries
+        turn after turn and refused each time (155 warnings). One resting below the 18 a city shows is not chosen;
+        one awaiting orders there is (the game's own turn of the units reaches it), as is one resting among the 18."""
+        from dataclasses import replace
+        wmap = land(water_x=[*range(28, 34), 0, 1, 2, 3])            # two islands: x 4..26 and x 34..58
+        port = City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)
+        ship = unit(1, "Trireme", 26, 20)
+        buried = replace(unit(2, "Settlers", 26, 20, UnitOrders.SLEEPING), stack_place=30)
+        awake = replace(unit(3, "Settlers", 26, 20), stack_place=31)
+        shown = replace(unit(4, "Settlers", 26, 20, UnitOrders.FORTIFIED), stack_place=2)
+        b = belief(world(units=[ship, buried, awake, shown], cities=[port], wmap=wmap))
+        self.assertFalse(ferry.boardable(b, buried))
+        self.assertTrue(ferry.boardable(b, awake))
+        self.assertTrue(ferry.boardable(b, shown))
+        f = ferry.plan_to(b, GrandStrategy(Posture.EXPAND, 0).weights, ship, [buried, awake, shown],
+                          [(Position(38, 20), 50.0)])
+        assert f is not None
+        self.assertNotIn(2, f.passengers)
+        self.assertTrue(f.passengers)
+        self.assertIsNone(ferry.plan_to(b, GrandStrategy(Posture.EXPAND, 0).weights, ship, [buried],
+                                        [(Position(38, 20), 50.0)]))
+
     def test_a_walker_too_far_from_the_port_waits_for_a_later_lift(self) -> None:
         """Pass 651: b1197 s3's H118 lifts - 54-61 attackers stranded across a landmass - were refused every turn
         ("too long: walk 23"), the farthest walker refusing the whole ferry. The near ones board; the far one waits."""

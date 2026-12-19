@@ -842,7 +842,7 @@ def program_pace(city: City, apollo: ImprovementType) -> float:
     return city.shields_per_turn + kept / 10
 
 
-RESTING = frozenset({UnitOrders.SLEEPING, UnitOrders.FORTIFIED, UnitOrders.FORTIFYING})
+RESTING = ferry.RESTING                         # sleeping, fortified or fortifying: woken only by an order
 
 
 def retire_waits(a: Assignment, u: Unit) -> bool:
@@ -5107,8 +5107,9 @@ class StrategistBot(BotBase[Topic]):
             -> "list[tuple[str, list[Unit], list[tuple[Position, float]]]]":
         """The war's newcomers at the staging port (the war mission's force, `transport_missions`) put aboard the
         war ferries still gathering there for the campaign's target, while they have room - the strongest first
-        (ferry._place), the ones the game lets us pick before the others; the ferries take them and the war mission
-        keeps the rest. A line "war ferry topped up" where a ferry had room for one."""
+        (ferry._place), the ones the game lets us pick before the others, none resting below the tile's shown top
+        (ferry.boardable); the ferries take them and the war mission keeps the rest. A line "war ferry topped up" where
+        a ferry had room for one."""
         b = self.belief
         if b is None or not self.war_operations():
             return missions
@@ -5129,7 +5130,7 @@ class StrategistBot(BotBase[Topic]):
                         or stats is None or f.port != war.staging:
                     continue
                 room = stats.hold - len(f.passengers | {u.id for u in ferry.riders(b, ship)})
-                here = sorted((u for u in newcomers if b.distance(u.position, f.port) <= 1),
+                here = sorted((u for u in newcomers if b.distance(u.position, f.port) <= 1 and ferry.boardable(b, u)),
                               key=lambda u: (not b.world.pickable(u), ferry._place(b, u, f.port), u.id))[:max(0, room)]
                 if not here:
                     continue

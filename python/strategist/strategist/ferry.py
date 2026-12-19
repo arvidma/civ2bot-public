@@ -17,7 +17,7 @@ from enum import Enum
 from typing import Mapping, Sequence
 
 from civ2bot.rulebook import Ability, Domain
-from civ2bot.world import Improvement, Position, Terrain, Unit
+from civ2bot.world import Improvement, Position, Terrain, Unit, UnitOrders
 from .belief import Belief
 from .knowledge import Role
 from .operations import UNARMED, WEARY_TURNS, Leg, Task, TaskKind, Voyage
@@ -239,6 +239,15 @@ def plan(belief: Belief, weights: Weights, ship: Unit, settlers: list[Unit], min
     return plan_to(belief, weights, ship, settlers, belief.candidate_sites(weights, overseas, minimum)[:30])
 
 
+RESTING = frozenset({UnitOrders.SLEEPING, UnitOrders.FORTIFIED, UnitOrders.FORTIFYING})
+
+
+def boardable(belief: Belief, unit: Unit) -> bool:
+    """Whether the game lets us send the unit to a ferry this turn: one resting below its tile's shown top cannot be
+    picked (World.pickable); one awaiting orders is reached through the game's own turn of the units."""
+    return unit.orders not in RESTING or belief.world.pickable(unit)
+
+
 def plan_to(belief: Belief, weights: Weights, ship: Unit, passengers: list[Unit],
             targets: "Sequence[tuple[Position, float]]", purpose: str = "colony",
             port_at: Position | None = None, barred: "frozenset[tuple[int, Position]]" = frozenset(),
@@ -310,9 +319,13 @@ def plan_to(belief: Belief, weights: Weights, ship: Unit, passengers: list[Unit]
             # ... and of those, not one that cannot fight walled off from it by foreign units or cities, nor one refused
             # a way there lately (the zones of control): b733 s1's four Engineers in a pocket were sent to Nicopolis
             # each turn for 28 turns, each activation refused ("no way of our own"), ~8 s a turn
+            # ... nor one resting below its tile's shown top: the game will not let us pick it to walk or board (b157
+            # s1 t327-429: Artillery and Cannon at no. 25-72 of a port's 31-79 units chosen for its war ferries turn
+            # after turn, 155 refusals) - it comes up as the units above it leave
             walkers = [s for s in passengers if belief.continent(s.position) == belief.continent(port.position)
                        and (s.id, port.position) not in barred
-                       and not (belief.role(s) in UNARMED and belief.walled_off(s.position, port.position))]
+                       and not (belief.role(s) in UNARMED and belief.walled_off(s.position, port.position))
+                       and boardable(belief, s)]
             # ... and those aboard this ship already: a ferry dropped and planned again (its way shut for a turn,
             # b237) chose eight walkers for a Transport that held eight, who could not board, left the ferry one by
             # one, and the eight aboard sat at the pickup turn after turn

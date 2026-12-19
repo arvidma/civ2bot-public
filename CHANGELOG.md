@@ -35,6 +35,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the advance on offer for twenty turns, and lost the race by a year.
 - An advance of our own counts as known the moment its notice comes, so the research chosen right after it is not
   steered toward the advance just learned.
+- A ferry no longer takes a rider that rests below the units the game shows on its tile: in a crowded port such a
+  unit cannot be picked to board. Artillery deep in a port of up to 79 units were chosen and refused for a hundred
+  turns.
 - In the negotiation window with a person (or another bot) it trades: knowledge for knowledge, knowledge for gold
   either way, and maps for maps, each priced as the AI's offers of the same are, the maps shown on cautious terms.
   Before, every trade a person offered was declined.
