@@ -13,6 +13,7 @@ them leaves it, so a tile with a foreign unit on it is refused.
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from ..client import Civ2Error
@@ -29,6 +30,12 @@ STEP = 0.6                   # seconds a Cheat menu command takes to bring up it
 PICK_PLAYER = "PICKPLAYER"
 TREATY_BOXES = ("Contact", "Cease Fire", "Peace", "Allied", "War")
 OCEAN = 10                   # the terrain number of the ocean (a tile's low nibble)
+
+
+def _sent_away(options: "Sequence[str]") -> str:
+    """The EMISSARY question's "No. Send ... away." - not the last option, which where an embassy stands is "Check
+    Intelligence" (the Foreign Minister's report then blocks the turn)."""
+    return next(o for o in options if o.strip().strip('"').startswith(Line.NO))
 
 
 class Cheat:
@@ -92,7 +99,7 @@ class Cheat:
                     return
                 continue
             if d.section == "EMISSARY":                  # a king asks for an audience: sent away
-                self.p.answer(option=d.options[-1], button=d.buttons[0])
+                self.p.answer(option=_sent_away(d.options), button=d.buttons[0])
                 self.p.wait_dialog_gone()
                 continue
             if "Continue" in d.options:                  # a city's news: "Zoom to City" / "Continue"
@@ -301,7 +308,8 @@ class Cheat:
             d = self._dialog_of(("EDITTECH", "GAVETECH", "EMISSARY"))
             if d.section == "EDITTECH":
                 return d
-            self.p.answer(option=d.options[-1] if d.options else None, button=d.buttons[0])
+            self.p.answer(option=_sent_away(d.options) if d.section == "EMISSARY" else d.options[-1] if d.options
+                          else None, button=d.buttons[0])
             time.sleep(STEP)
         raise Civ2Error("Edit Technologies' list did not come back")
 

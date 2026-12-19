@@ -25,6 +25,7 @@ from typing import Any
 import sys
 import time
 from collections import defaultdict
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,6 +38,7 @@ from civ2bot.rulebook import UnitType                                     # noqa
 from civ2bot.dev.ui import GameUI                                         # noqa: E402
 from civ2bot.rulebook import ImprovementKey                               # noqa: E402
 from civ2bot.world import Direction, Position, Terrain                    # noqa: E402
+from civ2bot.words import Line                                            # noqa: E402
 from civ2bot.layout import TERRAIN as TERRAINS                            # noqa: E402
 
 PORT, CONTAINER = 4940, "civ2-dev"
@@ -700,6 +702,12 @@ def build(args: argparse.Namespace) -> int:
     return 0
 
 
+def sent_away(options: Sequence[str]) -> str:
+    """The EMISSARY question's "No. Send ... away." - not the last option, which where an embassy stands is "Check
+    Intelligence" (the Foreign Minister's report then blocks the turn)."""
+    return next(o for o in options if o.strip().strip('"').startswith(Line.NO))
+
+
 def end_turn(p: Player) -> None:
     """Ends the turn and answers the turn's change until the player may move again: notices acknowledged, a city's
     news continued, a finished build's next choice left as the game offers it."""
@@ -713,7 +721,7 @@ def end_turn(p: Player) -> None:
             if "Continue" in d.options:
                 p.answer(option="Continue", button=d.buttons[0])
             elif d.section == "EMISSARY":                # a king asks for an audience: sent away
-                p.answer(option=d.options[-1], button=d.buttons[0])
+                p.answer(option=sent_away(d.options), button=d.buttons[0])
             elif d.section in ("PRODUCTION", "RESEARCH") or not d.options and d.buttons:
                 p.answer(button=d.buttons[0])
             else:
@@ -911,7 +919,7 @@ def run_defend(args: argparse.Namespace) -> int:
                     if "Continue" in q.options:
                         p.answer(option="Continue", button=q.buttons[0])
                     elif q.section == "EMISSARY":
-                        p.answer(option=q.options[-1], button=q.buttons[0])
+                        p.answer(option=sent_away(q.options), button=q.buttons[0])
                     elif not q.options and q.buttons:
                         p.answer(button=q.buttons[0])
                 snap = {name: (on_tile(p, d), on_tile(p, a)) for name, (d, a) in pairs.items()}
