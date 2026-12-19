@@ -9,7 +9,12 @@
   tools/arena.py revive SEAT ...       start the game again in these seats whose game has died, and their bots: the
                                        referee joins a seat that is not the host to the match again
   tools/arena.py supervise             revive seats whose game crashes or hangs, for as long as the match runs
-  tools/arena.py resume                start the match again from the referee's latest save (when the host is lost)
+  tools/arena.py suspend              pause the match to go on with it later: the referee saves the turn standing,
+                                       the containers go, and the seats' memory, the referee's data and the compose
+                                       file stay (--no-save: on its latest save instead, for a match already stopped)
+  tools/arena.py resume                start the match again from its newest save, with the same seats, bots and
+                                       settings: a suspended match, or one whose host is lost; a seat for a person is
+                                       waited for in the lobby again
   tools/arena.py shell SEAT            a shell in the bot's container
   tools/arena.py fetch FILE            fetch a save file from a seat's game directory to saves/
   tools/arena.py put FILE              put one into the running match's game directories
@@ -67,8 +72,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "python" / p) for p in ("civ2bot", "civ2arena")]   # the projects it imports
 
 from civ2arena.arena import (DEFAULT_PORT_BASE, GAME_PORT, HUMAN_WAIT, LIBRARY_IN_IMAGE, LOCALHOST,   # noqa: E402
-                               MAX_SEATS, ARENA_SOURCE, Arena, ArenaError, Human, MatchSettings, build_lock,
-                               choose_arena, compose_spec, prepare_data, seats, seats_for_people, token_names)
+                               MAX_SEATS, ARENA_SOURCE, Arena, ArenaError, Human, MatchSettings, Suspension, build_lock,
+                               choose_arena, compose_spec, human_seat, joining, newest_save, prepare_data, save_turn,
+                               seats, seats_for_people, token_names)
 from civ2bot.dev.host import check_game_dir, compose_env, volume   # noqa: E402  (our code, stdlib only)
 from civ2arena.arena import compose_line, terminal_line   # noqa: E402
 from civ2arena.arena import HEARTBEAT_QUIET, OWN_MOVES_FILE, STATUS_TOKEN, Cure, Look, SeatView, SupervisorTopic, Watch, free_port, stack_cycles, stack_exits   # noqa: E402
@@ -176,12 +182,13 @@ def free_name(folder: Path, name: str) -> Path:
     return target
 
 
-def keep_saves(engine: str, arena: Arena, stamped: bool = False) -> None:
+def keep_saves(engine: str, arena: Arena, stamped: bool = False) -> list[str]:
     """The referee's saves live in the game directory of the seat it follows (seat 1's, until that player's game is
     over), inside containers that `down` removes: they are copied to saves/, named after the match (NAME-auto-tNNN.net,
     or .sav for one seat). A save already kept is not kept again; another of the same name (a match resumed from an
     earlier save) takes the next free name. A stopped container's directory is copied out whole: after a reboot the
-    games stand stopped, and a listing by exec found nothing - five matches went back as far as 150 turns."""
+    games stand stopped, and a listing by exec found nothing - five matches went back as far as 150 turns. The names
+    kept now."""
     import filecmp
     import tempfile
     kept = []
@@ -210,24 +217,122 @@ def keep_saves(engine: str, arena: Arena, stamped: bool = False) -> None:
         _log.info(SupervisorTopic.SAVES, f"kept in saves/: {', '.join(sorted(kept))}", saves=sorted(kept))
     elif kept:
         print(f"kept in saves/: {', '.join(sorted(kept))}", flush=True)
+    return kept
 
 
-def resume(engine: str, arena: Arena, compose: list[str], env: dict[str, str]) -> int:
-    """Starts the match again from the referee's latest save, with the same seats, bots and settings: its saves are
-    kept first (saves/NAME-auto-tNNN), the containers go, and the referee loads that save and hosts it anew; the bots
-    recall their memory from their data directories, which stay. What a match does when its host is lost."""
+def latest_save(arena: Arena) -> Path | None:
+    """The match's save in saves/ that a resume goes on from (`newest_save`)."""
+    found = {p.name: p for p in (ROOT / "saves").glob(f"{arena.prefix}auto-t*.*")}
+    name = newest_save([(n, p.stat().st_mtime) for n, p in found.items()])
+    return found[name] if name is not None else None
+
+
+SUSPEND_WAIT = 600.0                  # seconds suspend gives the referee to save the turn standing
+
+
+def _referee(arena: Arena, path: str, method: str = "GET") -> dict[str, object]:
+    """The referee's status server asked on the host's localhost, with the status token."""
+    request = urllib.request.Request(f"http://127.0.0.1:{arena.status_port}{path}", method=method,
+                                     headers={"Authorization": f"Bearer {tokens().get(STATUS_TOKEN, '')}"})
+    with urllib.request.urlopen(request, timeout=30) as r:
+        got: dict[str, object] = json.loads(r.read())
+        return got
+
+
+def save_now(arena: Arena, wait: float) -> tuple[str, int] | str:
+    """The referee asked to save the turn standing (POST /save), as it makes a turn's save - through the host's
+    menus at the first moment its screen is free (another seat's move): the save file and its turn, or why there is
+    none."""
+    try:
+        ask = int(str(_referee(arena, "/save", "POST")["ask"]))
+    except (OSError, ValueError, KeyError) as e:
+        # (urllib's HTTPError is an OSError: a referee from before suspend answers 501)
+        return f"the referee does not take the request ({e})"
+    print(f"the referee is asked to save the turn standing (it waits for the host's screen to be free; up to "
+          f"{wait:.0f} s)", flush=True)
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        time.sleep(3)
+        try:
+            match = _referee(arena, "/match")
+        except (OSError, ValueError):
+            continue
+        if int(str(match.get("answered", 0))) >= ask:
+            return str(match.get("saved_file", "")), int(str(match.get("saved", -1)))
+    return f"no save in {wait:.0f} s"
+
+
+def suspend(engine: str, arena: Arena, compose: list[str], env: dict[str, str], wait: float, fresh: bool) -> int:
+    """Takes the match down to be gone on with later: the referee saves the turn standing (`save_now`; `fresh`
+    False: the latest save is taken as it is), the saves are kept in saves/, the containers go - and the seats' data
+    directories (the bots' memory), the referee's and the compose file stay. `resume` starts it again from that save."""
+    flag = f" --game-name {arena.name}" if arena.name else ""
     if not arena.compose_file.exists():
         print(f"no match has been started ({arena.compose_file.relative_to(ROOT)} is missing)", file=sys.stderr)
         return 1
+    if (was := Suspension.read(arena.suspended_file)) is not None:
+        print(f"the match is suspended already, at turn {was.turn} ({was.save}): tools/arena.py resume{flag}",
+              file=sys.stderr)
+        return 1
+    host = arena.container("game1")
+    if fresh:
+        if not _running(engine, host):
+            print(f"the match is not running: no save of the turn standing can be made. `tools/arena.py suspend{flag} "
+                  "--no-save` suspends it on its latest save", file=sys.stderr)
+            return 1
+        made = save_now(arena, wait)
+        if isinstance(made, str):
+            print(f"error: {made} - the match runs on as it was. Try again, or `tools/arena.py suspend{flag} --no-save` "
+                  "suspends it on its latest save", file=sys.stderr)
+            return 1
     keep_saves(engine, arena)
-    turn = lambda p: int(m[1]) if (m := re.search(r"auto-t(\d+)", p.name)) else -1
-    saved = sorted((p for p in (ROOT / "saves").glob(f"{arena.prefix}auto-t*.*") if turn(p) >= 0),
-                   key=lambda p: (turn(p), p.stat().st_mtime))
-    if not saved:
+    latest = latest_save(arena)
+    if latest is None:
+        print(f"no save of this match in saves/ ({arena.prefix}auto-t*): nothing to resume from - the match runs on "
+              "as it was", file=sys.stderr)
+        return 1
+    if fresh and save_turn(latest.name) != made[1]:
+        print(f"error: the save made ({made[0]}) is not the newest in saves/ ({latest.name}) - the match runs on as "
+              "it was", file=sys.stderr)
+        return 1
+    if quietly(compose + ["down"], env):
+        return 1
+    turn = save_turn(latest.name) or 0
+    arena.suspended_file.write_text(Suspension(latest.name, turn, time.time()).to_json())
+    kept = [str(d.relative_to(ROOT)) for d in sorted(ROOT.glob(f"arena/{arena.prefix}seat*")) if d.is_dir()]
+    print(f"suspended at turn {turn}, on saves/{latest.name}; the bots' memory is kept in {', '.join(kept)}. "
+          f"Go on with it: tools/arena.py resume{flag}", flush=True)
+    return 0
+
+
+def resume(engine: str, arena: Arena, compose: list[str], env: dict[str, str]) -> int:
+    """Starts the match again from its newest save (`latest_save`), with the same seats, bots and settings: its saves
+    are kept first (saves/NAME-auto-tNNN), the containers go, and the referee loads that save and hosts it anew; the
+    bots recall their memory from their data directories, which stay. What a match does when its host is lost, and
+    how a suspended one goes on (`suspend`) - a seat for a person is waited for in the lobby again, as at the start."""
+    if not arena.compose_file.exists():
+        print(f"no match has been started ({arena.compose_file.relative_to(ROOT)} is missing)", file=sys.stderr)
+        return 1
+    suspended = arena.suspended_file.exists()
+    spec = json.loads(arena.compose_file.read_text())
+    person = human_seat(spec)
+    if suspended:
+        # its ports were let go: another match (or program) may hold them now
+        instances = sum(1 for s in spec["services"] if re.fullmatch(r"game\d|human", s))
+        taken = [p for p in arena.ports(instances) if not free_port(p)]
+        if person is not None and person[0] is Human.NATIVE and not free_port(GAME_PORT):
+            taken.append(GAME_PORT)
+        if taken:
+            print(f"error: ports {taken} are in use: the suspended match cannot come back on its ports until they "
+                  "are free", file=sys.stderr)
+            return 2
+    keep_saves(engine, arena)
+    latest = latest_save(arena)
+    if latest is None:
         print(f"no save of this match in saves/ ({arena.prefix}auto-t*): nothing to resume from", file=sys.stderr)
         return 1
-    latest = saved[-1]
-    subprocess.call(compose + ["down"], env=env)
+    if not suspended:                     # (a suspended match has no containers to take down)
+        subprocess.call(compose + ["down"], env=env)
     spec = json.loads(arena.compose_file.read_text())
     command = spec["services"]["referee"]["command"]
     while "--attach" in command:          # a referee made anew to follow the match (bulk.py deploy): now it loads
@@ -250,8 +355,13 @@ def resume(engine: str, arena: Arena, compose: list[str], env: dict[str, str]) -
     for game in games:
         if subprocess.call([engine, "cp", str(latest), f"{arena.container(game)}:{GAME_DIR}/{latest.name}"]):
             return 1
-    print(f"resuming from {latest.name}")
-    return subprocess.call(compose + ["up", "-d"], env=env)
+    print(f"resuming from {latest.name}", flush=True)
+    if (code := subprocess.call(compose + ["up", "-d"], env=env)) != 0:
+        return code
+    arena.suspended_file.unlink(missing_ok=True)
+    if person is not None:
+        print(joining(*person), flush=True)
+    return 0
 
 
 def revive(engine: str, arena: Arena, seats: list[int]) -> int:
@@ -750,8 +860,15 @@ def main() -> int:
     rv = sub.add_parser("revive", parents=[named],
                         help="start the game again in seats whose game has died, and their bots; the referee rejoins them")
     rv.add_argument("seats", nargs="+", type=seat_number, metavar="SEAT")
+    sp = sub.add_parser("suspend", parents=[named],
+                        help="pause the match: saved now and taken down, the bots' memory kept, to be resumed later")
+    sp.add_argument("--wait", type=float, default=SUSPEND_WAIT, metavar="S",
+                    help=f"seconds the referee is given to save the turn standing (default {SUSPEND_WAIT:.0f})")
+    sp.add_argument("--no-save", dest="fresh", action="store_false",
+                    help="no save now: suspended on the match's latest save (a match already stopped)")
     sub.add_parser("resume", parents=[named],
-                   help="start the match again from the referee's latest save (its host lost): same seats, same bots")
+                   help="start the match again from its newest save (suspended, or its host lost): same seats, same "
+                        "bots, their memory")
     sv = sub.add_parser("supervise", parents=[named],
                         help="revive the seats whose game crashes or hangs, for as long as the match runs")
     sv.add_argument("--every", type=float, default=120, metavar="S", help="seconds between looks (default 120)")
@@ -832,6 +949,8 @@ def main() -> int:
         return supervise(engine, arena, args.every, args.hung, (compose, env) if args.resume else None)
     if args.cmd == "resume":
         return resume(engine, arena, compose, env)
+    if args.cmd == "suspend":
+        return suspend(engine, arena, compose, env, args.wait, args.fresh)
     if args.cmd == "shell":
         return subprocess.call([engine, "exec", "-it", arena.container(f"bot{args.seat}"), "sh"])
     if args.cmd == "fetch":                     # from the first seat whose game directory has it
@@ -864,6 +983,7 @@ def main() -> int:
         keep_saves(engine, arena)
         code = subprocess.call(compose + ["down"], env=env)
         if code == 0:
+            arena.suspended_file.unlink(missing_ok=True)      # a suspended match ends here too
             # the match has ended in order: its log taken in to the last record and compacted, its saves thinned,
             # its data directories removed (docs/guides/logging.md: what is kept)
             match = logstore.match_name(arena.name)
@@ -882,7 +1002,15 @@ def main() -> int:
         if save is None:
             print(f"{args.save}: no such file (looked in saves/ and tools/fixtures/ too)", file=sys.stderr)
             return 1
-    # Nothing is started over a match that runs, nor on ports another program (or match) holds
+    # Nothing is started over a match that runs or is suspended, nor on ports another program (or match) holds
+    if arena.suspended_file.exists():
+        what = f"a match named {arena.name!r}" if arena.name else "the match without a name"
+        flag = f" --game-name {arena.name}" if arena.name else ""
+        was = Suspension.read(arena.suspended_file)
+        print(f"error: {what} is suspended{f' at turn {was.turn}' if was else ''}: go on with it (tools/arena.py "
+              f"resume{flag}), take it down for good first (tools/arena.py down{flag}), or give another --game-name",
+              file=sys.stderr)
+        return 2
     if arena.project in {a.project for a in running_arenas(engine)}:
         what = f"a match named {arena.name!r}" if arena.name else "the match without a name"
         flag = f" --game-name {arena.name}" if arena.name else ""
@@ -959,16 +1087,9 @@ def main() -> int:
         say(f"seat {seat.index}: {seat.manifest.name} {seat.manifest.version}  ({seat.bot})  data: {seat.data}"
             + (f"  library: {seat.library}" if seat.library else ""))
     say(f"watch: http://localhost:{arena.grid_port}/ (all seats)" + (f"  match: {arena.name}" if arena.name else ""))
-    if settings.human is Human.NATIVE:
-        say(f"your seat: when the referee says it is waiting for you (about a minute from now), in your own "
-            f"Civilization II MGE choose Multiplayer Game, Internet Game, Join a Multiplayer Game, give a net name, "
-            f"and the address {LOCALHOST}. It waits {settings.human_wait:.0f} s "
-            "(docs/guides/play-against-the-bots.md)")
-    elif settings.human is Human.BROWSER:
-        say(f"your seat: http://localhost:{arena.novnc_port(instances)}/vnc.html - when the referee says it is "
-            "waiting for you (about a minute from now), choose Multiplayer Game, Network Game, TCP/IP, Join a "
-            f"Multiplayer Game, give a net name and pick the game. It waits {settings.human_wait:.0f} s "
-            "(docs/guides/play-against-the-bots.md)")
+    if settings.human is not None:
+        say(joining(settings.human, settings.human_wait,
+                    arena.novnc_port(instances) if settings.human is Human.BROWSER else None))
     # The images are built once each, one service per image, before anything comes up: `up --build` builds every
     # service's image on its own and in parallel, and six builds of the same civ2-botbox at once raced in the layer
     # store ("Error: committing container for step ...", b065's start). Matches started side by side build one at a

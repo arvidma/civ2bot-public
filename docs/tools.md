@@ -64,7 +64,11 @@ tools/arena.py supervise [--every S] [--hung S] [--resume]   # revive seats whos
                                      # step or hears nothing; restart bots that left or whose heartbeat stands still;
                                      # --resume: the match again from the latest save when the host is lost or a turn
                                      # stands twice the referee's limit (the table in guides/running-matches.md)
-tools/arena.py resume                # the match again from the referee's latest save: same seats, bots, memory
+tools/arena.py suspend [--wait S] [--no-save]   # pause the match: the referee saves the turn standing, the
+                                     # containers go, the bots' memory and the match's settings stay (--no-save: on
+                                     # its latest save, for a match already stopped)
+tools/arena.py resume                # the match again from its newest save (suspended, or its host lost): same
+                                     # seats, bots, memory; a seat for a person is waited for again
 tools/arena.py shell SEAT            # a shell in the bot's container
 tools/arena.py fetch FILE            # a save file from the seat's game directory that has it → saves/
 tools/arena.py put FILE              # ... and the other way, into the running match's game directories

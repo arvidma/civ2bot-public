@@ -35,7 +35,23 @@ tools/logs.py follow --match '' --source seat2       # seat 2 only
 tools/arena.py fetch auto-t040.net   # a save file from the seat's game directory that has it → saves/
 tools/arena.py down          # stop and remove the containers; the referee's saves are kept in saves/ first
                              # (NAME-auto-tNNN with --game-name; -2, -3 ... where the name is taken)
+tools/arena.py suspend       # pause it: saved now and taken down, to be gone on with by `tools/arena.py resume`
 ```
+
+### Pausing a match
+
+`tools/arena.py suspend` takes a match down to be gone on with later. The referee is asked to save the turn standing
+(`POST /save` on its status server, with the status token) and makes the save as it makes its turn's saves: through
+the host's menus at the first moment the host's screen is free - another seat's move - so a bot in the middle of its
+own move is waited for (up to `--wait`, 600 s; nothing is taken down when no save comes). The save is kept in `saves/`
+(`NAME-auto-tNNN`; a turn already saved gets the next free name, `-2`), the containers go, and what the match needs
+to go on stays: each seat's data directory with its bot's memory, the referee's (the peoples the seats play) and the
+compose file with the seats, bots and settings. `arena/NAME-suspended.json` records the save and the turn.
+
+`tools/arena.py resume` starts it again from its newest save - the latest turn, and of one turn the file kept last -
+on the ports it had (it refuses while another program holds them), and the bots recall their memory. While it is
+suspended, `start` of the same name is refused; `down` ends it for good as it ends any match. `suspend --no-save` takes
+a match that no longer runs (stopped with Ctrl-C, or by a reboot) as suspended on its latest save.
 
 ### One seat, judged
 

@@ -34,6 +34,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   and `accept` leave out; a proposed map exchange reads as the same map in `gives` and `wants`.
 - `tools/parley_test.py` trades knowledge, gold and maps between two seats on the new fixture `parley.sav`.
 
+### The arena
+- `tools/arena.py suspend` pauses a match to go on with it later: the referee saves the turn standing (asked on its
+  status server, `POST /save`), the containers go, and the bots' memory, the referee's data and the compose file
+  stay. `tools/arena.py resume` starts it again from that save with the same seats, bots and settings, and a seat for
+  a person is waited for in the lobby again, its joining instructions printed as at the start. A suspended match
+  blocks a `start` of the same name until it is resumed or taken `down`.
+
 ## 0.11.0 - 2026-12-18: three projects, and a Strategist that holds what it takes
 
 ### The repository

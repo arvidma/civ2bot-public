@@ -412,3 +412,18 @@ class HostWaitTest(unittest.TestCase):
         self.assertFalse(referee.no_bot_left([(2, True), (3, True), (1, False)]))   # seat 2's bot still there
         self.assertFalse(referee.no_bot_left([(2, True), (None, False)]))           # a shim that does not say
         self.assertFalse(referee.no_bot_left([]))
+
+
+class SaveAskedTest(unittest.TestCase):
+    """A save asked for at once (POST /save: tools/arena.py suspend) is counted, and GET /match says when a save has
+    answered it and to which file."""
+
+    def test_an_ask_is_answered_by_the_next_save(self) -> None:
+        from types import SimpleNamespace
+        board = referee.Board()
+        with mock.patch.object(referee, "BOARD", board):
+            ask = board.ask_save()
+            self.assertEqual((ask, board.match()["asked"], board.match()["answered"]), (1, 1, 0))
+            host = SimpleNamespace(save_game=lambda filename: None)
+            self.assertIsNone(referee._save(host, "auto-t023", multiplayer=True))  # type: ignore[arg-type]
+            self.assertEqual(board.match()["saved_file"], "auto-t023.net")

@@ -151,6 +151,11 @@ class Arena:
         return ARENA_DIR / f"{self.prefix}referee"
 
     @property
+    def suspended_file(self) -> Path:
+        """There while the match is suspended (tools/arena.py suspend): the save it goes on from (`Suspension`)."""
+        return ARENA_DIR / f"{self.prefix}suspended.json"
+
+    @property
     def log_dir(self) -> Path:
         """The match's folder in the log's store (`logstore.match_dir`): what the scoreboard reads."""
         return LOGS_DIR / (self.name or DEFAULT_MATCH)
@@ -281,6 +286,74 @@ def seats_for_people(spec: dict[str, Any]) -> int:
         return int(command[command.index("--humans") + 1])
     except (ValueError, IndexError, TypeError):
         return 0
+
+
+def human_seat(spec: dict[str, Any]) -> "tuple[Human, float, int | None] | None":
+    """The seat for a person in a match's compose file (`start --human`, `--human-browser`): how it is played, how
+    long the referee waits for the person in the lobby, and the noVNC port of a browser seat's game on the host
+    (None for the person's own game); None when the match has no such seat. What `resume` tells the person again."""
+    if not seats_for_people(spec):
+        return None
+    command = spec["services"]["referee"]["command"]
+    try:
+        wait = float(command[command.index("--human-wait") + 1])
+    except (ValueError, IndexError):
+        wait = HUMAN_WAIT
+    browser = spec["services"].get("human")
+    if browser is None:
+        return Human.NATIVE, wait, None
+    port = next((int(p.split(":")[1]) for p in browser.get("ports", []) if p.endswith(":6080")), None)
+    return Human.BROWSER, wait, port
+
+
+def joining(human: Human, wait: float, novnc_port: int | None) -> str:
+    """What the person is told to do to take their seat, when the referee hosts the match (a start or a resume)."""
+    if human is Human.NATIVE:
+        return (f"your seat: when the referee says it is waiting for you (about a minute from now), in your own "
+                f"Civilization II MGE choose Multiplayer Game, Internet Game, Join a Multiplayer Game, give a net name, "
+                f"and the address {LOCALHOST}. It waits {wait:.0f} s (docs/guides/play-against-the-bots.md)")
+    return (f"your seat: http://localhost:{novnc_port}/vnc.html - when the referee says it is waiting for you (about a "
+            "minute from now), choose Multiplayer Game, Network Game, TCP/IP, Join a Multiplayer Game, give a net name "
+            f"and pick the game. It waits {wait:.0f} s (docs/guides/play-against-the-bots.md)")
+
+
+_SAVE_TURN = re.compile(r"auto-t(\d+)")
+
+
+def save_turn(name: str) -> int | None:
+    """The turn of a referee's save by its name (NAME-auto-tNNN.net, NAME-auto-tNNN-2.net), None for another file."""
+    found = _SAVE_TURN.search(name)
+    return int(found[1]) if found else None
+
+
+def newest_save(saves: "list[tuple[str, float]]") -> str | None:
+    """Of a match's saves (name, modification time), the one a resume goes on from: the latest turn, and of one
+    turn the file kept last - a save asked for at once (`suspend`) is kept after the turn's own and is the later
+    state of it."""
+    turned = [(t, mtime, name) for name, mtime in saves if (t := save_turn(name)) is not None]
+    return max(turned)[2] if turned else None
+
+
+@dataclass(frozen=True)
+class Suspension:
+    """A match taken down to be gone on with later (tools/arena.py suspend): the save it goes on from, its turn, when.
+    Kept as `Arena.suspended_file` until the match is resumed or taken down."""
+    save: str
+    turn: int
+    at: float
+
+    def to_json(self) -> str:
+        return json.dumps({"save": self.save, "turn": self.turn, "at": self.at}) + "\n"
+
+    @staticmethod
+    def read(path: Path) -> "Suspension | None":
+        """The suspension kept at `path`; None when there is none (or it cannot be read: the match is not resumable
+        from what it says, and is treated as not suspended)."""
+        try:
+            d = json.loads(path.read_text())
+            return Suspension(str(d["save"]), int(d["turn"]), float(d["at"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
 
 _API_VERSION = re.compile(r'^API_VERSION = "([^"]+)"', re.M)

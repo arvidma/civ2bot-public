@@ -17,6 +17,9 @@ With --humans N the match has seats the referee does not reach: people, who join
 their own. The referee waits for them in the lobby (--human-wait), then starts the game - without them when they
 have not come: the game is open, and a person who joins it later takes over a civilization of the AI's. It answers
 none of their questions; and a turn waiting on a person's move is not a turn standing.
+
+Asked to save at once (POST /save on its status server, `serve_status`: tools/arena.py suspend), it saves the turn
+standing (`auto-tNNN`) at the first moment it would make a turn's save, and says so on GET /match.
 """
 from __future__ import annotations
 
@@ -187,6 +190,16 @@ class Board:
         self.rejoin: dict[int, str] = {}                # seat index → Rejoin.value
         self.stall: tuple[int, float, float] | None = None   # (turn, when reported, its limit) while the turn stands
         self.saved = -1                                 # the turn last saved
+        self.saved_file = ""                            # ... and the file it went to
+        self.asked = 0                                  # the saves asked for at once (POST /save), counted
+        self.answered = 0                               # the count of them a save made since has answered
+
+    def ask_save(self) -> int:
+        """A save of the turn standing asked for (POST /save): the number that GET /match's `answered` reaches
+        once it is made."""
+        with self.lock:
+            self.asked += 1
+            return self.asked
 
     def connected(self, i: int) -> bool:
         """Whether the status server holds a connection to seat `i`'s game now - asked of the game itself: a
@@ -206,7 +219,7 @@ class Board:
     def match(self) -> dict[str, object]:
         stall = self.stall
         return {"stall": {"turn": stall[0], "since": stall[1], "limit": stall[2]} if stall else None,
-                "saved": self.saved}
+                "saved": self.saved, "saved_file": self.saved_file, "asked": self.asked, "answered": self.answered}
 
 
 BOARD = Board()
@@ -214,7 +227,7 @@ BOARD = Board()
 
 def serve_status(games: list[tuple[str, int]], tokens: list[str]) -> None:
     """The seats' state over HTTP (GET /seats, JSON), for the supervisor's frequent looks - instead of a command run in
-    every seat's containers each time. Only with CIV2BOT_STATUS_TOKEN set, and only to a request that carries it
+    every seat's containers each time - and a save asked for at once (POST /save, answered on GET /match: `watch`). Only with CIV2BOT_STATUS_TOKEN set, and only to a request that carries it
     (Authorization: Bearer ...): the referee shares a network with every seat's bot, and a bot must not learn from
     here what the others are doing. The token is in the referee's environment and the host's, never in a bot's. The
     connections are the server's own, apart from the referee's."""
@@ -255,6 +268,21 @@ def serve_status(games: list[tuple[str, int]], tokens: list[str]) -> None:
                 self.send_error(404)
                 return
             self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:
+            given = self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+            if not hmac.compare_digest(given, secret):
+                self.send_error(403)
+                return
+            if self.path != "/save":
+                self.send_error(404)
+                return
+            body = json.dumps({"ask": BOARD.ask_save()}).encode()
+            self.send_response(202)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -1079,6 +1107,11 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
                     due = None
                 if save_due(now, saved, save_every):
                     due = now
+            asked = BOARD.asked
+            if asked > BOARD.answered and due != turn:
+                # a save asked for at once (tools/arena.py suspend): the turn standing, made as a turn's save is
+                _log.info(RefereeTopic.SAVE, f"a save of turn {turn} asked for", turn=turn)
+                due = turn
             # The save goes through the host's menus, so it waits until the host's bot is idle: another seat's
             # turn, with nothing asked on the screen. Tried at once, it runs into the notices of the new turn and the
             # bot's first steps. A game of one seat drops the menu commands while the AI works through a long turn
@@ -1092,7 +1125,7 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
                 problem = _save(host, f"auto-t{due:03d}", multiplayer=network)
                 if problem is None:
                     saved, due, warned = due, None, False
-                    BOARD.saved = saved
+                    BOARD.saved, BOARD.answered = saved, asked
                 elif not warned:
                     _log.warning(RefereeTopic.SAVE, f"auto-t{due:03d} not saved yet ({problem}); trying again", turn=due,
                                  problem=problem)
@@ -1164,6 +1197,7 @@ def _save(host: Player, name: str, multiplayer: bool) -> str | None:
     except Civ2Error as e:
         return str(e)
     _log.info(RefereeTopic.SAVE, f"saved {filename}", filename=filename, turn=logs.turn())
+    BOARD.saved_file = filename
     return None
 
 

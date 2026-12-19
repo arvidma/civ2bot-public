@@ -114,12 +114,20 @@ saves in `saves/`, and `tools/arena.py fetch auto-tNNN.net` fetches one from a r
   are in it. `tools/arena.py resume` starts the match again from the latest save, with the same bots and their
   memory, and the same seat for you: the referee hosts the saved game and waits for you in the lobby again. Close
   your game's old connection (its Cancel, or the game's notice that the host is lost), and join as at the start.
-- **Another day:** `tools/arena.py down`, and later `tools/arena.py start --human --save NAME-auto-tNNN.net BOT ...`
-  with the same bots in the same order. The bots start with empty memory then; the game itself is all there.
+- **Pause, and go on another day:** `tools/arena.py suspend` (with `--game-name NAME` for a named match). The
+  referee saves the turn standing - at the first moment the host's screen is free, which can take a bot's move -
+  and the match is taken down, the bots' memory kept. It prints the turn and the save. Your game loses the host
+  then: close its notice. `tools/arena.py resume` starts the match again from that save, with the same bots, their
+  memory and the same seat for you: the referee hosts the saved game, prints how to join as at the start, and waits
+  for you in the lobby (`--human-wait`); join as at the start.
+- **A new match from a save:** `tools/arena.py down`, and later `tools/arena.py start --human --save
+  NAME-auto-tNNN.net BOT ...` with the same bots in the same order. The bots start with empty memory then; the game
+  itself is all there.
 
 A game hosted from a save asks each player which of the saved game's peoples to take: take your own. The referee
-takes the bots' for them. This path is put together from parts that are each in use - the referee's resume of a
-match of bots, and its wait for a person - and has not been played through with a person in the match.
+takes the bots' for them. A suspend and resume has been played through with a stand-in for the person at a
+`--human-browser` seat (the seat's game driven through the bot API as a person would through its menus): saved while
+the person's move stood, waited for again, and given back its own people; not yet with a person at the keyboard.
 
 ## If your game cannot join a network game
 
