@@ -551,8 +551,10 @@ neighbours' latent pressure short of war, `defence.war_pressure_parts`), so a qu
 curve does and the ask grows with the threat. Whether a city is under attack - it then builds for its own defence
 only (`broker.UNDER_ATTACK` on `Standing.under_attack`) and its guard is bought as an emergency - is read on the
 greater of the curve and the duel's fall on the threat (`Standing.danger_seen`). The experiment
-`CIV2BOT_FUTILE_GUARD` (H215, drawn by match) reads the duel in the attacker's own terms as `CIV2BOT_FRONT_UNITS` does
-and buys a guard in danger as an emergency only where it changes the city's fall: a city held by guards of its own
+`CIV2BOT_FUTILE_GUARD` (H215, drawn by match) reads the duel in the attacker's own terms as `CIV2BOT_FRONT_UNITS` does,
+but each city against its own front - the strongest attacker of a power at war among the units seen that bear on it
+(`defence.front_in_reach`), the realm's strongest only where none does - and a bomber, whose attack ends its turn, at
+one fight a turn; it buys a guard in danger as an emergency only where it changes the city's fall: a city held by guards of its own
 that falls at least `FUTILE_FALL` likely in the next enemy phase on its threat, and loses less than `FUTILE_DROP` off
 that fall with `FUTILE_LOOK` such guards more (`Standing.futile`), asks its guard as any other build, bought where
 the fall that guard takes off, times the stake, is worth its price - and so outside the guards in danger the tax

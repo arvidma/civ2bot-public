@@ -33,7 +33,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   terms (hit points, firepower, veterancy; walls not counted against a Howitzer), and a guard in danger that would not
   change that fall, even three such guards more, is no emergency purchase: it is bought only where the fall it takes
   off is worth its price. Reading the front that way before bought more than twice the guards' gold for the same
-  losses: against veteran Howitzers in number a guard more was a guard more lost.
+  losses: against veteran Howitzers in number a guard more was a guard more lost. Under the same experiment each city
+  reads the front that bears on it - the strongest attacker at war among the units seen within its reach - rather than
+  the strongest anywhere, and a bomber fights once a turn: a veteran Bomber read at three fights and applied to every
+  city put a coastal city's fall at certain where it was about even, and it bought guards for a city that held
+  without them.
 - A last resort against a rival's spaceship reads its force through the anarchy a republic's or a democracy's war
   on a treaty partner brings, and once that anarchy is under way, through the turns left of it rather than as if it
   lasted to the landing. Three such last resorts set off their government's fall and were dropped in the anarchy the

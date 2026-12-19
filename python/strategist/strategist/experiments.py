@@ -155,7 +155,9 @@ class Experiment(Enum):
     H215 = "CIV2BOT_FUTILE_GUARD"        # the front read in the attacker's own units (H195's, defence.standings
                                          # front_units) as the information, and a guard in danger that would not
                                          # change its city's fall on it (defence.Standing.futile) bought by its gain,
-                                         # not in an emergency (bot.purchase_candidate)
+                                         # not in an emergency (bot.purchase_candidate); step 1b: each city's
+                                         # front is the strongest attacker at war that bears on it
+                                         # (defence.front_in_reach), a bomber one fight a turn
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 

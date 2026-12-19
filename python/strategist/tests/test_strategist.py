@@ -4549,6 +4549,49 @@ class AdequateGuardTest(unittest.TestCase):
         self.assertIsNone(city(2, 12, True, front=None).futile(guard))   # off the front: as before
         self.assertIsNone(replace(doomed, danger=0.0).futile(guard))     # no threat
 
+    def test_h215_step1b_each_city_reads_the_front_that_bears_on_it(self) -> None:
+        """H215 step 1b (L142, t215p003a): the front is read per city - the strongest attacker at war among the units
+        that bear on it - so a veteran Bomber's or a Howitzer's duel is not applied to a city only Armor reaches; a
+        city nothing seen bears on keeps the realm's front; a power not at war is no front; and a bomber, whose
+        attack ends its turn, makes one fight a turn whatever its moves."""
+        howitzer = replace(guard_kind("Howitzer", 12, 2, 3, 70), firepower=2, moves=2,
+                           abilities=frozenset({Ability.IGNORES_WALLS}))
+        armor = guard_kind("Armor", 10, 5, 3, 80)
+        bomber, fighter = _FULL.unit(U("Bomber")), _FULL.unit(U("Fighter"))
+        assert bomber is not None and fighter is not None
+        bomber = replace(bomber, range=2)                    # the game's figures (the fixture's ranges are 0)
+        a, b, c = Position(10, 10), Position(30, 10), Position(50, 10)
+        by_howitzer = mock.Mock(seen_turn=10, owner=3, kind=howitzer.kind, veteran=False)
+        by_armor = mock.Mock(seen_turn=10, owner=3, kind=armor.kind, veteran=True)
+        neutral = mock.Mock(seen_turn=10, owner=4, kind=howitzer.kind, veteran=True)
+        flying = mock.Mock(seen_turn=10, owner=3, kind=bomber.kind, veteran=True)
+        stats = {howitzer.kind: howitzer, armor.kind: armor, bomber.kind: bomber, fighter.kind: fighter}
+        terms = {a: [(by_howitzer, 5.0), (by_armor, 3.0)], b: [(by_armor, 4.0), (neutral, 9.0)], c: []}
+        belief = mock.Mock(turn=12, sightings=[by_howitzer, by_armor, neutral], hostility=lambda o: 1.0,
+                           under_treaty=lambda o: False, at_war_with=lambda o: o == 3,
+                           knowledge=mock.Mock(unit=lambda k: stats.get(k)), ruler=lambda o: Opponent.AI,
+                           threat_terms=lambda at, treaties=True: terms[at])
+        at_a, at_b = defence.front_in_reach(belief, a), defence.front_in_reach(belief, b)
+        assert at_a is not None and at_b is not None
+        self.assertIsNone(defence.front_attacker(belief))     # the realm's strongest shown is at peace: no front
+        self.assertEqual(at_a[0], defence.Front(3, 2, 2, True, 0.0))              # A's: the Howitzer at war
+        self.assertEqual((at_a[0].hit_points, at_a[0].firepower, at_a[0].walls_ignored), (3, 2, True))
+        self.assertEqual((at_b[0].firepower, at_b[0].fights, at_b[0].walls_ignored), (1, 3, False))   # Armor
+        self.assertAlmostEqual(at_b[1], armor.attack_value * defence.VETERAN)
+        self.assertIsNone(defence.front_in_reach(belief, c))                      # the realm's stands for it
+        # a bomber: one fight a turn; a fighter keeps its moves' fights
+        terms[c] = [(flying, 6.0)]
+        at_c = defence.front_in_reach(belief, c)
+        assert at_c is not None
+        self.assertEqual((at_c[0].fights, at_c[0].walls_ignored), (1, True))
+        self.assertEqual(defence._front_of(belief, flying, fighter).fights, defence.FRONT_FIGHTS)
+        # the duel: one fight a turn reads a lower fall than three
+        guard = 6 * 1.5 * 1.5 * 1.5
+        st = defence.Standing("Verona", c, 30.0, 0.0, 10.0, 10.0, 300.0, 1.0, False, attacker=at_c[1],
+                              guards=(guard, guard), attacker_scale=4.0, front=at_c[0])
+        three = replace(st, front=replace(at_c[0], fights=3))
+        self.assertLess(st.fall(st.guards) + 0.2, three.fall(three.guards))
+
     def test_h195_rev5_the_ai_presses_on_by_its_moves_left(self) -> None:
         """H195 rev 5 (the second machine's L113): the game's AI's Armor (3 moves, 30 hit points, firepower one)
         pressed on after a won fight with 11-16 hit points lost at two moves left and never with 7-10 at one;

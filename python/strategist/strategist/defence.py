@@ -1368,7 +1368,7 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
               counter_duel: bool = False,
               ship: "tuple[Position, float] | None" = None, era_scale: float = 0.0,
               duel_build: bool = False, duel_danger: bool = False,
-              front_units: bool = False) -> dict[Position, Standing]:
+              front_units: bool = False, front_per_city: bool = False) -> dict[Position, Standing]:
     """The defence picture for every city of ours, by the city's tile. `walls`: the cities with City Walls.
     `treaties`: whether units of powers under a treaty with us count (a little: the garrisons are sized with them,
     since a treaty can be broken). `alarms`: pressure the game has warned of without our seeing it - "Barbarian
@@ -1393,7 +1393,10 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
     (`Standing.further_worth`). `duel_danger` (H120's arm): a city's danger is the greater of the curve's and the
     duel's (`Standing.danger_seen`, `Standing.under_attack`). `front_units` (H195's arm): where the strongest
     attacker shown is a power's at war with us (`front_attacker`), the duel is fought in its own terms
-    (`Standing.front`, `_front_fall`) and, if City Walls do not stop it, the guards without the walls - b061 read Rome "risk 6-7 %" against veteran Howitzers the turns before it fell."""
+    (`Standing.front`, `_front_fall`) and, if City Walls do not stop it, the guards without the walls - b061 read Rome "risk 6-7 %" against veteran Howitzers the turns before it fell.
+    `front_per_city` (H215 step 1b, with `front_units`): each city's front is the strongest attacker at war that bears
+    on it (`front_in_reach`) - also where the realm's strongest shown is of a power at peace - the realm's where none
+    does."""
     cities = belief.world.cities
     seen_attack, seen_open, seen_scale = strongest_attacker_of(belief, treaties)
     attacker = max(ERA_ATTACK_SHARE * era_attack, seen_attack)
@@ -1451,13 +1454,19 @@ def standings(belief: Belief, walls: frozenset[Position], weights: Weights,
         if latent and threat > 1.0 and means is not None:
             seen += exposure(belief, c.position, means, at_war_only=True) * threat
         carried = ship[1] if ship is not None and ship[0] == c.position else 0.0
+        # H215 step 1b: the city's own front, where an attacker at war bears on it and outdoes the era's guess
+        c_front, c_attacker, c_open, c_scale = front, attacker, attacker_open, scale
+        if front_units and front_per_city and (near := front_in_reach(belief, c.position, treaties)) is not None \
+                and near[1] >= ERA_ATTACK_SHARE * era_attack:
+            c_front, c_attacker, c_open = near
+            c_scale = float(max(1, c_front.hit_points * c_front.firepower))
         out[c.position] = Standing(c.name, c.position, strength[c.position], support, seen + unseen, seen,
                                    (STAKE_BASE + STAKE_PER_SIZE * c.size) * weights.security * last + carried,
-                                   _ground(belief, c.position), c.position in walls, attacker,
+                                   _ground(belief, c.position), c.position in walls, c_attacker,
                                    tuple(guards[c.position]), walled, aloft,
                                    at_sea if belief.is_coastal(c.position) else 0.0, works_share,
-                                   attacker_open, counter_duel, horse[c.position], carried, scale, duel_build,
-                                   max(0.0, seen - latent_pressure), duel_danger, front)
+                                   c_open, counter_duel, horse[c.position], carried, c_scale, duel_build,
+                                   max(0.0, seen - latent_pressure), duel_danger, c_front)
     return out
 
 
@@ -1532,9 +1541,41 @@ def front_attacker(belief: Belief, treaties: bool = True) -> "Front | None":
     best = _strongest_shown(belief, treaties)
     if best is None or not belief.at_war_with(best[0].owner):
         return None
-    stats = best[1]
-    ai = belief.ruler(best[0].owner) is Opponent.AI
-    return Front(stats.hit_points, stats.firepower, min(FRONT_FIGHTS, max(1, stats.moves)),
+    return _front_of(belief, best[0], best[1])
+
+
+def front_in_reach(belief: Belief, position: Position,
+                   treaties: bool = True) -> "tuple[Front, float, float] | None":
+    """H215 step 1b (`standings`' `front_per_city`): the front of the city at `position` alone - the strongest
+    attacker (`_strongest_shown`'s order) of a power at war with us among the units seen that bear on the city
+    (`Belief.threat_terms`, the threat horizon's reach) - with its attack value and defence in the open (veterans
+    counted); None where none does (the city's threat is the war's pressure: the realm's front stands for it). The
+    realm's strongest applied to every city read each in the duel of whatever was strongest anywhere: t215p003a's
+    Verona read 0.97-1.00 for a veteran Bomber and 0.80 at t410 for a Howitzer that stood by other cities (L142)."""
+    best: "tuple[Sighting, UnitStats, float] | None" = None
+    for s, _ in belief.threat_terms(position, treaties=treaties):
+        if belief.turn - s.seen_turn > ATTACKER_MEMORY or not belief.at_war_with(s.owner):
+            continue
+        stats = belief.knowledge.unit(s.kind)
+        if stats is None or stats.attack == 0 or stats.role in (Role.SETTLER, Role.TRADER, Role.DIPLOMAT, Role.SHIP):
+            continue
+        value = stats.attack_value * (VETERAN if s.veteran else 1.0)
+        if value > (best[2] if best is not None else 0.0):
+            best = (s, stats, value)
+    if best is None:
+        return None
+    s, stats, value = best
+    return _front_of(belief, s, stats), value, stats.defense_value * value / stats.attack_value
+
+
+def _front_of(belief: Belief, s: Sighting, stats: UnitStats) -> Front:
+    """How the attacker seen (`s`, of kind `stats`) fights a city of ours (`Front`, `front_attacker`). A bomber's
+    attack ends its turn (game-internals, the air rules seen in play): an aircraft that does not attack aircraft
+    and has a range of turns aloft (Bomber, Stealth Bomber) makes one fight, whatever its moves (L142: a veteran
+    Bomber read at three fights put Verona's fall at 0.97, at one 0.46)."""
+    ai = belief.ruler(s.owner) is Opponent.AI
+    bomber = stats.domain is Domain.AIR and not stats.attacks_air and stats.range > 1
+    return Front(stats.hit_points, stats.firepower, 1 if bomber else min(FRONT_FIGHTS, max(1, stats.moves)),
                  not civilopedia.walls_stop(stats), (AI_PRESS_MARGIN if stats.firepower <= 1 else 0.0) if ai else None,
                  AI_ONE_MOVE_SHARE if ai and stats.moves <= 1 else 1.0)
 

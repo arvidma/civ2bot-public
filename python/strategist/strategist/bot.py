@@ -2923,7 +2923,8 @@ class StrategistBot(BotBase[Topic]):
                                            weakness=self.weakness, means=self.enemy_means(), era_attack=self.our_attack(),
                                            threat=self.threat, works_duel=True, counter_duel=True,
                                            ship=self.ship_at_stake(), duel_build=True, duel_danger=True,
-                                           front_units=self.front_read())
+                                           front_units=self.front_read(),
+                                           front_per_city=self.experiments.plays(Experiment.H215))
         self.standings_bare = self.standings
         if self.front_read() and (front := defence.front_attacker(self.belief)) is not None:
             # H195 acted: said once a turn, so the arm's reading can tell the turns it bore on
