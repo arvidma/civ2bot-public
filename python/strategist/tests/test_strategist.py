@@ -14206,6 +14206,42 @@ class OpeningTest(unittest.TestCase):
             if on:
                 self.assertLess(c.gain or 0.0, defence.FUTILE_DROP * doomed.at_stake)
 
+    def test_h215_an_emergency_guard_that_counts_says_how_near_the_front_came(self) -> None:
+        """H215's reading: an emergency guard on the front that is no futile one - one green Howitzer seen against
+        one Phalanx: the fall now is near certain, three guards more hold it (two Howitzers, two fights each, would
+        take all four: futile) - stays an emergency and says its fall
+        now and with FUTILE_LOOK more once a turn (pass 321: no futile line on any on-seat, and the fall unlogged)."""
+        from strategist.bot import StrategistBot
+        from strategist.broker import Purpose, Urgency
+        city = replace(self.rome, size=8, building=T("Phalanx"), shields_stored=4, shields_per_turn=2)
+        greeks = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
+        b = belief(world(cities=[city], units=[unit(5, "Phalanx", 20, 20)], turn=150, powers=[greeks]))
+        a = 48.0
+        e = a / (4.0 * defence.COVER)                   # the evidence of one attacker
+        guard = defence.strength_of(KNOWLEDGE.unit(T("Phalanx")), 1.0, False)
+        st = defence.Standing("Rome", city.position, guard, 0.0, e, e, 300.0, 1.0, False, attacker=a,
+                              guards=(guard,), attacker_scale=4.0, front=defence.Front(2, 2, 2, True, 0.0),
+                              danger=e, duel_danger=True)
+        self.assertIsNone(st.futile(guard))
+        self.assertGreaterEqual(st.fall(st.guards, evidence=st.threat), defence.FUTILE_SAY)
+        self.assertAlmostEqual(st.front_attackers(), 1.0)
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.strategy = GrandStrategy(Posture.DEFEND, 0)
+        bot.belief = b
+        bot.experiments = experiments.Arms(frozenset({experiments.Experiment.H215}))
+        bot.standings = {city.position: st}
+        bot.purposes = {city.position: Purpose.DEFEND}
+        bot.build_value = {city.position: 30.0}
+        bot.log = mock.MagicMock()
+        for _ in range(2):
+            c = bot.purchase_candidate(city, False)
+            assert c is not None
+            self.assertIs(c.urgency, Urgency.EMERGENCY)
+        said = [call for call in bot.log.info.call_args_list if "H215 guard counts" in call.args[1]]
+        self.assertEqual(len(said), 1)
+        self.assertGreater(said[0].kwargs["fall"], said[0].kwargs["fall_more"] + defence.FUTILE_DROP)
+
     def test_h204_a_bare_city_at_war_buys_its_guard_in_place_of_a_scout(self) -> None:
         """H204: a scout under way in a city nobody holds at risk gives way to its guard bought, as a campaign's
         attacker does, where the risk run meanwhile is worth more than the scout (the scout itself is never bought)."""

@@ -150,6 +150,7 @@ FUTILE_LOOK = 3                      # H215: the guards more a city in danger on
 FUTILE_FALL = 0.5                    # H215: a city held that falls at least this likely in the front's next phase ...
 FUTILE_DROP = 0.1                    # ... and loses less than this off its fall with FUTILE_LOOK such guards more is not
                                      # held by a guard bought in an emergency: the guard does not change the fall
+FUTILE_SAY = 0.3                     # H215: an emergency guard's front fall at least this is said though not futile
 CITY_HEAL = 1.0 / 3.0                # the share of its hit points a unit regains a turn in a city without a Barracks (Civ2
                                      # rules: a third in a city, all of it with the Barracks of its kind)
 COUNTER_SHARE = 0.25                 # the share of the stake at risk a guard's attack may win back (counter_worth)
@@ -533,6 +534,13 @@ class Standing:
             return None
         more = self.fall((*self.guards, *(strength,) * FUTILE_LOOK), evidence=self.threat)
         return (now, more) if now - more < FUTILE_DROP else None
+
+    def front_attackers(self) -> float:
+        """H215's reading: the front's attackers the threat alone stands for in the duel (`fall` on the front, capped at
+        MAX_FRONT_ATTACKERS); 0 off the front."""
+        if self.front is None or self.attacker <= 0.0:
+            return 0.0
+        return min(float(MAX_FRONT_ATTACKERS), COVER * self.threat * self.attacker_scale / self.attacker)
 
     def counter_worth(self, attack: float) -> float:
         """What a guard's attack is worth besides its defence: it strikes the stacks that gather before the city and

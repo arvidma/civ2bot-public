@@ -15090,6 +15090,7 @@ class StrategistBot(BotBase[Topic]):
         strength = defence.strength_of(stats, st.ground, st.walls, horse=st.horse)
         futile = st.futile(strength)
         if futile is None:
+            self._guard_counts_said(city, st, strength)
             return None
         now, more = futile
         one = st.fall((*st.guards, strength), evidence=st.threat)
@@ -15104,6 +15105,23 @@ class StrategistBot(BotBase[Topic]):
                           fall_more=round(more, 3), guards=len(st.guards), gain=round(gain, 1),
                           stake=round(st.at_stake))
         return gain
+
+    def _guard_counts_said(self, city: City, st: "defence.Standing", strength: float) -> None:
+        """H215: an emergency guard on the front that is no futile one, said once a turn and city with the front's
+        fall now and with FUTILE_LOOK more where the fall is at least FUTILE_SAY - the arm's reading of how near its
+        condition came (pass 321: no futile line on any on-seat to t476, and the standings' fall was not logged)."""
+        if st.front is None or not st.guards or st.threat <= 0.0:
+            return
+        now = st.fall(st.guards, evidence=st.threat)
+        turn = self.belief.turn if self.belief is not None else 0
+        if now < defence.FUTILE_SAY or self.futile_said.get(city.position) == turn:
+            return
+        self.futile_said[city.position] = turn
+        more = st.fall((*st.guards, *(strength,) * defence.FUTILE_LOOK), evidence=st.threat)
+        self.log.info(Topic.BUILD, f"H215 guard counts: {city.name} falls {now:.0%} with {len(st.guards)} guard(s), "
+                                   f"{more:.0%} with {defence.FUTILE_LOOK} more (attackers {st.front_attackers():.1f})",
+                      experiment="H215", city=city.name, fall=round(now, 3), fall_more=round(more, 3),
+                      guards=len(st.guards), attackers=round(st.front_attackers(), 2))
 
     def purchase_candidate(self, city: City, besieged: bool) -> PurchaseCandidate | None:
         """The city's build as a purchase, or None where it is not one to buy. A guard in an emergency is the one
