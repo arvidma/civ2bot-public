@@ -3293,6 +3293,31 @@ class FerryTest(unittest.TestCase):
         self.assertEqual(on_leg(ferry.tasks(f, own)[3]), ("ride", f.pickup))
         self.assertEqual(ferry.advance(f, own).passengers, frozenset({2, 3}))  # type: ignore[union-attr]
 
+    def test_a_gathering_ferrys_rider_buried_in_the_port_leaves_it(self) -> None:
+        """t215p001 t458-465: riders chosen while they could be picked came to rest below the port's shown top and
+        refused their BOARD leg every turn. A gathering ferry lets such a rider go and sails with the others; one
+        awaiting orders down there, or resting among the shown units, stays."""
+        from dataclasses import replace
+        wmap = land(water_x=[*range(28, 34), 0, 1, 2, 3])
+        port = City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)
+        b = belief(world(units=[unit(1, "Trireme", 26, 20), unit(2, "Settlers", 26, 20)], cities=[port], wmap=wmap))
+        f = ferry.plan(b, GrandStrategy(Posture.EXPAND, 0).weights, unit(1, "Trireme", 26, 20),
+                       [unit(2, "Settlers", 26, 20)], 10.0)
+        assert f is not None
+        f = replace(f, passengers=frozenset({2, 3, 4, 5}))
+        ship = unit(1, "Trireme", f.pickup.x, f.pickup.y)
+        buried = replace(unit(2, "Settlers", 26, 20, UnitOrders.FORTIFIED), stack_place=30)
+        awake = replace(unit(3, "Settlers", 26, 20), stack_place=31)
+        shown = replace(unit(4, "Settlers", 26, 20, UnitOrders.SLEEPING), stack_place=2)
+        on = unit(5, "Settlers", f.pickup.x, f.pickup.y)
+        kept = ferry.advance(f, belief(world(units=[ship, buried, awake, shown, on], cities=[port], wmap=wmap)))
+        assert kept is not None
+        self.assertEqual((kept.stage, kept.passengers), (ferry.Stage.GATHER, frozenset({3, 4, 5})))
+        # ... the last one ashore buried: the ferry sails with whoever is aboard
+        sails = ferry.advance(f, belief(world(units=[ship, buried, on], cities=[port], wmap=wmap)))
+        assert sails is not None
+        self.assertEqual((sails.stage, sails.passengers), (ferry.Stage.SAIL, frozenset({5})))
+
     def test_a_settler_is_carried_to_the_other_island(self):
         wmap = land(water_x=[*range(28, 34), 0, 1, 2, 3])            # two islands: x 4..26 and x 34..58
         port = City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)

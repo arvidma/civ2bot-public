@@ -506,7 +506,15 @@ def advance(f: Ferry, belief: Belief) -> Ferry | None:
                               and units[i].position != ship.position)
         if elsewhere:
             f = replace(f, passengers=f.passengers - elsewhere)
-    riders = [units[i] for i in f.passengers if i in units]
+        # Gathering: a rider ashore that rests below its tile's shown top cannot be picked to walk or board
+        # (`boardable`, as plan_to and the war ferries' top-up choose them). It leaves the ferry, which sails with the
+        # others; the top-up takes it again once the units above it have left (t215p001 t458-465: Artillery and a Spy
+        # at no. 20-41 of a port's 29-54 units refused their BOARD leg every turn)
+        buried = frozenset(i for i in f.passengers if f.stage is Stage.GATHER and i in units
+                           and not aboard(belief, units[i]) and not boardable(belief, units[i]))
+        if buried:
+            f = replace(f, passengers=f.passengers - buried)
+    riders =[units[i] for i in f.passengers if i in units]
     if ship is None or not riders:
         return None
     on_board = [r for r in riders if aboard(belief, r) and r.position == ship.position]
