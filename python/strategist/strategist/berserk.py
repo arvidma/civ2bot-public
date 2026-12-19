@@ -158,6 +158,7 @@ class Assessment:
     bought: int = 0                  # ... bought by the treasury ...
     built: int = 0                   # ... and built by the yards (operation.Source)
     stalled: int = 0                 # once begun: turns past the soonest strike it has promised, not struck
+    attrition: float = 0.0           # the share of the force in the field the target's side kills a turn (Means.attrition)
     stripped: float = 0.0            # once begun: what the cities it leaves bare risk until its strike (stripped_cost)
 
     @property
@@ -219,6 +220,9 @@ class Assessment:
                 f"for {self.force} wanted ({self.ready} in the strike in {self.strike_in}{made}), odds {self.odds:.0%}, worth {self.worth:.0f} (saves {self.saved:.0f}, "
                 f"a failure's war {self.war_cost:.0f}, effort {self.effort:.0f}, switching {self.begin_cost:.0f}/{self.end_cost:.0f}"
                 + (f", stalled {self.stalled} (odds {self.odds_now:.0%})" if self.stalled else "")
+                # what thins the force where its war is on or a break comes now: d8l3 t418-419 read 88 % then 0 %
+                # with 12 attackers on hand and only the operation's line said "4% of the field lost a turn"
+                + (f", {self.attrition:.0%} of the field lost a turn" if self.attrition > 0 else "")
                 + (f", bare cities {self.stripped:.0f}" if self.stripped else "") + ")")
 
 
@@ -940,7 +944,7 @@ def assess(belief: Belief, owner: int, capital: KnownCity | None, turns_left: in
                       staging=f.staging, voyage=f.voyage, ship_wait=f.ship_wait,
                       early=early if early is not None and early < turns_left else None,
                       standing=made[operation.Source.STANDING], bought=made[operation.Source.BOUGHT],
-                      built=made[operation.Source.BUILT])
+                      built=made[operation.Source.BUILT], attrition=means.attrition)
 
 
 def safe_stand(belief: Belief, target: Position, staging: Position) -> Position:

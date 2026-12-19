@@ -11082,6 +11082,14 @@ class BerserkTest(unittest.TestCase):
         self.assertFalse(replace(a, odds=0.0).held)             # nothing to win holds nothing
         self.assertFalse(replace(a, capital=None).go)
 
+    def test_the_assessment_says_the_attrition_that_thins_its_force(self) -> None:
+        """d8l3 t418-419: the odds fell 88 % -> 0 % with 12 attackers on hand and the BERSERK lines did not say the
+        war's attrition that thinned the force; it is said where there is any."""
+        from strategist.berserk import Assessment
+        a = Assessment(self.madrid, 10, 3, 12.0, 6, 0.4, saved=1000.0)
+        self.assertNotIn("of the field lost a turn", str(a))
+        self.assertIn("35% of the field lost a turn", str(replace(a, attrition=0.35)))
+
     def test_a_stalled_last_resort_fades_and_pays_for_the_cities_it_strips(self) -> None:
         """b587 s1: begun at t400 at 100 % against Karakorum, it stood at "strike in 9-11" for 25 turns while its
         stripped garrisons fell (32 cities in t418-443). Past STALL_GRACE turns beyond the soonest strike it promised
