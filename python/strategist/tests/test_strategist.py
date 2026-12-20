@@ -17653,6 +17653,22 @@ class WarCostTest(unittest.TestCase):
         bot.note_deed(AMERICANS, image.Deed.CITY_TAKEN, VIKINGS, "Trondheim")
         self.assertGreater(bot.reputations.of(AMERICANS).aggression(100), 0.0)
 
+    def test_a_greeting_the_game_would_not_take_is_said_again(self):
+        """b174 t41: the greeting came as the turn's OURTURNTOMOVE notice was up, the chat refused it, and the player
+        was counted as greeted all the same - never told how we deal. A greeting not said is said on the next look."""
+        from civ2bot.client import Civ2Error
+        bot = self.bot(set())
+        bot.players = frozenset({VIKINGS})
+        bot.p.chat = mock.Mock()
+        bot.p.chat.send.side_effect = [Civ2Error("the game is waiting on dialog (OURTURNTOMOVE)"), None]
+        bot.greet_players()
+        self.assertNotIn(VIKINGS, bot.reputations.greeted)
+        bot.greet_players()
+        self.assertIn(VIKINGS, bot.reputations.greeted)
+        self.assertEqual(bot.p.chat.send.call_count, 2)
+        bot.greet_players()                                                 # once said, never again
+        self.assertEqual(bot.p.chat.send.call_count, 2)
+
     def test_a_sneak_attack_after_a_pause_we_signed_is_a_breach(self):
         """b945's Egyptians: a cease-fire and a peace signed at our turn's start (the snapshot still at war), a sneak
         attack the next turn - a treaty broken, not a war declared; the next war without a pause signed is not."""

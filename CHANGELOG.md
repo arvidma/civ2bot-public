@@ -71,6 +71,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   research and peace are worth, how much a wrong weighs and how long it is held - given in `CIV2BOT_PERSONA` and said
   once a run in a `persona:` line. They change what a seat wants, never what it believes or may do; without the
   setting the seat plays the standard Strategist.
+- A greeting to another player that the game would not take (a notice up as it was said) is said again on the next
+  look; before, the player was counted as greeted and never told how we deal.
 
 ### The API
 - `parley_barter` and `parley_map_exchange` build a barter (advances, gold or a map each way) or a proposed map

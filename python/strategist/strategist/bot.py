@@ -4798,23 +4798,27 @@ class StrategistBot(BotBase[Topic]):
         capture notices and the map's owner of a city found gone (took_from_us, took_at); no arm."""
         return {civ: (turn, self.took_at[civ]) for civ, turn in self.took_from_us.items() if civ in self.took_at}
 
-    def speak(self, text: str, to: "list[People] | None" = None) -> None:
-        """A line in the chat - what the other players can read of our intentions."""
+    def speak(self, text: str, to: "list[People] | None" = None) -> bool:
+        """A line in the chat - what the other players can read of our intentions. True when it was said."""
         try:
             self.p.chat.send(text, to=to)
             self.p.chat.close()
             self.log.info(Topic.DIPLOMACY, f"chat → {', '.join(p.adjective for p in to) if to else 'everyone'}: {text}")
+            return True
         except (Civ2Error, PlanRejected) as e:
             self.log.warning(Topic.DIPLOMACY, f"chat: could not say {text!r} ({e})")
+            return False
 
     def greet_players(self) -> None:
-        """Tell each new player once how we deal: an image is built by saying it and then living up to it."""
+        """Tell each new player once how we deal: an image is built by saying it and then living up to it. A greeting
+        the game would not take (b174 t41: the turn's OURTURNTOMOVE notice up as it was said) is said again on the
+        next look, not counted as said."""
         new = sorted((p for p in self.players if p not in self.reputations.greeted), key=lambda p: p.id)
         if not new:
             return
-        self.reputations.greeted.update(new)
-        self.speak("Greetings. We keep our treaties for as long as they are kept with us - and we answer a broken one.",
-                   to=new)
+        if self.speak("Greetings. We keep our treaties for as long as they are kept with us - and we answer a broken one.",
+                      to=new):
+            self.reputations.greeted.update(new)
 
     def note_deed(self, people: People | None, deed: Deed, victim: People | None = None, note: str = "",
                   severity: float = 50.0, ally: People | None = None) -> None:
