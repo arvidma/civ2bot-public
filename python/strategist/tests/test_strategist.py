@@ -19185,6 +19185,55 @@ class RetaskUnpickableTest(unittest.TestCase):
         self.assertNotIn(936, woken)
 
 
+class RetaskShipUnderGoToTest(unittest.TestCase):
+    """Pass 331, t215p007a t458-482: war ferries' Transports under the game's Go To at sea, no. 10-14 of their tiles
+    below eight riders and an escort, were woken to sail every turn, refused ("cannot be picked"), and the ferry was
+    given up at sail after two such turns as if its ship had no way. The game carries such a ship on by itself: it is
+    not woken, and the RETASK line counts it below the shown top."""
+
+    def setUp(self) -> None:
+        from strategist.bot import StrategistBot
+        at = (40, 30)                                                          # at sea: the stack dialog's 9
+        riders = [replace(unit(100 + i, "Catapult", *at, UnitOrders.SLEEPING), stack_place=i) for i in range(9)]
+        self.ship = replace(unit(7, "Trireme", *at, UnitOrders.GOING_TO), stack_place=9)
+        self.w = world(units=[*riders, self.ship])
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.belief = belief(self.w)
+        bot.spent = {}
+        bot.activation_failed = {7}
+        bot.activation_failed_turn = {7: self.w.clock.turn - 1}
+        bot.goto_balked = {}
+        bot.campaigns = {}
+        self.sail = Assignment(7, U("Trireme"), ferry_leg(Position(46, 30), Leg.SAIL, ship=7), 10.0,
+                               self.w.clock.turn - 3, self.ship.position)
+        bot.assignments = {7: self.sail}
+        bot.waiting_stands = (self.w.clock.turn, {})
+        bot.log = mock.MagicMock()
+        bot.answer_pending = mock.MagicMock()
+        bot.on_unit = mock.MagicMock()
+        bot.stand_in = mock.MagicMock(return_value=None)
+        bot.p = mock.MagicMock()
+        self.bot = bot
+
+    def test_the_ship_below_the_shown_top_under_go_to_is_left_to_the_game(self) -> None:
+        from strategist.bot import StrategistBot
+        self.assertTrue(StrategistBot.rides_its_go_to(self.w, self.ship, self.sail))
+        self.bot.retask(self.w)
+        self.assertNotIn(7, [c.args[0].id for c in self.bot.p.units.activate.call_args_list])
+        line = next(c for c in self.bot.log.info.call_args_list if c.args[1].startswith("RETASK"))
+        self.assertEqual((line.kwargs["unpickable"], line.kwargs["unpickable_units"]), (1, [7]))
+        self.assertFalse(any("could not activate" in c.args[1] for c in self.bot.log.warning.call_args_list))
+
+    def test_only_its_own_ship_shown_or_without_go_to_is_not_left(self) -> None:
+        from strategist.bot import StrategistBot
+        shown = replace(self.ship, stack_place=0)
+        idle = replace(self.ship, orders=UnitOrders.NONE)
+        rider = replace(self.sail, task=ferry_leg(Position(46, 30), Leg.SAIL, kind=TaskKind.ATTACK, ship=8))
+        self.assertFalse(StrategistBot.rides_its_go_to(self.w, shown, self.sail))
+        self.assertFalse(StrategistBot.rides_its_go_to(self.w, idle, self.sail))
+        self.assertFalse(StrategistBot.rides_its_go_to(self.w, self.ship, rider))
+
+
 class StrikeSurplusTest(unittest.TestCase):
     """Pass 658, b1206 s1 Trondheim t440: 231-235 attackers tagged, a minimal mix of 15-16; the waiting placement
     marked ~160 of them binding (each one's walk the strike's turn) and sent 163 out at night, and the retask's

@@ -18334,6 +18334,14 @@ class StrategistBot(BotBase[Topic]):
         return through
 
     # --- units ----------------------------------------------------------------------------------------
+    @staticmethod
+    def rides_its_go_to(world: World, u: Unit, a: Assignment) -> bool:
+        """Whether `u` is its ferry's own ship on its way under the game's Go To, below the units the game shows of
+        its tile (World.pickable): no player can pick it, and none need to - the game moves it each turn and puts it
+        up once the Go To ends (arrived, or barred), when the game's own turn of the units reaches it."""
+        voy = a.task.voyage
+        return voy is not None and voy.ship == u.id and u.orders is UnitOrders.GOING_TO and not world.pickable(u)
+
     def stand_in(self, world: World, u: Unit, a: Assignment) -> Unit | None:
         """A unit of the same kind on `u`'s tile that the game lets us pick, and whose task keeps it there, to take
         `u`'s task over - `u` stands below the units the game shows (World.pickable), as a player sends the one the
@@ -18585,6 +18593,13 @@ class StrategistBot(BotBase[Topic]):
                     buried.append(u.id)
                     continue
                 u, a = v, self.assignments[v.id]
+            # ... and a ferry's own ship under the game's Go To below its tile's shown top (its riders and escort
+            # above it): the game carries it on by itself and puts it up once the Go To ends; refused, its failures
+            # ended the ferry as if the ship had no way ("two turns running") - t215p007a t458-482: Transports #848,
+            # #746, #1172 and #1157, no. 10-14 of their tiles at sea, eight men aboard given up at sail
+            if self.rides_its_go_to(world, u, a):
+                buried.append(u.id)
+                continue
             if time.monotonic() - started >= bound:
                 unwoken[u.id] = binding                  # past the retask's time: woken the turns after, by worth
                 continue

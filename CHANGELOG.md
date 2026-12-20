@@ -57,6 +57,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A ferry no longer takes a rider that rests below the units the game shows on its tile: in a crowded port such a
   unit cannot be picked to board. Artillery deep in a port of up to 79 units were chosen and refused for a hundred
   turns. A rider that comes to rest down there while its ferry gathers leaves the ferry, which sails with the others.
+  A ferry's ship on its way under the game's Go To below its riders is left to the game: woken and refused, it had
+  ended the ferry as if the ship had no way to the landing.
 - In the negotiation window with a person (or another bot) it trades: knowledge for knowledge, knowledge for gold
   either way, and maps for maps, each priced as the AI's offers of the same are, the maps shown on cautious terms.
   Before, every trade a person offered was declined.
