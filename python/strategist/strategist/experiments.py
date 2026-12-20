@@ -285,6 +285,11 @@ class Experiment(Enum):
 # Democracy, the on arm for Communism under a wider war, where the arm's ~130 moved the choice by less than the gap.
 # The off arm's Democracy ran 30 % luxury for eight turns, 10 % after (forecast 0). No effect seen; the switch stays
 # for labs
+# H215 (the front read in the attacker's own units, each city's own front, and a guard that would not change the fall
+# bought by its gain) is adopted: two save pairs on b073-auto-t450, to t510, lost 3 / 7 and 3 / 5 cities on / off
+# and spent 3602 / 10070 and 6754 / 7499 gold on guards - one sign on both, the means a hundred turns (5.1 cities,
+# 6113 gold) beyond the save's A/A spread (2.5 cities, 1549 gold); its two pairs on b158-auto-t375 spent less on
+# guards in both. On in every match; its switch stays for save pairs and its later steps
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
@@ -300,7 +305,8 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H187: "on", Experiment.H190: "off", Experiment.H202: "off",
                                      Experiment.H200: "off", Experiment.H195: "off",
                                      Experiment.H198: "off", Experiment.H209: "off",
-                                     Experiment.H210: "off", Experiment.H211: "off"}
+                                     Experiment.H210: "off", Experiment.H211: "off",
+                                     Experiment.H215: "on"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 

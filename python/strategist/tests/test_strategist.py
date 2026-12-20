@@ -23326,7 +23326,7 @@ class ExperimentsTest(unittest.TestCase):
     def test_h145_h146_adopted_play_in_every_match_unless_switched_off(self) -> None:
         from strategist import experiments
         from strategist.experiments import SALT_ENV, Experiment
-        for e in (Experiment.H145, Experiment.H146):
+        for e in (Experiment.H145, Experiment.H146, Experiment.H215):                # H215 adopted pass 333
             self.assertTrue(all(experiments.arm_of(e, {SALT_ENV: str(m)}) for m in range(64)))
             self.assertIn(e, experiments.arms({}).on)
             self.assertFalse(experiments.arm_of(e, {e.value: "off", SALT_ENV: "2"}))

@@ -29,7 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   a part was finished, the city that built it had emptied its box while the part was not yet counted in the ship,
   and our landing read seven to twelve years late (the launch turn's complete ship among them), with every choice
   priced by the race swinging with it.
-- The experiment `CIV2BOT_FUTILE_GUARD` (H215), drawn by match: a city's fall is read in the attacking units' own
+- A city's fall is read in the attacking units' own
   terms (hit points, firepower, veterancy; walls not counted against a Howitzer), and a guard in danger that would not
   change that fall, even three such guards more, is no emergency purchase: it is bought only where the fall it takes
   off is worth its price. Reading the front that way before bought more than twice the guards' gold for the same
@@ -37,7 +37,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   reads the front that bears on it - the strongest attacker at war among the units seen within its reach - rather than
   the strongest anywhere, and a bomber fights once a turn: a veteran Bomber read at three fights and applied to every
   city put a coastal city's fall at certain where it was about even, and it bought guards for a city that held
-  without them.
+  without them. In two pairs of runs from one late-war save the seats reading the front this way lost 3 cities where
+  the others lost 7 and 5, and spent a third and nine tenths of their gold on guards. (The experiment
+  `CIV2BOT_FUTILE_GUARD`, H215, adopted: on in every match, its switch kept.)
 - A last resort against a rival's spaceship reads its force through the anarchy a republic's or a democracy's war
   on a treaty partner brings, and once that anarchy is under way, through the turns left of it rather than as if it
   lasted to the landing. Three such last resorts set off their government's fall and were dropped in the anarchy the
