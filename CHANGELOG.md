@@ -61,6 +61,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   turns. A rider that comes to rest down there while its ferry gathers leaves the ferry, which sails with the others.
   A ferry's ship on its way under the game's Go To below its riders is left to the game: woken and refused, it had
   ended the ferry as if the ship had no way to the landing.
+- Under a republic or a democracy, a city calmed into a famine that will starve it away while its units are out of
+  our cities has those units priced against the city itself, and broken up where they are worth less, at the next
+  turn if the moves were over. Such a city kept its entertainers and starved away within a week.
 - In the negotiation window with a person (or another bot) it trades: knowledge for knowledge, knowledge for gold
   either way, and maps for maps, each priced as the AI's offers of the same are, the maps shown on cautious terms.
   Before, every trade a person offered was declined.

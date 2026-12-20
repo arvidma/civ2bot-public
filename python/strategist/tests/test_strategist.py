@@ -7368,6 +7368,57 @@ class UnitsAwayRemedyTest(unittest.TestCase):
         self.bot.belief = belief(world(units=[self.trireme, rider], cities=[self.hispalis], wmap=self.wmap))
         self.assertFalse(self.bot.retire_for_calm(self.hispalis.position, "Hispalis", mock_detail(), 4, -9))
 
+    def test_a_calm_whose_famines_empty_the_city_costs_the_city(self) -> None:
+        """b172 s2 Zariqum t331: size 5, two units away, five entertainers at -9 food - starved away by t338. A calm
+        that empties the city is priced as the city, not as its entertainers' tiles: the cheap units go."""
+        from unittest import mock
+        from strategist.mood import CalmPrices
+        with mock.patch.object(self.bot, "calm_prices", return_value=CalmPrices(city=300.0, luxury=None, riot=2800.0)):
+            self.assertFalse(self.bot.retire_for_calm(self.hispalis.position, "Hispalis", mock_detail(), 1, -1))
+            self.assertTrue(self.bot.retire_for_calm(self.hispalis.position, "Hispalis", mock_detail(1), 1, -1))
+        self.assertIs(self.bot.assignments[1].task.kind, TaskKind.RETIRE)
+
+    def test_the_look_before_the_turn_ends_reads_the_units_alone_itself(self) -> None:
+        self.bot.riot_reach = {}                    # the look before the turn ends sets no reach
+        self.assertFalse(self.bot.retire_for_calm(self.hispalis.position, "Hispalis", mock_detail(), 4, -9, dry=True))
+        self.assertFalse(self.bot.retire_for_calm(self.hispalis.position, "Hispalis", mock_detail(), 4, -9, dry=True,
+                                                  alone=True))      # priced, the moves over: not broken up
+        self.bot.log.info.assert_called()
+        self.assertTrue(self.bot.retire_for_calm(self.hispalis.position, "Hispalis", mock_detail(), 4, -9, alone=True))
+
+    def test_a_famine_calm_s_city_has_its_units_priced_at_the_next_turn(self) -> None:
+        """retire_for_famine: the city calmed into its famine in the look before the turn ended has its units away
+        broken up at the next turn's visit; one that eats again, or is past HUNGRY_FOR_UNITS_TURNS, is dropped."""
+        from unittest import mock
+        from strategist.bot import HUNGRY_FOR_UNITS_TURNS
+        from strategist.mood import CalmPrices
+        at = self.hispalis.position
+        bot = self.bot
+        bot.riot_reach = {}
+        bot.entertained = {at}
+        bot.back_tried = {at: 10}
+        bot._label = lambda p: "Hispalis"
+        bot._note_city = lambda p, d: None
+        detail = mock_detail(3)
+        detail.totals.food_surplus = -5
+        detail.specialists = (1, 2, 3)
+        bot._city_to_plan = lambda p: detail
+        with mock.patch.object(bot, "calm_prices", return_value=CalmPrices(city=300.0, luxury=None, riot=2800.0)):
+            bot.hungry_for_units = {at: 10 - HUNGRY_FOR_UNITS_TURNS - 1}
+            bot.retire_for_famine(at)                        # too long ago: dropped, nothing broken up
+            self.assertEqual(bot.hungry_for_units, {})
+            self.assertIs(bot.assignments[1].task.kind, TaskKind.EXPLORE)
+            bot.hungry_for_units = {at: 9}
+            detail.totals.food_surplus = 1                   # eats again: dropped
+            bot.retire_for_famine(at)
+            self.assertEqual(bot.hungry_for_units, {})
+            bot.hungry_for_units = {at: 9}
+            detail.totals.food_surplus = -5
+            bot.retire_for_famine(at)
+        self.assertIs(bot.assignments[1].task.kind, TaskKind.RETIRE)
+        self.assertEqual(bot.hungry_for_units, {})
+        self.assertNotIn(at, bot.back_tried)             # the entertainers tried back at the next visit
+
 
 class PillageOutTest(unittest.TestCase):
     def test_a_tile_the_game_refused_a_pillage_on_is_left_alone_by_the_stack(self) -> None:
@@ -7402,9 +7453,12 @@ class PillageOutTest(unittest.TestCase):
         self.assertEqual(bot.p.units.commit.call_count, 2)
 
 
-def mock_detail() -> object:
+def mock_detail(size: int = 20) -> object:
+    """A city window's reading: its size large enough that no calm's famine empties it, unless given."""
     from unittest import mock
-    return mock.MagicMock()
+    detail = mock.MagicMock()
+    detail.size = size
+    return detail
 
 
 class RecheckMoodsTest(unittest.TestCase):

@@ -240,6 +240,7 @@ CITY_TRACE_EVERY = 10                # after them, every so many turns (growth s
 OPENING_GROWTH = 3                   # in the opening a city smaller than this grows before it builds
 HUNGER = 4.0                         # how much more food counts in the arrangement of a starving city
 PARLEY_PATIENCE = 90.0               # seconds to wait for the other side's move in the negotiation window
+HUNGRY_FOR_UNITS_TURNS = 10          # turns a famine calm's city is looked at for its units away (retire_for_famine)
 BACK_TO_WORK_EVERY = 3               # turns between tries to put a city's entertainers back to work
 AIRBASE_WORTH = 10.0                 # a turn, an airbase that carries our bombers to a campaign's target
 ROAD_STEPS = civilopedia.MOVE_STEPS  # steps a move buys along a road: a ground unit's asks a turn (on_unit)
@@ -1211,6 +1212,8 @@ class StrategistBot(BotBase[Topic]):
         self.units_alone: set[Position] = set()          # H174: ... those whose panel left nobody unhappy after the
                                                          # improvements, specialists or not (retire_for_calm)
         self.away_at_review: Counter[Position] = Counter()  # home city → its units out of our cities when governed
+        self.hungry_for_units: dict[Position, int] = {}  # cities calmed into a famine that empties them, in disorder
+                                                         # for their units away alone → the turn (retire_for_famine)
         self.parleyed: dict[int, int] = {}               # power → the turn we last made or took an offer from it
         self.parley_wait: float | None = None            # when the negotiation window began waiting for the other side
         self.parley_held: dict[int, int] = {}            # power → the turn a negotiation with it was last opened
@@ -14927,6 +14930,8 @@ class StrategistBot(BotBase[Topic]):
             self.answer_pending()
             if at in self.entertained and at not in self.rioting:
                 self.back_to_work(at)
+            if at in self.hungry_for_units and at not in self.rioting:
+                self.retire_for_famine(at)
             if at in self.rioting and at not in calmed_now:
                 calm_at(at)
             if at in starving and at not in self.rioting:
@@ -16817,10 +16822,14 @@ class StrategistBot(BotBase[Topic]):
                     self.log.info(Topic.CITIES, f"{name}: reported in disorder, at peace in its window ({detail.happiness.final})")
                     self.at_peace_now.add(at)
                 return True                                     # at peace, with the margin
+            works = detail.happiness.after(HappyStep.IMPROVEMENTS)
+            # in disorder for its units away alone: nobody unhappy after the improvements (the look before the turn
+            # ends reads it too - its units moved out during the turn - and its calm's famine is answered by
+            # breaking them up at the next turn, retire_for_famine)
+            alone = required is None and works.unhappy + 2 * works.angry == 0
             if required is None and not recheck:
-                works = detail.happiness.after(HappyStep.IMPROVEMENTS)
                 self.riot_reach[at] = works.unhappy + 2 * works.angry + len(detail.specialists)
-                if works.unhappy + 2 * works.angry == 0:
+                if alone:
                     self.units_alone.add(at)
             plan = detail.plan()
             # a city whose surplus would not feed two entertainers (two food each off their tiles) is hungry too:
@@ -16869,7 +16878,8 @@ class StrategistBot(BotBase[Topic]):
                 self.left_to_rate.add(at)
                 return True
             after = self.p.cities.evaluate(plan).after.totals.food_surplus or 0
-            if required is None and after < 0 and self.retire_for_calm(at, name, detail, n, after, dry=recheck):
+            if required is None and after < 0 and self.retire_for_calm(at, name, detail, n, after, dry=recheck,
+                                                                       alone=recheck and alone):
                 return True
             if required is None and calm_empties(detail.size, after):
                 # A calm whose famines reach the city's size starves it away: priced as the whole city against a
@@ -16937,6 +16947,13 @@ class StrategistBot(BotBase[Topic]):
                 # experiment); whether a democracy still carries the city by the luxury rate is H32 (luxury_wanted)
                 self.hungry_riots += 1
                 self.starved_calms += 1
+                surplus = done.after.totals.food_surplus or 0
+                if alone and units_away(self.belief.world).get(at, 0) and calm_empties(detail.size, surplus):
+                    # the famine empties the city while its units stay out: the next turn's visit prices breaking
+                    # them up against the city (b172 s2 Zariqum t331: size 5, two units away, calmed at -9 food in
+                    # the look before the turn ended, starved away by t338 with its entertainers never back at work;
+                    # 12 of the 18 cities starved away in b153-b172 were calmed so, a unit of theirs away)
+                    self.hungry_for_units[at] = self.belief.turn
                 own = self.belief.world.city_at(at)
                 self.log.warning(Topic.CITIES, f"{name}: {n} entertainer(s) end the disorder, and the city starves ({done.delta})",
                                  city=name, size=detail.size, box=own.food_stored if own is not None else None,
@@ -16953,7 +16970,7 @@ class StrategistBot(BotBase[Topic]):
         return True
 
     def retire_for_calm(self, at: Position, name: str, detail: CityDetail, entertainers: int, food: int,
-                        dry: bool = False) -> bool:
+                        dry: bool = False, alone: bool = False) -> bool:
         """Under a republic or a democracy, a city in disorder for its units alone (the panel left nobody unhappy
         after its improvements, no specialist: `riot_reach` 0) whose calm would starve it: the units away from it
         broken up where they stand, where what they are worth is less than the calm costs. The calm's price: where
@@ -16971,7 +16988,8 @@ class StrategistBot(BotBase[Topic]):
         if self.belief is None or self.strategy is None or self.government_now not in government.SENATE \
                 or self.last_resort is not None or self.berserk_people is not None:
             return False
-        if self.riot_reach.get(at) != 0:
+        if not alone and self.riot_reach.get(at) != 0:
+            # (`alone`: the caller read the panel itself - the look before the turn ends, a starving calm's next turn)
             # H174: the specialists counted are most often the entertainers this remedy's own calm made the turn
             # before - the city then never reads as rioting for its units alone, and is calmed again into the famine
             # (b017 s2 Issus t337-345, away 3, two entertainers: starved away; b019 s3 Detroit, San Diego)
@@ -17010,6 +17028,9 @@ class StrategistBot(BotBase[Topic]):
                 + (stats.cost if stats is not None else 20.0) * w.shields
         calm_cost = self.calm_prices(at, detail).riot if undone else \
             (entertainers * government.ENTERTAINER * w.shields - food * w.food) * out
+        if not undone and calm_empties(detail.size, food):
+            # the calm's famines empty the city before the units come home: the calm costs the city itself
+            calm_cost = max(calm_cost, self.calm_prices(at, detail).city)
         if not undone and self.government_now is Government.DEMOCRACY:
             # a city reported in disorder riots its second turn if the starving calm does not hold at the turn's end,
             # and the democracy falls: that risk is the calm's too (b838 s1 t374 Pompeii, size 1, its Caravel away:
@@ -17036,6 +17057,34 @@ class StrategistBot(BotBase[Topic]):
             self.retiring[u.id] = turn
             self.assignments[u.id] = Assignment(u.id, u.kind, Task(TaskKind.RETIRE, u.position), 0.0, turn, u.position)
         return True
+
+    def retire_for_famine(self, at: Position) -> None:
+        """A city calmed into a famine that empties it, in disorder for its units away alone (calm): while its
+        entertainers stay and the famine goes on, the units away are priced against the city each turn as
+        retire_for_calm prices them, and broken up where they are worth less. The look before the turn ends found the
+        city so after the moves, when no unit could be broken up any more, and no later turn looked again: b172 s2
+        Zariqum, size 5 with two units away, starved away in seven turns, its entertainers never back at work (12 of
+        the 18 cities starved away in b153-b172 were calmed so, a unit of theirs away). Dropped once the city eats
+        again, has no unit away or is gone."""
+        if self.belief is None or self.belief.world.city_at(at) is None or at not in self.entertained \
+                or self.belief.turn - self.hungry_for_units.get(at, -99) > HUNGRY_FOR_UNITS_TURNS:
+            self.hungry_for_units.pop(at, None)
+            return
+        name = self._label(at)
+        try:
+            detail = self._city_to_plan(at)
+            self._note_city(at, detail)
+        except (Civ2Error, PlanRejected) as e:
+            self.log.warning(Topic.CITIES, f"{name}: could not look at the famine of its calm ({e})")
+            return
+        food = detail.totals.food_surplus or 0
+        if food >= 0 or not detail.specialists or not units_away(self.belief.world).get(at, 0):
+            self.hungry_for_units.pop(at, None)
+            return
+        if self.retire_for_calm(at, name, detail, len(detail.specialists), food, alone=True):
+            # the units go this turn: the entertainers back on the land at the next visit, not BACK_TO_WORK_EVERY on
+            self.back_tried.pop(at, None)
+            self.hungry_for_units.pop(at, None)
 
     def calm_prices(self, at: Position, detail: CityDetail) -> CalmPrices:
         """The remedies for a calm that would starve the city away, priced in the defence model's present value:
