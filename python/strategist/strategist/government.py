@@ -412,6 +412,13 @@ def luxury_seen_now(g: Government, p: Polity, guess: float) -> float:
     return near * seen + (1.0 - near) * rest
 
 
+def science_share(g: Government, p: Polity) -> float:
+    """The science rate the valuation counts under the government (`_rates`): the rate the realm runs now, less what
+    the peace's luxuries there take - the GOVERNMENT line's `science_est`, what a revolution's science afterwards is
+    read against (the taxes a deficit needs are not taken from it)."""
+    return _rates(g, p, _trade_under(g, p))[0]
+
+
 def luxury_share(g: Government, p: Polity) -> float:
     """The share of the trade the peace's luxuries take under the government, as the valuation reckons it: what a
     revolution's luxury afterwards is read against (f6a9e6d's metric; it was not logged)."""

@@ -17816,6 +17816,7 @@ class StrategistBot(BotBase[Topic]):
                           net=polity.net_income,
                           held_view={g.value: [round(r, 3), a] for g, (r, a) in polity.held_view.items()},
                           luxury_est={g.value: round(government.luxury_share(g, polity), 3) for g in worth},
+                          science_est={g.value: round(government.science_share(g, polity), 3) for g in worth},
                           luxury_guess={g.value: round(v, 3) for g, v in polity.luxury_guess.items()},
                           # (H197: the cities whose fresh moods the guess reads, of the realm's - a guess on a few
                           # windows sets the rate by the cities read alone)

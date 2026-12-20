@@ -6227,6 +6227,19 @@ class TileTradeTest(unittest.TestCase):
         self.assertLess(government.value(Government.DEMOCRACY, on, w), government.value(Government.DEMOCRACY, off, w))
         self.assertEqual(government.value(Government.COMMUNISM, on, w), government.value(Government.COMMUNISM, off, w))
 
+    def test_the_science_share_is_the_rate_less_the_luxuries(self) -> None:
+        """The GOVERNMENT line's science_est: the rate run now where the luxuries leave room, what they leave where
+        not; Fundamentalism's capped rate."""
+        from strategist import government
+        realm = dict(now=Government.MONARCHY, cities=20, trade=200.0, shields=150.0, units=30, luxury=0.0,
+                     science=0.6, citizens=120)
+        p = government.Polity(**realm)   # type: ignore[arg-type]
+        for g in (Government.MONARCHY, Government.DEMOCRACY, Government.COMMUNISM):
+            lux = government.luxury_share(g, p)
+            self.assertAlmostEqual(government.science_share(g, p), min(0.6, 1.0 - lux))
+        self.assertAlmostEqual(government.science_share(Government.FUNDAMENTALISM, p),
+                               min(0.6, government.FUNDAMENTALISM_SCIENCE_RATE))
+
     def test_a_governments_worth_taken_apart_sums_to_its_worth(self) -> None:
         """The GOVERNMENT line's terms: each government's worth is its terms' sum to the last digit, and the units a
         senate keeps are those worth a shield and their food, a monarchy all but those beyond a city's free support."""
