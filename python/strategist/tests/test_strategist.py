@@ -20116,6 +20116,31 @@ class WaryDefenceTest(unittest.TestCase):
         out = allocate(b, strategy, {}, standings=st, bound={5: capua})
         self.assertEqual(out.assignments[5].task, Task(TaskKind.GARRISON, capua, capua, BOUND_SLOT + 5))
 
+    def test_a_guard_bound_for_a_neighbour_away_from_it_is_read_with_its_place_and_the_duels_price(self) -> None:
+        """Allocation.bound_places (logged by say_bound_away): the bound guard away from its city, the walk there, the
+        place as offered (the curve's) and the duel's price of it - none for a guard bound to the city it stands in."""
+        from strategist.operations import BOUND_SLOT
+        rome, capua = Position(14, 20), Position(20, 20)
+        cities = [City("Rome", rome, 8, T("Warriors"), 0, 0), City("Capua", capua, 6, T("Warriors"), 0, 0)]
+        us = [replace(unit(i, "Phalanx", 14, 20, UnitOrders.FORTIFIED), home_city=rome) for i in range(1, 6)] \
+            + [replace(unit(i, "Phalanx", 20, 20, UnitOrders.FORTIFIED), home_city=capua) for i in range(6, 10)]
+        theirs = KnownCity("Veii", Position(26, 20), 2, 6)
+        war = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
+        b = belief(world(units=us, cities=cities, known=[theirs], powers=[war], wmap=land(), turn=200))
+        strategy = GrandStrategy(Posture.DEFEND, 0)
+        st = defence.standings(b, frozenset(), strategy.weights)
+        self.assertEqual(allocate(b, strategy, {}, standings=st).bound_places, ())
+        self.assertEqual(allocate(b, strategy, {}, standings=st, bound={6: capua}).bound_places, ())
+        out = allocate(b, strategy, {}, standings=st, bound={5: capua})
+        (uid, city, walk, place, duel), = out.bound_places
+        self.assertEqual((uid, city), (5, capua))
+        self.assertIsNotNone(walk)
+        self.assertGreater(place, 0.0)
+        self.assertGreaterEqual(duel, place)
+        given = out.assignments[5]
+        if given.task == Task(TaskKind.GARRISON, capua, capua, BOUND_SLOT + 5):
+            self.assertAlmostEqual(given.value, place)
+
     def test_a_guard_on_its_way_to_the_neighbour_it_was_bought_for_fills_a_place_there(self) -> None:
         """b803 s2 t424-428: (99,51) asked for 2 guards while #546, bought for it in Caesarea, walked there; it
         bought one itself and Caesarea a second (450 gold), and the two over its need were broken up the turn all
@@ -21141,6 +21166,32 @@ class IdleBuyerTest(unittest.TestCase):
         bot.say_idle_buyers({})
         bot.log.info.assert_called_once()                                   # sent to buy: nothing to say
 
+
+
+class BoundAwayTest(unittest.TestCase):
+    def test_the_bound_guards_away_are_said_once_for_each_reading(self) -> None:
+        """say_bound_away: one line an allocation for the guards away from the city they are bound to - the walk,
+        the task given, the place and the duel's price - and none again for the same reading in the same turn."""
+        from strategist.bot import StrategistBot
+        from strategist.operations import Allocation
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        rome, capua = Position(20, 20), Position(24, 20)
+        bot.belief = belief(world(cities=[City("Rome", rome, 6, T("Warriors"), 0, 0)],
+                                  units=[unit(7, "Pikemen", 20, 20), unit(8, "Pikemen", 20, 20)], turn=40))
+        bot.log = mock.MagicMock()
+        retire = Assignment(7, U("Pikemen"), Task(TaskKind.RETIRE, rome, rome), 28.0, 40, rome)
+        places = ((7, capua, 2.0, 12.4, 96.0), (8, Position(30, 30), None, 0.0, 0.0))
+        bot.allocation = Allocation({7: retire}, Needs({}, 0, 0, 0), bound_places=places)
+        bot.say_bound_away()
+        bot.log.info.assert_called_once()
+        text = bot.log.info.call_args.args[1]
+        self.assertIn("#7 Pikemen for (24,20) 2.0 turn(s) off: retire (worth 28; place 12, duel 96)", text)
+        self.assertIn("#8 Pikemen for (30,30) no place: none", text)
+        bot.say_bound_away()
+        bot.log.info.assert_called_once()                                   # the same reading: said once
+        bot.allocation = Allocation({}, Needs({}, 0, 0, 0))
+        bot.say_bound_away()
+        bot.log.info.assert_called_once()                                   # nobody away: nothing to say
 
 class CalmFirstTest(unittest.TestCase):
     """b687 s2 t395: ship yards the luxury rate had calmed again were turned from their parts to calming works."""

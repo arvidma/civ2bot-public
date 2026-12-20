@@ -683,6 +683,10 @@ class Allocation:
     # H167: (city, the slots its guards fill by strength, its slots, the guards asked by that count) for each city
     # whose guards fill fewer slots by strength than by head - read on both arms, asked where `slots_by_strength`
     weak_slots: tuple[tuple[Position, float, int, int], ...] = field(default=())
+    # the bound guards (bot.bound_guards) standing away from the city they are bound to: (unit, the city, the walk there
+    # in turns - None where no place there is offered: no walk there, or the city not read - the place's price as
+    # offered (the curve's `worth_of`) and the duel's (`further_worth`), each discounted by the walk) - logged only
+    bound_places: tuple[tuple[int, Position, float | None, float, float], ...] = field(default=())
 
 
 def switches_held(previous: Mapping[int, Assignment], out: Mapping[int, Assignment],
@@ -2123,6 +2127,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     units = tuple(u for u in belief.world.units if u.id not in reserved and u.id not in at_work)
     candidates: list[tuple[float, int, Task]] = []
     leave_charged: dict[int, float] = {}        # what each unit's offers were charged for the city it leaves
+    bound_places: list[tuple[int, Position, float | None, float, float]] = []   # Allocation.bound_places
     withheld: dict[Position, dict[str, set[int]]] = {}   # a campaign's target -> attackers withheld its attack, by why
 
     # A site one settler was refused next to is blocked for any (a foreign unit on it or beside it): two settlers
@@ -2812,10 +2817,18 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         bound_at = bound.get(u.id) if bound else None
         away_cost = 0.0
         if bound_at is not None and bound_at != u.position and stats is not None \
-                and (far_st := stands.get(bound_at)) is not None and _reachable(belief, u, bound_at):
-            held = defence.strength_of(stats, far_st.ground, far_st.walls, u.veteran, far_st.horse)
-            away_cost = far_st.worth_of(held) * w.discount ** _eta(belief, u, bound_at)
-            offer(u, Task(TaskKind.GARRISON, bound_at, bound_at, BOUND_SLOT + u.id), away_cost)
+                and (far_st := stands.get(bound_at)) is not None:
+            if _reachable(belief, u, bound_at):
+                held = defence.strength_of(stats, far_st.ground, far_st.walls, u.veteran, far_st.horse)
+                walk = _eta(belief, u, bound_at)
+                away_cost = far_st.worth_of(held) * w.discount ** walk
+                offer(u, Task(TaskKind.GARRISON, bound_at, bound_at, BOUND_SLOT + u.id), away_cost)
+                bound_places.append((u.id, bound_at, walk, away_cost,
+                                     far_st.further_worth(held) * w.discount ** walk))
+            else:
+                bound_places.append((u.id, bound_at, None, 0.0, 0.0))
+        elif bound_at is not None and bound_at != u.position:
+            bound_places.append((u.id, bound_at, None, 0.0, 0.0))
         wait = 0.0
         if role is Role.SETTLER:
             if room:
@@ -3921,4 +3934,4 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                       tuple((p, why, len(ids)) for p, c in sorted(withheld.items()) for why, ids in sorted(c.items())),
                       tuple(nets),
                       tuple((p, frozenset().union(*c.values())) for p, c in sorted(withheld.items())),
-                      tuple(weak_slots))
+                      tuple(weak_slots), tuple(bound_places))

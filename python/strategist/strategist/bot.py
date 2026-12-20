@@ -1055,7 +1055,7 @@ class StrategistBot(BotBase[Topic]):
     NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
-                                               "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said",
+                                               "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "bound_away_said",
                                                "h172_said", "build_turns", "riot_errands_read", "h173_said", "dear",
                                                "riot_now", "democracy_want", "units_alone", "dear_looks",
                                                "siege_sent", "siege_read", "siege_planned",
@@ -1113,6 +1113,7 @@ class StrategistBot(BotBase[Topic]):
         self.h153_said = -1                              # ... the turn it was said (say_next_war_keep)
         self.h149_said = -1                              # H149: the turn the netting was said (say_idle_netted)
         self.h167_said = -1                              # H167: the turn the weak slots were said (say_weak_slots)
+        self.bound_away_said: tuple[int, str] = (-1, "")   # the bound guards away, as last said (say_bound_away)
         self.h155_said = -1                              # H155: the turn the lift was said (say_lift)
         self.h158_said = -1                              # H158: the turn the eras were said (say_eras)
         self.h172_said = -1                              # H172: the turn the threats were said (threat_turns)
@@ -12766,6 +12767,7 @@ class StrategistBot(BotBase[Topic]):
         self.say_knee()
         self.say_idle_netted()
         self.say_weak_slots()
+        self.say_bound_away()
         self.say_next_war_keep()
         self.say_stranded()
         self.say_arms_by_option()
@@ -12892,6 +12894,32 @@ class StrategistBot(BotBase[Topic]):
             self.log.info(Topic.OPERATION, f"H167 slots {city}: its guards fill {filled:.1f} of {slots} slot(s) by "
                                            f"strength - {asked} more asked by that count (arm {'on' if on else 'off'})",
                           city=city, filled=round(filled, 2), slots=slots, asked=asked, arm="on" if on else "off")
+
+    def say_bound_away(self) -> None:
+        """The guards bound to a city (bound_guards) standing away from it, each allocation that reads them otherwise
+        than the last said this turn: the walk there, the task given and what it is worth against the place there as
+        offered (the curve's) and the duel's price of it (Allocation.bound_places) - whether a guard bought for a
+        neighbour reaches it, and what outbids its place there when it does not."""
+        b, a = self.belief, self.allocation
+        if b is None or a is None or not a.bound_places:
+            return
+        kinds = {u.id: u.kind for u in b.world.units}
+        parts: list[str] = []
+        rows: list[dict[str, object]] = []
+        for uid, city, walk, place, duel in a.bound_places:
+            given = a.assignments.get(uid)
+            task = given.task.kind.value if given is not None else "none"
+            value = round(given.value) if given is not None else 0
+            off = "no place" if walk is None else f"{walk:.1f} turn(s) off"
+            parts.append(f"#{uid} {kinds.get(uid, '?')} for {city} {off}: {task} (worth {value}; place {place:.0f}, "
+                         f"duel {duel:.0f})")
+            rows.append({"unit": uid, "city": str(city), "walk": None if walk is None else round(walk, 1),
+                         "task": task, "value": value, "place": round(place), "duel": round(duel)})
+        text = "bound away: " + "; ".join(parts)
+        if self.bound_away_said == (b.turn, text):
+            return
+        self.bound_away_said = (b.turn, text)
+        self.log.info(Topic.DEFENCE, text, guards=rows)
 
     def say_idle_netted(self) -> None:
         """Once a turn, H149 on both arms: each campaign whose ask of the yards the attackers standing idle on its
