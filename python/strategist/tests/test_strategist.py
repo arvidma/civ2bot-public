@@ -3935,6 +3935,9 @@ class NeedsTest(unittest.TestCase):
         self.assertEqual(priced.settlers, 1)
         w = strategy.weights
         self.assertEqual([s.position for s in priced.open_sites], [site])
+        count = priced.site_count
+        assert count is not None
+        self.assertEqual((count.open, count.listed), (1, count.barred + count.away + count.outbid + count.claimed + 1))
         self.assertAlmostEqual(priced.open_sites[0].worth, operations.city_value(22.0, w)
                                * operations.expansion_premium(len(towns)))
 
@@ -10534,13 +10537,13 @@ class PeaceTest(unittest.TestCase):
         bot.emissaries.add(2)
         gain, _ = bot.audience_wager(peace)
         self.assertAlmostEqual(gain, EXCHANGE_SHARE * negotiation.ADVANCE_WORTH)
-        bot._war_cost = lambda people: 50.0  # type: ignore[method-assign]
-        bot.court()
-        self.assertEqual(asked, ["Egyptians"])                        # a cheap war at a peace partner's hostility: asked
         known = bot.known
         bot.known = frozenset(range(4 * negotiation.LEAD_ERA))        # type: ignore[arg-type]   # an advance of the
         self.assertAlmostEqual(bot.audience_wager(peace)[0], 4 * gain)       # middle game saves more research
         bot.known = known
+        bot._war_cost = lambda people: 50.0  # type: ignore[method-assign]
+        bot.court()
+        self.assertEqual(asked, ["Egyptians"])                        # a cheap war at a peace partner's hostility: asked
         turn = bot.belief.turn + COURT_EVERY
         bot.belief = replace(bot.belief, turn=turn)
         bot.took_from_us[2] = turn - 6                                # they took a city of ours lately: GRUDGE_WAR_CHANCE

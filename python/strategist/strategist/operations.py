@@ -545,6 +545,17 @@ class OpenSite:
 
 
 @dataclass(frozen=True)
+class SiteCount:
+    """Where the settlement plan's sites went in one allocation, each counted once: what keeps a site from the yards."""
+    listed: int                       # the plan's sites, and those a settler walks to besides
+    barred: int                       # no city may be founded there now, or a founding there failed
+    away: int                         # on a continent with no city of ours
+    outbid: int                       # worth less than a land job or the automation, the walk counted
+    claimed: int                      # a settler's own, or too near one's or a better site
+    open: int                         # left for a settler to be built (Needs.open_sites)
+
+
+@dataclass(frozen=True)
 class Needs:
     """What the units could not cover and the cities should build."""
     defenders: Mapping[Position, int] # city → defenders missing
@@ -611,6 +622,7 @@ class Needs:
                                       # bound to the coast is built in to explore
     open_sites: tuple[OpenSite, ...] = ()   # the good sites without a settler that are known, each at its worth (a
                                       # plain default: a remembered Needs reads it too); none: the flat price
+    site_count: SiteCount | None = None   # what became of the plan's sites, for the log
     hidden: Hidden | None = None      # what the land not yet seen is taken to hold (None: a Needs not reckoned by
                                       # allocate, which prices the scouts flat) ...
     scouts: Mapping[Position, tuple[Scout, ...]] = field(default_factory=dict)   # ... and, by city of ours, the
@@ -3594,20 +3606,25 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     for j in work:
         land = belief.continent(j.position)
         best_job[land] = max(best_job.get(land, 0.0), JOB_WEIGHT * j.marginal(1))
-    free_sites = 0
+    free_sites = landless = outbid = 0
     open_sites: list[OpenSite] = []
     for p, v in sites:
         home = [c.position for c in belief.world.cities if belief.continent(c.position) == belief.continent(p)]
         if not home:
+            landless += 1
             continue
         walk = min(belief.distance(c, p) for c in home)       # settlers move one tile a turn
         founded = city_value(v, w, site_clocks.get(p)) * premium
         if founded * TRAVEL_DISCOUNT ** walk <= max(improve, best_job.get(belief.continent(p), 0.0)):
+            outbid += 1
             continue
         if all(belief.distance(p, q) >= MIN_CITY_DISTANCE for q in claimed_sites):
             claimed_sites.append(p)
             free_sites += 1
             open_sites.append(OpenSite(p, founded))
+    listed = (len(settlement.sites) + len(extra)) if settlement is not None else len(sites)
+    site_count = SiteCount(listed, listed - len(sites), landless, outbid, len(sites) - landless - outbid - free_sites,
+                           free_sites)
     cities = len(belief.world.cities)
     # the explorer need is met by a unit that explores for good: an Explorer, or one that has kept the task since an earlier turn. A
     # guard given the frontier for a turn and called back the next met the need for as long as two took turns
@@ -3927,7 +3944,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                                  campaigns=side_needs, campaign_force=campaign.force if campaign else 0,
                                  finding=finding if ships else 0.0, worker_forecast=forecast,
                                  coastal_seas=frozenset(coastal_seas),
-                                 open_sites=tuple(open_sites),
+                                 open_sites=tuple(open_sites), site_count=site_count,
                                  hidden=hidden, scouts=scout_needs, errands=errands,
                                  agents_have=scouts_kept, agents_wanted=wanted_agents, agent_at_hand=kept_new,
                                  overseas_scouting=overseas, stranded_scouts=stranded_scouts,

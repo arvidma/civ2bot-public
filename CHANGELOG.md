@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   it at nothing. About a third of the seats at Prince and King passed reviews so before their first government - one
   learned a single advance in 72 turns. (A correction; the switch `CIV2BOT_RATES_AS_SHOWN`, H219, turns it off for a
   comparison.)
+- An exchange of knowledge is priced at the research an advance saves the realm now, as one offered in a trade is, not
+  at an early advance's flat worth, when an audience is weighed against the war it may bring. (A correction.) The log
+  says what each such audience taught, and METRICS what became of the settlement plan's sites.
 - A trial for save pairs, `CIV2BOT_SENATE_TRIAL` (H222), off unless set: the better senate known is taken at peace
   whatever its valuation says and held 50 turns, unless cities are taken, danger presses, or it cannot be kept calm or
   paid for.

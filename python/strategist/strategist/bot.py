@@ -2576,6 +2576,8 @@ class StrategistBot(BotBase[Topic]):
                 "behind": behind, "behind_threatened": behind_threatened,
                 "support": sum(v for p, v in self.support.items() if p in live),
                 "support_read": sum(1 for p in self.support if p in live), "upkeep": round(self.unit_upkeep(), 2),
+                **({} if needs is None or needs.site_count is None else
+                   {f"sites_{k}": n for k, n in asdict(needs.site_count).items()}),
                 "military_gap": round(self.military_gap(), 3),
                 "gap_ratio": round(gap[2] / gap[1], 2) if (gap := self.guard_gap())[1] > 0 else 0.0,
                 "race_turn": round(self.race_research_turn()),
@@ -21292,13 +21294,13 @@ class StrategistBot(BotBase[Topic]):
             return RIVAL_SHIP_CHANCE_ELSE
         return RIVAL_SHIP_CHANCE.get(level, RIVAL_SHIP_CHANCE_ELSE)
 
-    def _advance_gained_worth(self, advance: Advance | None) -> float:
-        """What an advance taken in a trade gives us: its research (an advance's at the advances we know: LEAD_ERA)
     def _advance_research(self) -> float:
         """The research an advance taken from another people saves us: ADVANCE_WORTH, growing with the advances we know
         (negotiation.LEAD_ERA)."""
         return negotiation.ADVANCE_WORTH * max(1.0, len(self.known or ()) / negotiation.LEAD_ERA)
 
+    def _advance_gained_worth(self, advance: Advance | None) -> float:
+        """What an advance taken in a trade gives us: its research (an advance's at the advances we know: LEAD_ERA)
         and, where it is on the way to a ship's part while the parts' advances bind our landing, the turns of research
         it saves at what a turn sooner is worth (space.Race.turn_worth)."""
         if advance is None:
@@ -22232,9 +22234,9 @@ class StrategistBot(BotBase[Topic]):
                     self._note_attitude(power.civ, power.people, talk.mood, turn)
                 heard = list(talk.heard)
                 proposed = False
+                learnt: list[Advance] = []
                 for _ in range(8):
                     if talk.is_over:
-                learnt: list[Advance] = []
                         break
                     q = talk.question
                     if talk.proposal is not None:
@@ -22242,10 +22244,10 @@ class StrategistBot(BotBase[Topic]):
                         accept = self._accept(offer, power.people)
                         if accept:
                             self._taught(offer, power.people)
-                        talk = self.p.diplomacy.say(talk, talk.choices[offer.accept if accept else offer.refuse])
-                    elif isinstance(q, ReplyToEmissary) and not proposed and Reply.PROPOSAL in q.replies:
                             if offer.they_teach is not None:
                                 learnt.append(offer.they_teach)
+                        talk = self.p.diplomacy.say(talk, talk.choices[offer.accept if accept else offer.refuse])
+                    elif isinstance(q, ReplyToEmissary) and not proposed and Reply.PROPOSAL in q.replies:
                         proposed = True
                         talk = self.p.diplomacy.say(talk, talk.choices[q.replies[Reply.PROPOSAL]])
                     elif isinstance(q, FavourToAsk):
@@ -22261,9 +22263,9 @@ class StrategistBot(BotBase[Topic]):
                                                self.knowledge.prerequisites if self.knowledge else {},
                                                self.known or frozenset(), self.research_boosts()) or q.advances[0]
                         talk = self.p.diplomacy.say(talk, q.choose(pick))
+                        learnt.append(pick)
                     else:
                         talk = self.p.diplomacy.end(talk)
-                        learnt.append(pick)
                     heard += talk.heard
                 if not talk.is_over:
                     talk = self.p.diplomacy.end(talk)
