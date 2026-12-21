@@ -17,13 +17,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   only a war expected to hold at least half of what it takes. A fresh peace with a nuclear power was broken at a war
   charged nothing, and cost four cities in two turns; the seats that kept such a peace lost none, those that broke it
   lost 9 to 14 cities in 30 turns. (The experiment `CIV2BOT_WAR_HELD_SHARE`, H212, folded in.)
-- The experiment `CIV2BOT_WEARY_BY_PLAN` (H213), drawn by match: under a republic or a democracy, a unit sent out of
-  a city is charged at least what the discontent it leaves at home costs the whole realm in luxuries. A democracy of 89
-  cities ran 60 % luxury for 70 turns while a race was on, held up by a few cities unhappy for their units away.
-- The experiment `CIV2BOT_GUARD_GOLD` (H214), drawn by match: the tax review counts the purchase reserve and every
-  guard in danger left unbought as gold the treasury will spend, not gold piling up idle, and while those guards lack
-  gold it keeps no preference for the rates in force. A democracy at war kept 20 % taxes with an empty treasury for
-  twenty turns while three guards in danger stood unbought, and seven cities fell.
+- The experiment `CIV2BOT_WEARY_BY_PLAN` (H213), which charged a senate's unit sent out of a city at least what the
+  discontent it leaves at home costs the whole realm in luxuries, is retired off: no effect seen - the senate's luxury
+  ran lower with it at King and higher at Prince.
+- The tax review counts the purchase reserve and every guard in danger left unbought as gold the treasury will spend,
+  not gold piling up idle, and while those guards lack gold it keeps no preference for the rates in force. A
+  democracy at war kept 20 % taxes with an empty treasury for twenty turns while three guards in danger stood
+  unbought, and seven cities fell. In two pairs of runs from one late-war save the seats that counted the guards'
+  gold lost 10 and 8 cities where the others lost 18 and 12, and fresh matches lost fewer cities with it at every
+  level. (The experiment `CIV2BOT_GUARD_GOLD`, H214, adopted: on in every match, its switch kept.)
+- The front's duel of a city held by many guards against weak attackers reads the guards' wear to a few levels once
+  it would follow more than a few hundred outcomes: a turn spent six minutes there, and the bot was started again.
 - The tax review reads the treasury as the turn's purchases left it, not as it stood before them.
 - The space race reads our own spaceship as it stands this turn, not as last turn's report showed it. On every turn
   a part was finished, the city that built it had emptied its box while the part was not yet counted in the ship,

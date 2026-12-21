@@ -537,7 +537,9 @@ the defender, the game's AI pressing on after a win only while the combat hit po
 for each move it has left, less `AI_PRESS_MARGIN` at firepower one (a player's attacker always) and fighting with each of its one-move attackers beside the city at `AI_ONE_MOVE_SHARE` in a turn
 (a player's all of them): the fall it reads is the next enemy phase's, since every decision that weighs it acts
 again before the phase after - and against one City Walls do not
-stop, the Howitzer, counts the guards without their walls: `defence.front_attacker`, `defence.Front`, `_front_fall`);
+stop, the Howitzer, counts the guards without their walls; past `FRONT_STATES` outcomes a guard's wear is read to
+`FRONT_WEAR_LEVELS` levels, its chance shared between the two around it: `defence.front_attacker`, `defence.Front`,
+`_front_fall`);
 and a guard's attack is worth what it may win back, `COUNTER_SHARE` of the stake at risk by its attack against that
 attacker (`counter_worth`) - its odds against that attacker's
 defence in the open, where its stack dies with it, times what one attacker's worth of assaults fewer takes off the
@@ -626,7 +628,7 @@ press goes to the gold, which buys the parts - and only `FUTURE_TECH_SHARE` of i
 that is left to research, `research_left`, which also scales the science works' worth in the build review), the gold worth less the more the option piles up (the treasury
 `RATES_LOOK` turns on, against `IDLE_GOLD` reserves, `broker.treasury_damping`); the worth of gold is smoothed (`GOLD_WORTH_SMOOTHING`), the
 rates in force stay unless another option scores `RATES_MARGIN` better, and a treasury above twice its reserve may
-run a deficit of `DEFICIT_TURNS`. The experiment `CIV2BOT_GUARD_GOLD` (H214, drawn by match) counts the reserve and the price of
+run a deficit of `DEFICIT_TURNS`. The experiment `CIV2BOT_GUARD_GOLD` (H214, on in every match; off only where its variable says so) counts the reserve and the price of
 every guard in danger left unbought (`broker.danger_gold`: the purchases buy each one the treasury can pay for, worth
 its price or not) as gold that is spent or kept, not piled up idle: the net that makes it up within `RATES_LOOK`
 turns counts undamped, and while those guards lack gold the rates in force keep no margin. The open race (`bot.observe_race`, `space.Race`) - a rival's ship launched or
@@ -672,7 +674,7 @@ panel's unit row, `CityMood.from_units`), and `weariness` prices a turn of it - 
 short of its margin, the riot it cannot prevent, `WEARY_CALM` of an entertainer where it is not - which the
 allocator takes off any task away from our cities over `WEARY_TURNS` and offers as a place in the nearest city
 (H136: a republic's city is charged only for a unit out beyond its first - `weariness_out` for a unit out now).
-The experiment `CIV2BOT_WEARY_BY_PLAN` (H213, drawn by match) charges such a unit at least what its city's discontent
+The experiment `CIV2BOT_WEARY_BY_PLAN` (H213, off unless set on) charges such a unit at least what its city's discontent
 costs the realm by the peace plan's own reckoning (`mood.unit_out_cost`, `bot.weary_by_plan`): the plan's cost with
 the city's margin lowered by the unit's citizens, less its cost as it stands - for a unit out now, what bringing it
 home saves. Under a democracy a city the plan would leave short is the government's fall, so the plan carries it with

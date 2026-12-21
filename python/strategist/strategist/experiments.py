@@ -291,6 +291,15 @@ class Experiment(Enum):
 # and spent 3602 / 10070 and 6754 / 7499 gold on guards - one sign on both, the means a hundred turns (5.1 cities,
 # 6113 gold) beyond the save's A/A spread (2.5 cities, 1549 gold); its two pairs on b158-auto-t375 spent less on
 # guards in both. On in every match; its switch stays for save pairs and its later steps
+# H214 (the guards' gold and the reserve no idle gold in the tax review) is adopted: its two save pairs on
+# b158-auto-t375, to t420, lost 10 / 8 cities on against 18 / 12 off, one sign and beyond the A/A spread; at its bulk
+# checkpoint (6 on / 15 off past t400) every level lost fewer on the arm (King 0.75 against 1.25, Prince 0 against
+# 0.63, Warlord 0.25 against 0.31 a hundred turns), inside the spread, with no 60 % tax and techs at t400 the same
+# over all (68 against 69). On in every match; its switch stays for save pairs
+# H213 (a senate's unit out charged its city's discontent by the peace plan) is retired off: at its bulk checkpoint
+# (8 on / 7 off with 30+ senate turns) the senate's luxury ran lower on the arm at King (38 % against 49 %) and higher
+# at Prince (40 % against 34 %), its disorders the same way; no effect seen, and it costs a quarter of a second a
+# turn in a large realm. The switch stays for labs
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on",
@@ -307,7 +316,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H200: "off", Experiment.H195: "off",
                                      Experiment.H198: "off", Experiment.H209: "off",
                                      Experiment.H210: "off", Experiment.H211: "off",
-                                     Experiment.H215: "on"}
+                                     Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 
