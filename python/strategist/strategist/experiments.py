@@ -155,6 +155,9 @@ class Experiment(Enum):
     H217 = "CIV2BOT_BOUND_PLACE_DUEL"    # a guard bought for a neighbour is offered its place there at what the purchase
                                          # was priced by (Standing.further_worth: the curve or the duel), not the curve
                                          # alone (operations.allocate's bound_by_duel)
+    H218 = "CIV2BOT_ROOM_GUARDED"        # a city at risk with no shield to spare for a guard's upkeep asks its units
+                                         # for room (bot.room_wanted) though it holds a guard already - not only an
+                                         # empty one: the further guard's worth is what it takes off the risk
     H215 = "CIV2BOT_FUTILE_GUARD"        # the front read in the attacker's own units (H195's, defence.standings
                                          # front_units) as the information, and a guard in danger that would not
                                          # change its city's fall on it (defence.Standing.futile) bought by its gain,

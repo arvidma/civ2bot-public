@@ -10747,6 +10747,36 @@ class GuardRoomTest(unittest.TestCase):
         self.assertEqual(bot._released_from(at), settler)
         self.assertIsNone(bot._released_from(Position(10, 10)))
 
+    def test_h218_a_guarded_city_with_no_shield_to_spare_asks_its_units_for_room(self):
+        """H218 (C-room-tile (b), passes 343 / 344): `room_wanted` asked the allocation for a release only for a city
+        standing empty; a city that held a guard and was refused a further one for "no shield to spare" fell within
+        two turns (b173 s1 New Jerusalem, b177 s1 Brundisium). On the arm a guarded city at risk asks too, at what one
+        more guard takes off its risk; off, only the empty one."""
+        from types import SimpleNamespace
+        from strategist import defence, experiments
+        from strategist.bot import StrategistBot
+        player = SimpleNamespace(world=SimpleNamespace(clock=lambda: Clock(104, -1000)))
+        bot = StrategistBot(player)  # type: ignore[arg-type]
+        bot.knowledge = replace(KNOWLEDGE, units={**KNOWLEDGE.units, U("Phalanx"): _stats("Phalanx", 1, 2, cost=20)})
+        empty, held, spare = Position(28, 20), Position(30, 20), Position(40, 20)
+        cities = [City("Antium", empty, 3, T("Settlers"), 0, 0, 1), City("Capua", held, 4, T("Settlers"), 0, 0, 2),
+                  City("Rome", spare, 5, T("Warriors"), 0, 0, 2)]
+        w = world(turn=104, units=[unit(7, "Phalanx", 30, 20)], cities=cities)
+        bot.belief = belief(w)
+        bot.knowledge = replace(bot.belief.knowledge, units=bot.knowledge.units)
+        bot.buildable = {U("Phalanx")}
+        bot.standings[empty] = defence.Standing("Antium", empty, 0.0, 0.0, 6.0, 6.0, 300.0, 1.0, False)
+        bot.standings[held] = defence.Standing("Capua", held, 2.0, 0.0, 6.0, 6.0, 300.0, 1.0, False, guards=(2.0,))
+        bot.standings[spare] = defence.Standing("Rome", spare, 0.0, 0.0, 6.0, 6.0, 300.0, 1.0, False)
+        bot.support = {empty: 1, held: 2, spare: 1}           # Rome keeps a shield to spare: no room asked there
+        bot.experiments = experiments.arms({experiments.Experiment.H218.value: "off"})
+        self.assertEqual(set(bot.room_wanted()), {empty})
+        bot.experiments = experiments.arms({experiments.Experiment.H218.value: "on"})
+        room = bot.room_wanted()
+        self.assertEqual(set(room), {empty, held})
+        self.assertGreater(room[held], 0.0)
+        self.assertLess(room[held], room[empty])           # a second guard takes less off than the first
+
     def test_a_neighbours_guard_is_bought_and_walked_in(self):
         """Pass 138: an empty city with no shield to spare and no unit of its own to give up is guarded from a
         neighbour with room - priced as the neighbour's purchase against the empty city's risk, less the walk's."""
