@@ -67,8 +67,8 @@ class SeatResult:
     level: str | None
     end: str
     turn: int | None                       # the last turn with figures
-    score: int | None                      # the closing screen's; where none was shown (UNSCORED), the referee's
-                                           # last fresh reading (score_reading)
+    score: int | None                      # the closing screen's; where none was shown (UNSCORED, a landing in a
+                                           # network game, cut off), the referee's last fresh reading (score_reading)
     rating: int | None                     # percent, as the closing screen gives it
     ranks: dict[str, int] = field(default_factory=dict)       # RANKED at the last standing: 1 is first
     civs: int | None = None                # the match's civilizations at its start, ours among them (its settings)
@@ -227,9 +227,11 @@ def from_records(match: str, seat: str, records: Iterable[Record], level: str | 
         end = End.CONQUERED
     seat_number = int(seat[4:]) if seat[4:].isdigit() else 0
     last_turn = num(last, "turn") if metrics else None
-    if end == End.UNSCORED and (refereed := score_reading(scores, seat_number, last_turn)) is not None:
+    if score is None and end != End.RUNNING \
+            and (refereed := score_reading(scores, seat_number, last_turn)) is not None:
         # over without closing screens (b017 s1 / s4 / s5: told the game was over ten seconds before the other seats
-        # were shown theirs): the points the referee read last, no closer to the end than PLACEMENT_STALE turns
+        # were shown theirs; b174 s2 / s4: a rival's landing in a network game, shown none): the points the referee
+        # read last, no closer to the end than PLACEMENT_STALE turns
         score = refereed[1]
     return SeatResult(
         match=match, seat=seat, level=level, end=end, turn=last_turn,
@@ -331,11 +333,16 @@ def targeted_word(r: SeatResult) -> str:
 
 
 def won_by_landing(row: SeatResult, people: str | None, landed: "Set[str]") -> SeatResult:
-    """A seat cut off whose own ship's arrival the other seats were told of: won. In a network game the arrival drops
-    the other seats to the main menu, and the winner, left in a game whose host is gone, is never told it ended
-    (b853 s3, the Germans, landed at t361 and was read "cut off")."""
+    """A seat cut off whose own ship's arrival the other seats were told of: won; one cut off where another people's
+    ship landed: outraced. In a network game the arrival drops the other seats to the main menu, and the winner, left
+    in a game whose host is gone, is never told it ended (b853 s3, the Germans, landed at t361 and was read "cut
+    off")."""
     if row.end == End.CUT_OFF and people is not None and people in landed:
         return replace(row, end=End.WON)
+    if row.end == End.CUT_OFF and people is not None and landed:
+        # another people's ship landed and the seat was never told: the host, whose closing ("Host Quit Sequence")
+        # follows the arrival's notice (b174 s1, the Americans of seat 3 landed at t436)
+        return replace(row, end=End.OUTRACED)
     return row
 
 

@@ -139,12 +139,18 @@ class SeatResultTest(unittest.TestCase):
         cut = results.from_records("b853", "seat3", [metrics(361, 68, 69, "democracy")], finished=True)
         self.assertEqual(cut.end, End.CUT_OFF)
         self.assertEqual(results.won_by_landing(cut, "Germans", {"Germans"}).end, End.WON)
-        self.assertEqual(results.won_by_landing(cut, "Germans", {"Persians"}).end, End.CUT_OFF)
+        self.assertEqual(results.won_by_landing(cut, "Germans", set()).end, End.CUT_OFF)
         self.assertEqual(results.won_by_landing(cut, None, {"Germans"}).end, End.CUT_OFF)   # a log without the field
         lost = results.from_records("b853", "seat1", [metrics(361, 37, 69, "democracy"),
                                                       rec(362, "GAME_OVER", destroyed=False, lines=[],
                                                           spaceship_landed="Germans", space_won=False)], finished=True)
         self.assertEqual(results.won_by_landing(lost, "Romans", {"Germans"}).end, End.OUTRACED)
+
+    def test_a_seat_cut_off_where_another_peoples_ship_landed_was_outraced(self) -> None:
+        """b174 s1, the host: told of the Americans' arrival, then "Host Quit Sequence" and no close of its own."""
+        cut = results.from_records("b174", "seat1", [metrics(435, 23, 60, "democracy")], finished=True)
+        self.assertEqual(results.won_by_landing(cut, "Greeks", {"Americans"}).end, End.OUTRACED)
+        self.assertEqual(results.won_by_landing(cut, None, {"Americans"}).end, End.CUT_OFF)
 
     def test_a_close_logged_before_it_named_the_landing_reads_the_spaceship_line(self) -> None:
         """b376's winner was shown "Spaceship: (100 possible)", b375's "Spaceship: (100)"; the others no line."""
@@ -296,6 +302,10 @@ class PlacementTest(unittest.TestCase):
         scores = [{"turn": 570, "seats": [3], "scores": [{"civ": 1, "total": 900}, {"civ": 3, "total": 450}]}]
         r = results.from_records("b1", "seat1", records, "King", settings={"civs": 2}, finished=True, scores=scores)
         self.assertEqual((r.end, r.score, r.rating, r.placement), (End.UNSCORED, 450, None, 2))
+        landed = [metrics(570, 20, 80, "democracy"),
+                  rec(571, "GAME_OVER", lines=[], spaceship_landed="Americans", space_won=False)]
+        r = results.from_records("b174", "seat1", landed, "King", settings={"civs": 2}, finished=True, scores=scores)
+        self.assertEqual((r.end, r.score), (End.OUTRACED, 450))      # b174 s2: a rival's landing shows no score
         stale = [{**scores[0], "turn": 500}]
         r = results.from_records("b1", "seat1", records, "King", settings={"civs": 2}, finished=True, scores=stale)
         self.assertEqual((r.end, r.score), (End.UNSCORED, None))
