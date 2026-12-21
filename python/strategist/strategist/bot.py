@@ -690,8 +690,10 @@ CANCEL_ANSWER_TURNS = 30             # turns after a treaty cancelled at another
                                      # negotiation.P_WAR_IF_CANCELLED)
 AUDIENCE_WAR_CHANCE = 0.15           # how likely an audience we ask of a people at peace at full hostility ends in its
                                      # war declared ("We have had our fill of your impudence" - b599 t52), scaled by it
-EXCHANGE_SHARE = 0.3                 # the share of an advance (negotiation.ADVANCE_WORTH) an audience asked for an exchange
-                                     # of knowledge is worth: the AI trades with a people it likes, and says no to the rest
+EXCHANGE_SHARE = 0.3                 # the share of an advance an audience asked for an exchange of knowledge is worth: the
+                                     # AI trades with a people it likes, and says no to the rest. 1420 audiences of 194
+                                     # seats at Prince and King brought 0.7 of an advance each before t100, 0.5 to t199
+                                     # and 0.25 to t300
 REACH_SEEN_TURNS = 20                # turns a unit of an asker seen counts for its reach to us (H40, war.refusal_reach)
 DEMAND_MEMORY = 30                   # turns a demand given in to counts against the next one of the same people ...
 NUCLEAR_ABLE_GAP = 10                # (F5) advances fewer than ours at which a power at war in the nuclear age is still
@@ -21292,11 +21294,16 @@ class StrategistBot(BotBase[Topic]):
 
     def _advance_gained_worth(self, advance: Advance | None) -> float:
         """What an advance taken in a trade gives us: its research (an advance's at the advances we know: LEAD_ERA)
+    def _advance_research(self) -> float:
+        """The research an advance taken from another people saves us: ADVANCE_WORTH, growing with the advances we know
+        (negotiation.LEAD_ERA)."""
+        return negotiation.ADVANCE_WORTH * max(1.0, len(self.known or ()) / negotiation.LEAD_ERA)
+
         and, where it is on the way to a ship's part while the parts' advances bind our landing, the turns of research
         it saves at what a turn sooner is worth (space.Race.turn_worth)."""
         if advance is None:
             return 0.0
-        worth = negotiation.ADVANCE_WORTH * max(1.0, len(self.known or ()) / negotiation.LEAD_ERA)
+        worth = self._advance_research()
         race = self.race
         if race is not None and race.research_bound and self._space_depth(advance) is not None:
             worth += race.turn_worth() * self.research_turns
@@ -22227,6 +22234,7 @@ class StrategistBot(BotBase[Topic]):
                 proposed = False
                 for _ in range(8):
                     if talk.is_over:
+                learnt: list[Advance] = []
                         break
                     q = talk.question
                     if talk.proposal is not None:
@@ -22236,6 +22244,8 @@ class StrategistBot(BotBase[Topic]):
                             self._taught(offer, power.people)
                         talk = self.p.diplomacy.say(talk, talk.choices[offer.accept if accept else offer.refuse])
                     elif isinstance(q, ReplyToEmissary) and not proposed and Reply.PROPOSAL in q.replies:
+                            if offer.they_teach is not None:
+                                learnt.append(offer.they_teach)
                         proposed = True
                         talk = self.p.diplomacy.say(talk, talk.choices[q.replies[Reply.PROPOSAL]])
                     elif isinstance(q, FavourToAsk):
@@ -22253,24 +22263,29 @@ class StrategistBot(BotBase[Topic]):
                         talk = self.p.diplomacy.say(talk, q.choose(pick))
                     else:
                         talk = self.p.diplomacy.end(talk)
+                        learnt.append(pick)
                     heard += talk.heard
                 if not talk.is_over:
                     talk = self.p.diplomacy.end(talk)
                 self.log.info(Topic.DIPLOMACY, f"audience with the {power.people} at peace, proposing an exchange of knowledge: "
-                                               + (" / ".join(heard)[:200] or "not received"))
+                                               + (f"learnt {', '.join(map(str, learnt))}: " if learnt else "")
+                                               + (" / ".join(heard)[:200] or "not received"),
+                              people=str(power.people), learnt=[str(a) for a in learnt], gain=round(gain, 1),
+                              risk=round(risk, 1))
             except Civ2Error as e:
                 self.log.warning(Topic.DIPLOMACY, f"audience with the {power.people}: {e}")
                 self.answer_pending()
 
     def audience_wager(self, power: ForeignPower) -> tuple[float, float]:
-        """What an audience we ask of a people at peace may win and may cost: EXCHANGE_SHARE of an advance (the AI
-        trades knowledge with a people it likes, and says no to the rest) against the war it is one more chance to
+        """What an audience we ask of a people at peace may win and may cost: EXCHANGE_SHARE of an advance at the
+        research one saves us now (_advance_research, as an advance offered in a trade is priced; the AI trades
+        knowledge with a people it likes, and says no to the rest) against the war it is one more chance to
         declare - AUDIENCE_WAR_CHANCE at full hostility, scaled by the people's (its treaty, temperament, mood and
         record: Belief.hostility), times the war's price (_war_cost, as a refused demand's war is priced). A people
         that took a city of ours within GRUDGE_TURNS (_menace) is the likelier to strike, as a refusal to it is
         (GRUDGE_WAR_CHANCE). Unpriced before the first turn's strategy."""
         assert self.belief is not None
-        gain = EXCHANGE_SHARE * negotiation.ADVANCE_WORTH
+        gain = EXCHANGE_SHARE * self._advance_research()
         if self.strategy is None:
             return gain, 0.0
         chance = GRUDGE_WAR_CHANCE if self._menace(power.people) == float("inf") \

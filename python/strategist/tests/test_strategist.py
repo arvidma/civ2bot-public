@@ -10537,6 +10537,10 @@ class PeaceTest(unittest.TestCase):
         bot._war_cost = lambda people: 50.0  # type: ignore[method-assign]
         bot.court()
         self.assertEqual(asked, ["Egyptians"])                        # a cheap war at a peace partner's hostility: asked
+        known = bot.known
+        bot.known = frozenset(range(4 * negotiation.LEAD_ERA))        # type: ignore[arg-type]   # an advance of the
+        self.assertAlmostEqual(bot.audience_wager(peace)[0], 4 * gain)       # middle game saves more research
+        bot.known = known
         turn = bot.belief.turn + COURT_EVERY
         bot.belief = replace(bot.belief, turn=turn)
         bot.took_from_us[2] = turn - 6                                # they took a city of ours lately: GRUDGE_WAR_CHANCE

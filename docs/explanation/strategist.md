@@ -1834,7 +1834,7 @@ war being lost is no war to refuse peace in. A people that sends the emissary aw
 `SENT_AWAY` turns. At peace, a people whose emissaries have spoken to us is asked for an audience now and then and
 offered an exchange of knowledge (`Request.EXCHANGE_KNOWLEDGE`) - unless its attitude towards us is colder than
 Neutral: an audience is one more chance for it to declare the war its attitude has it set on. The audience is a wager
-(`audience_wager`): `EXCHANGE_SHARE` of an advance against the war's price (`_war_cost`) at the chance such an audience
+(`audience_wager`): `EXCHANGE_SHARE` of an advance, at the research one saves the realm now (`_advance_research`), against the war's price (`_war_cost`) at the chance such an audience
 ends in one - `AUDIENCE_WAR_CHANCE` by the people's hostility, `GRUDGE_WAR_CHANCE` for one that took a city of ours
 within `GRUDGE_TURNS`; a wager that loses is not asked, and judged again `COURT_EVERY` turns on.
 
