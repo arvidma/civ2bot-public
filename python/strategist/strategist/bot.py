@@ -14048,7 +14048,8 @@ class StrategistBot(BotBase[Topic]):
         """The guards bought for a city's defence, each with that city (operations.allocate's `bound`): the unit of
         the kind bought that the buying city has made since, found there the turns after the purchase, held
         BOUND_TURNS for the city it was bought for - its stay priced by what the city loses without it, which fades
-        with the threat it was bought against; one bought for a neighbour is offered its place there."""
+        with the threat it was bought against; one bought for a neighbour is offered its place there (one whose neighbour is no longer ours when it comes out
+        is the buying city's)."""
         if self.belief is None:
             return {}
         turn = self.belief.turn
@@ -14059,6 +14060,11 @@ class StrategistBot(BotBase[Topic]):
             for_city = entry[2] if len(entry) > 2 else at
             if turn <= when:
                 continue
+            if for_city != at and self.belief.world.city_at(for_city) is None:
+                # the neighbour it was bought for fell (or was given up) before the guard came out: the guard stays
+                # for the city that paid for it, now the nearer the threat (b177 s2 t100 / t102: two Warriors bound
+                # to cities already lost, offered no place there and spare at home)
+                for_city = at
             new = [u for u in self.belief.world.units if u.position == at and u.kind == kind and u.home_city == at
                    and u.id not in self.bound and u.id not in self.assignments]
             if new:

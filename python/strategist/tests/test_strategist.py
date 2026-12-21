@@ -13102,12 +13102,24 @@ class OpeningTest(unittest.TestCase):
         from strategist.bot import StrategistBot
         bot = StrategistBot(None)  # type: ignore[arg-type]
         at, issus = self.rome.position, Position(26, 20)
+        neighbour = replace(self.rome, name="Issus", position=issus)
         new = replace(unit(7, "Musketeers", 20, 20), home_city=at)
         bot.guards_bought = {at: (T("Musketeers"), 40, issus)}
-        bot.belief = belief(world(units=[new], cities=[self.rome], turn=41))
+        bot.belief = belief(world(units=[new], cities=[self.rome, neighbour], turn=41))
         self.assertEqual(bot.bound_guards(), {7: issus})
         bot.guards_bought = {at: (T("Musketeers"), 40)}  # type: ignore[dict-item]   # a memory kept before the city
         bot.bound = {}
+        self.assertEqual(bot.bound_guards(), {7: at})
+
+    def test_a_guard_bought_for_a_neighbour_lost_meanwhile_is_bound_to_the_buyer(self) -> None:
+        """b177 s2 t100: the neighbour fell before the guard came out - the guard is bound to the city that bought it,
+        not to a city no longer ours (offered no place there, spare at home)."""
+        from strategist.bot import StrategistBot
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        at, lost = self.rome.position, Position(26, 20)
+        new = replace(unit(7, "Musketeers", 20, 20), home_city=at)
+        bot.guards_bought = {at: (T("Musketeers"), 40, lost)}
+        bot.belief = belief(world(units=[new], cities=[self.rome], turn=41))
         self.assertEqual(bot.bound_guards(), {7: at})
 
     def test_a_guard_built_for_a_neighbour_is_bound_to_the_neighbour(self) -> None:
