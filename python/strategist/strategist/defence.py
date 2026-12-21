@@ -144,6 +144,13 @@ FRONT_ROUNDS = 10                    # H195 rev 3: the rounds a Civilopedia hit 
                                      # game's combat hit points; `_front_fall_whole`)
 FRONT_PRUNE = 1e-6                   # H195 rev 3: a turn's states of the front's duel less likely than this are dropped
 FRONT_STANDING = 1e-4                # ... and once the city stands in no more than this share, the rest are not fought
+FRONT_STATES = 300                   # ... and where a city stands in more states than this after an attacker, its
+FRONT_WEAR_LEVELS = 6                # worn guards' rounds left are read to this many levels (then, still too many, the
+                                     # likeliest states alone, given the rest's share): a city of guards that mostly
+                                     # win wears each a little differently, and the states grew past a million (four
+                                     # guards against twelve weak attackers 48 s, more a watchdog's 360 s in one turn:
+                                     # b178 s2 t361). The levels read it truer than the pruning did (0.97 against
+                                     # 0.91; 0.96 pruned at 1e-8)
 MAX_FRONT_ATTACKERS = 12             # H195 rev 2: the attackers of the front counted in one turn's duel (`_front_fall`)
 FUTILE_LOOK = 3                      # H215: the guards more a city in danger on the front is weighed with - one guard of
                                      # several that together could hold it is no futile one (`Standing.futile`)
@@ -859,26 +866,38 @@ def _front_fall(attack: float, hit_points: int, firepower: int, fights: int, pre
     whole = int(attackers)
     more = attackers - whole
 
+    series = _front_fall_series(attack, hit_points, firepower, fights, press, whole + (more > 1e-9), strengths)
+
     def fights_of(n: int) -> float:
+        if n <= 0:
+            return 0.0
         if share >= 1.0:
-            return _front_fall_whole(attack, hit_points, firepower, fights, press, n, strengths)
-        return sum(math.comb(n, k) * share ** k * (1.0 - share) ** (n - k)
-                   * _front_fall_whole(attack, hit_points, firepower, fights, press, k, strengths)
-                   for k in range(1, n + 1))
+            return series[n - 1]
+        return sum(math.comb(n, k) * share ** k * (1.0 - share) ** (n - k) * series[k - 1] for k in range(1, n + 1))
     out = fights_of(whole)
     if more > 1e-9:
         out += more * (fights_of(whole + 1) - out)
     return min(1.0, max(0.0, out))
 
 
-@functools.lru_cache(maxsize=4096)
 def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: int, press: float | None, attackers: int,
                       strengths: tuple[float, ...]) -> float:
-    """`_front_fall` for a whole number of attackers. One attacker after another; each fights the defender the game
-    sends (the strongest left, as worn), and after a win makes a further fight (up to `fights`, its moves) while
-    the combat hit points it has lost are at most FRONT_ROUNDS for each move left less `press` (rev 5; None: always);
-    a defender that wins keeps its wear (rev 6: a firepower-one attacker exactly at that line goes on with
-    AI_PRESS_TIE). The city falls once no defender is left.
+    """`_front_fall` for a whole number of attackers (`_front_fall_series`' last)."""
+    if attackers <= 0:
+        return 0.0
+    return _front_fall_series(attack, hit_points, firepower, fights, press, attackers, strengths)[-1]
+
+
+@functools.lru_cache(maxsize=4096)
+def _front_fall_series(attack: float, hit_points: int, firepower: int, fights: int, press: float | None,
+                       attackers: int, strengths: tuple[float, ...]) -> tuple[float, ...]:
+    """The chance the city has fallen after each of 1 to `attackers` attackers (one pass: the binomial share of
+    `_front_fall` asks every number of them, and fighting each number from the start again cost the square). One
+    attacker after another; each fights the defender the game sends (the strongest left, as worn), and after a win
+    makes a further fight (up to `fights`, its moves) while the combat hit points it has lost are at most
+    FRONT_ROUNDS for each move left less `press` (rev 5; None: always); a defender that wins keeps its wear (rev 6:
+    a firepower-one attacker exactly at that line goes on with AI_PRESS_TIE). The city falls once no defender is
+    left.
 
     H195 rev 3: the fight as the game fights it - in combat hit points (FRONT_ROUNDS a Civilopedia one), each round
     by the game's draw (`civilopedia.draw_chance`, the measured model's) whatever model the rest of the turn weighs
@@ -887,9 +906,9 @@ def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: in
     L105's 50 cells the Brier score went from 0.099 (rev 2's rounds, this press rule) to 0.053
     (notes: h195_l104_fit)."""
     if attackers <= 0:
-        return 0.0
+        return ()
     if not strengths:
-        return 1.0                                     # an empty city falls to the first that comes
+        return (1.0,) * attackers                      # an empty city falls to the first that comes
     a_rounds = FRONT_ROUNDS * hit_points               # the rounds the attacker can lose (each defender firepower 1)
     d_rounds = -(-a_rounds // max(1, firepower))       # the rounds a fresh defender can lose
     # a state: the defenders left, each (strength, rounds it can still lose), the strongest by worn worth first
@@ -897,6 +916,7 @@ def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: in
                          reverse=True))
     dist: dict[tuple[tuple[float, int], ...], float] = {start: 1.0}
     fallen = 0.0                                       # the chance the city has fallen to the attackers so far
+    out: list[float] = []
     for _ in range(attackers):
         after: dict[tuple[tuple[float, int], ...], float] = {}
         for state, weight in dist.items():
@@ -928,10 +948,41 @@ def _front_fall_whole(attack: float, hit_points: int, firepower: int, fights: in
                     fallen += w
                 elif w > FRONT_PRUNE:
                     after[left] = after.get(left, 0.0) + w
+        if len(after) > FRONT_STATES:
+            after = _worn_to_levels(after, d_rounds)
+        if len(after) > FRONT_STATES:                  # still too many: the likeliest, given the rest's share
+            kept = sorted(after.items(), key=lambda kv: kv[1], reverse=True)[:FRONT_STATES]
+            scale = sum(after.values()) / sum(w for _, w in kept)
+            after = {state: w * scale for state, w in kept}
         dist = after
+        out.append(fallen)
         if sum(dist.values()) < FRONT_STANDING:
             break                                      # the rest come to a city all but fallen
-    return fallen
+    return tuple(out) + (fallen,) * (attackers - len(out))
+
+
+def _worn_to_levels(states: dict[tuple[tuple[float, int], ...], float],
+                    d_rounds: int) -> dict[tuple[tuple[float, int], ...], float]:
+    """The front's duel's states (`_front_fall_series`) with each worn guard's rounds left read to the levels
+    FRONT_WEAR_LEVELS apart from the fresh one down, its chance shared between the two levels around it so that the
+    wear it stands for is kept on the mean (rounded to the nearest, a guard worn a round or two at a time was read
+    fresh again and again: eight guards' fall 0.04 against 0.10). Below the lowest level a guard keeps its rounds. The
+    levels are fixed, so a guard already on one is not split again: only those the last attacker wore are."""
+    step = max(1, -(-d_rounds // FRONT_WEAR_LEVELS))
+    out: dict[tuple[tuple[float, int], ...], float] = {}
+    for left, w in states.items():
+        parts: list[tuple[tuple[tuple[float, int], ...], float]] = [((), w)]
+        for g, r in left:
+            below = d_rounds - step * (-(-(d_rounds - r) // step))       # the level at or below r
+            if below < 1 or below == r:
+                parts = [((*p, (g, r)), x) for p, x in parts]
+                continue
+            up = (r - below) / step
+            parts = [q for p, x in parts for q in (((*p, (g, below + step)), x * up), ((*p, (g, below)), x * (1 - up)))]
+        for p, x in parts:
+            key = tuple(sorted(p, key=lambda d: d[0] * d[1], reverse=True))
+            out[key] = out.get(key, 0.0) + x
+    return out
 
 
 @functools.lru_cache(maxsize=4096)
@@ -951,7 +1002,7 @@ def forget_duels() -> None:
     """Empties the duel's cache (`_fall`): its odds are the combat model's in use, and the key does not name the
     model - H198's counterstrike weighs in the measured model while the rest of the turn weighs in the manual's."""
     _fall.cache_clear()
-    _front_fall_whole.cache_clear()
+    _front_fall_series.cache_clear()
 
 
 @dataclass(frozen=True)

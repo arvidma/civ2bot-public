@@ -4635,6 +4635,28 @@ class AdequateGuardTest(unittest.TestCase):
         self.assertAlmostEqual(tie(1e6, 3, 2, 2, 10.0, 1, (1e-6, 1e-6)), 1.0, places=3)
         self.assertLess(f(1e6, 3, 1, 2, 10.0 + 1e-6, 1, (1e-6, 1e-6)), 1e-3)  # just beyond the line: never
 
+    def test_the_front_s_duel_of_many_guards_against_weak_attackers_stays_quick(self) -> None:
+        """b178 s2 t361: the watchdog started the bot again after 360 s in `_front_fall_whole` - a city of guards that
+        mostly win wears each a little differently, and the worn guards' states grew past a million (four guards
+        against twelve weak attackers took 48 s). Past FRONT_STATES the wear is read to FRONT_WEAR_LEVELS levels, its
+        chance shared between the two around it; the binomial share is read off one pass over the attackers. Four
+        guards read 0.96 pruned finer (1e-8) and 0.91 by the old pruning; a few states are fought exactly as before."""
+        import time
+        defence.forget_duels()
+        four = tuple(5.0 + 0.4 * i for i in reversed(range(4)))
+        began = time.monotonic()
+        fall = defence._front_fall(3.0, 2, 1, 3, 0.0, 12.0, four, 0.6)
+        self.assertAlmostEqual(fall, 0.96, delta=0.02)
+        twelve = tuple(5.0 + 0.4 * i for i in reversed(range(12)))
+        self.assertLess(defence._front_fall(3.0, 2, 1, 3, 0.0, 12.0, twelve, 0.6), 1e-3)
+        self.assertLess(time.monotonic() - began, 30.0)
+        # the binomial share from the one pass equals each number fought from the start
+        series = defence._front_fall_series(15.0, 2, 2, 1, None, 3, (9.0, 6.0))
+        self.assertEqual(len(series), 3)
+        self.assertAlmostEqual(series[1], defence._front_fall_whole(15.0, 2, 2, 1, None, 2, (9.0, 6.0)), places=12)
+        self.assertLessEqual(series[0], series[1])
+        self.assertLessEqual(series[1], series[2])
+
     def test_h195_rev4_the_ai_fights_a_share_of_its_one_move_attackers(self) -> None:
         """H195 rev 4 (L107): the game's AI fought 0.5-0.7 of its Artillery beside walled Valladolid a phase, and the
         phase emptied none of the cells rev 3 read up to 0.92 - each one-move attacker of the AI fights with
