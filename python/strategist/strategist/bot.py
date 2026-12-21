@@ -1043,6 +1043,27 @@ def science_per_point(science_now: float, science_rate: int, realm_trade: float)
     # (King) held 0 % t372-408 with 1900 gold idle and +485 a turn after 84a7770 read a point by them
     return realm_trade / 100
 
+
+ROUNDED_TRADE = 4.0                  # below this much trade a city on average the split of a city's trade is a matter of
+                                     # whole points (a city of one trade gives it to the one or the other)
+
+
+def beakers_shown(incomes: Sequence[int], realm_trade: float, luxury: int, cities: int) -> tuple[float, ...] | None:
+    """H219: the beakers each rates option makes, read off the income the tax window shows for it (`incomes`, one an
+    option, the luxury rate the same in all): the trade that is not taxes is science. None where the cities make
+    ROUNDED_TRADE or more each, or no option was read: there a rate's point is read as `science_per_point` does.
+
+    A young realm's cities make one to three trade each, and the game splits each city's by itself, the taxes first:
+    at 50 % / 50 % a city of one trade makes one gold and no beaker, at 40 % / 60 % one beaker and no gold. A point
+    of the science rate read at the present rate's beakers was then worth nothing, so 50 / 50 stood: b175 s1 (Prince)
+    made no beaker from t11 to about t60, one advance in 72 turns, and had its Monarchy at t93."""
+    if not incomes or cities <= 0 or realm_trade >= ROUNDED_TRADE * cities:
+        return None
+    most = max(incomes)
+    least = max(0.0, realm_trade * (100 - luxury) / 100 - most)    # the science left at the most taxes: in every option
+    return tuple(least + most - income for income in incomes)
+
+
 class StrategistBot(BotBase[Topic]):
     # the package was civ2bot.bots.strategist inside the library: a memory kept by a seat before the move names its
     # classes there (the map can go once no campaign match is older than the move)
@@ -17650,11 +17671,15 @@ class StrategistBot(BotBase[Topic]):
             # up between the budget read and the options' window - every one of the 11 refused reviews of b983-b997
             # (all multi-seat seats; b989 s2 t260, its democracy fell at t261)
             tried = self.after_pending(lambda: self.p.realm.evaluate_each(plan, options))
-            for option, out in zip(options, tried):
-                if out is None:
-                    continue
+            read = [(o, out.after) for o, out in zip(options, tried) if out is not None]
+            h219 = self.experiments.plays(Experiment.H219)
+            shown = beakers_shown([after.income for _, after in read], realm_trade, luxury,
+                                  len(self.belief.world.cities)) if h219 else None
+            made = {(o.taxes, o.science): shown[i] if shown is not None else per_point * o.science
+                    for i, (o, _) in enumerate(read)}         # (taxes, science) of an option -> its beakers
+            for option, after in read:
                 taxes, science = option.taxes, option.science
-                net = out.after.net
+                net = after.net
                 if net < allowed:
                     continue
                 # gold is worth less the more of it the option piles up (as hurdle's IDLE_GOLD): the treasury it
@@ -17662,7 +17687,7 @@ class StrategistBot(BotBase[Topic]):
                 # (the gold the unbought guards in danger would take at once is no idle gold: broker.earmarked_gold)
                 # ... and the gold that makes up what those guards lack buys them as it comes in: at their gain per
                 # gold, not at a coin's worth (broker.shortfall_filled)
-                score = rates_score(net, per_point * science * beaker, coin, self.treasury, self.earmarked,
+                score = rates_score(net, made[taxes, science] * beaker, coin, self.treasury, self.earmarked,
                                     self.earmark_worth * w.gold, IDLE_GOLD * max(1, reserve), kept)
                 scored.append((taxes, science, net, round(score, 1)))
                 if (taxes, science, luxury) == (b.rates.taxes, b.rates.science, b.rates.luxuries):
@@ -17678,11 +17703,15 @@ class StrategistBot(BotBase[Topic]):
                                          + f"reserve {reserve}"
                                          + (f", H214 kept {kept:.0f} (guards in danger {danger}, margin {margin:.2f})"
                                             if kept is not None else "") + "); "
-                                         + ", ".join(f"{t}/{s} net {n} → {v}" for t, s, n, v in scored),
+                                         + ", ".join(f"{t}/{s} net {n} → {v}" for t, s, n, v in scored)
+                                         + ("; H219 beakers as the window's income shows them: "
+                                            + ", ".join(f"{s} % {made[t, s]:.1f}" for t, s, _, _ in scored)
+                                            if shown is not None else ""),
                           per_point=round(per_point, 2), beaker=round(beaker, 3),
                           gold=round(coin, 3), treasury=self.treasury, reserve=reserve, earmarked=self.earmarked,
                           earmark_worth=round(self.earmark_worth, 3), options=[list(o) for o in scored],
-                          danger=danger, kept=kept, h214=h214,
+                          danger=danger, kept=kept, h214=h214, h219=h219,
+                          shown=[round(x, 1) for x in shown] if shown is not None else None,
                           research_left=self.research_left())
             if best is None:
                 # no rates keep the treasury out of the red: the most taxes the government allows, the luxuries the
@@ -17693,6 +17722,8 @@ class StrategistBot(BotBase[Topic]):
             # H73: what a point of trade the luxuries take is worth here - the science or the gold of the rates set,
             # each at the review's own price (a coin damped by the treasury it piles up, the race's part shields)
             point = max(1.0, realm_trade) / 100
+            if shown is not None and best[1] > 0:
+                per_point = made.get(best, per_point * best[1]) / best[1]
             marginal_coin = coin * treasury_damping(self.treasury - self.earmarked, b.net, IDLE_GOLD * max(1, reserve),
                                                     RATES_LOOK)
             self.trade_worth = (self.belief.turn, mood.trade_point_worth(

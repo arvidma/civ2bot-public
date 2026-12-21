@@ -4059,6 +4059,20 @@ class NeedsTest(unittest.TestCase):
         self.assertAlmostEqual(science_per_point(50.0, 0, 674.0), 6.74)           # beakers at 0 % are not the rate's
         self.assertAlmostEqual(science_per_point(30.0, 5, 674.0), 3.0)            # a rate under 10 % read as 10
 
+    def test_a_young_realms_beakers_are_read_off_the_income_shown(self):
+        """H219, b175 s1 t41: three cities of one trade each at 50 / 50 made 2 gold and no beaker, the review read a
+        science point at nothing and 40 / 60 (net 0) at nothing too, and the rates stood for 50 turns. The trade the
+        taxes lose is science; a realm of cities making more reads a point by the present rate's beakers."""
+        from strategist.bot import beakers_shown
+        self.assertEqual(beakers_shown([0, 2, 2], 2.0, 0, 3), (2.0, 0.0, 0.0))        # 40/60, 50/50, 60/40
+        self.assertEqual(beakers_shown([0, 2, 2], 3.0, 0, 3), (3.0, 1.0, 1.0))        # one trade no option taxes
+        self.assertEqual(beakers_shown([0, 2, 2], 1.0, 0, 3), (2.0, 0.0, 0.0))        # the trade read too low: the
+        #                                                                               options' difference stands
+        self.assertEqual(beakers_shown([2, 4], 10.0, 20, 4), (6.0, 4.0))              # the luxuries' trade is no science
+        self.assertIsNone(beakers_shown([10, 20], 40.0, 0, 10))                       # four trade a city: a rate's point
+        self.assertIsNone(beakers_shown([], 2.0, 0, 3))
+        self.assertIsNone(beakers_shown([0, 2], 0.0, 0, 0))
+
     def test_a_wonders_box_goes_whole_into_a_part(self):
         """b793 t402: Teurnia's SETI Program (77 shields) turned to a module with nothing lost - a yard on a wonder
         is read with its whole box, as a yard on a part is, and costs no half box to join the ship."""
@@ -23559,7 +23573,8 @@ class ExperimentsTest(unittest.TestCase):
     def test_h145_h146_adopted_play_in_every_match_unless_switched_off(self) -> None:
         from strategist import experiments
         from strategist.experiments import SALT_ENV, Experiment
-        for e in (Experiment.H145, Experiment.H146, Experiment.H215, Experiment.H214):   # H215 pass 333, H214 347
+        for e in (Experiment.H145, Experiment.H146, Experiment.H215, Experiment.H214,   # H215 pass 333, H214 347
+                  Experiment.H219):                                                        # a correction, pass 350
             self.assertTrue(all(experiments.arm_of(e, {SALT_ENV: str(m)}) for m in range(64)))
             self.assertIn(e, experiments.arms({}).on)
             self.assertFalse(experiments.arm_of(e, {e.value: "off", SALT_ENV: "2"}))

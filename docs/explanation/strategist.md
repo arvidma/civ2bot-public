@@ -632,7 +632,11 @@ purchases left unbought, `GOLD_WORTH_MAX` below the reserve) against its beakers
 trade's weight, more as the space race presses - until every part of the ship can be built, when the race's
 press goes to the gold, which buys the parts - and only `FUTURE_TECH_SHARE` of it once Future Technology is all
 that is left to research, `research_left`, which also scales the science works' worth in the build review), the gold worth less the more the option piles up (the treasury
-`RATES_LOOK` turns on, against `IDLE_GOLD` reserves, `broker.treasury_damping`); the worth of gold is smoothed (`GOLD_WORTH_SMOOTHING`), the
+`RATES_LOOK` turns on, against `IDLE_GOLD` reserves, `broker.treasury_damping`). While the cities make less than
+`ROUNDED_TRADE` trade each on average, an option's beakers are the trade its income leaves, read off the tax window
+(`bot.beakers_shown`): the game splits each city's trade by itself, the taxes first, so a city of one trade makes no
+beaker at 50 % science and one at 60 %. In a larger realm a point of the rate is worth what the present rate's points
+make (`science_per_point`). (The switch `CIV2BOT_RATES_AS_SHOWN`, H219, turns the reading off for a comparison.) The worth of gold is smoothed (`GOLD_WORTH_SMOOTHING`), the
 rates in force stay unless another option scores `RATES_MARGIN` better, and a treasury above twice its reserve may
 run a deficit of `DEFICIT_TURNS`. The experiment `CIV2BOT_GUARD_GOLD` (H214, on in every match; off only where its variable says so) counts the reserve and the price of
 every guard in danger left unbought (`broker.danger_gold`: the purchases buy each one the treasury can pay for, worth

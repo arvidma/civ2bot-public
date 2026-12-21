@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ## Unreleased
 
 ### The Strategist
+- The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
+  splits each city's trade by itself, the taxes first, so a city making one trade gives no science at 50 % and one
+  beaker at 60 %; the review priced a point of science by what the present rate made, read it at nothing, and kept
+  it at nothing. About a third of the seats at Prince and King passed reviews so before their first government - one
+  learned a single advance in 72 turns. (A correction; the switch `CIV2BOT_RATES_AS_SHOWN`, H219, turns it off for a
+  comparison.)
+- The experiment `CIV2BOT_HOLD_BY_PROSPECT` (H152) is retired off: it did nothing in two sets of save pairs, and its
+  event is too rare to be read.
 - A wonder's shields left over (a race lost) never go into the Manhattan Project: it arms every people with the bomb.
 - The experiment `CIV2BOT_FUND_LUXURY` (H210) is retired off: no effect seen.
 - A treaty that stands beside a vendetta earns the partner's trust for every turn it holds. A peace signed after a

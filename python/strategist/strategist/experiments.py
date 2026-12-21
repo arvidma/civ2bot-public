@@ -158,6 +158,8 @@ class Experiment(Enum):
     H218 = "CIV2BOT_ROOM_GUARDED"        # a city at risk with no shield to spare for a guard's upkeep asks its units
                                          # for room (bot.room_wanted) though it holds a guard already - not only an
                                          # empty one: the further guard's worth is what it takes off the risk
+    H219 = "CIV2BOT_RATES_AS_SHOWN"      # the rates review reads a young realm's beakers off the income the tax window
+                                         # shows for each option (bot.beakers_shown), not off the present rate's
     H215 = "CIV2BOT_FUTILE_GUARD"        # the front read in the attacker's own units (H195's, defence.standings
                                          # front_units) as the information, and a guard in danger that would not
                                          # change its city's fall on it (defence.Standing.futile) bought by its gain,
@@ -187,9 +189,7 @@ class Experiment(Enum):
 # and 144 / 145, no city lost on the arm). H165 is retired off (two save pairs: cities taken 3 / 6 and 4 / 2 - no
 # one sign). H151, H154 and H158 are folded in on (save pairs: no effect seen on outcomes, each did what it should where its
 # precondition came - the knee, the sweep finding the next war, the walls the map draws - and no harm seen); H152 is
-# retired off (two save pairs: no effect seen; it only brings a treaty's break forward, a risk with nothing measured
-# for it) - drawn again by match: the stall it is for is back in bulk (released holds at nothing in runs of 20-26 turns
-# while the builds stood still), its save pair from inside one did not replay it. H167 is retired off (two save pairs: cities lost 1 / 1 and 0 / 0, no city saved; the arm founded fewer, 15 /
+# retired off (inert in two sets of save pairs, and its event is too rare to be read). H167 is retired off (two save pairs: cities lost 1 / 1 and 0 / 0, no city saved; the arm founded fewer, 15 /
 # 20 and 17 / 19 cities, its guards' shields taken from the settlers). H168 is retired off (two save pairs from inside
 # b017 s3's stall, both inert: no strike was held behind a pause while its force came on). H171 is retired off (two
 # save pairs from b017-auto-t280 / t285, both inert: the vet's turn-back cycle did not come again). H163 is retired off
@@ -302,6 +302,9 @@ class Experiment(Enum):
 # checkpoint (6 on / 15 off past t400) every level lost fewer on the arm (King 0.75 against 1.25, Prince 0 against
 # 0.63, Warlord 0.25 against 0.31 a hundred turns), inside the spread, with no 60 % tax and techs at t400 the same
 # over all (68 against 69). On in every match; its switch stays for save pairs
+# H219 (a young realm's beakers read off the tax window) corrects a fault and is on in every match: where the cities
+# make one to three trade each, the present rate's beakers read a science point at nothing and kept them so. The
+# switch is for pairs from a start save, which read what the correction is worth
 # H213 (a senate's unit out charged its city's discontent by the peace plan) is retired off: at its bulk checkpoint
 # (8 on / 7 off with 30+ senate turns) the senate's luxury ran lower on the arm at King (38 % against 49 %) and higher
 # at Prince (40 % against 34 %), its disorders the same way; no effect seen, and it costs a quarter of a second a
@@ -322,7 +325,8 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H200: "off", Experiment.H195: "off",
                                      Experiment.H198: "off", Experiment.H209: "off",
                                      Experiment.H210: "off", Experiment.H211: "off",
-                                     Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on"}
+                                     Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on",
+                                     Experiment.H152: "off", Experiment.H219: "on"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 
