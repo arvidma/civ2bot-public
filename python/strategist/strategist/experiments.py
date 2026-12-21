@@ -152,6 +152,9 @@ class Experiment(Enum):
                                          # (broker.danger_gold) as no idle gold, the net that makes it up undamped,
                                          # and keeps no margin for the rates in force while those guards lack gold
                                          # (bot.rates_score's `kept`, review_rates)
+    H217 = "CIV2BOT_BOUND_PLACE_DUEL"    # a guard bought for a neighbour is offered its place there at what the purchase
+                                         # was priced by (Standing.further_worth: the curve or the duel), not the curve
+                                         # alone (operations.allocate's bound_by_duel)
     H215 = "CIV2BOT_FUTILE_GUARD"        # the front read in the attacker's own units (H195's, defence.standings
                                          # front_units) as the information, and a guard in danger that would not
                                          # change its city's fall on it (defence.Standing.futile) bought by its gain,

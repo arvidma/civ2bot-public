@@ -573,8 +573,11 @@ standing in it, it leaves for a post, a campaign, another city's garrison, explo
 only for more than the city loses without it (`Standing.loss_without`), so the gold that bought the city's risk down stays there while the threat
 does; with no place left in the city it holds there (a unit holding inside a city of ours pays no weariness). One
 bought for a neighbour ("defender for X") is bound to X, not to the city that paid: on its way it is offered a place
-in X of its own, worth what it takes off X's risk, as its purchase was priced, and it counts against the guards X
-asks for while it walks there; one built for X is bound to X the same way as it comes out. A city
+in X of its own, worth what it takes off X's risk, and it counts against the guards X asks for while it walks
+there; one built for X is bound to X the same way as it comes out. The place is priced on the risk curve; the
+experiment `CIV2BOT_BOUND_PLACE_DUEL` (H217, drawn by match) prices it as the purchase was, by `further_worth` (the
+curve, or the duel where it is more), so that a guard bought at the duel's price for a city that holds one is not
+broken up for less as it comes out. A city
 without a shield to spare for one more unit's support neither buys nor chooses a unit, except its own first guard.
 A city the game reported in disorder as the turn began is refused a unit's purchase for the whole turn, calmed or not
 (`disorder_at_start`, from the turn's "Civil disorder" news): no gold is planned on its unit, a building it builds

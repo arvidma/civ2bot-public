@@ -1954,7 +1954,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              arms_for: "frozenset[int] | None" = None, sweep: float = 0.0,
              links: "Mapping[Position, float] | None" = None, found_rate: float = FOUND_RATE,
              barbarians: float = 0.0, ferry_sites: Collection[Position] = (),
-             ferry_spacing: int = 0) -> Allocation:
+             ferry_spacing: int = 0, bound_by_duel: bool = False) -> Allocation:
     """Tasks for every unit except the `reserved` ones (a ferry's), and the needs nobody covers.
 
     `ferry_sites`: the sites a colony ferry of ours sails for and those its worth counts beside them (bot
@@ -2821,10 +2821,13 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             if _reachable(belief, u, bound_at):
                 held = defence.strength_of(stats, far_st.ground, far_st.walls, u.veteran, far_st.horse)
                 walk = _eta(belief, u, bound_at)
-                away_cost = far_st.worth_of(held) * w.discount ** walk
+                duel = far_st.further_worth(held) * w.discount ** walk
+                # H217 (`bound_by_duel`): at what the purchase was priced by (the curve or the duel) - on the curve
+                # alone a guard bought at the duel's price for a city holding one was offered a second guard's
+                # share there, and broken up the turn it came out 3x as often as one bought for its own city
+                away_cost = duel if bound_by_duel else far_st.worth_of(held) * w.discount ** walk
                 offer(u, Task(TaskKind.GARRISON, bound_at, bound_at, BOUND_SLOT + u.id), away_cost)
-                bound_places.append((u.id, bound_at, walk, away_cost,
-                                     far_st.further_worth(held) * w.discount ** walk))
+                bound_places.append((u.id, bound_at, walk, away_cost, duel))
             else:
                 bound_places.append((u.id, bound_at, None, 0.0, 0.0))
         elif bound_at is not None and bound_at != u.position:

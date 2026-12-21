@@ -13979,6 +13979,7 @@ class StrategistBot(BotBase[Topic]):
                                    reserve=reserve_places(self.standings, self.threat),
                                    pool=self.pool_places(),
                                    guard_room=self.room, bound=self.bound_guards(), finding=self.finding(),
+                                   bound_by_duel=self.experiments.plays(Experiment.H217),
                                    search_floor=self.search_floor(),
                                    search=self.rival_search(), ferried=legs,
                                    peoples_unmet=self.unmet_peoples(),

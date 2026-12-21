@@ -20166,6 +20166,41 @@ class WaryDefenceTest(unittest.TestCase):
         out = allocate(b, strategy, {}, standings=st, bound={5: capua})
         self.assertEqual(out.assignments[5].task, Task(TaskKind.GARRISON, capua, capua, BOUND_SLOT + 5))
 
+    def test_h217_a_guard_bound_for_a_neighbour_is_offered_its_place_at_the_purchase_s_price(self) -> None:
+        """H217 (C-boundplace, passes 340 / 344): a guard bought for a neighbour that already holds one was offered
+        its place there at the curve's share of a second guard, while the purchase was priced by `further_worth` (the
+        curve or the duel), and broken up the turn it came out 3x as often as one bought for its own city (b150-b173:
+        68 of 704 against 113 of 3787; b174 #429 Phalanx place 11, retire 13, duel 53). On the arm the place is
+        offered at `further_worth`: with Capua's stake where the curve's place is below the break-up and the duel's
+        above it, the bound guard takes BOUND_SLOT's garrison on, and is broken up off."""
+        from strategist.operations import BOUND_SLOT
+        rome, capua = Position(14, 20), Position(20, 20)
+        cities = [City("Rome", rome, 8, T("Warriors"), 0, 0), City("Capua", capua, 6, T("Warriors"), 0, 0)]
+        us = [replace(unit(i, "Phalanx", 14, 20, UnitOrders.FORTIFIED), home_city=rome) for i in range(1, 6)] \
+            + [replace(unit(i, "Phalanx", 20, 20, UnitOrders.FORTIFIED), home_city=capua) for i in range(6, 10)]
+        theirs = KnownCity("Veii", Position(26, 20), 2, 6)
+        war = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
+        b = belief(world(units=us, cities=cities, known=[theirs], powers=[war], wmap=land(), turn=200))
+        strategy = GrandStrategy(Posture.DEFEND, 0)
+        st = defence.standings(b, frozenset(), strategy.weights)
+        retired = allocate(b, strategy, {}, standings=st).assignments[5]
+        self.assertIs(retired.task.kind, TaskKind.RETIRE)
+        # as in play (H107's duel prices the build), Catapults shown at Capua's gate
+        st = {**st, capua: replace(st[capua], duel_build=True, attacker=6.0)}
+        held = st[capua].guards[0]
+        ratio = st[capua].further_worth(held) / st[capua].worth_of(held)
+        self.assertGreater(ratio, 1.05)                    # the duel prices the place above the curve here
+        scale = retired.value / (st[capua].worth_of(held) * ratio ** 0.5)
+        st = {**st, capua: replace(st[capua], at_stake=st[capua].at_stake * scale)}
+        self.assertLess(st[capua].worth_of(held), retired.value)
+        self.assertGreater(st[capua].further_worth(held), retired.value)
+        off = allocate(b, strategy, {}, standings=st, bound={5: capua})
+        self.assertIs(off.assignments[5].task.kind, TaskKind.RETIRE)
+        on = allocate(b, strategy, {}, standings=st, bound={5: capua}, bound_by_duel=True)
+        self.assertEqual(on.assignments[5].task, Task(TaskKind.GARRISON, capua, capua, BOUND_SLOT + 5))
+        (_, _, _, place, duel), = on.bound_places
+        self.assertAlmostEqual(place, duel)
+
     def test_a_guard_bound_for_a_neighbour_away_from_it_is_read_with_its_place_and_the_duels_price(self) -> None:
         """Allocation.bound_places (logged by say_bound_away): the bound guard away from its city, the walk there, the
         place as offered (the curve's) and the duel's price of it - none for a guard bound to the city it stands in."""

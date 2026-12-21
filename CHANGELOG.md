@@ -17,6 +17,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   only a war expected to hold at least half of what it takes. A fresh peace with a nuclear power was broken at a war
   charged nothing, and cost four cities in two turns; the seats that kept such a peace lost none, those that broke it
   lost 9 to 14 cities in 30 turns. (The experiment `CIV2BOT_WAR_HELD_SHARE`, H212, folded in.)
+- The experiment `CIV2BOT_BOUND_PLACE_DUEL` (H217), drawn by match: a guard bought for a neighbour is offered its
+  place there at the price its purchase was made at (the duel's where it is more than the risk curve's), not at a
+  second guard's share on the curve. Such guards were broken up the turn they came out three times as often as
+  guards bought for their own city.
 - The experiment `CIV2BOT_WEARY_BY_PLAN` (H213), which charged a senate's unit sent out of a city at least what the
   discontent it leaves at home costs the whole realm in luxuries, is retired off: no effect seen - the senate's luxury
   ran lower with it at King and higher at Prince.
