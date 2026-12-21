@@ -1073,6 +1073,7 @@ class StrategistBot(BotBase[Topic]):
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
     persona: Persona = personas.STANDARD            # the seat's priorities (persona.py; __init__ reads the settings)
     persona_unread: str | None = None               # ... why the settings' persona was not read, where it was not
+    senate_trial: government.SenateTrial | None = None   # H222: the senate held on trial, remembered over a restart
     NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
@@ -17897,6 +17898,8 @@ class StrategistBot(BotBase[Topic]):
         aim = before.wanted if before is not None and before.held is polity.now and before.wanted is not polity.now \
             else None
         chosen, worth = government.choose(governments, polity, gw, aim)
+        if self.experiments.plays(Experiment.H222):
+            chosen = self.on_trial(chosen, polity, worth)
         self.government_worth = (polity, dict(worth))
         self.read_views(polity.now, worth)
         # (logged when another is wanted, and every GOVERNMENT_LOG_EVERY turns besides: b212 kept a monarchy from
@@ -17957,6 +17960,24 @@ class StrategistBot(BotBase[Topic]):
                                 if g is not Government.ANARCHY},
                           units=len(polity.worth))
         return chosen
+
+    def on_trial(self, chosen: Government, polity: government.Polity,
+                 worth: Mapping[Government, float]) -> Government:
+        """H222: the government to have with a senate on trial (government.senate_trial), each step of the trial said
+        once with what the valuation chose."""
+        assert self.belief is not None
+        before = self.senate_trial
+        self.senate_trial, wanted = government.senate_trial(before, polity, self.belief.turn, chosen, worth,
+                                                            self.revolution_for is not None,
+                                                            self.war_under_way() is not None)
+        t = self.senate_trial
+        if t is not None and t != before:
+            step = f"over: {t.end.value}" if t.end is not None \
+                else f"begun under {polity.now.value}" if t.began is not None else f"opened: {wanted.value} wanted"
+            self.log.important(Topic.GOVERNMENT, f"H222 senate trial {step} (the valuation's choice {chosen.value})",
+                               opened=t.opened, began=t.began, ended=t.ended,
+                               end=t.end.value if t.end is not None else None, chosen=chosen.value, wanted=wanted.value)
+        return wanted
 
     def read_views(self, now: Government, worth: Mapping[Government, float]) -> None:
         """What each other government is worth over the one there is, as read under it - once a turn, past its
@@ -18369,6 +18390,8 @@ class StrategistBot(BotBase[Topic]):
                 patience = government.patience(government.gain(wanted, worth, polity),
                                                government.revolution_cost(polity, self.government_weights()),
                                                REVOLUTION_PATIENCE)
+        if self.senate_trial is not None and self.senate_trial.waiting and wanted in government.SENATE:
+            patience = 1                                   # H222: no gain is claimed for it, so none sets its patience
         if self.belief.turn - self.revolution_turn < REVOLUTION_INTERVAL \
                 or (realm.government is not Government.DESPOTISM and self.berserk_people is None
                     and not government.patience_met(self.belief.turn - since, patience)):

@@ -196,7 +196,10 @@ wanting the government held begin the count anew; not when leaving despotism, wh
 (`anarchy_ends_next_turn`): the game lets a new government in every fourth turn only, so a revolution begun then
 costs one turn of anarchy where one begun just after costs four - and brings the new government no sooner. The
 patience is counted to the nearer of those turns (`patience_met`: at most `OEDO_PERIOD` / 2 short of it), not to the
-first one past it. While the last resort marches or storms, a revolution goes through only where its gain over
+first one past it. (A trial for save pairs, `CIV2BOT_SENATE_TRIAL`, H222, off unless set, overrules the choice:
+`government.senate_trial` takes the better senate known as soon as no war of ours is under way and no danger presses, and
+holds it `TRIAL_TURNS`; cities taken from us, danger, a disorder the peace plan cannot calm or a deficit the treasury
+does not cover ends it early, and the choice is the valuation's again.) While the last resort marches or storms, a revolution goes through only where its gain over
 `HORIZON`, less its cost, outweighs what the anarchy costs the campaign (`government.last_resort_delay`: the stake
 times the share of the slack before the rival's landing that `ANARCHY_TURNS` take; the whole stake under an
 assault). The

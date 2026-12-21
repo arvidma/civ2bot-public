@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   it at nothing. About a third of the seats at Prince and King passed reviews so before their first government - one
   learned a single advance in 72 turns. (A correction; the switch `CIV2BOT_RATES_AS_SHOWN`, H219, turns it off for a
   comparison.)
+- A trial for save pairs, `CIV2BOT_SENATE_TRIAL` (H222), off unless set: the better senate known is taken at peace
+  whatever its valuation says and held 50 turns, unless cities are taken, danger presses, or it cannot be kept calm or
+  paid for.
 - The experiment `CIV2BOT_HOLD_BY_PROSPECT` (H152) is retired off: it did nothing in two sets of save pairs, and its
   event is too rare to be read.
 - A wonder's shields left over (a race lost) never go into the Manhattan Project: it arms every people with the bomb.
