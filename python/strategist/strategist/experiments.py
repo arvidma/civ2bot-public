@@ -182,7 +182,8 @@ class Experiment(Enum):
 # one sign). H151, H154 and H158 are folded in on (save pairs: no effect seen on outcomes, each did what it should where its
 # precondition came - the knee, the sweep finding the next war, the walls the map draws - and no harm seen); H152 is
 # retired off (two save pairs: no effect seen; it only brings a treaty's break forward, a risk with nothing measured
-# for it). H167 is retired off (two save pairs: cities lost 1 / 1 and 0 / 0, no city saved; the arm founded fewer, 15 /
+# for it) - drawn again by match: the stall it is for is back in bulk (released holds at nothing in runs of 20-26 turns
+# while the builds stood still), its save pair from inside one did not replay it. H167 is retired off (two save pairs: cities lost 1 / 1 and 0 / 0, no city saved; the arm founded fewer, 15 /
 # 20 and 17 / 19 cities, its guards' shields taken from the settlers). H168 is retired off (two save pairs from inside
 # b017 s3's stall, both inert: no strike was held behind a pause while its force came on). H171 is retired off (two
 # save pairs from b017-auto-t280 / t285, both inert: the vet's turn-back cycle did not come again). H163 is retired off
@@ -292,7 +293,7 @@ class Experiment(Enum):
 # guards in both. On in every match; its switch stays for save pairs and its later steps
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
-                                     Experiment.H149: "on", Experiment.H151: "on", Experiment.H152: "off",
+                                     Experiment.H149: "on", Experiment.H151: "on",
                                      Experiment.H153: "on", Experiment.H154: "on", Experiment.H155: "on",
                                      Experiment.H158: "on",
                                      Experiment.H163: "off",
