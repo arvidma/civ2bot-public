@@ -315,8 +315,9 @@ class Experiment(Enum):
 # government, and is never on unless set
 # H217 (a neighbour's guard offered its place at its purchase's price) is a correction, folded in on: one price for the
 # buying and the keeping; on 31 such guards none was given up for less than it was bought for, and no city fell for it
-# H223 (each city's support counted, not remembered) corrects a stale figure, but gives up a third of the army in some
-# realms: off until pairs from a save have read what that costs in cities
+# H223 (each city's support counted, not remembered) is a correction, on in every match: the remembered figure held
+# neither a revolution nor the units built since (17 shields said, 79 paid), and pairs from a save cannot read it - a
+# bot started there has no memory to be stale
 # H213 (a senate's unit out charged its city's discontent by the peace plan) is retired off: at its bulk checkpoint
 # (8 on / 7 off with 30+ senate turns) the senate's luxury ran lower on the arm at King (38 % against 49 %) and higher
 # at Prince (40 % against 34 %), its disorders the same way; no effect seen, and it costs a quarter of a second a
@@ -339,7 +340,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H210: "off", Experiment.H211: "off",
                                      Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on",
                                      Experiment.H152: "off", Experiment.H219: "on",
-                                     Experiment.H222: "off", Experiment.H223: "off",
+                                     Experiment.H222: "off", Experiment.H223: "on",
                                      Experiment.H217: "on"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 

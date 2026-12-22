@@ -6360,7 +6360,7 @@ class StrategistBot(BotBase[Topic]):
 
     def read_support(self) -> None:
         """What the cities pay for their units, as the turn starts: counted anew each turn on H223's arm (a window opened
-        later in the turn says it anew), else as each city's window last showed it (`support`). A bot started without a
+        later in the turn says it anew), off it as each city's window last showed it (`support`). A bot started without a
         memory has opened no window: every city is counted once, as if all had just been looked through. Each unit was
         taken to cost UPKEEP there, and t223p003b, started from a save where no city paid for a unit, broke up 14 of
         its 57 on the first turn."""

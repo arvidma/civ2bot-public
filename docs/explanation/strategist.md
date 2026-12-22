@@ -245,9 +245,8 @@ Standing idle is not free: keeping a unit costs shields every turn, so a unit wi
 less than nothing. What it costs is **measured, not assumed**: the cities report the shields that leave their
 production for the units they keep, and the trade advisor gives a line per kind of building, so what one costs is
 what the realm pays divided by how many it has (Adam Smith's shows up in the bill without the bot knowing the
-wonder's rule). A city's figure is as old as the last time its window was read; the experiment `CIV2BOT_SUPPORT_COUNTED`
-(H223, off unless set) counts it anew each turn from the units' homes (`operations.support_by_home`), and gives up no more
-of a city's fighters than it pays for. **Retire** is the answer - a settler joins a city's people, anyone else is broken up for half its
+wonder's rule). A city's figure is counted anew each turn from the units' homes (`operations.support_by_home`), and no more
+of a city's fighters are given up than it pays for. **Retire** is the answer - a settler joins a city's people, anyone else is broken up for half its
 shields; a fighting unit is not retired while enemies are seen about or a city within `REINFORCE_REACH` is short of
 defence at `RETIRE_RISK` or more - a shortfall it could fill (`fills`: any unit for a city nobody holds, else only a
 better guard than the strongest inside) or one near a unit a campaign in reach wants. An idle fighter (a hold) in the
