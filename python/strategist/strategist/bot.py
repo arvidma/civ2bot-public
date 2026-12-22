@@ -15807,18 +15807,14 @@ class StrategistBot(BotBase[Topic]):
         would then keep is worth there: the risk the best guard we build takes off, times the stake. The allocation
         weighs it as a term of the city's supported units' release (operations.allocate's `room`), and a purchase
         is made on the room a release makes (`buy`) - the city's guard priced against what its units do, not refused
-        for good (b698's Antium: thirty turns empty on "no shield to spare", fell to Warriors). On H218's arm a
-        guarded city too (`risk_seen`'s `extra` is defence added to what stands there): three guards refused for "no
-        shield to spare" fell within two turns, two of them in cities that held one already (b173 s1 New Jerusalem,
-        b177 s1 Brundisium)."""
+        for good (b698's Antium: thirty turns empty on "no shield to spare", fell to Warriors)."""
         if self.belief is None:
             return {}
         best = self.best_guard()
-        guarded_too = self.experiments.plays(Experiment.H218)
         out: dict[Position, float] = {}
         for c in self.belief.world.cities:
             st = self.standings.get(c.position)
-            if st is None or (st.strength > 0.0 and not guarded_too) or best <= 0.0 or c.shields_per_turn <= 0 \
+            if st is None or st.strength > 0.0 or best <= 0.0 or c.shields_per_turn <= 0 \
                     or c.shields_per_turn - self.support.get(c.position, 0) >= 1:
                 continue
             worth = max(0.0, st.risk_seen() - st.risk_seen(best * st.ground)) * st.at_stake

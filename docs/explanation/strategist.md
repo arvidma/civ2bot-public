@@ -592,8 +592,7 @@ alone), so that a guard bought at the duel's price for a city that holds one is 
 broken up for less as it comes out. A city
 without a shield to spare for one more unit's support neither buys nor chooses a unit, except its own first guard.
 Where such a city stands empty at risk, the units it supports are offered a release worth the guard it would then
-keep (`room_wanted`), and the guard is bought on the room the release makes; the experiment `CIV2BOT_ROOM_GUARDED`
-(H218, drawn by match) asks the same of a city that holds a guard already, at what one more guard takes off its risk.
+keep (`room_wanted`), and the guard is bought on the room the release makes.
 A city the game reported in disorder as the turn began is refused a unit's purchase for the whole turn, calmed or not
 (`disorder_at_start`, from the turn's "Civil disorder" news): no gold is planned on its unit, a building it builds
 stays buyable, and where it stands empty at risk its guard is bought in a neighbour and walked in

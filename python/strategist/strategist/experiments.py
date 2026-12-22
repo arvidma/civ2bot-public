@@ -155,9 +155,6 @@ class Experiment(Enum):
     H217 = "CIV2BOT_BOUND_PLACE_DUEL"    # a guard bought for a neighbour is offered its place there at what the purchase
                                          # was priced by (Standing.further_worth: the curve or the duel), not the curve
                                          # alone (operations.allocate's bound_by_duel)
-    H218 = "CIV2BOT_ROOM_GUARDED"        # a city at risk with no shield to spare for a guard's upkeep asks its units
-                                         # for room (bot.room_wanted) though it holds a guard already - not only an
-                                         # empty one: the further guard's worth is what it takes off the risk
     H219 = "CIV2BOT_RATES_AS_SHOWN"      # the rates review reads a young realm's beakers off the income the tax window
                                          # shows for each option (bot.beakers_shown), not off the present rate's
     H223 = "CIV2BOT_SUPPORT_COUNTED"     # what each city pays for its units is counted from their homes at the turn's
