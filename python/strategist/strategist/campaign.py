@@ -1666,6 +1666,19 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
     if account is not None:
         account.append(f"kept at {keep:.0f} ({nxt.stage.value}): {parts} - war {begins:.0f}")
     back = turned_back or {}
+
+    def less_its_war(k: KnownCity, worth: float) -> float:
+        """`worth` less what taking the city begins, as the city kept is charged: by the go-ahead's reckoning where the
+        begin vet asks for it. Charged to the city in hand alone, our word on a cease-fire made every other city of
+        that people look better by as much: b105 s2 (Prince, bloodlust) turned Londinium on Nicomedia on Augustadorum for
+        149 turns, each kept above nothing less a word of 540-945, until the vet's tries ran out - 1400-2000 shields a
+        turn, no attacker built."""
+        begun = war_charged(belief, k.owner, war, arms)
+        if go_ahead is not None and not belief.at_war_with(k.owner):
+            terms = go_ahead(k.owner, worth, war_cost(belief, k.owner, war))
+            worth, begun = terms.held, terms.charged
+        return worth - begun - again.get(k.position, 0.0) - back.get(k.position, 0.0)
+
     best: tuple[KnownCity, Position, float] | None = None
     for k, staging, _ in candidates(belief, toll, barred, favour, breach, prizes, fleet, arms, war):
         # the force turns on a city it can reach as it is: on the same continent as its target
@@ -1686,17 +1699,16 @@ def reconsider(c: Campaign, belief: Belief, force_ids: frozenset[int],
             worth = worth * chance - cost(arms, carried, belief.distance(origin, k.position), chance)
         else:
             worth *= min(1.0, have / max(1, wanted))
-        worth -= war_charged(belief, k.owner, war, arms) + again.get(k.position, 0.0) + back.get(k.position, 0.0)
+        if best is not None and worth - again.get(k.position, 0.0) - back.get(k.position, 0.0) <= best[2]:
+            continue                                       # (its war only lowers it: no need to reckon one)
+        worth = less_its_war(k, worth)
         if best is None or worth > best[2]:
             best = (k, staging, worth)
     if best is not None and prospect is not None:
         # ... the city it would turn on by the same measure as the one it keeps, in every stage
         other = prospect(best[0])
         if other is not None:
-            best = (best[0], best[1], min(best[2], max(other.now, other.best)
-                                             - war_charged(belief, best[0].owner, war, arms)
-                                             - again.get(best[0].position, 0.0)
-                                             - back.get(best[0].position, 0.0)))
+            best = (best[0], best[1], min(best[2], less_its_war(best[0], max(other.now, other.best))))
             if other.ready_best == 0:
                 best = None                           # no strike there with anything we have or build: not an option
     if best is not None:

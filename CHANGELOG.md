@@ -25,6 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - Where conquest is a victory to seek, a cease-fire is no longer refused for the victory it puts off by a realm with no
   conquest to put off: fighting on wins nothing, no campaign is on that people, and the attackers it has are too few for
   any city of theirs. (A correction.)
+- Before a war is begun by breaking a treaty, the break - our word, the fronts it opens, a senate - is charged to every
+  city the campaign could go for, not only to the one in hand. Under a cease-fire each city turned on the next until the
+  tries ran out, and a realm of 85 cities under bloodlust built no attacker for 130 turns. (A correction.)
 - A bot started from a save without its memory counts what each city pays for its units once, instead of taking every
   unit to cost 0.6 of a shield and breaking up guards that cost nothing. (A correction.)
 - A trial for save pairs, `CIV2BOT_SENATE_TRIAL` (H222), off unless set: the better senate known is taken at peace

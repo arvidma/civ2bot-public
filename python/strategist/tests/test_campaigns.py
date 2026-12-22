@@ -1402,6 +1402,39 @@ class SeveralCampaignsTest(unittest.TestCase):
         self.assertIsNotNone(campaign.reconsider(war_plan, at_war, frozenset(), arms=arms, margin=0.0, go_ahead=never))
         self.assertEqual(asked, [])
 
+    def test_the_begin_vet_charges_a_break_to_the_city_it_could_turn_on_too(self) -> None:
+        """b105 s2 t436-568: under a cease-fire our word (540-945) was charged to the city in hand and not to the
+        others of the same people, so Londinium turned on Nicomedia, Nicomedia on Augustadorum, and no campaign was tried
+        for its force. The same break weighs on every city it opens: the better of two is kept, the worse turned on it,
+        whichever the vet has in hand."""
+        from civ2bot.world import City
+        from civ2bot.dev.rules_fixture import T
+        rome = City("Rome", Position(20, 20), 6, T("Legion"), 0, 0)
+        near = KnownCity("Malaga", Position(32, 20), 2, 8)
+        far = KnownCity("Toledo", Position(34, 20), 2, 8)
+        power = fixtures.ForeignPower(2, People(2, "Spanish", "Spanish", ""),
+                                      frozenset({Treaty.CONTACT, Treaty.CEASE_FIRE}), None)
+        b = belief(world(cities=[rome], powers=[power], turn=411, known=[near, far]))
+        arms = campaign.Arms(4.0, {2: 1.0})
+
+        def our_word(owner: int, worth: float, bill: float) -> campaign.BreakTerms:
+            return campaign.BreakTerms(worth, worth, bill, 0.0, 150.0, 0.0)
+
+        kept: dict[str, float] = {}
+        for city in (near, far):
+            c = campaign.plan(b, breach={2: 1.0}, arms=arms,
+                              exclude=frozenset({near.position, far.position} - {city.position}))
+            assert c is not None
+            self.assertEqual(c.target, city.position)
+            said: list[str] = []
+            nxt = campaign.reconsider(c, b, frozenset(), breach={2: 1.0}, arms=arms, margin=0.0, account=said,
+                                      go_ahead=our_word)
+            assert nxt is not None, said
+            self.assertEqual(nxt.target, near.position, said)      # the better one kept, or turned on
+            kept[city.name] = float(said[0].split()[2])
+        self.assertGreater(kept["Malaga"], kept["Toledo"])
+        self.assertGreater(kept["Toledo"], 0.0)                    # (each worth a war by itself)
+
     def bot(self):  # type: ignore[no-untyped-def]
         bot = fixtures.WarCostTest().bot(set())
         bot.belief = replace(bot.belief, world=replace(bot.belief.world, powers=tuple(
