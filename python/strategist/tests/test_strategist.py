@@ -7743,12 +7743,13 @@ class SenateLuxuryGuessTest(unittest.TestCase):
     trade low at the switch (republic 0 % guessed, 12 % needed): the guess for a senate from another government is
     raised by SENATE_LUXURY_UNDER, the government in force's own guess left as it is."""
 
-    def guesses(self, now: Government, margin: int = 3) -> "dict[Government, float]":
+    def guesses(self, now: Government, margin: int = 3,
+                environ: "dict[str, str] | None" = None) -> "dict[Government, float]":
         from strategist.bot import StrategistBot
         from strategist.mood import CityMood
         city = City("Salzburg", Position(20, 20), 6, T("Temple"), 0, 0)
         bot = StrategistBot.__new__(StrategistBot)
-        bot.experiments = experiments.arms({})      # no salt: every arm on
+        bot.experiments = experiments.arms(environ or {})      # no salt: every arm as written
         bot.belief = belief(world(cities=[city]))
         bot.strategy = mock.Mock(weights=Weights())
         bot.government_now = now
@@ -7775,6 +7776,25 @@ class SenateLuxuryGuessTest(unittest.TestCase):
         within = self.guesses(Government.REPUBLIC)
         self.assertEqual(within[Government.REPUBLIC], 0.0)
         self.assertEqual(within[Government.DEMOCRACY], 0.0)
+
+    def test_a_senate_is_expected_to_run_what_such_a_plan_came_to(self) -> None:
+        """H224: b183 s1 (Prince): the republic's plan stood at 60 % at t302 and at 0 % at t304, 0.70 and 0.10 expected."""
+        from strategist import government
+        R, D = Government.REPUBLIC, Government.DEMOCRACY
+        self.assertAlmostEqual(government.senate_luxury(R, 0.6), 0.39)
+        self.assertAlmostEqual(government.senate_luxury(R, 0.0), 0.12)
+        self.assertAlmostEqual(government.senate_luxury(D, 0.4), 0.358)
+        on = {experiments.Experiment.H224.value: "on"}
+        out = self.guesses(Government.MONARCHY, environ=on)
+        self.assertEqual(out[Government.MONARCHY], 0.0)                 # no senate: as its plan says
+        self.assertAlmostEqual(out[R], 0.12)
+        self.assertAlmostEqual(out[D], 0.19)
+        # ... from one senate to another too (140 republics' democracies: 0.08 expected, 0.24 run), never the one held
+        within = self.guesses(R, environ=on)
+        self.assertEqual(within[R], 0.0)
+        self.assertAlmostEqual(within[D], 0.19)
+        self.assertFalse(any(experiments.arm_of(experiments.Experiment.H224, {experiments.SALT_ENV: str(m)})
+                             for m in range(64)))                       # off unless set
 
 
 class UnitsHomeTest(unittest.TestCase):

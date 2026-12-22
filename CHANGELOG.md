@@ -33,6 +33,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A trial for save pairs, `CIV2BOT_SENATE_TRIAL` (H222), off unless set: the better senate known is taken at peace
   whatever its valuation says and held 50 turns, unless cities are taken, danger presses, or it cannot be kept calm or
   paid for.
+- A switch for save pairs, `CIV2BOT_SENATE_LUXURY` (H224), off unless set: the luxury expected of a republic or a
+  democracy is what seats that took one came to run, by the rate the peace plan sets for it. The plan stands between two
+  peaces of nearly one cost, no luxury with entertainers and half the trade without, and its rate alone jumps between
+  them. The GOVERNMENT line says the plan's own rate (`guess_rates`).
 - What each city pays for its units is counted from the units' homes at the turn's start, where it was kept from the last
   time the city's window was read - so a new government's cities went on keeping their units for nothing. No city
   gives up more fighters than it pays for. (A correction; the switch `CIV2BOT_SUPPORT_COUNTED`, H223, turns it off.)

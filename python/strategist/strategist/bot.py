@@ -1077,7 +1077,7 @@ class StrategistBot(BotBase[Topic]):
     persona: Persona = personas.STANDARD            # the seat's priorities (persona.py; __init__ reads the settings)
     persona_unread: str | None = None               # ... why the settings' persona was not read, where it was not
     senate_trial: government.SenateTrial | None = None   # H222: the senate held on trial, remembered over a restart
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "bound_away_said",
@@ -18009,6 +18009,7 @@ class StrategistBot(BotBase[Topic]):
                           guess_cities=len(self.guess_fresh) if polity.luxury_guess else 0,
                           guess_plans={g.value: list(v) for g, v in self.guess_plans.items()}
                           if polity.luxury_guess else {},
+                          guess_rates={g.value: v for g, v in self.guess_rates.items()} if polity.luxury_guess else {},
                           cities=len(self.belief.world.cities),
                           net_forecast={g.value: round(n) for g in worth
                                         if (n := government.net_forecast(g, polity)) is not None},
@@ -18146,6 +18147,7 @@ class StrategistBot(BotBase[Topic]):
         self.guess_out_covered = 0
         self.guess_fresh: frozenset[Position] = frozenset()   # the cities whose moods the guess reads (H136)
         self.guess_plans: dict[Government, tuple[int, int]] = {}   # H197: each guess's entertainers, cities short
+        self.guess_rates: dict[Government, int] = {}       # ... and the rate its plan sets, before what is added to it
         if self.belief is None or self.strategy is None or now is None \
                 or now in (Government.ANARCHY, Government.FUNDAMENTALISM):
             return {}
@@ -18218,7 +18220,10 @@ class StrategistBot(BotBase[Topic]):
                 plan_bare = mood.plan_peace(bare, trade, self.strategy.weights, 0, unmet_penalty=penalty)
                 units_plan[g] = (max(0, plan.entertainers_added - plan_bare.entertainers_added), plan.rate,
                                  plan_bare.rate)
-            if g is not now and now not in government.SENATE:
+            self.guess_rates[g] = peace.rate
+            if g is not now and g in government.SENATE and self.experiments.plays(Experiment.H224):
+                rate = government.senate_luxury(g, rate)
+            elif g is not now and now not in government.SENATE:
                 rate = min(1.0, rate + government.SENATE_LUXURY_UNDER.get(g, 0.0))
             out[g] = rate
         self.note_guess_units(units_plan, sum(afield[m.at] for m in fresh))

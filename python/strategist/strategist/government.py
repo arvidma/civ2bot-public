@@ -82,6 +82,13 @@ SENATE_LUXURY_UNDER = {Government.REPUBLIC: 0.10, Government.DEMOCRACY: 0.09}   
                                      # from another government reads low: the guess at the switch against the peace
                                      # rate 8-30 turns under it, republic 0 → 12 % (median +0.10, n 122), democracy
                                      # 20 → 22 % (+0.09, n 141; pass 289) - with the realm's own trade bonus (H61)
+SENATE_LUXURY_RUN = {Government.REPUBLIC: (0.12, 0.45), Government.DEMOCRACY: (0.19, 0.42)}   # H224: the luxury share
+                                     # a senate runs (its peace plan's, celebrations left out, 5-40 turns after the
+                                     # change) by the rate the guess's plan sets: so much at 0, and so much of the rate.
+                                     # The plan stands between two peaces of nearly one cost, 0 % with entertainers and
+                                     # 40-60 % without, so its rate says less than it reads: republic 0 -> 0.12 (n 97),
+                                     # 0.6 -> 0.40 (n 2; 0.31 by the city windows of eight more realms); democracy
+                                     # 0 -> 0.19 (n 44), 0.2 -> 0.30 (55), 0.4 -> 0.32 (9), 0.6 -> 0.45 (2)
 LUXURY_UNREAD = {Government.DEMOCRACY: 0.22}   # H210: the luxury share a government's valuation under Fundamentalism
                                      # misses - its cities show no discontent, so the guess reads the luxuries spent
                                      # there (none) and the measure of an earlier time: 16 switches Fundamentalism ->
@@ -387,6 +394,15 @@ def _rates(g: Government, p: Polity, trade: float) -> tuple[float, float]:
 SEEN_NEARNESS_POWER = 2               # how fast a government's measured luxuries stop speaking for a realm grown or shrunk
                                      # since (`luxury_seen_now`): the discontented are the citizens beyond each city's
                                      # fixed content, and grow faster than the citizens do
+
+
+def senate_luxury(g: Government, planned: float) -> float:
+    """H224: the luxury share expected under the senate where the peace plan, on the moods read under the government
+    there is, sets the rate `planned` (SENATE_LUXURY_RUN). Taken as read, the plan's rate and a constant on it, b183 s1
+    (Prince) expected a republic to take 0.70 from t225 to t302 and 0.10 at t304, on 7 entertainers and 15 cities short in
+    place of 5 and 7 at 60 %, and the republic's worth went from 354 to 543 a turn on nothing that had changed."""
+    at_none, share = SENATE_LUXURY_RUN[g]
+    return min(1.0, at_none + share * planned)
 
 
 def luxury_seen_now(g: Government, p: Polity, guess: float) -> float:
