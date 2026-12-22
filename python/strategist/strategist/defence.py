@@ -654,15 +654,6 @@ class Standing:
         duel = self.fall(rest) - self.fall(self.guards)
         return max(0.0, curve, duel) * self.at_stake
 
-    def buy_back(self, held: float) -> float:
-        """What a guard like this one, worth `held` points inside the city, would be worth to it bought anew once this one
-        is gone: the build list's own price (`further_worth`) of the place it leaves. 0 for one not counted here."""
-        return self.without(held).further_worth(held) if self.counts(held) else 0.0
-
-    def counts(self, held: float) -> bool:
-        """Whether a guard worth `held` points is among those the standing holds: one just come in is not, yet."""
-        return held > 0 and any(abs(g - held) < 1e-6 for g in self.guards)
-
     def exposure(self) -> float:
         """What the city stands to lose as it is: its risk times what is at stake."""
         return self.risk() * self.at_stake

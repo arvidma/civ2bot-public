@@ -2157,7 +2157,6 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     units = tuple(u for u in belief.world.units if u.id not in reserved and u.id not in at_work)
     candidates: list[tuple[float, int, Task]] = []
     leave_charged: dict[int, float] = {}        # what each unit's offers were charged for the city it leaves
-    rebuy_charged: dict[int, float] = {}        # ... and its break-up for the guard its city would ask for again
     bound_places: list[tuple[int, Position, float | None, float, float]] = []   # Allocation.bound_places
     withheld: dict[Position, dict[str, set[int]]] = {}   # a campaign's target -> attackers withheld its attack, by why
 
@@ -2530,16 +2529,6 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         on_land = land_hands[land]
         wanted_here = max((land_towns[land] + 1) // 2 if towns >= 3 else 0, land_jobs[land])
         return max(spare, (on_land - wanted_here) / on_land if on_land else 0.0)
-
-    def _asked_again(u: Unit, st: Standing | None, inside: int) -> float:
-        """What a guard broken up in its city would be asked for again at, the turn after: where the city, `inside` guards
-        in it, is left with fewer than it wants (`needs`), the build list's price for one like it (Standing.buy_back);
-        else nothing. The garrison's place is offered on the curve alone, so a threatened city's second guard was broken
-        up for the 27 its keep and shields gave back and one like it asked for at 49 the same turn."""
-        stats = belief.stats(u)
-        if st is None or stats is None or belief.role(u) is not Role.DEFENDER or inside > needs.get(u.position, 0):
-            return 0.0
-        return st.buy_back(defence.strength_of(stats, st.ground, st.walls, u.veteran, st.horse))
 
     # who stands in each of our cities: a city's last guard stays when a campaign calls
     city_tiles = frozenset(c.position for c in belief.world.cities)
@@ -3299,10 +3288,6 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 # shields gives up the whole unit for no upkeep saved (b1211 s2 broke up Fanatics under
                 # Fundamentalism at 13-15, pass 664)
                 refuges = []
-            # (an old guard behind one of its day is judged by the need its city has left, above)
-            rebuy = _asked_again(u, stands.get(u.position), defenders_in[u.position]) if not behind else 0.0
-            if not behind:
-                rebuy_charged[u.id] = max(bound_cost, away_cost, rebuy)
             for refuge in refuges:
                 leave = _eta(belief, u, refuge.position)
                 can_join = role is Role.SETTLER and refuge.size < GROWS_UNTIL
@@ -3324,7 +3309,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                     # (and a guard bought for its city is not broken up for less than the city loses: b715 s2 t379
                     # three Riflemen bought the turn before offered to be broken up at 32-40)
                     offer(u, Task(TaskKind.RETIRE, refuge.position, refuge.position),
-                          own - max(bound_cost, away_cost, rebuy))
+                          own - max(bound_cost, away_cost))
         if role in (Role.DEFENDER, Role.ATTACKER) and stats is not None and stats.domain is Domain.GROUND \
                 and not enlisted and not any(sh.get(u.id, 0.0) > 0.0 for sh in shares_of.values()) \
                 and (inn := shelter_city(belief, u, _reachable, boxed_out)) is not None:
@@ -3365,7 +3350,6 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                                                                       # explorers are not counted)
     taken_units: set[int] = set()
     given_up: Counter[Position] = Counter()        # H223: our cities' fighters given up for their keep, by home
-    thinned: dict[Position, Standing] = {}         # the cities guards are sent out of this turn, as those leave them
     taken_slots: set[tuple[str, int]] = set()      # (kind:city, slot)
     claimed_sites: list[Position] = []
     explore_targets: list[Position] = []
@@ -3417,10 +3401,6 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         taken_units.add(uid)
         if _leaves(u, task):
             staying[u.position] -= 1
-            st, s = thinned.get(u.position) or stands.get(u.position), belief.stats(u)
-            if st is not None and s is not None \
-                    and st.counts(held := defence.strength_of(s, st.ground, st.walls, u.veteran, st.horse)):
-                thinned[u.position] = st.without(held)
 
     # H111 rev 2: an escort's offer for a site no settler has claimed yet, held until a settler claims it (an offer
     # worth more than the settler's claim comes first in the order and was skipped for good: b1181 s2 t358-364 offered
@@ -3441,16 +3421,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 # (its own city's post is worth no more than it takes off inside, as for the last guard above)
                 again_worth = value - unpaid if not (task.kind is TaskKind.PICKET and task.city == u.position) \
                     else min(0.0, value - unpaid)
-                if uid in rebuy_charged:
-                    rebuy_charged[uid] += unpaid
                 heapq.heappush(repriced, (-again_worth, uid, str(task), next(seq), task))
-                continue
-        if task.kind is TaskKind.RETIRE and uid in rebuy_charged:
-            # (each break-up was priced with the city's other guards inside: after each that has gone, the next anew)
-            more = _asked_again(u, thinned.get(u.position), staying[u.position]) - rebuy_charged[uid]
-            if more > 1e-9:
-                rebuy_charged[uid] += more
-                heapq.heappush(repriced, (more - value, uid, str(task), next(seq), task))
                 continue
         if task.kind is TaskKind.SETTLE:
             assert task.target is not None
