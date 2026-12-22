@@ -8904,6 +8904,7 @@ class FightOnTest(unittest.TestCase):
                 mock.patch.object(bot, "pause_holds_share", return_value=0.25), \
                 mock.patch.object(bot, "front_hold", return_value=1.0), \
                 mock.patch.object(bot, "victory_shares", return_value={}), \
+                mock.patch.object(bot, "conquest_at_hand", return_value=True), \
                 mock.patch.object(campaign_mod, "pause_postpones", return_value=400.0):
             for by_record in (True, False):
                 got[by_record] = bot._pause_reckoning(greeks.people, by_record=by_record)
@@ -8934,6 +8935,7 @@ class FightOnTest(unittest.TestCase):
                     mock.patch.object(bot, "front_hold", return_value=1.0), \
                     mock.patch.object(bot, "victory_shares", return_value={}), \
                     mock.patch.object(bot, "fight_on_shown", return_value=shown), \
+                    mock.patch.object(bot, "conquest_at_hand", return_value=True), \
                     mock.patch.object(campaign_mod, "pause_postpones", return_value=5000.0):
                 got[shown] = bot._pause_reckoning(greeks.people)[4]
                 self.assertAlmostEqual(bot.postponed_read(5) or 0.0, 5000.0)   # the line's field
@@ -8941,6 +8943,40 @@ class FightOnTest(unittest.TestCase):
         self.assertAlmostEqual(got[0.0], 0.0)                      # every campaign failed: nothing put off
         for shown in (None, 250.0):                                # no proof yet, or a campaign showing gains
             self.assertAlmostEqual(got[shown], 5000.0)
+
+    def test_a_realm_that_can_attack_nobody_has_no_victory_to_put_off(self) -> None:
+        """The victory a pause puts off counts nothing where fighting on wins nothing and the attackers we have are
+        fewer than any city of theirs wants - and the whole of it where the force stands, where fighting on wins
+        something with the attackers still to build, or where a campaign of ours goes for one of their cities."""
+        from strategist import campaign as campaign_mod
+        from strategist.bot import StrategistBot
+        greeks = ForeignPower(5, People(5, "Greeks", "Greek", ""), frozenset({Treaty.WAR}), None)
+        rome = City("Rome", Position(20, 20), 8, T("Legion"), 0, 0)
+        kish = KnownCity("Kish", Position(26, 20), 5, 5)
+        ur = KnownCity("Ur", Position(30, 20), 5, 2)
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.strategy = GrandStrategy(Posture.DEFEND, 0)
+        bot.belief = belief(world(cities=[rome], powers=[greeks], known=[kish, ur], turn=100))
+        march = [mock.MagicMock()]
+        wants = {kish.position: 6, ur.position: 3}
+        for name, attackers, wins, campaigns, counted in (
+                ("nobody to attack with", 0, 0.0, [], 0.0), ("short of the least city", 2, 0.0, [], 0.0),
+                ("enough for the least", 3, 0.0, [], 5000.0), ("worth building for", 0, 40.0, [], 5040.0),
+                ("a campaign stands", 0, 0.0, march, 5000.0)):
+            with self.subTest(name), \
+                    mock.patch.object(bot, "_pause_terms", return_value=(0.4, 0.5, 300.0, 0.0, wins)), \
+                    mock.patch.object(bot, "_losing", return_value=False), \
+                    mock.patch.object(bot, "conquest_priced", return_value=True), \
+                    mock.patch.object(bot, "front_hold", return_value=1.0), \
+                    mock.patch.object(bot, "victory_shares", return_value={}), \
+                    mock.patch.object(bot, "fight_on_shown", return_value=None), \
+                    mock.patch.object(bot, "attackers_at_hand", return_value=attackers), \
+                    mock.patch.object(bot, "arms", return_value=None), \
+                    mock.patch.object(bot, "_campaigns_on", return_value=campaigns), \
+                    mock.patch.object(campaign_mod, "force_wanted", side_effect=lambda b, k, a: wants[k.position]), \
+                    mock.patch.object(campaign_mod, "pause_postpones", return_value=5000.0):
+                self.assertAlmostEqual(bot._pause_reckoning(greeks.people)[4], counted)
+                self.assertAlmostEqual(bot.postponed_read(5) or 0.0, 5000.0)       # the line's field: before the cut
 
     def test_fighting_on_wins_only_what_every_front_lets_us_hold(self) -> None:
         """b999 s1 (nine cities) refused the Mongols' cease-fire at "fighting on wins 10725" and lost every city: a

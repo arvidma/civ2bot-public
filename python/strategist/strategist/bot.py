@@ -21814,14 +21814,35 @@ class StrategistBot(BotBase[Topic]):
                 # the war ran from t64 to the end, 7 cities lost)
                 self.h193_read = (civ, self.belief.turn, postponed, 0.0)
                 postponed = 0.0
+            elif gain <= 0.0 and not self.conquest_at_hand(civ):
+                # ... nor where there is none to put off: fighting on wins nothing by the campaigns' own estimate - the
+                # victory's shares in its prizes, the attackers still to build and their turns in its price - and what
+                # stands is short of any city of theirs (of 124 such wars refused a pause on this term alone, one took
+                # a city within the pause's 16 turns; of 91 with the force at hand, one in five)
+                self.h193_read = (civ, self.belief.turn, postponed, 0.0)
+                postponed = 0.0
             else:
                 self.h193_read = (civ, self.belief.turn, postponed, postponed)
             gain += postponed
         return reliability, unsigned, spared, exposure, gain
 
+    def conquest_at_hand(self, civ: int) -> bool:
+        """Whether a pause with the power could put off a conquest of it: a campaign of ours stands on it, or the
+        attackers we have, wherever they stand, are as many as the least of its cities known wants (force_wanted)."""
+        if self.belief is None:
+            return False
+        if self._campaigns_on(civ):
+            return True
+        have = self.attackers_at_hand()
+        if have <= 0:
+            return False
+        arms = self.arms()
+        return any(campaign.force_wanted(self.belief, k, arms) <= have
+                   for k in self.belief.world.known_cities if k.owner == civ)
+
     def postponed_read(self, civ: int) -> float | None:
         """The pause line's postponed field: the victory a pause with the power puts off as `_pause_reckoning` read
-        it this turn (before fighting's proof, H193), or None where it read none."""
+        it this turn (before fighting's proof and the force at hand), or None where it read none."""
         read = getattr(self, "h193_read", None)
         return read[2] if read is not None and self.belief is not None and read[0] == civ \
             and read[1] == self.belief.turn else None
@@ -22014,6 +22035,7 @@ class StrategistBot(BotBase[Topic]):
                           fight_on=round(gain), offered=round(offered),
                           toll=round(self.front_toll(civ) + self.new_front_charge(civ)),
                           postponed=round(p) if (p := self.postponed_read(civ)) is not None else None,
+                          postponed_counted=round(self.h193_read[3]) if p is not None else None,
                           shown=self.fight_on_shown(civ) if civ >= 0 else None)
             return sign
         if kind in (ProposalKind.CANCEL_TREATY, ProposalKind.JOIN_WAR, ProposalKind.SWEETENER):

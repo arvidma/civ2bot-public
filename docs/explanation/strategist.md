@@ -1154,7 +1154,8 @@ one rival city's - over `CAMPAIGN_TURNS` (`senate_forgoes`, the polity's `war` t
 on a treaty partner overruled - charged in full only where a running campaign goes for a power the senate holds us
 to (`bot.senate_overrules`), its cease-fires' share otherwise, as outside conquest pricing; and a cease-fire or peace offered costs the victory its people's cities stand for, put
 off by the pause (`pause_postpones`, `PAUSE_POSTPONES`), beside what fighting on wins - except while that people
-is taking our cities. What the conquest costs the realm is priced on the same scale: the realm's value weighs 1 and,
+is taking our cities, and where there is no conquest to put off: fighting on wins nothing, no campaign goes for a city
+of theirs, and the attackers we have are fewer than any of those cities wants (`bot.conquest_at_hand`). What the conquest costs the realm is priced on the same scale: the realm's value weighs 1 and,
 besides, each of our cities a rival city's victory share over its part of the realm at stake (`victory_weight`, a city
 lost is one the victory must take back) - the war a campaign or an attack begins (`bot.war_costs`, the target's allies
 and bystanders included) and a begin dropped (`bot.begin_waste`) times it, and a senate's `war` brought down by it
