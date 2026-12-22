@@ -26,7 +26,7 @@ from .knowledge import Knowledge, Role, UnitStats
 from . import air, defence, operation, space
 from . import intelligence, operations
 from .defence import REINFORCE_REACH, Standing
-from .operations import AGE_GUARD_WORTH, holds_city, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, settler_site, expansion_premium
+from .operations import AGE_GUARD_WORTH, RETIRE_RISK, holds_city, keep_worth, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, settler_site, expansion_premium
 from .strategy import GrandStrategy, Posture
 from civ2bot.production import build_category
 from . import rapture, wonders
@@ -274,6 +274,105 @@ def force_share(worth: float, short: int, whole: int) -> float:
     return worth / max(1, short, whole)
 
 
+def _may_guard(units: Iterable[UnitStats]) -> list[UnitStats]:
+    """The ground units among `units` that can hold a city."""
+    return [s for s in units if s.domain is Domain.GROUND and s.role in (Role.DEFENDER, Role.ATTACKER) and s.defense > 0]
+
+
+@dataclass(frozen=True)
+class GuardOffer:
+    """A guard the city could build for a city that wants one (`at`), priced: `worth` what it takes off the risk of
+    losing it, `keep` what the yard would pay for it over the time it stands (0 where nothing is charged), `value` what
+    it is built at (`worth` less `keep`, or a floor). `refused`: it is worth less than breaking it up gives as it comes
+    out, for its keep alone - it is not built."""
+    guard: UnitStats
+    at: Position
+    city: str
+    worth: float
+    keep: float
+    value: float
+    refused: bool = False
+
+
+def guard_keep(yard: Position, target: Standing, guard: UnitStats, belief: Belief, needs: Needs, w: Weights) -> float:
+    """What a guard built in `yard` for the city `target` is charged for its keep - the price its break-up is credited
+    (operations.keep_worth): nothing where the yard has free support left (`Needs.full_homes`) or the kind is free under
+    the government, nor where it replaces a guard that goes (`Needs.replacing`: the units stay as many), nor the first
+    guard of a city nobody holds, nor in a city where no guard is given up for its keep (operations.allocate's veto: danger
+    near it, or short of defence at RETIRE_RISK) or that is about to fall. What it holds content by martial law pays its
+    share."""
+    free = belief.government is Government.FUNDAMENTALISM and Ability.FREE_UNDER_FUNDAMENTALISM in guard.abilities
+    if yard not in needs.full_homes or free or target.position in needs.replacing or target.strength <= 0.0 \
+            or belief.threatened(target.position) or target.under_attack(UNDER_ATTACK) \
+            or (target.shortfall > 0 and target.risk() >= RETIRE_RISK):
+        return 0.0
+    return max(0.0, keep_worth(1.0, w) - needs.contents.get(target.position, 0.0))
+
+
+def guard_offers(city: City, belief: Belief, w: Weights, needs: Needs, units: Mapping[UnitType, UnitStats],
+                 standings: Mapping[Position, Standing] | None) -> list[GuardOffer]:
+    """The guards the city could build for itself, or for a city nearby on the same continent: each worth what it takes
+    off the risk of losing the city (defence.py), so a musketeer is weighed against two warriors by what each adds, not
+    by number, less what its keep costs."""
+    defenders = _may_guard(units.values())
+    stand = standings.get(city.position) if standings is not None else None
+    if not defenders or standings is None or stand is None:
+        return []
+    missing_here = needs.defenders.get(city.position, 0)
+    if missing_here:
+        target, walk = stand, 0
+    else:                                             # the nearest city that still wants one
+        here = belief.continent(city.position)
+        nearby = [c for c in belief.world.cities if c.position != city.position and needs.defenders.get(c.position, 0) > 0
+                  and belief.continent(c.position) == here and belief.distance(c.position, city.position) <= REINFORCE_REACH]
+        if not nearby:
+            return []
+        other = min(nearby, key=lambda c: belief.distance(c.position, city.position))
+        if (there := standings.get(other.position)) is None:
+            return []
+        target, walk = there, belief.distance(other.position, city.position)
+    empty = missing_here and stand.strength <= 0.0
+    out: list[GuardOffer] = []
+    for guard in defenders:
+        if needs.best_guard > 0.0 and not _of_its_day(guard, defenders):   # H26: a guard of another age is not built
+            continue
+        added = defence.strength_of(guard, target.ground, target.walls, horse=target.horse)
+        # (H107's arm: the duel's worth where it is more - one more life against the assaults: further_worth)
+        worth = target.further_worth(added) * w.discount ** walk * (1.0 if missing_here else 0.8)
+        keep = guard_keep(city.position, target, guard, belief, needs, w)
+        value, floored = worth - keep, False
+        if empty:                                     # nobody inside: the first guard comes before anything else
+            value = max(value, EMPTY_CITY_GUARD)
+        if missing_here and city.position in needs.modernise and guard.kind == needs.modernise[city.position][0]:
+            # H38: the kind that nets most there, worth what it takes off the chance of losing the city against
+            # its threat, the shields its old guards give back and the keep they save - not a floor (one more unit's
+            # keep is in it: defence.remedies)
+            value, floored = max(value, needs.modernise[city.position][1]), True
+        elif missing_here and city.position in needs.of_another_age:
+            value, floored = max(value, AGE_GUARD_WORTH), True
+        back = DISBAND_SHARE * guard.cost * w.shields
+        if not missing_here and worth < back:
+            # a guard for a neighbour worth less than its break-up: the allocator breaks it up as it comes out,
+            # its place there outbid (b814 s1 Agrippina bought Riflemen "for Seleucia" every other turn at t421-426
+            # and broke each up at 32; 7 of 32 built for a neighbour retired within a turn after d764f7a)
+            continue
+        # ... and one whose keep makes it so, the city's own too, but for the one under way: its box is in it, and it
+        # is weighed on at what it is worth
+        under_way = guard.kind == city.building and city.shields_stored > 0
+        refused = keep > 0.0 and not floored and not under_way and value < back
+        out.append(GuardOffer(guard, target.position, target.city, worth, keep, value, refused))
+    return out
+
+
+def guard_refused(offers: "Sequence[GuardOffer]") -> GuardOffer | None:
+    """The guard its keep kept from being built: the best of `offers` before the keep, where none is left with it -
+    none where one is offered still, or where it was not worth building before (MIN_RATIO)."""
+    if not offers or any(not o.refused for o in offers):
+        return None
+    best = max(offers, key=lambda o: o.worth / max(1, o.guard.cost))
+    return best if best.worth >= MIN_RATIO * best.guard.cost else None
+
+
 def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs: Needs,
                      units: Mapping[UnitType, UnitStats],
                      standings: Mapping[Position, Standing] | None = None,
@@ -282,45 +381,9 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
     w = strategy.weights
     out: list[BuildChoice] = []
     ground = {n: s for n, s in units.items() if s.domain is Domain.GROUND}
-    defenders = [s for s in ground.values() if s.role in (Role.DEFENDER, Role.ATTACKER) and s.defense > 0]
-    # a defender for this city, or for a city nearby on the same continent: worth what it takes off the risk of
-    # losing the city (defence.py), so a musketeer is weighed against two warriors by what each adds, not by number
-    missing_here = needs.defenders.get(city.position, 0)
+    out += [BuildChoice(o.guard.kind, o.value, o.guard.cost, Purpose.DEFEND, f"for {o.city}", o.at)
+            for o in guard_offers(city, belief, w, needs, units, standings) if not o.refused]
     here = belief.continent(city.position)
-    nearby = [c for c in belief.world.cities if c.position != city.position and needs.defenders.get(c.position, 0) > 0
-              and belief.continent(c.position) == here and belief.distance(c.position, city.position) <= REINFORCE_REACH]
-    stand = standings.get(city.position) if standings is not None else None
-    if defenders and standings is not None and stand is not None and (missing_here or nearby):
-        if missing_here:
-            target, walk = stand, 0
-        else:                                             # the nearest city that still wants one
-            other = min(nearby, key=lambda c: belief.distance(c.position, city.position))
-            if standings.get(other.position) is None:
-                return out
-            target, walk = standings[other.position], belief.distance(other.position, city.position)
-        empty = missing_here and stand.strength <= 0.0
-        for guard in defenders:
-            if needs.best_guard > 0.0 and not _of_its_day(guard, defenders):   # H26: a guard of another age is not built
-                continue
-            added = defence.strength_of(guard, target.ground, target.walls, horse=target.horse)
-            # (H107's arm: the duel's worth where it is more - one more life against the assaults: further_worth)
-            value = target.further_worth(added) * w.discount ** walk * (1.0 if missing_here else 0.8)
-            if empty:                                     # nobody inside: the first guard comes before anything else
-                value = max(value, EMPTY_CITY_GUARD)
-            if missing_here and city.position in needs.modernise and guard.kind == needs.modernise[city.position][0]:
-                # H38: the kind that nets most there, worth what it takes off the chance of losing the city against
-                # its threat, the shields its old guards give back and the keep they save - not a floor
-                value = max(value, needs.modernise[city.position][1])
-            elif missing_here and city.position in needs.of_another_age:
-                value = max(value, AGE_GUARD_WORTH)
-            guarded = stand if missing_here else target
-            if not missing_here and value < DISBAND_SHARE * guard.cost * w.shields:
-                # a guard for a neighbour worth less than its break-up: the allocator breaks it up as it comes out,
-                # its place there outbid (b814 s1 Agrippina bought Riflemen "for Seleucia" every other turn at t421-426
-                # and broke each up at 32; 7 of 32 built for a neighbour retired within a turn after d764f7a)
-                continue
-            out.append(BuildChoice(guard.kind, value, guard.cost, Purpose.DEFEND, f"for {guarded.city}",
-                                   guarded.position))
     # settlers for a free site (the city gives one of its people; at size 1 it waits until it has grown)
     settler = next((s for k in (UnitKey.SETTLERS, UnitKey.ENGINEERS) for s in units.values() if s.key is k), None)
     if settler is not None:
@@ -585,7 +648,7 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
     elif needs.explorers > 0 and not priced:
         scouts = sorted((s for s in ground.values() if s.role is Role.EXPLORER),
                         key=lambda s: (s.cost, s.kind.name)) or \
-            sorted((s for s in defenders), key=lambda s: s.cost)
+            sorted(_may_guard(units.values()), key=lambda s: s.cost)
         if scouts:
             out.append(BuildChoice(scouts[0].kind, 25.0 * w.expansion, scouts[0].cost, Purpose.EXPLORE))
     return out

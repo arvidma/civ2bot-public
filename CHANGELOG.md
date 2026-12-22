@@ -40,6 +40,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - What each city pays for its units is counted from the units' homes at the turn's start, where it was kept from the last
   time the city's window was read - so a new government's cities went on keeping their units for nothing. No city
   gives up more fighters than it pays for. (A correction; the switch `CIV2BOT_SUPPORT_COUNTED`, H223, turns it off.)
+- A guard has one price, asked for and kept. The yards built guards at what they take off a city's risk and never counted
+  their keep, so more than a quarter of those a republic's or a democracy's yards were set to were worth less than breaking them
+  up gives; now the keep is charged as the break-up is credited it, except for a city's first guard, a guard that
+  replaces another, and a city in danger. No guard is broken up for less than its city loses by it. Two log lines a turn
+  say the guards given up and those not built, by their price. (A correction.)
 - The choice of a government charges guards for no more cities to come than the realm has gained in the last 40 turns: the
   settlement plan lists twelve sites from turn 120 on, where three cities are founded. (A correction.)
 - METRICS `support` is counted by the units' homes; what the cities' windows last showed is `support_shown`.

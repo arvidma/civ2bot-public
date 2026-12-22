@@ -20396,6 +20396,7 @@ class WaryDefenceTest(unittest.TestCase):
         """b715 t379-386: guards bought the turn before offered to be broken up (32-40) or sent exploring, never charged
         what their city loses without them, and a HOLD inside the city paid the republic's weariness as if out in the
         field (-44, so a post at -38 took the guard out). A bound guard with no place left in its city holds it."""
+        from strategist import operations
         from strategist.operations import HOLD_WORTH
         rome = Position(20, 20)
         city = City("Rome", rome, 8, T("Warriors"), 0, 0)
@@ -20403,6 +20404,11 @@ class WaryDefenceTest(unittest.TestCase):
         b = belief(world(units=us, cities=[city], wmap=land(), turn=200))
         strategy = GrandStrategy(Posture.DEFEND, 0)
         st = defence.standings(b, frozenset(), strategy.weights)
+        # Rome's stake where the break-up brings just more than the fifth guard is worth there
+        fifth = operations.guard_inside(b, us[4], st[rome], operations.UPKEEP, None, strategy.weights)
+        assert fifth is not None
+        gone = operations.break_up(st[rome], fifth)
+        st = {rome: replace(st[rome], at_stake=0.99 * gone.brings / gone.worth * st[rome].at_stake)}
         free = allocate(b, strategy, {}, standings=st)
         self.assertIs(free.assignments[5].task.kind, TaskKind.RETIRE)         # a spare guard nobody paid for
         for wear in (None, {rome: 5.0}):
@@ -20424,6 +20430,7 @@ class WaryDefenceTest(unittest.TestCase):
         b = belief(world(units=us, cities=cities, known=[theirs], powers=[war], wmap=land(), turn=200))
         strategy = GrandStrategy(Posture.DEFEND, 0)
         st = defence.standings(b, frozenset(), strategy.weights)
+        st = {**st, rome: replace(st[rome], at_stake=0.2 * st[rome].at_stake)}     # a fifth guard is not worth its keep
         self.assertGreater(st[capua].worth_of(st[capua].guards[0]), 0.0)
         free = allocate(b, strategy, {}, standings=st)
         self.assertIs(free.assignments[5].task.kind, TaskKind.RETIRE)        # Capua's places are taken
@@ -20445,6 +20452,7 @@ class WaryDefenceTest(unittest.TestCase):
         b = belief(world(units=us, cities=cities, known=[theirs], powers=[war], wmap=land(), turn=200))
         strategy = GrandStrategy(Posture.DEFEND, 0)
         st = defence.standings(b, frozenset(), strategy.weights)
+        st = {**st, rome: replace(st[rome], at_stake=0.2 * st[rome].at_stake)}     # a fifth guard is not worth its keep
         retired = allocate(b, strategy, {}, standings=st).assignments[5]
         self.assertIs(retired.task.kind, TaskKind.RETIRE)
         # Capua's stake shrunk until its place is worth less than the break-up, but more than half of it
@@ -20473,6 +20481,7 @@ class WaryDefenceTest(unittest.TestCase):
         b = belief(world(units=us, cities=cities, known=[theirs], powers=[war], wmap=land(), turn=200))
         strategy = GrandStrategy(Posture.DEFEND, 0)
         st = defence.standings(b, frozenset(), strategy.weights)
+        st = {**st, rome: replace(st[rome], at_stake=0.2 * st[rome].at_stake)}     # a fifth guard is not worth its keep
         retired = allocate(b, strategy, {}, standings=st).assignments[5]
         self.assertIs(retired.task.kind, TaskKind.RETIRE)
         # as in play (H107's duel prices the build), Catapults shown at Capua's gate

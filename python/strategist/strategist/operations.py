@@ -341,10 +341,76 @@ def support_by_home(units: Iterable[Unit], cities: Iterable[City], government: G
     where its cities had last shown 49."""
     if government is None:
         return {}
-    free = government is Government.FUNDAMENTALISM
-    kept = Counter(u.home_city for u in units if u.home_city is not None and role(u) not in FREE_ROLES
-                   and not (free and Ability.FREE_UNDER_FUNDAMENTALISM in u.kind.abilities))
+    kept = _kept_by_home(units, government, role)
     return {c.position: max(0, kept[c.position] - free_support(government, c.size)) for c in cities}
+
+
+def _kept_by_home(units: Iterable[Unit], government: Government, role: Callable[[Unit], Role]) -> "Counter[Position]":
+    """The units each city keeps that count against its free support, by their homes."""
+    free = government is Government.FUNDAMENTALISM
+    return Counter(u.home_city for u in units if u.home_city is not None and role(u) not in FREE_ROLES
+                   and not (free and Ability.FREE_UNDER_FUNDAMENTALISM in u.kind.abilities))
+
+
+def full_homes(units: Iterable[Unit], cities: Iterable[City], government: Government | None,
+               role: Callable[[Unit], Role]) -> frozenset[Position]:
+    """The cities of ours that would pay a shield a turn for one more unit: their free support under the government is
+    taken up (`support_by_home` says what they pay for those they have)."""
+    if government is None:
+        return frozenset()
+    kept = _kept_by_home(units, government, role)
+    return frozenset(c.position for c in cities if kept[c.position] >= free_support(government, c.size))
+
+
+def keep_worth(per_turn: float, w: Weights, start_in: float = 0.0) -> float:
+    """What a unit's keep of `per_turn` shields comes to, now: the one price of it, saved by a break-up (allocate) and
+    paid by a guard to be built (broker) - no turn after the game's end counted."""
+    return annuity(per_turn * w.shields, w.discount, start_in=start_in, left=w.turns_left)
+
+
+@dataclass(frozen=True)
+class GuardInside:
+    """A defender standing in a city of ours, as its break-up is weighed: its strength there, what its keep comes to
+    (keep_worth) and the shields it gives back (DISBAND_SHARE)."""
+    unit: int
+    strength: float
+    keep: float
+    back: float
+
+
+@dataclass(frozen=True)
+class BreakUp:
+    """A guard broken up out of a city of ours, by its price as it goes: its keep saved and the shields it gives back
+    (DISBAND_SHARE) against what the city loses by it - what one more guard like it is worth there once it is gone
+    (Standing.further_worth), those that go before it counted gone."""
+    unit: int
+    at: Position
+    keep: float
+    back: float
+    worth: float
+
+    @property
+    def brings(self) -> float:
+        return self.keep + self.back
+
+
+def break_up(standing: Standing, guard: GuardInside) -> BreakUp:
+    """The break-up of `guard` out of the city as it stands, priced."""
+    return BreakUp(guard.unit, standing.position, guard.keep, guard.back,
+                   standing.without(guard.strength).further_worth(guard.strength))
+
+
+def break_ups(standing: Standing, guards: "Iterable[GuardInside]") -> tuple[BreakUp, ...]:
+    """The guards broken up out of one city, each priced as it goes: the one that nets most first, the next against
+    those left in."""
+    left, out, st = sorted(guards, key=lambda g: g.unit), [], standing
+    while left:
+        priced = [(break_up(st, g), g) for g in left]
+        best, guard = max(priced, key=lambda b: b[0].brings - b[0].worth)
+        out.append(best)
+        left.remove(guard)
+        st = st.without(guard.strength)
+    return tuple(out)
 
 
 def kept_for_option(pick: StrandedPick) -> bool:
@@ -669,6 +735,10 @@ class Needs:
                                       # that a lift there would serve better (bot.transport_missions: "explore")
     pool: "Mapping[Position, PoolOffer]" = field(default_factory=dict)   # H198 stage B: city of ours → the pool
                                       # unit it builds for its cluster's short pool (pool.read), at its worth
+    full_homes: frozenset[Position] = frozenset()   # the cities that would pay a shield a turn for one more unit
+                                      # (`full_homes`): a guard built there is charged its keep (broker.guard_offers)
+    contents: Mapping[Position, float] = field(default_factory=dict)   # city of ours → what one more unit standing
+                                      # there is worth for its martial law (bot.martial_law): it pays that of its keep
 
 
 @dataclass(frozen=True)
@@ -732,6 +802,16 @@ def switches_held(previous: Mapping[int, Assignment], out: Mapping[int, Assignme
             continue
         held.append(SwitchHeld(uid, a.task.aim, other, offered, charge, a.value))
     return tuple(held)
+
+
+def guard_inside(belief: Belief, u: Unit, st: Standing, upkeep: float, support: "Mapping[Position, int] | None",
+                 w: Weights) -> GuardInside | None:
+    """The defender `u` as `break_up` weighs it out of the city `st` it stands in; None for any other unit."""
+    stats = belief.stats(u)
+    if stats is None or belief.role(u) is not Role.DEFENDER or u.position != st.position or not st.guards:
+        return None
+    return GuardInside(u.id, defence.unit_strength(u, stats, st.ground, st.walls, st.horse),
+                       keep_worth(unit_keep(belief, u, upkeep, support), w), DISBAND_SHARE * stats.cost * w.shields)
 
 
 def garrison_slots(standing: Standing) -> int:
@@ -3297,8 +3377,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                     if can_join else DISBAND_SHARE * cost * w.shields
                 # a settler eats from its city besides (one food a turn, two under a republic - the government's rule)
                 eats = settler_food(belief.government) * w.food if role is Role.SETTLER else 0.0
-                saved = annuity(keep * w.shields + eats, w.discount,
-                                start_in=leave)        # what its home city pays for it (unit_keep)
+                # what its home city pays for it (unit_keep) - the price a guard to be built is charged too
+                saved = keep_worth(keep, w, leave) + annuity(eats, w.discount, start_in=leave, left=w.turns_left)
                 worth = yields * w.discount ** leave + saved
                 # (a settler given up in a young realm gives up the city it may yet found: the premium on founding
                 # weighs against it - the start's second settler joined the capital the turn its one site was taken)
@@ -3377,6 +3457,24 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     repriced: list[tuple[float, int, str, int, Task]] = []
     seq = itertools.count()
 
+    left_in: dict[Position, Standing] = {}         # our cities less the guards given up out of them so far
+
+    def _worth_breaking_up(u: Unit) -> bool:
+        """Whether breaking up this guard brings what the city it stands in loses by it, those given up before it gone -
+        its keep, its shields given back and the room it makes at home (`guard_room`); any other unit: yes. Its place in
+        the city is offered on the risk curve alone, while one more like it is asked of the yards by the guards' duel
+        where that is more: a threatened city's extra guard went for less than another was built for."""
+        st = left_in.get(u.position, stands.get(u.position))
+        guard = guard_inside(belief, u, st, upkeep, support, w) if st is not None else None
+        if st is None or guard is None:
+            return True
+        made = (guard_room or {}).get(u.home_city, 0.0) if u.home_city is not None and guard.keep > 0.0 else 0.0
+        gone = break_up(st, guard)
+        if gone.brings + made < gone.worth:
+            return False
+        left_in[u.position] = st.without(guard.strength)
+        return True
+
     def _leaves(u: Unit, task: Task) -> bool:
         return u.position in city_tiles and belief.role(u) is Role.DEFENDER and task.kind is not TaskKind.HOLD \
             and not (task.kind is TaskKind.GARRISON and task.city == u.position)
@@ -3442,9 +3540,11 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         elif task.kind is TaskKind.RETIRE and retire_paid and support is not None and u.home_city is not None \
                 and u.home_city in support and belief.role(u) in (Role.DEFENDER, Role.ATTACKER, Role.AIR):
             # (a settler joins its city for the citizen, not for its keep)
-            if given_up[u.home_city] >= support[u.home_city]:
+            if given_up[u.home_city] >= support[u.home_city] or not _worth_breaking_up(u):
                 continue
             given_up[u.home_city] += 1
+        elif task.kind is TaskKind.RETIRE and not _worth_breaking_up(u):
+            continue
         elif task.kind is TaskKind.WORK:
             assert task.target is not None
             key = (f"work:{task.target.x},{task.target.y}:{task.leg}", task.slot)
@@ -3974,7 +4074,11 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                                  agents_have=scouts_kept, agents_wanted=wanted_agents, agent_at_hand=kept_new,
                                  overseas_scouting=overseas, stranded_scouts=stranded_scouts,
                                  settler_kept=SETTLER_WAIT * (premium - 1.0) if room else 0.0,
-                                 weary_away={c: v * WEARY_TURNS for c, v in (weariness or {}).items()}),
+                                 weary_away={c: v * WEARY_TURNS for c, v in (weariness or {}).items()},
+                                 full_homes=full_homes(belief.world.units, belief.world.cities, belief.government,
+                                                       belief.role),
+                                 contents={c: law[n] for c, law in (martial or {}).items()
+                                           if len(law) > (n := fighters_in[c]) and law[n] > 0.0}),
                       sites, switches_held(previous, out, switch_offers), founding,
                       tuple((p, why, len(ids)) for p, c in sorted(withheld.items()) for why, ids in sorted(c.items())),
                       tuple(nets),

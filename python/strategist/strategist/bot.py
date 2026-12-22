@@ -1089,7 +1089,7 @@ class StrategistBot(BotBase[Topic]):
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
                                                "steal_read", "treaty_priced", "level_read", "h182_said", "riots_noted",
                                                "h193_read", "disorder_at_start", "pool_readings", "pool_kind",
-                                               "pool_offered", "turn_read", "colony_landed", "reborn"}
+                                               "pool_offered", "break_ups_said", "guards_refused", "turn_read", "colony_landed", "reborn"}
 
     def play(self, until_turn: int, timeout: float | None = None) -> None:
         """BotBase.play, with every fight weighed by the measured combat model (`civilopedia.CombatModel(measured=
@@ -1418,6 +1418,9 @@ class StrategistBot(BotBase[Topic]):
         self.earmarked = 0                               # ... the unbought guards in danger would take (earmarked_gold)
         self.danger_gold = 0                             # ... H214: every unbought guard in danger, worth its price or not
         self.futile_said: dict[Position, int] = {}       # H215: city → the turn its futile guard was said
+        self.break_ups_said = -1                         # the turn the guards given up were last said (say_break_ups)
+        self.guards_refused: dict[Position, broker.GuardOffer] = {}   # city → the guard the turn's review of it did not
+                                                         # build for its keep (broker.guard_refused)
         self.earmark_worth = 0.0                         # ... shields a gold of it is worth (broker.earmark_worth)
         self.promised = (0, 0)                           # (turn, gold) the turn's build reviews reckoned on buying with
         self.no_revolt: set[Position] = set()            # enemy cities whose revolt is not for sale, or not for us
@@ -14163,9 +14166,59 @@ class StrategistBot(BotBase[Topic]):
                       if uid in units and turn - since <= BOUND_TURNS}
         return {uid: at for uid, (at, _) in self.bound.items()}
 
+    def say_break_ups(self) -> None:
+        """The guards the turn's plan breaks up out of our cities, by their price: what they bring (the keep saved, half
+        their shields) against what the cities lose by them, and the one that was worth the most (one worth more than it brings goes for the
+        room it makes for its home's own guard, `room_wanted`). Once a turn."""
+        assert self.belief is not None and self.strategy is not None
+        if self.break_ups_said == self.belief.turn:
+            return
+        self.break_ups_said = self.belief.turn
+        given: dict[Position, list[operations.GuardInside]] = {}
+        for u in self.belief.world.units:
+            a, st = self.assignments.get(u.id), self.standings.get(u.position)
+            if a is None or st is None or a.task.kind is not TaskKind.RETIRE:
+                continue
+            guard = operations.guard_inside(self.belief, u, st, self.unit_upkeep(), self.support, self.strategy.weights)
+            if guard is not None:
+                given.setdefault(u.position, []).append(guard)
+        out = [b for at, guards in given.items() for b in operations.break_ups(self.standings[at], guards)]
+        if not out:
+            return
+        dearest = max(out, key=lambda b: (b.worth, -b.unit))
+        brings, worth = sum(b.brings for b in out), sum(b.worth for b in out)
+        over = sum(1 for b in out if b.worth > b.brings)
+        self.log.info(Topic.DEFENCE, f"guards given up: {len(out)}, bringing {brings:.0f} (their keep "
+                                     f"{sum(b.keep for b in out):.0f}), worth {worth:.0f} to their cities, {over} of "
+                                     f"them more than they bring; the dearest #{dearest.unit} at {self._label(dearest.at)}, "
+                                     f"{dearest.worth:.0f} for {dearest.brings:.0f}",
+                      given=len(out), brings=round(brings, 1), keep=round(sum(b.keep for b in out), 1),
+                      worth=round(worth, 1), over=over, dearest=dearest.unit, dearest_at=dearest.at,
+                      dearest_worth=round(dearest.worth, 1), dearest_brings=round(dearest.brings, 1))
+
+    def say_guards_refused(self) -> None:
+        """The guards the turn's reviews did not build for their keep alone, by their price: what they would take off the
+        cities' risk against their keep and their shields, and the one worth the most."""
+        refused = self.guards_refused
+        self.guards_refused = {}
+        if not refused:
+            return
+        yard, dearest = max(refused.items(), key=lambda r: (r[1].worth, r[0]))
+        worth, keep = sum(o.worth for o in refused.values()), sum(o.keep for o in refused.values())
+        shields = sum(o.guard.cost for o in refused.values())
+        self.log.info(Topic.DEFENCE, f"guards not built for their keep: {len(refused)}, worth {worth:.0f} to their cities "
+                                     f"against a keep of {keep:.0f} and {shields} shields; the dearest a "
+                                     f"{dearest.guard.kind} for {dearest.city}, {dearest.worth:.0f} against "
+                                     f"{dearest.keep:.0f} and {dearest.guard.cost}",
+                      refused=len(refused), worth=round(worth, 1), keep=round(keep, 1), shields=shields,
+                      dearest_yard=yard, dearest_at=dearest.at, dearest_kind=dearest.guard.kind,
+                      dearest_worth=round(dearest.worth, 1), dearest_keep=round(dearest.keep, 1),
+                      dearest_risk=round(st.risk(), 3) if (st := self.standings.get(dearest.at)) is not None else None)
+
     def _after_allocation(self, previous: Mapping[int, Assignment], legs: "Mapping[int, Task]") -> None:
         assert self.belief is not None and self.allocation is not None
         self.assignments = dict(self.allocation.assignments)
+        self.say_break_ups()
         for uid, (paid_at, _) in self.bound.items():
             given = self.assignments.get(uid)
             if given is not None and not (given.task.kind is TaskKind.GARRISON and given.task.city == paid_at) \
@@ -15083,6 +15136,7 @@ class StrategistBot(BotBase[Topic]):
                                     + (f", {self.due_kept} full boxes kept" if self.due_kept else ""),
                       reviews=reviews, bought_in_visits=bought_in_visits, bought_after=bought_after,
                       due_kept=self.due_kept)
+        self.say_guards_refused()
 
     def recheck_moods(self) -> None:
         """Under a senate, the cities whose mood the turn may have turned are looked at again before it ends: those
@@ -16526,6 +16580,12 @@ class StrategistBot(BotBase[Topic]):
                                   gate_growth=self.gate_growth() if self.experiments.plays(Experiment.H185)
                                   else None) \
                 if watched else None
+            if watched and (refused := broker.guard_refused(broker.guard_offers(
+                    city, self.belief, self.strategy.weights, needs, {n: s for n, s in self.knowledge.units.items()
+                                                                      if n in available}, self.standings))) is not None:
+                self.guards_refused[at] = refused
+            else:
+                self.guards_refused.pop(at, None)
             if choice is not None and isinstance(choice.item, ImprovementType) and choice.item.key is I.AQUEDUCT \
                     and choice.item != plan.production.building:
                 self.say_gate(city, at)

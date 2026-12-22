@@ -248,7 +248,16 @@ less than nothing. What it costs is **measured, not assumed**: the cities report
 production for the units they keep, and the trade advisor gives a line per kind of building, so what one costs is
 what the realm pays divided by how many it has (Adam Smith's shows up in the bill without the bot knowing the
 wonder's rule). A city's figure is counted anew each turn from the units' homes (`operations.support_by_home`), and no more
-of a city's fighters are given up than it pays for. **Retire** is the answer - a settler joins a city's people, anyone else is broken up for half its
+of a city's fighters are given up than it pays for. The keep has one price (`operations.keep_worth`: a shield a turn
+over the horizon, none past the game's end), saved by a unit broken up and paid by a guard to be built. A guard is broken up
+out of a city only where that brings - its keep, half its shields - at least what the city loses by it, those given up
+before it counted gone (`break_up`: `Standing.further_worth` of one like it in the city it leaves); the turn's "guards given
+up" line says both. In the yards (`broker.guard_offers`) a guard is worth what it takes off the city's risk less its keep,
+where the yard's free support is taken up (`Needs.full_homes`), and one that is then worth less than its break-up is not
+built (the "guards not built for their keep" line). Nothing is charged for the first guard of a city, one that replaces a
+guard that goes, or one for a city where no guard is given up either: danger near it, or short of defence at
+`RETIRE_RISK`; and a unit pays as much of its keep as its martial law is worth. So a republic or a democracy, where nearly
+every unit is paid for, keeps and builds fewer. **Retire** is the answer - a settler joins a city's people, anyone else is broken up for half its
 shields; a fighting unit is not retired while enemies are seen about or a city within `REINFORCE_REACH` is short of
 defence at `RETIRE_RISK` or more - a shortfall it could fill (`fills`: any unit for a city nobody holds, else only a
 better guard than the strongest inside) or one near a unit a campaign in reach wants. An idle fighter (a hold) in the
