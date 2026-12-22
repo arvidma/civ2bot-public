@@ -41,6 +41,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   units' homes at the turn's start, not kept from the last time the city's window was read, and no city gives up more
   fighters than it pays for. It is the truer figure, but with it a new senate gave up its spare guards all at once, and
   in two matches a city whose second guard went so fell within ten turns.
+- A guard is not broken up for less than its city would ask for one like it at in the build list the same turn, and guards
+  leaving one city are priced one after the other, not each as if the others stayed. A threatened city's second guard was
+  given up for the shields it brought and another asked for. (A correction.)
 - The choice of a government charges guards for no more cities to come than the realm has gained in the last 40 turns: the
   settlement plan lists twelve sites from turn 120 on, where three cities are founded. (A correction.)
 - METRICS `support` is counted by the units' homes; what the cities' windows last showed is `support_shown`.

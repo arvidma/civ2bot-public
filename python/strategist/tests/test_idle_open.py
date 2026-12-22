@@ -196,6 +196,32 @@ class UnitKeepTest(unittest.TestCase):
         self.assertGreater(given(False), 1)                            # every unit of the city read as costing a shield
         self.assertEqual(given(True), 1)
 
+    def given_up(self, guards: int, stake: float, attacker: float) -> "tuple[int, int]":
+        """How many of Rome's `guards` Phalanxes are broken up, and how many more the realm asks for there the same turn,
+        where the city pays for them all and the duel says what a guard more is worth."""
+        rome = self.rome.position
+        inside = [replace(unit(i, "Phalanx", 20, 20, UnitOrders.FORTIFIED), home_city=rome) for i in range(1, guards + 1)]
+        b = belief(world(units=inside, cities=[self.rome]))
+        stats = b.stats(inside[0])
+        assert stats is not None
+        held = defence.strength_of(stats, 1.0, False, False)
+        st = defence.Standing("Rome", rome, held * (1 + defence.SPARE * (guards - 1)), 0.0, 0.9, 0.9, stake, 1.0, False,
+                              attacker=attacker, guards=(held,) * guards, duel_build=True)
+        out = allocate(b, self.full, {}, work=(), support={rome: 9}, standings={rome: st})
+        return sum(a.task.kind is TaskKind.RETIRE for a in out.assignments.values()), out.needs.defenders.get(rome, 0)
+
+    def test_no_guard_is_broken_up_for_less_than_one_like_it_is_asked_for_at(self) -> None:
+        """b183 s1 t200: Phalanxes and Warriors of threatened cities given up at 27-34, one like them worth 37-49 to the
+        same city in the build list the same turn (the duel's life, which the garrison's place on the curve leaves out)."""
+        self.assertEqual(self.given_up(2, 100.0, 2.0), (0, 0))         # brings 29, bought back at 27: its place at 23 is more
+        self.assertEqual(self.given_up(2, 60.0, 2.0), (1, 0))          # bought back at 16: given up, and not asked for
+        self.assertEqual(self.given_up(2, 100.0, 0.0), (1, 0))         # no attacker known: nothing holds it
+
+    def test_guards_of_one_city_are_not_given_up_each_as_if_the_others_stayed(self) -> None:
+        """The first two of four go, each worth little beside the rest; the third is the city's second guard by then."""
+        self.assertEqual(self.given_up(3, 100.0, 2.0), (1, 0))
+        self.assertEqual(self.given_up(4, 100.0, 2.0), (2, 0))
+
     def test_a_fighter_that_costs_nothing_is_not_broken_up(self) -> None:
         """The spare in Rome is given up where its city pays for it, kept where it costs nothing: a Fanatics under
         Fundamentalism, or any guard of a city within its free allowance."""

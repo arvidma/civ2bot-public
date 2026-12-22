@@ -250,7 +250,8 @@ what the realm pays divided by how many it has (Adam Smith's shows up in the bil
 wonder's rule). A city's figure is the one its window last showed; a bot started without a memory counts every city once from
 the units' homes (`operations.support_by_home`). With `CIV2BOT_SUPPORT_COUNTED` (H223, off unless set) that count is made
 anew each turn, and no more of a city's fighters are given up than it pays for. **Retire** is the answer - a settler joins a city's people, anyone else is broken up for half its
-shields; a fighting unit is not retired while enemies are seen about or a city within `REINFORCE_REACH` is short of
+shields; a guard whose city would then ask for another only for more than one like it is worth in the build list
+(`Standing.buy_back`), the guards leaving one city in a turn priced one after the other; a fighting unit is not retired while enemies are seen about or a city within `REINFORCE_REACH` is short of
 defence at `RETIRE_RISK` or more - a shortfall it could fill (`fills`: any unit for a city nobody holds, else only a
 better guard than the strongest inside) or one near a unit a campaign in reach wants. An idle fighter (a hold) in the
 open with no campaign wanting it is offered the nearest city of ours to wait in (`SHELTER_HOLD`), worth the exposure
