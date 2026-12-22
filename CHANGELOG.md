@@ -40,10 +40,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The experiment `CIV2BOT_ROOM_GUARDED` (H218), drawn by match: a city at risk with no shield to spare for one more
   guard asks the units it supports for room though it holds a guard already, not only when it stands empty. Cities
   refused a further guard for "no shield to spare" were taken within two turns.
-- The experiment `CIV2BOT_BOUND_PLACE_DUEL` (H217), drawn by match: a guard bought for a neighbour is offered its
-  place there at the price its purchase was made at (the duel's where it is more than the risk curve's), not at a
-  second guard's share on the curve. Such guards were broken up the turn they came out three times as often as
-  guards bought for their own city.
+- A guard bought for a neighbour is offered its place there at the price its purchase was made at (the duel's where it is
+  more than the risk curve's), not at a second guard's share on the curve. Such guards were broken up the turn they came
+  out three times as often as guards bought for their own city. (A correction; the switch `CIV2BOT_BOUND_PLACE_DUEL`,
+  H217, turns it off for a comparison.)
 - The experiment `CIV2BOT_WEARY_BY_PLAN` (H213), which charged a senate's unit sent out of a city at least what the
   discontent it leaves at home costs the whole realm in luxuries, is retired off: no effect seen - the senate's luxury
   ran lower with it at King and higher at Prince.

@@ -313,6 +313,8 @@ class Experiment(Enum):
 # switch is for pairs from a start save, which read what the correction is worth
 # H222 (a senate taken and held 50 turns) is a trial of a premise, for pairs from a save: it overrules the choice of a
 # government, and is never on unless set
+# H217 (a neighbour's guard offered its place at its purchase's price) is a correction, folded in on: one price for the
+# buying and the keeping; on 31 such guards none was given up for less than it was bought for, and no city fell for it
 # H223 (each city's support counted, not remembered) corrects a stale figure, but gives up a third of the army in some
 # realms: off until pairs from a save have read what that costs in cities
 # H213 (a senate's unit out charged its city's discontent by the peace plan) is retired off: at its bulk checkpoint
@@ -337,7 +339,8 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H210: "off", Experiment.H211: "off",
                                      Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on",
                                      Experiment.H152: "off", Experiment.H219: "on",
-                                     Experiment.H222: "off", Experiment.H223: "off"}
+                                     Experiment.H222: "off", Experiment.H223: "off",
+                                     Experiment.H217: "on"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 

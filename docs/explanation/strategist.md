@@ -580,9 +580,9 @@ only for more than the city loses without it (`Standing.loss_without`), so the g
 does; with no place left in the city it holds there (a unit holding inside a city of ours pays no weariness). One
 bought for a neighbour ("defender for X") is bound to X, not to the city that paid: on its way it is offered a place
 in X of its own, worth what it takes off X's risk, and it counts against the guards X asks for while it walks
-there; one built for X is bound to X the same way as it comes out. The place is priced on the risk curve; the
-experiment `CIV2BOT_BOUND_PLACE_DUEL` (H217, drawn by match) prices it as the purchase was, by `further_worth` (the
-curve, or the duel where it is more), so that a guard bought at the duel's price for a city that holds one is not
+there; one built for X is bound to X the same way as it comes out. The place is priced as the purchase was, by
+`further_worth` (the risk curve, or the duel where it is more; `CIV2BOT_BOUND_PLACE_DUEL`, H217, set off takes the curve
+alone), so that a guard bought at the duel's price for a city that holds one is not
 broken up for less as it comes out. A city
 without a shield to spare for one more unit's support neither buys nor chooses a unit, except its own first guard.
 Where such a city stands empty at risk, the units it supports are offered a release worth the guard it would then
