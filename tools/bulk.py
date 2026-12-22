@@ -1246,6 +1246,7 @@ def target(args: argparse.Namespace) -> int:
         return 2
     filed = targeted()
     entries = queued()
+    up = starts_under_way()
     n = 1 + max((int(m.group(1)) for x in filed if (m := re.fullmatch(rf"{spec['prefix']}(\d+)[ab]", x))),
                 default=0)
     placed = 0
@@ -1253,7 +1254,7 @@ def target(args: argparse.Namespace) -> int:
         level = spec["levels"][(n + k - 1) % len(spec["levels"])]
         start = start_of[level]
         pair = f"{spec['prefix']}{n + k:03d}"
-        halves = pair_entries(pair, spec, start, entries)
+        halves = pair_entries(pair, spec, start, [*entries, *up])
         if halves is None:
             # what fits is queued; a pair goes whole or not at all
             print(f"no free ports for {pair} in {TARGET_PORTS}: {args.pairs - k} pair(s) of {args.pairs} skipped",
@@ -1274,10 +1275,25 @@ def target(args: argparse.Namespace) -> int:
     return 0
 
 
+def starts_under_way() -> list[dict[str, Any]]:
+    """The entries of the reprises the queue is starting now (their REPRISE_MARK says "starting", no "started" yet).
+    They are out of the queue some ten seconds before their games publish the ports: seen by neither the queue nor
+    `free_port`, t219p015b's ports went to t219p016b, whose start was refused and left its pair without a half."""
+    out: list[dict[str, Any]] = []
+    for name in reprises_started():
+        try:
+            mark = json.loads((BULK / name / REPRISE_MARK).read_text())
+        except (OSError, ValueError):               # taken down or written anew meanwhile
+            continue
+        if "starting" in mark and mark.get("entry"):
+            out.append(mark["entry"])
+    return out
+
+
 def pair_entries(pair: str, spec: dict[str, Any], start: list[str],
                  entries: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
     """The queue entries of an on/off pair ("on" in a, "off" in b), each on the first of TARGET_PORTS that no running
-    or queued match holds (`entries`, the halves placed before it counted) - None when either half finds none."""
+    or queued match holds (`entries`, the halves placed before it and the starts under way counted) - None when either half finds none."""
     out: list[dict[str, Any]] = []
     for half, arm in (("a", "on"), ("b", "off")):
         for base in TARGET_PORTS:

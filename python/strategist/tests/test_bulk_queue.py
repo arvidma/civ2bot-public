@@ -219,6 +219,17 @@ class StartCutShort(unittest.TestCase):
         self.assertEqual(set(self.mark("h2a")), {"started", "entry"})
         self.assertFalse((self.bulk.BULK / "h2b" / self.bulk.REPRISE_MARK).exists())   # failed: as before, dropped
 
+    def test_a_start_under_way_holds_its_ports(self) -> None:
+        """t219p016b was given the ports of t219p015b, out of the queue and not yet up."""
+        e = entry("p15b", "/s/x-t100.sav")
+        (self.bulk.BULK / "p15b").mkdir(parents=True, exist_ok=True)
+        mark = self.bulk.BULK / "p15b" / self.bulk.REPRISE_MARK
+        mark.write_text(json.dumps({"starting": 5.0, "entry": e}))
+        self.assertEqual(self.bulk.starts_under_way(), [e])
+        self.assertIsNotNone(self.bulk.ports_clash(entry("p16b", "/s/y-t100.sav"), self.bulk.starts_under_way()))
+        mark.write_text(json.dumps({"started": 6.0, "entry": e}))      # up: its ports are seen in use
+        self.assertEqual(self.bulk.starts_under_way(), [])
+
 
 class DeployReach(unittest.TestCase):
     def test_a_deploy_reaches_the_queued_reprises_beside_the_campaign(self) -> None:
