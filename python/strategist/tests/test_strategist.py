@@ -9151,8 +9151,8 @@ class FightOnTest(unittest.TestCase):
         bot.campaigns = {1: replace(stalled, started=97)}               # fresh: its force may still come
         self.assertGreater(bot.fight_on_gain(5), 0.0)
         # the grovel's gold: refused at the war's reckoning alone, signed with what they pay
-        self.assertFalse(worth_signing(0.74, WAR_GOES_ON, 277.0, 520.0, 200.0))
-        self.assertTrue(worth_signing(0.74, WAR_GOES_ON, 277.0, 520.0, 200.0, terms_worth(479, False)))
+        self.assertFalse(worth_signing(0.74, WAR_GOES_ON, 277.0, 520.0, 400.0))
+        self.assertTrue(worth_signing(0.74, WAR_GOES_ON, 277.0, 520.0, 400.0, terms_worth(479, False)))
 
     def test_cities_not_tried_count_at_most_what_the_campaigns_show(self) -> None:
         """b968/b969 refused cease-fires at "fighting on wins 3314-4985" while every counter campaign read ev <= 0 and
@@ -9668,14 +9668,14 @@ class AtWarGiftTest(unittest.TestCase):
 
     def test_nuclear_fission_to_an_enemy_at_war_is_refused(self) -> None:
         from strategist.bot import GIFT_MENACE_ARMS
-        # the pause the demand buys: their word 0.8, it spares 2000 - worth 0.5 x 2000 - 0.2 x 2000 = 600
+        # the pause the demand buys: their word 0.8, it spares 2000 - worth 0.5 x 0.8 x 2000 = 800
         bot = self.bot((0.8, 0.5, 2000.0, 0.0, 0.0))
         people = N("Carthaginians")
         fission = A["Nuclear Fission"]
         self.assertTrue(bot._opens_nuclear(fission, prospect=True))             # it opens the Manhattan Project
         self.assertFalse(bot._opens_nuclear(fission))                           # ... no missile of its own
         cost, chance = bot._war_cost(people), bot._war_chance(people)
-        self.assertAlmostEqual(cost, 600.0)
+        self.assertAlmostEqual(cost, 800.0)
         self.assertEqual(chance, 1.0)
         arms, menace, war_price = bot._gift_menace(fission, people, 1.0)
         self.assertGreaterEqual(arms, GIFT_MENACE_ARMS)
@@ -9690,12 +9690,12 @@ class AtWarGiftTest(unittest.TestCase):
         self.assertEqual(bot._gift_menace(fission, people, 1.0)[2], 25000.0)
 
     def test_a_cheap_civil_advance_still_buys_a_reliable_valuable_pause(self) -> None:
-        # a reliable word (0.9) and a pause that spares 6000: worth 0.5 x 6000 - 0.1 x 6000 = 2400
+        # a reliable word (0.9) and a pause that spares 6000: worth 0.5 x 0.9 x 6000 = 2700
         bot = self.bot((0.9, 0.5, 6000.0, 0.0, 0.0))
         people = N("Carthaginians")
         pottery = A["Pottery"]
         cost, chance = bot._war_cost(people), bot._war_chance(people)
-        self.assertAlmostEqual(cost, 2400.0)
+        self.assertAlmostEqual(cost, 2700.0)
         worth = bot._advance_given_worth(pottery, people, 1.0)
         assert worth is not None
         # the research saved them counts whole against us at war (share 1), and it arms nothing
@@ -16005,7 +16005,19 @@ class GarrisonCostTest(unittest.TestCase):
         self.assertTrue(worth_signing(0.2, WAR_GOES_ON_LOSING, spared=400.0, exposure=600.0))   # a repeat breaker
         self.assertFalse(worth_signing(0.2, WAR_GOES_ON_LOSING, spared=400.0, exposure=600.0, fight_on=300.0))
         self.assertTrue(worth_signing(0.2, WAR_GOES_ON_LOSING, spared=400.0, exposure=0.0))     # ... far away
-        self.assertFalse(worth_signing(0.2, spared=400.0, exposure=0.0))    # not losing: the war may end unsigned
+
+    def test_a_broken_pause_brings_back_the_war_there_was(self) -> None:
+        """t219p014a t52-61: the Mongols, one treaty broken, offered three cease-fires with nothing for us to win by fighting
+        on; each was refused, their word 0.38 below the half the war was given unsigned, and a city was lost. The war a
+        breach brings back strikes at the chance it had: the pause gains that as far as their word holds. What fighting on
+        wins still refuses it, and with a people whose word holds, or while losing, little or nothing is changed."""
+        from strategist.negotiation import WAR_GOES_ON, WAR_GOES_ON_LOSING, pause_gain, worth_signing
+        self.assertAlmostEqual(pause_gain(0.4, WAR_GOES_ON, 352.0, 0.0, 0.0), 0.5 * 0.4 * 352.0)
+        self.assertTrue(worth_signing(0.4, WAR_GOES_ON, spared=352.0))
+        self.assertFalse(worth_signing(0.4, WAR_GOES_ON, spared=352.0, fight_on=80.0))   # a people we are beating
+        self.assertFalse(worth_signing(0.4, WAR_GOES_ON, spared=6000.0, exposure=900.0, fight_on=3400.0))
+        self.assertAlmostEqual(pause_gain(1.0, WAR_GOES_ON, 352.0, 0.0, 0.0), 0.5 * 352.0)
+        self.assertAlmostEqual(pause_gain(0.4, WAR_GOES_ON_LOSING, 352.0, 100.0, 50.0), 0.4 * 452.0 - 50.0)
 
     def test_fighting_on_weighs_what_our_force_can_take(self) -> None:
         """The user (2026-10-26): a strong realm that can fairly easily retake the city and more refuses a repeat
@@ -19061,8 +19073,9 @@ class TruceTest(unittest.TestCase):
         self.assertEqual(peace.truces, {})                                   # a peace settles it
 
     def test_in_a_cease_fire_peace_is_signed_with_a_people_at_war_it_is_not(self):
-        """At war, a pause with a people that breaks its word is no pause (b146); in a cease-fire, the war comes
-        at its expiry whatever we do - the Greeks came the turn theirs ran out (b274 t161)."""
+        """With nothing reckoned either way: at war their word alone decides, and a people that breaks its word is
+        refused (b146); in a cease-fire, the war comes at its expiry whatever we do - the Greeks came the turn theirs ran
+        out (b274 t161)."""
         from strategist.negotiation import TRUCE_ENDS_IN_WAR, worth_signing
         self.assertFalse(worth_signing(0.2))
         self.assertTrue(worth_signing(0.2, war_unsigned=TRUCE_ENDS_IN_WAR))

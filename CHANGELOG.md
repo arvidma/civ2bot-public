@@ -18,6 +18,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A city of one citizen is razed as it is taken: no notice, and nobody's city on its tile. It is put down to the people at
   war with us whose attacker was seen nearest, so the war reads as one being lost when they offer a cease-fire. (A
   correction.)
+- A cease-fire offered by a people that broke an earlier treaty is no longer refused for that alone. A breach was priced
+  as a war sure to strike, against a war going on unsigned that strikes half the time; now it brings back the war there
+  was. Such a pause is worth little, but it is signed where nothing is to be won by fighting on; no guard is given up on
+  it, and with a people we can take cities from it is refused as before. (A correction.)
 - A bot started from a save without its memory counts what each city pays for its units once, instead of taking every
   unit to cost 0.6 of a shield and breaking up guards that cost nothing. (A correction.)
 - A trial for save pairs, `CIV2BOT_SENATE_TRIAL` (H222), off unless set: the better senate known is taken at peace

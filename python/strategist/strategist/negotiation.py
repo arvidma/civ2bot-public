@@ -100,9 +100,8 @@ def marked(talk: Parley, what: "ParleyButton | ParleyAction | Treaty") -> bool:
     return False
 
 
-WAR_GOES_ON = 0.5                    # the chance of war unsigned, as a treaty offered at war is weighed: the war goes on,
-                                     # but a pause with a people that breaks its word is no pause - b146 signed four
-                                     # cease-fires in twenty turns with the people that broke each within ten
+WAR_GOES_ON = 0.5                    # the chance the war strikes us, as a treaty offered at war is weighed: unsigned, and
+                                     # as much where they break the pause and it is back
 TRUCE_ENDS_IN_WAR = 1.0              # ... and a peace offered in a cease-fire: the cease-fire expires into war
 WAR_GOES_ON_LOSING = 1.0             # ... and at war with a people taking our cities: it goes on while it wins
 FIGHT_ON_PROOF = 8                   # turns a campaign has had to field its force before its own odds stand for
@@ -121,8 +120,12 @@ def worth_signing(reliability: float, war_unsigned: float = WAR_GOES_ON, spared:
     `war_unsigned` (WAR_GOES_ON at war, WAR_GOES_ON_LOSING while they take our cities, TRUCE_ENDS_IN_WAR in a
     cease-fire, whose expiry is war: the Greeks came the turn theirs ran out, b274 t161) and costs what the pause
     would spare (`spared`, bot._pause_worth); signed, their word breaks with 1 - reliability (image.Ledger.reliability:
-    a people that broke a treaty with us breaks the next too, strategy-guides: FAQ, FIRE) and then costs that and
-    what their forces left free to stand beside our cities strike from there (`exposure`, bot.truce_exposure).
+    a people that broke a treaty with us breaks the next too, strategy-guides: FAQ, FIRE) and then the war there was is
+    back, at the chance it had unsigned: it costs that and what their forces left free to stand beside our cities strike
+    from there (`exposure`, bot.truce_exposure). A breach was once charged as a war sure to strike against a war unsigned
+    at half the chance: whatever was at stake, a people whose word stood below a half was refused, though nothing was to
+    be won by fighting on (t219p014a t52-61: three cease-fires of the Mongols refused at "fighting on wins 0", and a
+    city lost at t62). No guard is given up on such a pause (image.Ledger.short_pause).
     Losing a war once signed any pause: b385's Spanish broke six cease-fires in thirty turns, each time taking a
     city and offering the next, and 8 cities were lost. Fighting on is no mere loss: it wins what our force can take
     from them (`fight_on`, bot.fight_on_gain: their cities by our odds, less the attempt and the production it takes
@@ -151,12 +154,12 @@ def terms_worth(gold: int | None, advance: bool) -> float:
 
 def pause_gain(reliability: float, war_unsigned: float, spared: float, exposure: float, fight_on: float) -> float:
     """What signing a pause is worth over refusing it, in shields (worth_signing's reckoning): unsigned the war goes
-    on with `war_unsigned` at the stake, signed their word breaks with 1 - reliability at it, and fighting on wins
-    `fight_on`. At war an emissary's demand is the price of that pause (H40: given, the next words are "we grant you
-    a cease-fire"; b598 gave the Indians three advances at t274-282 priced at a war of 321-472 and refused each
+    on with `war_unsigned` at the stake, signed their word breaks with 1 - reliability and the same war is back, and
+    fighting on wins `fight_on`: the war's share of the stake as far as their word holds, less what it would win. At war
+    an emissary's demand is the price of that pause (H40: given, the next words are "we grant you a cease-fire"; b598
+    gave the Indians three advances at t274-282 priced at a war of 321-472 and refused each
     cease-fire that followed at "spares 101-157, fighting on wins 248-298") - worth paying only up to this."""
-    at_stake = spared + exposure
-    return war_unsigned * at_stake - (1.0 - reliability) * at_stake - max(0.0, fight_on)
+    return war_unsigned * reliability * (spared + exposure) - max(0.0, fight_on)
 
 
 CEASE_FIRE_TURNS = civilopedia.CEASE_FIRE_TURNS   # turns a cease-fire runs before it expires into war: what a pause kept spares

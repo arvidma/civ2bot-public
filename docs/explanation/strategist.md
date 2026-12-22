@@ -1815,8 +1815,11 @@ people took from us in the last `TOLL_TURNS` turns, a turn's worth: `war_toll`) 
 `TRUCE_REACH` turns of our cities strike from beside them (`truce_exposure`: each city's value at stake by their
 attack's share against its defence, each attacker's attack shared among the cities in its reach - it strikes one);
 signed, their word breaks with one less their word in the short run (`Ledger.word`: the chance their treaty holds
-through the blow the pause averts, `SIGN_TURNS`, by the one hazard of `image.py`) and costs the same - their forces
-strike whether the pause is refused or broken - against fighting on, which wins what our force can take from them (`fight_on_gain`: their
+through the blow the pause averts, `SIGN_TURNS`, by the one hazard of `image.py`) and brings back the war there was, at
+the chance it had unsigned and the same cost - their forces
+strike whether the pause is refused or broken. So a pause gains the war's cost as far as their word holds, a poor word
+making it worth little rather than nothing (and no guard is given up on one, `short_pause`) - against fighting on,
+which wins what our force can take from them (`fight_on_gain`: their
 `FIGHT_ON_TARGETS` best cities by the campaigns' own estimate, `campaign.candidates`, less the attackers still to
 build at `SPARE_SHIELD_WORTH` of their shields and put off by `BUILD_DELAY` a turn of the yards' building - those
 turns reckoned at the whole realm's shields, not the prospect's `PROSPECT_BUILD_SHARE`; the cities
