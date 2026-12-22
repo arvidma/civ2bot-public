@@ -502,7 +502,7 @@ class QueuedResults(unittest.TestCase):
             bulk.BULK, bulk.STATE, bulk.QUEUE = root, root / "campaign.json", root / "queue.json"
             bulk.TARGETED_FILE = root / "targeted.json"
             bulk.STATE.write_text(json.dumps({"matches": {}}))
-            busy = {p for base in (8600, 8700) for p in bulk.Arena("aa", base).ports(1)}   # a running pair's ports
+            busy = {p for base in bulk.TARGET_PORTS[:-2] for p in bulk.Arena("aa", base).ports(1)}   # two bases left
             bulk.free_port = lambda port: port not in busy
             bulk.print = lambda *a, **k: None
             args = bulk.argparse.Namespace(spec=None, arm="H200", save=str(save), turns=305, level=["King"],

@@ -1148,7 +1148,7 @@ TARGETED: dict[str, dict[str, Any]] = {
                "levels": ["Prince", "King"], "turns": 305, "world": _TARGET_WORLD},
 }
 TARGETED_FILE = BULK / "targeted.json"          # name → {"spec", "hypothesis", "arm", "difficulty", "settings"}
-TARGET_PORTS = range(8600, 9000, 100)           # the reprises' ports (the loop's targeted range)
+TARGET_PORTS = range(8400, 9000, 100)           # the reprises' ports (the loop's targeted range)
 
 
 def targeted() -> dict[str, dict]:
