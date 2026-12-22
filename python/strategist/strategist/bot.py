@@ -3759,6 +3759,7 @@ class StrategistBot(BotBase[Topic]):
         notices keep the picture between the looks (`_note_alliance`)."""
         if every is None:
             every = ALLIANCES_LOSING_EVERY if self._losing_a_war() else ALLIANCES_EVERY
+        self.forget_dead_alliances()
         if self.belief is None or turn - self.alliances_read < every:
             return
         self.alliances_read = turn
@@ -3776,6 +3777,19 @@ class StrategistBot(BotBase[Topic]):
                     self._note_alliance_of(power.people, r.people, r.treaty is Treaty.ALLIANCE)
         self.log.info(Topic.DIPLOMACY, f"alliances read: {read} intelligence reports, {len(self.alliances)} alliances known",
                       reports=read, alliances=len(self.alliances))
+
+    def forget_dead_alliances(self) -> None:
+        """The pacts of a people no longer among the powers met - destroyed - are gone with it: b182 t450 read a war
+        on the last rival, one city, as five powers at might 1.03, four of them destroyed at t416-445 (war_held), and a
+        new people in a dead one's place would have had its allies."""
+        if self.belief is None:
+            return
+        met = {p.civ for p in self.belief.world.powers}
+        dead = {pair for pair in self.alliances if not met.issuperset(pair)}
+        if dead:
+            self.alliances -= dead
+            self.log.info(Topic.DIPLOMACY, f"alliances of peoples gone forgotten: {len(dead)}, {len(self.alliances)} kept",
+                          forgotten=len(dead), alliances=len(self.alliances))
 
     def _note_alliance_of(self, a: People | None, b: People | None, allied: bool) -> None:
         """Two other peoples allied, or no longer, as a notice or a report names them. Where both are powers we know,
@@ -8771,17 +8785,17 @@ class StrategistBot(BotBase[Topic]):
             beatable = [(k, staging, worth) for k, staging, worth in found
                         if k.position not in aimed and belief.at_war_with(k.owner)
                         and chance.get(k.position, 0.0) >= ATTACK_ALL_ODDS]
-            land = [x for x in beatable if belief.continent(x[0].position) in belief.my_continents]
+            land = [x for x in beatable if belief.continent(x[0].position) in belief.city_lands]
             # the search surges only with nothing to fight for at home: no beatable city of a people at war with us
             # there, and no campaign running on one there (atk1a t326-337: the slot's campaign on Tlatelolco ran at
             # home while the surge bought 26 Caravels at 320 gold from empty yards)
-            self.say_h144_home(any(belief.continent(k.position) in belief.my_continents and belief.at_war_with(k.owner)
+            self.say_h144_home(any(belief.continent(k.position) in belief.city_lands and belief.at_war_with(k.owner)
                                    and chance.get(k.position, 0.0) >= ATTACK_ALL_ODDS for k, _, _ in found)
-                               or any(belief.continent(p) in belief.my_continents for p in aimed - (tried or set())),
-                               [(k, terms) for k, terms in accounts if belief.continent(k.position) in belief.my_continents])
+                               or any(belief.continent(p) in belief.city_lands for p in aimed - (tried or set())),
+                               [(k, terms) for k, terms in accounts if belief.continent(k.position) in belief.city_lands])
             best = land[0] if land else beatable[0] if beatable else None
             forced = "land" if land else (
-                "ship: no beatable city left on our continents (" + ", ".join(str(c) for c in sorted(belief.my_continents)) + ")")
+                "ship: no beatable city left on our continents (" + ", ".join(str(c) for c in sorted(belief.city_lands)) + ")")
         if best is None:
             self.say_side_quiet("no city of a people at war with us that no campaign goes for"
                                 + ("" if fleet >= campaign.MIN_LANDING else " on our land (no transport lands a force)"),
@@ -8790,7 +8804,7 @@ class StrategistBot(BotBase[Topic]):
         k, staging, worth = best
         if tried is not None:
             tried.add(k.position)
-        overseas = belief.continent(k.position) not in belief.my_continents
+        overseas = belief.continent(k.position) not in belief.city_lands
         cost = float(arms.attacker.cost) if arms.attacker is not None else campaign.ATTACKER_PRICE
         wanted = campaign.force_wanted(belief, k, arms, ahead=campaign.turns_to(arms, belief.distance(staging, k.position)))
         if all_out and not overseas:
@@ -13312,7 +13326,7 @@ class StrategistBot(BotBase[Topic]):
                 if terms["worth"] <= 0.0 or terms["odds"] <= best:
                     continue
                 land = b.continent(k.position)
-                keep = 1.0 if land is not None and land in b.my_continents else 1.0 - self.crossing(k.position).lost
+                keep = 1.0 if land is not None and land in b.city_lands else 1.0 - self.crossing(k.position).lost
                 best = max(best, terms["odds"] * keep)
             self.lift_odds_read = (b.turn, best)
         return max(best, self.campaign_odds())

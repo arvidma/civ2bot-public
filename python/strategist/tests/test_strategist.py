@@ -16263,6 +16263,37 @@ class OverseasCampaignTest(unittest.TestCase):
         self.assertLessEqual(c.force, 7)
         self.assertEqual(c.rally_point(), c.staging)
 
+    def test_b182_a_force_landed_beside_its_target_leaves_it_a_target(self) -> None:
+        """b182 t449-450: Uruk, the last rival's one city on an island of its own, was the conquest's entry at a war of
+        401790 waived; the twelve attackers landed beside it made the island "ours" (my_continents), with no city there
+        to stage from, and the city left the candidates: no entry, the war charged whole (413054 against 102418), the
+        strike at 100 % cancelled, and the match ended 70 turns later with the force still ashore."""
+        from strategist import campaign
+        sea = land(water_x=[x for x in range(WIDTH) if not (16 <= x <= 25 or 36 <= x <= 45)])
+        rome = City("Rome", Position(24, 20), 6, T("Warriors"), 0, 0)
+        uruk = KnownCity("Uruk", Position(36, 20), 2, 8)
+        babylonians = ForeignPower(2, People(1, "Babylonians", "Babylonian", "Ishtari"), frozenset({Treaty.PEACE}), None)
+        arms, war = campaign.Arms(8.0, {2: 3.0}), {2: 413054.0}
+        for ashore in (0, 12):
+            b = belief(world(units=[unit(i, "Legion", 38, 20) for i in range(1, ashore + 1)], cities=[rome],
+                             known=[uruk], wmap=sea, powers=[babylonians]))
+            self.assertEqual(b.continent(uruk.position) in b.my_continents, ashore > 0)
+            self.assertNotIn(b.continent(uruk.position), b.city_lands)
+            accounts: "list[tuple[KnownCity, dict[str, float]]]" = []
+            campaign.candidates(b, breach={2: 1.0}, prizes={uruk.position: 102000.0}, fleet=8, arms=arms, war=war,
+                                accounts=accounts)
+            entry = campaign.conquest_entry(accounts, {2})
+            assert entry is not None, ashore
+            self.assertEqual(entry.target, uruk)
+            self.assertAlmostEqual(entry.cost, campaign.TREATY_BREAK + 413054.0)
+            # ... and the entry waived, the campaign on it is worth beginning and going through with
+            waived = replace(arms, entry={2: entry.cost})
+            c = campaign.plan(b, breach={2: 1.0}, prizes={uruk.position: 102000.0}, fleet=8, arms=waived, war=war)
+            assert c is not None, ashore
+            self.assertTrue(c.overseas)
+            self.assertEqual(c.war, 0.0)
+            self.assertGreater(c.value, 0.0)
+
     def test_a_campaign_is_worth_what_it_is_expected_to_bring(self):
         # London (b203): a big city across the sea, one ship's load against it - worth much, likely to fail
         from strategist import campaign
@@ -17758,6 +17789,12 @@ class WarCostTest(unittest.TestCase):
         del bot.alliances_pending
         bot.resolve_alliances()
         self.assertEqual(bot.alliances_pending, set())
+
+    def test_a_destroyed_peoples_alliances_are_forgotten(self) -> None:
+        """b182 t445-520: "6 alliances known" with one rival left, a war on it read as five powers'."""
+        bot = self.bot({(3, 4), (3, 5), (5, 6)})                             # 5 and 6 are no longer among the powers
+        bot.forget_dead_alliances()
+        self.assertEqual(bot.alliances, {(3, 4)})
 
     def test_a_war_on_us_an_allys_call_brought_is_a_forced_breach(self):
         """LE: "The Vikings activate their alliance with the Americans. Americans declare war on Romans!" at peace with

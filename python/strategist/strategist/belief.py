@@ -99,7 +99,7 @@ ARSENAL_MEMORY = 30                  # turns a kind of unit seen in a people's h
 
 #: the cached answers of a belief that the ground and the cities alone decide, whatever the treaties (Belief.struck)
 GROUND_CACHES = ("all_cities", "terrain_model", "worked_by_cities", "_my_cities_by_tile", "_foreign_cities_by_tile",
-                 "_beside_land", "_city_tiles", "city_travel", "my_continents")
+                 "_beside_land", "_city_tiles", "city_travel", "my_continents", "city_lands")
 
 
 def keys_of(built: "tuple[ImprovementType, ...]") -> frozenset[ImprovementKey]:
@@ -1607,6 +1607,14 @@ class Belief:
     def my_continents(self) -> frozenset[int]:
         return frozenset(c for city in self.world.cities if (c := self.continent(city.position)) is not None) | \
             frozenset(c for u in self.world.units if (c := self.continent(u.position)) is not None)
+
+    @cached_property
+    def city_lands(self) -> frozenset[int]:
+        """The continents a city of ours stands on: where a campaign is staged overland. `my_continents` counts a land
+        a unit of ours stands on too, so a force landed beside its target made that land "ours" with no city to stage
+        from, and every city on it left campaign.candidates - b182 t450: twelve attackers ashore beside Uruk, the last
+        rival city, and the conquest's entry read there (conquest_entry) was gone the turn they landed."""
+        return frozenset(c for city in self.world.cities if (c := self.continent(city.position)) is not None)
 
 
 # --- building the belief ------------------------------------------------------------------------

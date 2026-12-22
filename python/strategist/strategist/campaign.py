@@ -837,7 +837,8 @@ def candidates(belief: Belief, toll: "Mapping[Position, float] | None" = None,
                war: "Mapping[int, float] | None" = None,
                accounts: "list[tuple[KnownCity, dict[str, float]]] | None" = None,
                war_at: "Callable[[KnownCity], float] | None" = None) -> list[tuple[KnownCity, Position, float]]:
-    """Foreign cities on our continents within reach, with the staging city and a value discounted by distance.
+    """Foreign cities on our continents (those a city of ours stands on: Belief.city_lands) within reach, with the
+    staging city and a value discounted by distance.
 
     `toll` is what earlier campaigns against each city have already cost us and is subtracted from what taking it is
     worth. A city that has just eaten fifty turns is not forbidden - it is expensive, and something nearer or weaker
@@ -880,7 +881,7 @@ def candidates(belief: Belief, toll: "Mapping[Position, float] | None" = None,
         continent = belief.continent(k.position)
         if continent is None or belief.hostility(k.owner) == 0.0:
             continue
-        overseas = continent not in belief.my_continents
+        overseas = continent not in belief.city_lands      # (a landed force is no staging: Belief.city_lands)
         if overseas and fleet < MIN_LANDING:
             continue                       # a trireme lands one attacker and its escort: no war across the sea
         bound = belief.senate_holds(k.owner)
@@ -1340,7 +1341,7 @@ def plan(belief: Belief, toll: "Mapping[Position, float] | None" = None,
     if best is None:
         return None
     k, staging, value = best
-    overseas = belief.continent(k.position) not in belief.my_continents
+    overseas = belief.continent(k.position) not in belief.city_lands
     force = force_wanted(belief, k, arms, ahead=turns_to(arms, belief.distance(staging, k.position)))
     if overseas:
         force = max(1, min(with_crossing_spare(force), lift_cap(fleet, arms)))   # what the transports carry, a

@@ -625,7 +625,7 @@ class LastResortTest(unittest.TestCase):
         lands = {home.position: 1, abroad.position: 2}
         with mock.patch.object(bot, "arms_prospect", return_value=True), \
                 mock.patch.object(bot, "campaign_odds", return_value=0.0), \
-                mock.patch.object(type(b), "my_continents", new_callable=mock.PropertyMock, return_value={1}), \
+                mock.patch.object(type(b), "city_lands", new_callable=mock.PropertyMock, return_value={1}), \
                 mock.patch.object(type(b), "continent", side_effect=lambda p: lands.get(p)), \
                 mock.patch.object(bot, "crossing", return_value=operations.Crossing(0.45, 6.0)) as crossing:
             bot.target_accounts_read = (b.turn, [(abroad, dict(terms))])
@@ -3418,7 +3418,7 @@ class ProgramB1113Pass593Test(unittest.TestCase):
         izumo = KnownCity("Boston", Position(20, 26), 4, 6)
         rome = replace(bot.belief.world.cities[0], shields_per_turn=60)
         bot.belief = replace(bot.belief, world=replace(bot.belief.world, cities=(rome,)))
-        bot.belief.__dict__["my_continents"] = frozenset()                # Boston's land read as across the sea
+        bot.belief.__dict__["city_lands"] = frozenset()                # Boston's land read as across the sea
         with mock.patch.object(campaign, "candidates", return_value=[(izumo, Position(20, 20), 300.0)]) as cands, \
                 mock.patch.object(campaign, "force_wanted", return_value=2), \
                 mock.patch.object(bot, "fleet", return_value=8), \

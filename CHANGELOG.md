@@ -24,6 +24,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The choice of a government charges guards for no more cities to come than the realm has gained in the last 40 turns: the
   settlement plan lists twelve sites from turn 120 on, where three cities are founded. (A correction.)
 - METRICS `support` is counted by the units' homes; what the cities' windows last showed is `support_shown`.
+- A city across the sea stays a campaign's target after a force of ours has landed beside it. A land with a unit of ours
+  and no city counted as home land with no city to set out from, so every city on it dropped out of the reckoning: under
+  bloodlust a treaty with the last rival, a single city, could no longer be broken from the turn the force stood ashore,
+  no force ashore could turn on a second city there, and fighters left on such a land were kept for nothing. (A
+  correction.)
+- The alliances of a destroyed people are forgotten with it. (A correction.)
 - The experiment `CIV2BOT_HOLD_BY_PROSPECT` (H152) is retired off: it did nothing in two sets of save pairs, and its
   event is too rare to be read.
 - A wonder's shields left over (a race lost) never go into the Manhattan Project: it arms every people with the bomb.

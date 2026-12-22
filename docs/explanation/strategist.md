@@ -1330,7 +1330,8 @@ bring anyway (a cease-fire near its end, a people that breaks every one). The al
 notices ("the Vikings and the Americans sign the Aegean Pact", "The Americans activate their alliance with the
 Vikings"; a war, a peace or a cancellation between two ends one, `_alliance_notice`) and from the intelligence
 reports every `ALLIANCES_EVERY` turns where we have an embassy (`read_alliances`); a pact naming a people not yet met
-is kept by people and resolved once both are met (`resolve_alliances`). The campaign carries the war's cost
+is kept by people and resolved once both are met (`resolve_alliances`). A destroyed people's pacts are forgotten
+(`forget_dead_alliances`). The campaign carries the war's cost
 (`Campaign.war`); it is given up when the war comes to cost more than the city is worth, and `ConfirmAttack` is
 answered with `proceed` only while the campaign is worth the war as it is reckoned at the attack (`attack_worth`).
 Where the snapshot still shows the war though the game asks about a treaty (a pause signed in an audience it has not
@@ -1419,6 +1420,8 @@ besides. A campaign's force that must sail is built and gathered at the port ove
 sails after it: its strike is timed over the horizon and the reach (voyage, landing, the ship's wait;
 `berserk.strike_horizon`, `sails_after`), not built only in the horizon less the voyage. The last resort's horizon is
 the rival ship's landing, a deadline: its force is built before the voyage.
+A city lies across the sea to a campaign where no city of ours stands on its land (`Belief.city_lands`), whatever units
+of ours have landed there: the force ashore beside its target leaves it a target, staged from our nearest port.
 What decides which campaign is undertaken is what it is expected to bring, not what the city is worth: the worth times
 the odds of taking it (`campaign.odds`: the assault fought out, below - an overseas force no more than one load) with
 the force the city wants (`force_wanted`, sized for `FORCE_ODDS`), not the force at hand - so the planner's odds
