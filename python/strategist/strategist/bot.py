@@ -1076,7 +1076,6 @@ class StrategistBot(BotBase[Topic]):
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
     persona: Persona = personas.STANDARD            # the seat's priorities (persona.py; __init__ reads the settings)
     persona_unread: str | None = None               # ... why the settings' persona was not read, where it was not
-    senate_trial: government.SenateTrial | None = None   # H222: the senate held on trial, remembered over a restart
     NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
@@ -18018,8 +18017,6 @@ class StrategistBot(BotBase[Topic]):
         aim = before.wanted if before is not None and before.held is polity.now and before.wanted is not polity.now \
             else None
         chosen, worth = government.choose(governments, polity, gw, aim)
-        if self.experiments.plays(Experiment.H222):
-            chosen = self.on_trial(chosen, polity, worth)
         self.government_worth = (polity, dict(worth))
         self.read_views(polity.now, worth)
         # (logged when another is wanted, and every GOVERNMENT_LOG_EVERY turns besides: b212 kept a monarchy from
@@ -18081,24 +18078,6 @@ class StrategistBot(BotBase[Topic]):
                                 if g is not Government.ANARCHY},
                           units=len(polity.worth))
         return chosen
-
-    def on_trial(self, chosen: Government, polity: government.Polity,
-                 worth: Mapping[Government, float]) -> Government:
-        """H222: the government to have with a senate on trial (government.senate_trial), each step of the trial said
-        once with what the valuation chose."""
-        assert self.belief is not None
-        before = self.senate_trial
-        self.senate_trial, wanted = government.senate_trial(before, polity, self.belief.turn, chosen, worth,
-                                                            self.revolution_for is not None,
-                                                            self.war_under_way() is not None)
-        t = self.senate_trial
-        if t is not None and t != before:
-            step = f"over: {t.end.value}" if t.end is not None \
-                else f"begun under {polity.now.value}" if t.began is not None else f"opened: {wanted.value} wanted"
-            self.log.important(Topic.GOVERNMENT, f"H222 senate trial {step} (the valuation's choice {chosen.value})",
-                               opened=t.opened, began=t.began, ended=t.ended,
-                               end=t.end.value if t.end is not None else None, chosen=chosen.value, wanted=wanted.value)
-        return wanted
 
     def read_views(self, now: Government, worth: Mapping[Government, float]) -> None:
         """What each other government is worth over the one there is, as read under it - once a turn, past its
@@ -18178,6 +18157,26 @@ class StrategistBot(BotBase[Topic]):
         for u in self.upkept_units():
             a = self.assignments.get(u.id)
             out.append(((a.value if a is not None else 0.0) * share, self.belief.role(u) is Role.SETTLER))
+        return tuple(out)
+
+    def further_guards(self) -> tuple[float, ...]:
+        """The guards our cities lack that the yards weigh against their keep (broker.keep_charged): what each would be
+        worth a turn there, the best we can build, those before it counted (at the discount's share, as `unit_worths`)."""
+        if self.belief is None or self.strategy is None or self.allocation is None:
+            return ()
+        b, needs, w = self.belief, self.allocation.needs, self.strategy.weights
+        best = max((s for n in self.buildable if isinstance(n, UnitType) and (s := b.knowledge.unit(n)) is not None
+                    and s.role is Role.DEFENDER and s.domain is Domain.GROUND and not s.is_siege),
+                   key=lambda s: s.defense_value, default=None)
+        out: list[float] = []
+        for at, missing in needs.defenders.items():
+            st = self.standings.get(at)
+            if best is None or st is None or not broker.keep_charged(st, b, needs):
+                continue
+            each, beyond = defence.strength_of(best, st.ground, st.walls, horse=st.horse), 0.0
+            for k in range(missing):
+                out.append(st.further_worth(each, beyond, (each,) * k) * (1.0 - w.discount))
+                beyond += st.adding(each, beyond)
         return tuple(out)
 
     def unit_homes(self) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
@@ -18281,9 +18280,7 @@ class StrategistBot(BotBase[Topic]):
                 units_plan[g] = (max(0, plan.entertainers_added - plan_bare.entertainers_added), plan.rate,
                                  plan_bare.rate)
             self.guess_rates[g] = peace.rate
-            if g is not now and g in government.SENATE and self.experiments.plays(Experiment.H224):
-                rate = government.senate_luxury(g, rate)
-            elif g is not now and now not in government.SENATE:
+            if g is not now and now not in government.SENATE:
                 rate = min(1.0, rate + government.SENATE_LUXURY_UNDER.get(g, 0.0))
             out[g] = rate
         self.note_guess_units(units_plan, sum(afield[m.at] for m in fresh))
@@ -18394,6 +18391,7 @@ class StrategistBot(BotBase[Topic]):
             wanted_units=(sum(self.allocation.needs.defenders.values()) if self.allocation is not None else 0)
             + self.cities_to_come(),
             replacing=len(self.allocation.needs.replacing) if self.allocation is not None else 0,
+            wanted_worth=self.further_guards(),
             idle_guards=self.idle_guards(),
             settlers=sum(1 for u in b.world.units if b.role(u) is Role.SETTLER and u.home_city is not None),
             worth=self.unit_worths(),
@@ -18527,8 +18525,6 @@ class StrategistBot(BotBase[Topic]):
                 patience = government.patience(government.gain(wanted, worth, polity),
                                                government.revolution_cost(polity, self.government_weights()),
                                                REVOLUTION_PATIENCE)
-        if self.senate_trial is not None and self.senate_trial.waiting and wanted in government.SENATE:
-            patience = 1                                   # H222: no gain is claimed for it, so none sets its patience
         if self.belief.turn - self.revolution_turn < REVOLUTION_INTERVAL \
                 or (realm.government is not Government.DESPOTISM and self.berserk_people is None
                     and not government.patience_met(self.belief.turn - since, patience)):

@@ -185,7 +185,8 @@ fall. The realm keeps its government unless another is worth more a turn and mor
 the realm's worth at risk besides; nothing with our Statue of Liberty); a government the realm had before is weighed by what it adds as read now and as read under it then of the government there is now, the two shares averaged, the old reading fading over `VIEW_MEMORY` turns (`government.gain`, `bot.read_views`) - each side's guess of the other favoured the other, and realms went back and forth; the trade shares are the measured ones (`CORRUPTION`: a democracy's corruption a fifth, a Fundamentalism's small and flat, despotism's trade whole), the revolution's patience shrinks as the gain pays for it (`government.patience`), no margin is asked beyond the revolution's cost but the readings' noise - a change must gain `SWITCH_MARGIN` of the larger worth a turn, unless the government held is failing (`government.failing`: danger pressing, cities being taken, a senate overruling our war, a democracy near its fall), and the change wanted on the turns before stays the aim while another is not above it by that margin - a democracy falls at the measured rate (`MEASURED_FALL_RATE`), the science and the taxes count what the realm's buildings make of them as the windows read it (`made_by_buildings`), and while the space race is still to be run a government that halves the science owes a second revolution, the way back (`way_back`); the upkeep counts the guards the cities ask for as well as the units there are
 (`wanted_units`) - with one for each city to come within `HORIZON` turns, the settlement plan's sites but no more than the
 realm has gained over as many turns past (`cities_to_come`) - less those that only replace a guard the city holds (obsolete, of another age, to modernise:
-`Needs.replacing`, `Polity.replacing`) - and leaves out the Diplomats, Spies, Caravans and Freight, which cost no upkeep
+`Needs.replacing`, `Polity.replacing`), and a further guard at no more than it would be worth, for the yards build none worth less than its keep
+(`further_guards`, `Polity.wanted_worth`) - and leaves out the Diplomats, Spies, Caravans and Freight, which cost no upkeep
 (`upkept_units`); the choice and every
 government's worth are logged (`GOVERNMENT … wanted`), each taken apart in its fields - `terms` (`government.Terms`: what it makes, the units' upkeep, the senate's discontent and war, a democracy's fall, the way back) and `kept`, the units its upkeep reckoning keeps of `units` (`government.kept_units`). Fundamentalism is researched first where a war waits for it a
 few advances off (`FUNDAMENTALISM_NEAR`; the war's senate cost is not counted meanwhile, `Polity.waiting`). The riots
@@ -197,12 +198,7 @@ wanting the government held begin the count anew; not when leaving despotism, wh
 (`anarchy_ends_next_turn`): the game lets a new government in every fourth turn only, so a revolution begun then
 costs one turn of anarchy where one begun just after costs four - and brings the new government no sooner. The
 patience is counted to the nearer of those turns (`patience_met`: at most `OEDO_PERIOD` / 2 short of it), not to the
-first one past it. (A trial for save pairs, `CIV2BOT_SENATE_TRIAL`, H222, off unless set, overrules the choice:
-`government.senate_trial` takes the better senate known as soon as no war of ours is under way and no danger presses, and
-holds it `TRIAL_TURNS`; cities taken from us, danger, a disorder the peace plan cannot calm or a deficit the treasury
-does not cover ends it early, and the choice is the valuation's again. Another switch, `CIV2BOT_SENATE_LUXURY`, H224,
-off unless set, expects of a senate the luxury that seats which took one came to run at such a peace plan -
-`government.senate_luxury` - in place of the plan's own rate and a constant.) While the last resort marches or storms, a revolution goes through only where its gain over
+first one past it. While the last resort marches or storms, a revolution goes through only where its gain over
 `HORIZON`, less its cost, outweighs what the anarchy costs the campaign (`government.last_resort_delay`: the stake
 times the share of the slack before the rival's landing that `ANARCHY_TURNS` take; the whole stake under an
 assault). The

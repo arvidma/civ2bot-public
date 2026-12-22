@@ -6754,6 +6754,19 @@ class GovernmentChoiceTest(unittest.TestCase):
         self.assertGreater(gap, 10.0)
         self.assertEqual(government.wanted_new(replace(base, wanted_units=2, replacing=5)), 0)
 
+    def test_a_guard_the_yards_would_not_build_is_charged_at_its_worth(self):
+        """A further guard worth less than its keep is not built (broker.guard_offers): the choice of a government charged
+        it its whole keep all the same, most of all to a senate, which pays for every unit."""
+        from strategist import government
+        w = Weights()
+        base = government.Polity(self.M, 4, 80, 40, 12, worth=((9.0, False),) * 12, homes=(3,) * 4, homed=(3,) * 12,
+                                 home_sizes=(6,) * 4, homed_sizes=(6,) * 12, wanted_units=5)
+        weighed = replace(base, wanted_worth=(0.25, 4.0))        # two of the five: one not worth its shield a turn, one worth it
+        self.assertAlmostEqual(government.terms(self.R, base, w).units - government.terms(self.R, weighed, w).units, 0.75)
+        roomy = replace(weighed, homes=(1,) * 4, homed=(1,) * 12)       # free support left: nothing to spare
+        self.assertAlmostEqual(government.terms(self.M, roomy, w).units,
+                               government.terms(self.M, replace(roomy, wanted_worth=()), w).units)
+
     def test_h139_diplomats_and_caravans_are_not_upkept(self):
         """H139 F2 (adopted): a Diplomat and a Caravan cost their city no shield (game-internals, "Agents and caravans
         cost no upkeep") - the government's choice leaves them out of its units, their worths and their homes."""
@@ -6968,88 +6981,6 @@ class CitiesToComeTest(unittest.TestCase):
         self.assertEqual(at(240), 0)
         bot.city_since = {Position(2 * k, 40): 100 + k for k in range(20)}
         self.assertEqual(at(120), 12)                                    # never more than the plan has sites
-
-
-class SenateTrialTest(unittest.TestCase):
-    """H222: a senate taken on trial at peace and held TRIAL_TURNS, with a way out where it cannot be held."""
-    M, R, D, A = Government.MONARCHY, Government.REPUBLIC, Government.DEMOCRACY, Government.ANARCHY
-    WORTH = {Government.MONARCHY: 170.0, Government.REPUBLIC: 100.0, Government.DEMOCRACY: 60.0}
-
-    def look(self, trial: object, turn: int, chosen: Government | None = None, revolting: bool = False,
-             war: bool = False, **polity: object) -> "tuple[object, Government]":
-        from strategist import government
-        p = government.Polity(**{**dict(now=self.M, cities=25, trade=100.0, shields=120.0, units=70,   # type: ignore[arg-type]
-                                        net_income=10.0, idle=1.0, reserve=80.0), **polity})
-        out = government.senate_trial(trial, p, turn, chosen or self.M, self.WORTH, revolting, war)   # type: ignore[arg-type]
-        self.assertEqual(government.senate_trial(out[0], p, turn, chosen or self.M, self.WORTH, revolting, war), out)
-        return out
-
-    def held(self) -> object:
-        """A trial opened at turn 200 whose republic began at 204."""
-        trial, wanted = self.look(None, 200)
-        self.assertIs(wanted, self.R)                                    # the better of the senates, worth less or not
-        trial, wanted = self.look(trial, 203, now=self.A, revolting=True)
-        self.assertIs(wanted, self.R)
-        trial, wanted = self.look(trial, 204, now=self.R)
-        self.assertIs(wanted, self.R)                                    # the valuation wants its monarchy back
-        return trial
-
-    def test_it_is_held_its_turns_and_the_choice_is_the_valuations_again(self) -> None:
-        from strategist import government
-        trial = self.held()
-        trial, wanted = self.look(trial, 204 + government.TRIAL_TURNS - 1, now=self.R)
-        self.assertIs(wanted, self.R)
-        trial, wanted = self.look(trial, 204 + government.TRIAL_TURNS, now=self.R)
-        self.assertIs(trial.end, government.TrialEnd.HELD)               # type: ignore[attr-defined]
-        self.assertIs(wanted, self.M)
-        self.assertEqual(self.look(trial, 300), (trial, self.M))         # one trial a game
-
-    def test_the_valuations_own_senate_is_taken_under_the_trial(self) -> None:
-        self.assertIs(self.look(None, 200, self.D)[1], self.D)
-        self.assertIs(self.look(self.held(), 230, self.D, now=self.R)[1], self.D)
-        self.assertEqual(self.look(None, 200, self.R, now=self.R), (None, self.R))    # one it took by itself: no trial
-
-    def test_it_does_not_open_at_war_in_danger_or_without_a_senate(self) -> None:
-        from strategist import government
-        for polity in (dict(war=200.0, breaking=True), dict(danger=0.3), dict(loss_rate=0.01)):
-            self.assertEqual(self.look(None, 200, **polity), (None, self.M))
-        self.assertEqual(self.look(None, 200, war=True), (None, self.M))
-        p = government.Polity(self.M, 25, 100.0, 120.0, 70)
-        self.assertEqual(government.senate_trial(None, p, 200, self.M, {self.M: 170.0}, False), (None, self.M))
-
-    def test_a_senate_that_cannot_be_held_is_let_go(self) -> None:
-        from strategist.government import LOSS_RATE_TURNS, TrialEnd
-        taken = 2 / LOSS_RATE_TURNS / 25
-        deficit = dict(net_income=-30.0, idle=1.0, reserve=80.0)
-        for turn, polity, end in ((206, dict(loss_rate=taken), TrialEnd.CITIES_TAKEN),
-                                  (206, dict(loss_rate=taken / 2), None),            # one city is no war lost
-                                  (206, dict(danger=0.25), TrialEnd.DANGER),
-                                  (206, dict(fragility=0.5), None),                  # the first turns settle
-                                  (220, dict(fragility=0.5), TrialEnd.DISORDER),
-                                  (206, deficit, None),
-                                  (220, deficit, TrialEnd.DEFICIT),
-                                  (220, {**deficit, "idle": 5.0}, None),             # the treasury carries it
-                                  (220, dict(now=self.A), TrialEnd.FELL),
-                                  (220, dict(now=self.M), TrialEnd.LEFT)):
-            with self.subTest(turn=turn, **polity):
-                trial, wanted = self.look(self.held(), turn, **{"now": self.R, **polity})
-                self.assertIs(trial.end, end)                            # type: ignore[attr-defined]
-                self.assertIs(wanted, self.R if end is None else self.M)
-
-    def test_it_is_off_unless_set_and_kept_over_a_restart(self) -> None:
-        from strategist import experiments, government
-        from strategist.bot import StrategistBot
-        from strategist.experiments import SALT_ENV, Experiment
-        self.assertFalse(any(experiments.arm_of(Experiment.H222, {SALT_ENV: str(m)}) for m in range(64)))
-        self.assertNotIn("senate_trial", StrategistBot.NOT_REMEMBERED)
-        bot = StrategistBot.__new__(StrategistBot)
-        bot.belief, bot.log, bot.revolution_for, bot.campaign = belief(world(turn=200)), mock.MagicMock(), None, None
-        polity = government.Polity(self.M, 25, 100.0, 120.0, 70)
-        with mock.patch.object(StrategistBot, "war_under_way", return_value=None):
-            for _ in range(2):
-                self.assertIs(bot.on_trial(self.M, polity, self.WORTH), self.R)
-        self.assertEqual(vars(bot)["senate_trial"], government.SenateTrial(200))
-        self.assertEqual(bot.log.important.call_count, 1)                # said once
 
 
 class OedoTest(unittest.TestCase):
@@ -7743,13 +7674,12 @@ class SenateLuxuryGuessTest(unittest.TestCase):
     trade low at the switch (republic 0 % guessed, 12 % needed): the guess for a senate from another government is
     raised by SENATE_LUXURY_UNDER, the government in force's own guess left as it is."""
 
-    def guesses(self, now: Government, margin: int = 3,
-                environ: "dict[str, str] | None" = None) -> "dict[Government, float]":
+    def guesses(self, now: Government, margin: int = 3) -> "dict[Government, float]":
         from strategist.bot import StrategistBot
         from strategist.mood import CityMood
         city = City("Salzburg", Position(20, 20), 6, T("Temple"), 0, 0)
         bot = StrategistBot.__new__(StrategistBot)
-        bot.experiments = experiments.arms(environ or {})      # no salt: every arm as written
+        bot.experiments = experiments.arms({})      # no salt: every arm as written
         bot.belief = belief(world(cities=[city]))
         bot.strategy = mock.Mock(weights=Weights())
         bot.government_now = now
@@ -7776,25 +7706,6 @@ class SenateLuxuryGuessTest(unittest.TestCase):
         within = self.guesses(Government.REPUBLIC)
         self.assertEqual(within[Government.REPUBLIC], 0.0)
         self.assertEqual(within[Government.DEMOCRACY], 0.0)
-
-    def test_a_senate_is_expected_to_run_what_such_a_plan_came_to(self) -> None:
-        """H224: b183 s1 (Prince): the republic's plan stood at 60 % at t302 and at 0 % at t304, 0.70 and 0.10 expected."""
-        from strategist import government
-        R, D = Government.REPUBLIC, Government.DEMOCRACY
-        self.assertAlmostEqual(government.senate_luxury(R, 0.6), 0.39)
-        self.assertAlmostEqual(government.senate_luxury(R, 0.0), 0.12)
-        self.assertAlmostEqual(government.senate_luxury(D, 0.4), 0.358)
-        on = {experiments.Experiment.H224.value: "on"}
-        out = self.guesses(Government.MONARCHY, environ=on)
-        self.assertEqual(out[Government.MONARCHY], 0.0)                 # no senate: as its plan says
-        self.assertAlmostEqual(out[R], 0.12)
-        self.assertAlmostEqual(out[D], 0.19)
-        # ... from one senate to another too (140 republics' democracies: 0.08 expected, 0.24 run), never the one held
-        within = self.guesses(R, environ=on)
-        self.assertEqual(within[R], 0.0)
-        self.assertAlmostEqual(within[D], 0.19)
-        self.assertFalse(any(experiments.arm_of(experiments.Experiment.H224, {experiments.SALT_ENV: str(m)})
-                             for m in range(64)))                       # off unless set
 
 
 class UnitsHomeTest(unittest.TestCase):

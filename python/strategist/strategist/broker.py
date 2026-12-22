@@ -294,17 +294,22 @@ class GuardOffer:
     refused: bool = False
 
 
+def keep_charged(target: Standing, belief: Belief, needs: Needs) -> bool:
+    """Whether one more guard in the city `target` is weighed against its keep: not one that replaces a guard that goes
+    (`Needs.replacing`: the units stay as many), nor the first guard of a city nobody holds, nor in a city where no guard is
+    given up for its keep (operations.allocate's veto: danger near it, or short of defence at RETIRE_RISK) or that is about
+    to fall."""
+    return not (target.position in needs.replacing or target.strength <= 0.0 or belief.threatened(target.position)
+                or target.under_attack(UNDER_ATTACK) or (target.shortfall > 0 and target.risk() >= RETIRE_RISK))
+
+
 def guard_keep(yard: Position, target: Standing, guard: UnitStats, belief: Belief, needs: Needs, w: Weights) -> float:
     """What a guard built in `yard` for the city `target` is charged for its keep - the price its break-up is credited
     (operations.keep_worth): nothing where the yard has free support left (`Needs.full_homes`) or the kind is free under
-    the government, nor where it replaces a guard that goes (`Needs.replacing`: the units stay as many), nor the first
-    guard of a city nobody holds, nor in a city where no guard is given up for its keep (operations.allocate's veto: danger
-    near it, or short of defence at RETIRE_RISK) or that is about to fall. What it holds content by martial law pays its
-    share."""
+    the government, nor where it is not weighed against it (`keep_charged`). What it holds content by martial law pays
+    its share."""
     free = belief.government is Government.FUNDAMENTALISM and Ability.FREE_UNDER_FUNDAMENTALISM in guard.abilities
-    if yard not in needs.full_homes or free or target.position in needs.replacing or target.strength <= 0.0 \
-            or belief.threatened(target.position) or target.under_attack(UNDER_ATTACK) \
-            or (target.shortfall > 0 and target.risk() >= RETIRE_RISK):
+    if yard not in needs.full_homes or free or not keep_charged(target, belief, needs):
         return 0.0
     return max(0.0, keep_worth(1.0, w) - needs.contents.get(target.position, 0.0))
 

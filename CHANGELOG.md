@@ -30,13 +30,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   tries ran out, and a realm of 85 cities under bloodlust built no attacker for 130 turns. (A correction.)
 - A bot started from a save without its memory counts what each city pays for its units once, instead of taking every
   unit to cost 0.6 of a shield and breaking up guards that cost nothing. (A correction.)
-- A trial for save pairs, `CIV2BOT_SENATE_TRIAL` (H222), off unless set: the better senate known is taken at peace
-  whatever its valuation says and held 50 turns, unless cities are taken, danger presses, or it cannot be kept calm or
-  paid for.
-- A switch for save pairs, `CIV2BOT_SENATE_LUXURY` (H224), off unless set: the luxury expected of a republic or a
-  democracy is what seats that took one came to run, by the rate the peace plan sets for it. The plan stands between two
-  peaces of nearly one cost, no luxury with entertainers and half the trade without, and its rate alone jumps between
-  them. The GOVERNMENT line says the plan's own rate (`guess_rates`).
 - What each city pays for its units is counted from the units' homes at the turn's start, where it was kept from the last
   time the city's window was read - so a new government's cities went on keeping their units for nothing. No city
   gives up more fighters than it pays for. (A correction; the switch `CIV2BOT_SUPPORT_COUNTED`, H223, turns it off.)
@@ -45,8 +38,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   up gives; now the keep is charged as the break-up is credited it, except for a city's first guard, a guard that
   replaces another, and a city in danger. No guard is broken up for less than its city loses by it. Two log lines a turn
   say the guards given up and those not built, by their price. (A correction.)
+- The choice of a government charges a guard its cities lack at no more than the guard would be worth: one worth less than
+  its keep is not built. (A correction.)
 - The choice of a government charges guards for no more cities to come than the realm has gained in the last 40 turns: the
   settlement plan lists twelve sites from turn 120 on, where three cities are founded. (A correction.)
+- The GOVERNMENT line says the luxury rate the peace plan sets for each government, before what is added to it
+  (`guess_rates`).
 - METRICS `support` is counted by the units' homes; what the cities' windows last showed is `support_shown`.
 - A city across the sea stays a campaign's target after a force of ours has landed beside it. A land with a unit of ours
   and no city counted as home land with no city to set out from, so every city on it dropped out of the reckoning: under

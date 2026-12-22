@@ -107,6 +107,24 @@ class GuardOffersTest(unittest.TestCase):
             self.assertEqual(guard_keep(ROME.position, st, fanatics, replace(b, government=government), self.needs, W)
                              == 0.0, free)
 
+    def test_the_choice_of_a_government_counts_the_guards_weighed_against_their_keep(self) -> None:
+        """What each guard a city lacks would be worth a turn - a city's first guard and one that replaces another are not
+        weighed (Polity.wanted_worth)."""
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.belief = replace(belief(world(units=[self.guard], cities=[ROME])), government=Government.REPUBLIC)
+        bot.strategy, bot.buildable = GrandStrategy(Posture.BUILD_UP, 0, max_cities=1), (self.phalanx.kind,)    # type: ignore[assignment]
+
+        def further(st: defence.Standing, needs: Needs) -> "tuple[float, ...]":
+            bot.allocation, bot.standings = mock.Mock(needs=needs), {ROME.position: st}
+            return bot.further_guards()
+        weights = bot.strategy.weights
+        two = further(standing(100.0), replace(self.needs, defenders={ROME.position: 2}))
+        self.assertEqual(len(two), 2)
+        self.assertAlmostEqual(two[0], self.offer(100.0).worth * (1.0 - weights.discount))
+        self.assertLess(two[1], two[0])                                          # the second adds less
+        self.assertEqual(further(standing(100.0, ()), self.needs), ())           # the first guard
+        self.assertEqual(further(standing(100.0), replace(self.needs, replacing=frozenset({ROME.position}))), ())
+
     def test_the_first_guard_of_an_empty_city_is_worth_what_it_was(self) -> None:
         self.assertGreaterEqual(self.offer(1.0, guards=()).value, broker.EMPTY_CITY_GUARD)
 

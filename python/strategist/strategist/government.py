@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
-from enum import Enum
 from typing import Iterable, Mapping, TypeVar
 
 from civ2bot.civilopedia import GOVERNMENT_RULES, Yield, free_support, govern
@@ -82,13 +81,6 @@ SENATE_LUXURY_UNDER = {Government.REPUBLIC: 0.10, Government.DEMOCRACY: 0.09}   
                                      # from another government reads low: the guess at the switch against the peace
                                      # rate 8-30 turns under it, republic 0 → 12 % (median +0.10, n 122), democracy
                                      # 20 → 22 % (+0.09, n 141; pass 289) - with the realm's own trade bonus (H61)
-SENATE_LUXURY_RUN = {Government.REPUBLIC: (0.12, 0.45), Government.DEMOCRACY: (0.19, 0.42)}   # H224: the luxury share
-                                     # a senate runs (its peace plan's, celebrations left out, 5-40 turns after the
-                                     # change) by the rate the guess's plan sets: so much at 0, and so much of the rate.
-                                     # The plan stands between two peaces of nearly one cost, 0 % with entertainers and
-                                     # 40-60 % without, so its rate says less than it reads: republic 0 -> 0.12 (n 97),
-                                     # 0.6 -> 0.40 (n 2; 0.31 by the city windows of eight more realms); democracy
-                                     # 0 -> 0.19 (n 44), 0.2 -> 0.30 (55), 0.4 -> 0.32 (9), 0.6 -> 0.45 (2)
 LUXURY_UNREAD = {Government.DEMOCRACY: 0.22}   # H210: the luxury share a government's valuation under Fundamentalism
                                      # misses - its cities show no discontent, so the guess reads the luxuries spent
                                      # there (none) and the measure of an earlier time: 16 switches Fundamentalism ->
@@ -185,6 +177,8 @@ class Polity:
     wanted_units: int = 0            # units the realm's cities ask for besides (the guards missing): upkeep to come
     replacing: int = 0               # ... of them, the guards that replace one a city holds (obsolete, of another
                                      # age, to modernise): the old one is given up, so they add no upkeep
+    wanted_worth: tuple[float, ...] = ()   # ... and the further guards the yards weigh against their keep
+                                     # (bot.further_guards): what each would be worth a turn
     danger: float = 0.0              # the share of the realm's value at risk (defence.realm_risk)
     fall_rate: float = FALL_RATE     # a turn's chance a democracy falls, per unit of fragility
     trade_bonus: float = TRADE_BONUS # H61: a republic's tiles' trade against a monarchy's (tile_trade_bonus on the arm)
@@ -337,13 +331,15 @@ def _unit_costs(g: Government, p: Polity, w: Weights) -> float:
     """What the realm's units cost a turn under the government, after the realm has rebalanced them: each costs its
     share of the shields beyond the cities' free support and, a settler, its food - or, where that is more than its
     task is worth, the worth given up, for it is retired then (the allocator weighs every unit so each turn). The
-    units the cities ask for besides are kept, at their upkeep. Not the units there are priced anew: under a republic
+    units the cities ask for besides cost their upkeep - a further guard worth less than its own that worth, for the
+    yards do not build it then (`wanted_worth`, broker.guard_offers). Not the units there are priced anew: under a republic
     a monarchy's spare Warriors and a crowd of settlers on the roads are not kept at a shield and two food each, they
     are given up where they bring less (the user, 2026-10-15)."""
     total = 0.0
     for cost, per_turn in _each_unit(g, p, w):
         total += min(cost, max(0.0, per_turn))
-    return total + wanted_new(p) * (wanted_paid(g, p) if by_city(p) else _paid_share(g, p)) * w.shields
+    each = (wanted_paid(g, p) if by_city(p) else _paid_share(g, p)) * w.shields
+    return total + wanted_new(p) * each - sum(max(0.0, each - per_turn) for per_turn in p.wanted_worth)
 
 
 def _paid_share(g: Government, p: Polity) -> float:
@@ -394,15 +390,6 @@ def _rates(g: Government, p: Polity, trade: float) -> tuple[float, float]:
 SEEN_NEARNESS_POWER = 2               # how fast a government's measured luxuries stop speaking for a realm grown or shrunk
                                      # since (`luxury_seen_now`): the discontented are the citizens beyond each city's
                                      # fixed content, and grow faster than the citizens do
-
-
-def senate_luxury(g: Government, planned: float) -> float:
-    """H224: the luxury share expected under the senate where the peace plan, on the moods read under the government
-    there is, sets the rate `planned` (SENATE_LUXURY_RUN). Taken as read, the plan's rate and a constant on it, b183 s1
-    (Prince) expected a republic to take 0.70 from t225 to t302 and 0.10 at t304, on 7 entertainers and 15 cities short in
-    place of 5 and 7 at 60 %, and the republic's worth went from 354 to 543 a turn on nothing that had changed."""
-    at_none, share = SENATE_LUXURY_RUN[g]
-    return min(1.0, at_none + share * planned)
 
 
 def luxury_seen_now(g: Government, p: Polity, guess: float) -> float:
@@ -864,99 +851,3 @@ def change_wanted_since(before: ChangeWanted | None, wanted: Government, now: Go
         return ChangeWanted(now, wanted, before.since, back)
     lapsed = before.held_wanted_since is not None and turn - before.held_wanted_since >= WANT_LAPSE
     return ChangeWanted(now, wanted, turn if lapsed else before.since, None)
-
-
-# --- H222: a senate held on trial ------------------------------------------------------------------------------------
-TRIAL_TURNS = 50                     # turns a senate taken on trial is held
-TRIAL_LOSSES = 2                     # ... unless this many cities were taken from us within LOSS_RATE_TURNS
-TRIAL_SETTLE = 10                    # turns its disorder and its deficit have to settle in before they can end it: the
-                                     # peace's luxuries and the units given up take the first ones
-TRIAL_FUNDS = 5                      # turns of its deficit the treasury must cover
-
-
-class TrialEnd(Enum):
-    """Why a senate held on trial is held no longer: the choice of a government is the valuation's again."""
-    HELD = "held its turns"
-    CITIES_TAKEN = "cities taken from us"
-    DANGER = "danger presses"
-    DISORDER = "its cities cannot be kept calm"
-    DEFICIT = "the treasury cannot pay for it"
-    FELL = "the government fell"
-    LEFT = "another government holds"
-
-
-@dataclass(frozen=True)
-class SenateTrial:
-    """A senate taken on trial (H222): when it was first wanted and first held, and how the trial ended."""
-    opened: int                      # the turn it was first wanted
-    began: int | None = None         # the first turn under the senate
-    ended: int | None = None
-    end: TrialEnd | None = None
-
-    @property
-    def waiting(self) -> bool:
-        """Whether the revolution to the senate is still to come."""
-        return self.began is None and self.end is None
-
-
-def trial_opens(p: Polity, war: bool) -> bool:
-    """Whether a senate may be taken on trial now: from a government in force with no senate, with no war of ours
-    under way (`war`: its cease-fires the senate's to force) nor one it would overrule (under bloodlust the conquest
-    is one), and with neither danger nor cities being taken (`failing`)."""
-    return p.now is not Government.ANARCHY and p.now not in SENATE and not war and not p.breaking and not failing(p)
-
-
-def trial_over(p: Polity, held: int) -> TrialEnd | None:
-    """What ends a trial `held` turns into it, or None: its turns done; a war forced on us that takes our cities or
-    puts the realm in danger; and, once it has had TRIAL_SETTLE turns, cities in disorder the peace plan cannot calm
-    (FAILING_FRAGILITY, under a republic as under a democracy) or a deficit the treasury does not cover."""
-    if held >= TRIAL_TURNS:
-        return TrialEnd.HELD
-    if p.loss_rate * LOSS_RATE_TURNS * p.cities > TRIAL_LOSSES - 0.5:
-        return TrialEnd.CITIES_TAKEN
-    if p.danger >= SETTLE_DANGER:
-        return TrialEnd.DANGER
-    if held < TRIAL_SETTLE:
-        return None
-    if p.fragility >= FAILING_FRAGILITY:
-        return TrialEnd.DISORDER
-    if p.net_income is not None and p.net_income < 0.0 and p.idle * p.reserve + TRIAL_FUNDS * p.net_income < 0.0:
-        return TrialEnd.DEFICIT
-    return None
-
-
-def senate_trial(trial: SenateTrial | None, p: Polity, turn: int, chosen: Government,
-                 worth: Mapping[Government, float], revolting: bool,
-                 war: bool = False) -> tuple[SenateTrial | None, Government]:
-    """H222: the government to have with a senate on trial, and the trial as it stands after `turn`'s look (the same
-    look twice gives the same answer). `chosen` is the valuation's own choice (`choose`), kept wherever it is a senate
-    - the better of the two is still its to find - and again as soon as the trial is over: leaving the senate is then
-    weighed against its revolution as ever, not forced. `revolting`: the anarchy there is, is a revolution of ours;
-    `war`: a war of ours is under way. One trial a game; a seat that took its senate by itself has none."""
-    if trial is not None and trial.end is not None:
-        return trial, chosen
-    senates = [g for g in worth if g in SENATE]
-    if not senates:
-        return trial, chosen
-    wanted = chosen if chosen in SENATE else max(senates, key=lambda g: (worth[g], g.value))
-    if p.now is Government.ANARCHY:
-        if trial is None:
-            return None, chosen
-        if trial.began is not None and not revolting:
-            return replace(trial, ended=turn, end=TrialEnd.FELL), chosen
-        return trial, wanted
-    if p.now in SENATE:
-        if trial is None:
-            return None, chosen
-        if trial.began is None:
-            trial = replace(trial, began=turn)
-        assert trial.began is not None
-        over = trial_over(p, turn - trial.began)
-        if over is not None:
-            return replace(trial, ended=turn, end=over), chosen
-        return trial, chosen if chosen in SENATE else p.now
-    if trial is not None and trial.began is not None:
-        return replace(trial, ended=turn, end=TrialEnd.LEFT), chosen
-    if not trial_opens(p, war):
-        return trial, chosen
-    return trial or SenateTrial(turn), wanted
