@@ -8823,6 +8823,34 @@ class CaptorTest(unittest.TestCase):
         self.assertEqual(bot.took_from_us, {5: 40})
         self.assertTrue(bot._losing_a_war())
 
+    def test_a_city_razed_is_put_down_to_the_nearest_attacker_at_war_with_us(self) -> None:
+        """t219p014a t52: Antium, one citizen, was razed by the Mongols. No notice, no city on the tile: the war read as
+        one that took nothing, and their cease-fire was refused at 0.38."""
+        from strategist.bot import StrategistBot
+        rome = City("Rome", Position(20, 20), 2, T("Warriors"), 0, 0)
+        war, peace = frozenset({Treaty.WAR}), frozenset({Treaty.PEACE})
+        antium = Position(30, 20)
+
+        def lost(seen: "list[SightedUnit]", treaties: "frozenset[Treaty]", hungry: bool = False) -> "dict[int, int]":
+            powers = [ForeignPower(7, People(13, "Mongols", "Mongol", ""), treaties, None),
+                      ForeignPower(6, People(19, "Greeks", "Greek", ""), war, None)]
+            bot = StrategistBot(None)  # type: ignore[arg-type]
+            bot.belief = belief(world(cities=[rome], powers=powers, turn=51))
+            bot.city_since[antium] = 51 if hungry else 38
+            if hungry:
+                bot.went_hungry.add(antium)
+            bot.on_cities_lost((antium,))
+            bot.belief = belief(world(cities=[rome], powers=powers, turn=52, sighted=seen))
+            bot.read_captors()
+            return bot.took_from_us
+        horse = SightedUnit(U("Horsemen"), Position(31, 21), 7, False, 0)
+        far = SightedUnit(U("Horsemen"), Position(40, 20), 6, False, 0)
+        settlers = SightedUnit(U("Settlers"), Position(30, 22), 6, False, 0)
+        self.assertEqual(lost([far, settlers, horse], war), {7: 51})
+        self.assertEqual(lost([horse], peace), {})                     # at peace with us: not theirs to have razed
+        self.assertEqual(lost([far], war), {})                         # nobody seen near: left open
+        self.assertEqual(lost([horse], war, hungry=True), {})          # it starved
+
 
 class FightOnTest(unittest.TestCase):
     def setUp(self) -> None:

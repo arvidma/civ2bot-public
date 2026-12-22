@@ -164,6 +164,22 @@ class UnitKeepTest(unittest.TestCase):
         self.assertEqual(bot.support_counted(), {self.rome.position: 5})
         self.assertEqual(bot.support, {self.rome.position: 0})         # counting it changes no decision by itself
 
+    def test_a_bot_started_without_a_memory_counts_its_support_once(self) -> None:
+        """t223p003b: 14 of 57 units broken up on the first turn from a save, priced at a guess, where every city kept its
+        units for nothing. What the windows have shown since stands."""
+        from strategist.bot import StrategistBot
+        rome = self.rome.position
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.belief, spare = self.idle("Phalanx", Government.FUNDAMENTALISM)  # type: ignore[assignment]
+        bot.government_now = Government.FUNDAMENTALISM
+        self.assertGreater(unit_keep(bot.belief, spare, bot.unit_upkeep(), bot.support), 0.0)  # type: ignore[arg-type]
+        bot.read_support()
+        self.assertEqual(bot.support, {rome: 0})
+        self.assertEqual(unit_keep(bot.belief, spare, bot.unit_upkeep(), bot.support), 0.0)  # type: ignore[arg-type]
+        bot.government_now, bot.support = Government.DEMOCRACY, {rome: 2}
+        bot.read_support()
+        self.assertEqual(bot.support, {rome: 2})                       # a window's figure stands (H223's arm counts anew)
+
     def test_no_more_fighters_are_given_up_than_their_city_pays_for(self) -> None:
         rome = self.rome.position
         b, _ = self.idle("Phalanx", Government.FUNDAMENTALISM)

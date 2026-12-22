@@ -15,6 +15,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - An exchange of knowledge is priced at the research an advance saves the realm now, as one offered in a trade is, not
   at an early advance's flat worth, when an audience is weighed against the war it may bring. (A correction.) The log
   says what each such audience taught, and METRICS what became of the settlement plan's sites.
+- A city of one citizen is razed as it is taken: no notice, and nobody's city on its tile. It is put down to the people at
+  war with us whose attacker was seen nearest, so the war reads as one being lost when they offer a cease-fire. (A
+  correction.)
+- A bot started from a save without its memory counts what each city pays for its units once, instead of taking every
+  unit to cost 0.6 of a shield and breaking up guards that cost nothing. (A correction.)
 - A trial for save pairs, `CIV2BOT_SENATE_TRIAL` (H222), off unless set: the better senate known is taken at peace
   whatever its valuation says and held 50 turns, unless cities are taken, danger presses, or it cannot be kept calm or
   paid for.

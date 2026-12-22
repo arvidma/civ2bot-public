@@ -674,6 +674,7 @@ TYPED_SHAPE = 2                      # what is kept names builds, advances, good
 SENT_AWAY = 12                       # ... and after being sent away ("You have wasted enough of our valuable time")
 LOSS_FADE = 0.92                     # what is left a turn of the danger a city taken from us stands for (DANGER_ENTER x2)
 LOST_MEMORY = 60                     # turns a city of ours found gone is remembered (the danger floor needs the last)
+RAZED_REACH = 3                      # tiles from a city of ours razed within which the attacker that did it was seen
 LOSING_TURNS = 8                     # turns a city lost counts as a war being lost: danger by itself, and peace sought
 HOPELESS_ODDS = 0.05                 # the odds below which every campaign on a people is no march to refuse talks for
 FORFEIT_FALLS = 2                    # our cities a people took within war.TOLL_TURNS from which a pause with it forfeits
@@ -1392,6 +1393,7 @@ class StrategistBot(BotBase[Topic]):
         self.lost_turns: list[int] = []                  # the turns cities of ours were found gone, starved ones left
                                                          # out (the danger floor), one entry a city
         self.lost_unread: tuple[Position, ...] = ()      # cities of ours found gone whose new owner is still to be read
+        self.lost_fallen: frozenset[Position] = frozenset()   # ... those of them no famine took
         self.build_value: dict[Position, float] = {}     # city → what its build is worth, as its last review valued it
         self.city_lost_turn = -LOSING_TURNS              # the turn the last city of ours was found gone
         self.world_revealed = False                      # the Apollo Program has shown every player the whole map
@@ -2633,10 +2635,11 @@ class StrategistBot(BotBase[Topic]):
         self.triggered = True                              # the strategy is reconsidered, as after a city captured
         if self.belief is not None:
             self.city_lost_turn = self.belief.turn + 1     # noticed at the start of the turn after
-            self.lost_unread = at
+            self.lost_unread, self.lost_fallen = at, frozenset()
             for p in at:
                 starved = settlement.starved_here(self.city_since.get(p), self.city_lost_turn, p in self.went_hungry)
                 if not starved and not self.starved_away(p):     # a famine is no sign of an enemy
+                    self.lost_fallen |= {p}
                     self.lost_turns = [t for t in self.lost_turns if self.city_lost_turn - t < LOST_MEMORY] \
                         + [self.city_lost_turn]
                 if starved:
@@ -2653,7 +2656,10 @@ class StrategistBot(BotBase[Topic]):
     def read_captors(self) -> None:
         """Who took the cities of ours found gone: the new owner the map shows on the city's tile. A city taken in
         another's turn is not always announced to us - b367 seat 2 lost New Kish, (131,37) and New Nippur in t403-409
-        with no CITYCAPTURE notice, `took_from_us` stayed empty, and the realm stood in "conquer" while they fell."""
+        with no CITYCAPTURE notice, `took_from_us` stayed empty, and the realm stood in "conquer" while they fell.
+        A city of one citizen is razed as it is taken: no notice and nobody's city on the tile. It is put down to the
+        people at war with us whose attacker was last seen nearest (`razed_by`): t219p014a t52-61, two cities, refused
+        the Mongols' cease-fire three times over as if they took nothing."""
         if self.belief is None or not self.lost_unread:
             return
         powers = {p.civ: p for p in self.belief.world.powers}
@@ -2664,7 +2670,23 @@ class StrategistBot(BotBase[Topic]):
                 self.took_at[k.owner] = p
                 self.log.info(Topic.DEFENCE, f"{k.name} {p}: taken by the {powers[k.owner].people.plural} "
                                              f"(the map's owner, no notice)", city=p, captor=k.owner)
-        self.lost_unread = ()
+            elif k is None and p in self.lost_fallen and (civ := self.razed_by(p)) in powers:
+                self.took_from_us[civ] = max(self.took_from_us.get(civ, -1), self.belief.turn - 1)
+                self.took_at[civ] = p
+                self.log.info(Topic.DEFENCE, f"{p}: razed by the {powers[civ].people.plural} (the nearest attacker of a "
+                                             f"people at war with us, no notice)", city=p, captor=civ)
+        self.lost_unread, self.lost_fallen = (), frozenset()
+
+    def razed_by(self, at: Position) -> int:
+        """The people at war with us whose attacker was seen nearest to a city of ours now razed: within RAZED_REACH
+        tiles, this turn or the last. -1 where none was."""
+        b = self.belief
+        if b is None:
+            return -1
+        near = [(b.distance(at, s.position), s.owner) for s in b.sightings
+                if s.owner != BARBARIANS_CIV and b.turn - s.seen_turn <= 1 and b.at_war_with(s.owner)
+                and (st := b.knowledge.unit(s.kind)) is not None and st.attack > 0]
+        return min((n for n in near if n[0] <= RAZED_REACH), default=(0, -1))[1]
 
     def _losing(self, civ: int | None = None) -> bool:
         """A war is being lost: a city of ours has fallen within LOSING_TURNS - to `civ`, where one is named."""
@@ -2919,8 +2941,7 @@ class StrategistBot(BotBase[Topic]):
             self.government_turn = world.clock.turn
         self.government_now = realm.government
         self.plan_government = self.planning_government(realm.government)
-        if self.experiments.plays(Experiment.H223):
-            self.support.update(self.support_counted())    # (a window opened later in the turn says it anew)
+        self.read_support()
         if not in_audience:
             self.read_attitudes(world.clock.turn)
             self.read_wonders(world.clock.turn)
@@ -6336,6 +6357,15 @@ class StrategistBot(BotBase[Topic]):
             return {}
         world = self.belief.world
         return operations.support_by_home(world.units, world.cities, self.government_now, self.belief.role)
+
+    def read_support(self) -> None:
+        """What the cities pay for their units, as the turn starts: counted anew each turn on H223's arm (a window opened
+        later in the turn says it anew), else as each city's window last showed it (`support`). A bot started without a
+        memory has opened no window: every city is counted once, as if all had just been looked through. Each unit was
+        taken to cost UPKEEP there, and t223p003b, started from a save where no city paid for a unit, broke up 14 of
+        its 57 on the first turn."""
+        if self.experiments.plays(Experiment.H223) or not self.support:
+            self.support.update(self.support_counted())
 
     def unit_upkeep(self) -> float:
         """What keeping one unit costs in shields, from what the cities say they spend on support.
