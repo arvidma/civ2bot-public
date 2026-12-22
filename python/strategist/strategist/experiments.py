@@ -163,6 +163,9 @@ class Experiment(Enum):
     H222 = "CIV2BOT_SENATE_TRIAL"        # a trial, never a default: the best senate known is taken at peace whatever the
                                          # valuation says and held TRIAL_TURNS (government.senate_trial), so that pairs
                                          # from one save read what the realms that keep a monarchy would have made of it
+    H223 = "CIV2BOT_SUPPORT_COUNTED"     # what each city pays for its units is counted from their homes at the turn's
+                                         # start (operations.support_by_home), not kept from the city's last window, and
+                                         # no city gives up more fighters than it pays for (allocate's retire_paid)
     H215 = "CIV2BOT_FUTILE_GUARD"        # the front read in the attacker's own units (H195's, defence.standings
                                          # front_units) as the information, and a guard in danger that would not
                                          # change its city's fall on it (defence.Standing.futile) bought by its gain,
@@ -310,6 +313,8 @@ class Experiment(Enum):
 # switch is for pairs from a start save, which read what the correction is worth
 # H222 (a senate taken and held 50 turns) is a trial of a premise, for pairs from a save: it overrules the choice of a
 # government, and is never on unless set
+# H223 (each city's support counted, not remembered) corrects a stale figure, but gives up a third of the army in some
+# realms: off until pairs from a save have read what that costs in cities
 # H213 (a senate's unit out charged its city's discontent by the peace plan) is retired off: at its bulk checkpoint
 # (8 on / 7 off with 30+ senate turns) the senate's luxury ran lower on the arm at King (38 % against 49 %) and higher
 # at Prince (40 % against 34 %), its disorders the same way; no effect seen, and it costs a quarter of a second a
@@ -332,7 +337,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H210: "off", Experiment.H211: "off",
                                      Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on",
                                      Experiment.H152: "off", Experiment.H219: "on",
-                                     Experiment.H222: "off"}
+                                     Experiment.H222: "off", Experiment.H223: "off"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 
 

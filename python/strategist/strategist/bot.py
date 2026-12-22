@@ -2567,15 +2567,17 @@ class StrategistBot(BotBase[Topic]):
         retired = sum(1 for a in self.assignments.values() if a.task.kind is TaskKind.RETIRE
                       and (k := self.belief.knowledge.unit(a.unit_kind)) is not None
                       and k.role in (Role.DEFENDER, Role.ATTACKER))
-        # ... and what the units cost to keep: the shields the cities read last say they spend on support, how many
-        # cities that is, and one unit's keep (unit_upkeep) - H38's consolidation measured in what it saves
+        # ... and what the units cost to keep: the shields the cities spend on support, counted by the units' homes
+        # (`support`, of `support_read` cities), what the cities' windows last showed (`support_shown`: what the
+        # decisions read, off H223's arm), and one unit's keep as they read it (unit_upkeep)
         live = {c.position for c in self.belief.world.cities}
+        counted = self.support_counted()
         return {"bare": bare, "aged": aged, "threat": round(self.threat, 1), "bare_threatened": threatened,
                 "modernise": len(needs.modernise) if needs else 0, "asked_aged": len(needs.of_another_age) if needs else 0,
                 "fortify": len(needs.fortify) if needs else 0, "guards_retired": retired,
                 "behind": behind, "behind_threatened": behind_threatened,
-                "support": sum(v for p, v in self.support.items() if p in live),
-                "support_read": sum(1 for p in self.support if p in live), "upkeep": round(self.unit_upkeep(), 2),
+                "support": sum(counted.values()), "support_read": len(counted),
+                "support_shown": sum(v for p, v in self.support.items() if p in live), "upkeep": round(self.unit_upkeep(), 2),
                 **({} if needs is None or needs.site_count is None else
                    {f"sites_{k}": n for k, n in asdict(needs.site_count).items()}),
                 "military_gap": round(self.military_gap(), 3),
@@ -2917,6 +2919,8 @@ class StrategistBot(BotBase[Topic]):
             self.government_turn = world.clock.turn
         self.government_now = realm.government
         self.plan_government = self.planning_government(realm.government)
+        if self.experiments.plays(Experiment.H223):
+            self.support.update(self.support_counted())    # (a window opened later in the turn says it anew)
         if not in_audience:
             self.read_attitudes(world.clock.turn)
             self.read_wonders(world.clock.turn)
@@ -6311,6 +6315,13 @@ class StrategistBot(BotBase[Topic]):
         self.bound[u.id] = (for_city, turn)
         self.log.info(Topic.DEFENCE, f"#{u.id} {u.kind} built at {city.name} bound to {for_city}",
                       unit=u.id, city=for_city, built_at=home)
+
+    def support_counted(self) -> dict[Position, int]:
+        """What each city of ours pays for its units now, by the units' homes (operations.support_by_home)."""
+        if self.belief is None:
+            return {}
+        world = self.belief.world
+        return operations.support_by_home(world.units, world.cities, self.government_now, self.belief.role)
 
     def unit_upkeep(self) -> float:
         """What keeping one unit costs in shields, from what the cities say they spend on support.
@@ -13999,7 +14010,7 @@ class StrategistBot(BotBase[Topic]):
                                    arms_prospect=self.arms_prospect(), lift_odds=self.lift_odds(),
                                    found_rate=FOUND_RATE_FIT if self.experiments.plays(Experiment.H190) else FOUND_RATE,
                                    barbarians=barbarian_rate(self.barbarian_level, self.barbarians_met),
-                                   support=self.support,
+                                   support=self.support, retire_paid=self.experiments.plays(Experiment.H223),
                                    best_guard=self.best_guard(),
                                    modern=self.modern(),
                                    reserve=reserve_places(self.standings, self.threat),

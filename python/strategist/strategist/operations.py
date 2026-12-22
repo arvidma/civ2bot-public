@@ -18,7 +18,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
 from civ2bot.rulebook import Ability, Domain, ImprovementKey, UnitKey, UnitType
-from civ2bot.civilopedia import GOVERNMENT_RULES, fight
+from civ2bot.civilopedia import GOVERNMENT_RULES, fight, free_support
 from civ2bot.units import UnitAction
 from civ2bot.world import City, Government, Improvement, KnownCity, Position, Terrain, Treaty, Unit
 from . import intelligence
@@ -329,6 +329,22 @@ def unit_keep(belief: Belief, u: Unit, upkeep: float, support: "Mapping[Position
     if paid is None:
         return upkeep
     return 1.0 if paid > 0 else 0.0
+
+
+def support_by_home(units: Iterable[Unit], cities: Iterable[City], government: Government | None,
+                    role: Callable[[Unit], Role]) -> dict[Position, int]:
+    """The shields each city of ours spends on the units it keeps, counted from the units' homes: one for each beyond the
+    city's free support under the government (civilopedia.free_support) - what every city's window would show if it were
+    opened now. Agents and caravans take none (FREE_ROLES), nor a type free under Fundamentalism. 252 of 262 windows read
+    the same turn say the same (the rest: a unit gone or come since), while the figures kept from each city's last
+    window hold none of a revolution's or of the units built since: a democracy eight turns old paid 171 shields a turn
+    where its cities had last shown 49."""
+    if government is None:
+        return {}
+    free = government is Government.FUNDAMENTALISM
+    kept = Counter(u.home_city for u in units if u.home_city is not None and role(u) not in FREE_ROLES
+                   and not (free and Ability.FREE_UNDER_FUNDAMENTALISM in u.kind.abilities))
+    return {c.position: max(0, kept[c.position] - free_support(government, c.size)) for c in cities}
 
 
 def kept_for_option(pick: StrandedPick) -> bool:
@@ -1961,7 +1977,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              nuclear_waits: "Mapping[Position, Mapping[int, Position]] | None" = None,
              holds: "Mapping[int, float] | None" = None,
              land_odds: "Mapping[int, float] | None" = None, arms_prospect: bool = False,
-             lift_odds: float = 0.0, support: "Mapping[Position, int] | None" = None,
+             lift_odds: float = 0.0, support: "Mapping[Position, int] | None" = None, retire_paid: bool = False,
              betrayal: "Mapping[int, float] | None" = None,
              arms_for: "frozenset[int] | None" = None, sweep: float = 0.0,
              links: "Mapping[Position, float] | None" = None, found_rate: float = FOUND_RATE,
@@ -2083,6 +2099,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     report what they actually spend on support, which is what a government's free allowance, Communism and the rest
     come to in the end. UPKEEP is only the guess to start from, before any city has been read. `support`: each city's
     Support as its window last showed it (bot.support) - what giving up one of its units saves (unit_keep).
+    `retire_paid` (H223, where `support` is counted at the turn's start): no city's fighters are given up beyond the
+    units it pays for: one that pays a shield for its four units saves one by giving up one, nothing by the rest.
 
     `treasury`: the gold at hand - an agent is sent to buy an enemy city's revolt only while it holds SUBVERT_GOLD;
     `no_revolt`: the enemy cities whose revolt the game does not sell (a capital) or we could not pay for.
@@ -3331,6 +3349,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     wanted_explorers = 1 + (SWEEP_EXPLORERS if sweep > 0.0 else 0)   # military units that explore (dedicated
                                                                       # explorers are not counted)
     taken_units: set[int] = set()
+    given_up: Counter[Position] = Counter()        # H223: our cities' fighters given up for their keep, by home
     taken_slots: set[tuple[str, int]] = set()      # (kind:city, slot)
     claimed_sites: list[Position] = []
     explore_targets: list[Position] = []
@@ -3420,6 +3439,12 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 _take(e_uid, by_id[e_uid], e_task, e_value)
                 break
             continue
+        elif task.kind is TaskKind.RETIRE and retire_paid and support is not None and u.home_city is not None \
+                and u.home_city in support and belief.role(u) in (Role.DEFENDER, Role.ATTACKER, Role.AIR):
+            # (a settler joins its city for the citizen, not for its keep)
+            if given_up[u.home_city] >= support[u.home_city]:
+                continue
+            given_up[u.home_city] += 1
         elif task.kind is TaskKind.WORK:
             assert task.target is not None
             key = (f"work:{task.target.x},{task.target.y}:{task.leg}", task.slot)

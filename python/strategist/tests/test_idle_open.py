@@ -9,7 +9,7 @@ from dataclasses import replace
 
 from strategist import defence
 from strategist.operations import (SHELTER_HOLD, STRANDED_DISBAND, Task, TaskKind, allocate, arms_pick,
-                                               fills, kept_for_option, stranded_pick, unit_keep)
+                                               fills, kept_for_option, stranded_pick, support_by_home, unit_keep)
 from strategist.value import Weights
 from strategist.strategy import GrandStrategy, Posture
 from strategist.tactics import GoTo, Step, act
@@ -132,6 +132,47 @@ class UnitKeepTest(unittest.TestCase):
         self.assertEqual(unit_keep(b, rifle, 0.6, {}), 0.6)                           # a city not read: the average
         b, fanatic = self.idle("Fanatics", Government.MONARCHY)
         self.assertEqual(unit_keep(b, fanatic, 0.6, {self.rome.position: 3}), 1.0)    # the flag is Fundamentalism's
+
+    def test_support_is_counted_by_the_units_homes_under_the_government_there_is(self) -> None:
+        """What each city's window would show if it were opened now (H223): its units beyond its free ones - a Caravan
+        takes none, a Fanatics none under Fundamentalism - and a revolution changes it the same turn."""
+        rome, ostia = self.rome, City("Ostia", Position(30, 20), 2, T("Warriors"), 0, 0)
+        units = [replace(unit(i, "Phalanx", 20, 20, UnitOrders.FORTIFIED), home_city=rome.position) for i in range(1, 6)]
+        units += [replace(unit(8, "Caravan", 20, 20, UnitOrders.FORTIFIED), home_city=rome.position),
+                  replace(unit(9, "Fanatics", 20, 20, UnitOrders.FORTIFIED), home_city=ostia.position),
+                  replace(unit(10, "Phalanx", 20, 20, UnitOrders.FORTIFIED), home_city=None)]
+        b = belief(world(units=units, cities=[rome, ostia]))
+
+        def paid(g: Government) -> "list[int]":
+            by = support_by_home(b.world.units, b.world.cities, g, b.role)
+            return [by[rome.position], by[ostia.position]]
+        self.assertEqual(paid(Government.DESPOTISM), [2, 0])           # as many free as the city has citizens
+        self.assertEqual(paid(Government.MONARCHY), [2, 0])
+        self.assertEqual(paid(Government.DEMOCRACY), [5, 1])
+        self.assertEqual(paid(Government.FUNDAMENTALISM), [0, 0])
+        self.assertEqual(support_by_home(b.world.units, b.world.cities, None, b.role), {})
+
+    def test_the_count_replaces_the_windows_figure_on_the_arm_alone(self) -> None:
+        from strategist import experiments
+        from strategist.bot import StrategistBot
+        from strategist.experiments import SALT_ENV, Experiment
+        self.assertFalse(any(experiments.arm_of(Experiment.H223, {SALT_ENV: str(m)}) for m in range(64)))
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        self.assertEqual(bot.support_counted(), {})
+        bot.belief, _ = self.idle("Phalanx", Government.DEMOCRACY)  # type: ignore[assignment]
+        bot.government_now, bot.support = Government.DEMOCRACY, {self.rome.position: 0}
+        self.assertEqual(bot.support_counted(), {self.rome.position: 5})
+        self.assertEqual(bot.support, {self.rome.position: 0})         # counting it changes no decision by itself
+
+    def test_no_more_fighters_are_given_up_than_their_city_pays_for(self) -> None:
+        rome = self.rome.position
+        b, _ = self.idle("Phalanx", Government.FUNDAMENTALISM)
+
+        def given(retire_paid: bool) -> int:
+            out = allocate(b, self.full, {}, work=(), support={rome: 1}, retire_paid=retire_paid).assignments
+            return sum(a.task.kind is TaskKind.RETIRE for a in out.values())
+        self.assertGreater(given(False), 1)                            # every unit of the city read as costing a shield
+        self.assertEqual(given(True), 1)
 
     def test_a_fighter_that_costs_nothing_is_not_broken_up(self) -> None:
         """The spare in Rome is given up where its city pays for it, kept where it costs nothing: a Fanatics under

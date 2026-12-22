@@ -18,6 +18,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A trial for save pairs, `CIV2BOT_SENATE_TRIAL` (H222), off unless set: the better senate known is taken at peace
   whatever its valuation says and held 50 turns, unless cities are taken, danger presses, or it cannot be kept calm or
   paid for.
+- An experiment, `CIV2BOT_SUPPORT_COUNTED` (H223), off unless set: what each city pays for its units is counted from the
+  units' homes at the turn's start, where it was kept from the last time the city's window was read - so a new
+  government's cities went on keeping their units for nothing. No city gives up more fighters than it pays for.
+- METRICS `support` is counted by the units' homes; what the cities' windows last showed is `support_shown`.
 - The experiment `CIV2BOT_HOLD_BY_PROSPECT` (H152) is retired off: it did nothing in two sets of save pairs, and its
   event is too rare to be read.
 - A wonder's shields left over (a race lost) never go into the Manhattan Project: it arms every people with the bomb.
