@@ -14075,7 +14075,24 @@ class StrategistBot(BotBase[Topic]):
                                    else improvements.Worker(),
                                    ferry_sites=frozenset(q for f in self.ferries.values() if f.purpose == "colony"
                                                          for q in (f.site, *f.counted)),
-                                   ferry_spacing=theatre.SITE_SPACING)
+                                   ferry_spacing=theatre.SITE_SPACING,
+                                   sites_by_job=self.experiments.plays(Experiment.H225),
+                                   crowding=self.crowding() if self.experiments.plays(Experiment.H225) else 0.0)
+
+    def crowding(self) -> float:
+        """H225: what one more city costs the realm's contentment a turn. The rules' riot factor is read as the step at
+        which each city has one more citizen born unhappy (Rulebook.riot_factor; the game's own scaling of it by government
+        and level is in no file a player reads), so a city more is a riot factor's share of a face in every city - felt
+        where the window showed no margin to spare, and settled there by the luxuries that move one citizen. Cities whose
+        window has not been read are taken as those read; nothing under Fundamentalism, where nobody is unhappy."""
+        if self.belief is None or self.strategy is None or self.government_now is Government.FUNDAMENTALISM:
+            return 0.0
+        read = [m for at in (c.position for c in self.belief.world.cities) if (m := self._mood(at)) is not None]
+        if not read:
+            return 0.0
+        tight = sum(m.margin_at(self.luxury) <= m.required for m in read) / len(read)
+        return tight * len(self.belief.world.cities) / self.p.rulebook.riot_factor \
+            * civilopedia.LUXURIES_PER_STEP * self.strategy.weights.trade
 
     def nuclear_holds(self) -> dict[Position, dict[int, Position]]:
         """Each gathering campaign's force under nuclear strikes at its staging city (air.stack_strike_rate): where

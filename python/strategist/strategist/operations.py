@@ -44,7 +44,7 @@ from . import operation
 if TYPE_CHECKING:
     from .improvements import Job
     from civ2bot.kit import Sighting
-from .strategy import GOOD_SITE, GrandStrategy, Posture
+from .strategy import GOOD_SITE, WEIGHTS, GrandStrategy, Posture
 
 MARGIN = 0.25                         # a new task must be this much better than the current one
 CAMPAIGN_MARGIN = 1.0                 # ... and twice as good to take a unit off a campaign it is marching to
@@ -1043,6 +1043,13 @@ def city_value(per_turn: float, w: Weights, clock: "tuple[float, float] | None" 
     discount over CITY_HORIZON."""
     discount, horizon = clock if clock is not None else (w.discount, float(CITY_HORIZON))
     return per_turn * w.expansion * CITY_RAMP * annuity(1.0, discount, start_in=1, horizon=horizon, left=w.turns_left)
+
+
+def crowding_worth(per_turn: float, w: Weights, clock: "tuple[float, float] | None" = None) -> float:
+    """What one more city costs the realm's contentment, now: `per_turn` (bot.crowding) from the turn it is founded, on the
+    city's own clock (city_value) - in full from the first turn, for the count of cities is what makes it."""
+    discount, horizon = clock if clock is not None else (w.discount, float(CITY_HORIZON))
+    return annuity(per_turn, discount, start_in=1, horizon=horizon, left=w.turns_left)
 
 
 def site_clock(belief: Belief, site: Position, land: "Mapping[Position, tuple[float, float]]") -> \
@@ -2062,13 +2069,22 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              arms_for: "frozenset[int] | None" = None, sweep: float = 0.0,
              links: "Mapping[Position, float] | None" = None, found_rate: float = FOUND_RATE,
              barbarians: float = 0.0, ferry_sites: Collection[Position] = (),
-             ferry_spacing: int = 0, bound_by_duel: bool = False) -> Allocation:
+             ferry_spacing: int = 0, bound_by_duel: bool = False, sites_by_job: bool = False,
+             crowding: float = 0.0) -> Allocation:
     """Tasks for every unit except the `reserved` ones (a ferry's), and the needs nobody covers.
 
     `ferry_sites`: the sites a colony ferry of ours sails for and those its worth counts beside them (bot
     colony_targets' claims); no settler on land takes a site nearer than `ferry_spacing` to one. The ferry yields to
     a settler's target on its land and the settler took the ferry's: b127 s1 colony ferry #24 turned at sea four times
     in t368-374 as settler #10's site moved to the ferry's (40,20), then to its new (23,29).
+
+    `sites_by_job` (H225): a site is weighed against the job the settler there would else take, by one price for a settler
+    that stands and one to be built: the city as it is offered (after the walk, at the site's safety, less `crowding`, what
+    one more city costs the realm's contentment a turn - bot.crowding) with the settler's keep, which ends as it founds,
+    against the best job nobody has taken, at that job's own worth. No posture takes a cut of the city's worth (a war's danger
+    is in the site's safety, its founding loss and its clock, and no job takes the cut; JOB_WEIGHT set a planned job over
+    the game's automation, which is not used). Off: a settler standing weighs the two without the keep and at JOB_WEIGHT, and a site is
+    left open to the yards only where it beats the best single job on its whole continent, whoever does it.
 
     `found_rate` (H190, FOUND_RATE_FIT on the arm): the chance a turn, per point of threat, that a new city standing
     empty is taken (H111's founding risk: the settlers' offers, an escort's worth, a settler waiting for its escort).
@@ -2436,6 +2452,21 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     # each site's city on the clock of the land jobs beside it - those a settler would take instead (site_clock)
     clocks = land_clocks(work)
     site_clocks = {p: site_clock(belief, p, clocks) for p, _ in sites}
+
+    def _city_worth(p: Position, v: float) -> float:
+        """The city founded at `p` for a gain of `v` a turn, the turn it is founded."""
+        worth = city_value(v, w, site_clocks.get(p)) * premium
+        if not sites_by_job:
+            return worth
+        # (the posture's cut is not taken: what war and danger do to a city is in the site's safety, its founding loss and
+        # its clock already, and the jobs beside it take no such cut)
+        return worth / min(1.0, WEIGHTS[strategy.posture].expansion) - crowding_worth(crowding, w, site_clocks.get(p))
+
+    def _ended_keep(keep: float, eta: float) -> float:
+        """What a settler's keep of `keep` shields and its food come to from the turn it founds: they end with it - the
+        price a break-up is credited (RETIRE)."""
+        return keep_worth(keep, w, eta) + annuity(settler_food(belief.government) * w.food, w.discount, start_in=eta,
+                                                  left=w.turns_left)
 
     # --- garrisons ------------------------------------------------------------------------------
     stands = dict(standings) if standings is not None else defence.standings(belief, frozenset(), w)
@@ -2944,6 +2975,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             bound_places.append((u.id, bound_at, None, 0.0, 0.0))
         wait = 0.0
         if role is Role.SETTLER:
+            site_offered = False
             if room:
                 # the sites worth most from where this settler stands (value discounted by the walk), then their risk
                 # the capital is founded at once unless a far better site is right next to the settler
@@ -2957,7 +2989,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                     kept = 1.0 - reading.loss
                     if reading.waits:
                         kept = w.discount ** max(0.0, _escort_eta(p)[0] - eta)
-                    offer(u, Task(TaskKind.SETTLE, p), city_value(v, w, site_clocks.get(p)) * premium * travel ** eta * safety * kept)
+                    offer(u, Task(TaskKind.SETTLE, p), _city_worth(p, v) * travel ** eta * safety * kept
+                          + (_ended_keep(unit_keep(belief, u, upkeep, support), eta) if sites_by_job else 0.0))
+                    site_offered = True
                 # ... and a settler kept for the city it may yet found: the premium of a young realm on waiting for the
                 # next site, against giving the settler up (the start's second settler joined the capital the turn
                 # its one site was taken) - nothing at EXPANSION_HORIZON cities, and nothing with no city at all: no
@@ -2982,7 +3016,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             for j, eta in nearby_jobs:                    # one offer per place in the crew
                 for k in range(MAX_CREW):
                     offer(u, Task(TaskKind.WORK, j.position, slot=k, leg=j.order),
-                          JOB_WEIGHT * j.marginal(k + 1) * w.discount ** eta)
+                          (1.0 if sites_by_job and site_offered else JOB_WEIGHT) * j.marginal(k + 1) * w.discount ** eta)
             # A settler at work is kept for that site as well: waiting idle beats no job (b550 t225: 19 of 24 workers on
             # hold at 13 with 25 jobs open, some taken off roads under way; b547 13 of 15 at 64 with 32 jobs)
             if not nearby_jobs:
@@ -3731,6 +3765,24 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     for j in work:
         land = belief.continent(j.position)
         best_job[land] = max(best_job.get(land, 0.0), JOB_WEIGHT * j.marginal(1))
+    engineer = new_worker is not None and new_worker.rate > 1.0
+    left_from: dict[Position, float] = {}
+
+    def _job_left(home: Position) -> float:
+        """The best job nobody has taken, to a settler built in `home`: what it would do there instead of founding."""
+        if home not in left_from:
+            best = 0.0
+            for j in work:
+                if belief.continent(j.position) != belief.continent(home) or not reshaping.admits(j.position, j.order) \
+                        or (j.order == UnitAction.TRANSFORM.value and not engineer):
+                    continue
+                place = next((k for k in range(MAX_CREW)
+                              if (f"work:{j.position.x},{j.position.y}:{j.order}", k) not in taken_slots), None)
+                if place is not None:
+                    best = max(best, j.marginal(place + 1) * w.discount ** belief.distance(home, j.position))
+            left_from[home] = best
+        return left_from[home]
+
     free_sites = landless = outbid = 0
     open_sites: list[OpenSite] = []
     for p, v in sites:
@@ -3738,9 +3790,16 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         if not home:
             landless += 1
             continue
-        walk = min(belief.distance(c, p) for c in home)       # settlers move one tile a turn
-        founded = city_value(v, w, site_clocks.get(p)) * premium
-        if founded * TRAVEL_DISCOUNT ** walk <= max(improve, best_job.get(belief.continent(p), 0.0)):
+        nearest = min(home, key=lambda c: (belief.distance(c, p), c))
+        walk = belief.distance(nearest, p)                    # settlers move one tile a turn
+        founded = _city_worth(p, v)
+        if sites_by_job:
+            founded *= 1.0 / (1.0 + belief.path_threat(nearest, p) / 2 + belief.threat(p) / 2)
+            paid = upkeep if support is None or nearest not in support else float(support[nearest] > 0)   # (unit_keep's)
+            fits = founded > 0.0 and founded * TRAVEL_DISCOUNT ** walk + _ended_keep(paid, walk) > _job_left(nearest)
+        else:
+            fits = founded * TRAVEL_DISCOUNT ** walk > max(improve, best_job.get(belief.continent(p), 0.0))
+        if not fits:
             outbid += 1
             continue
         if all(belief.distance(p, q) >= MIN_CITY_DISTANCE for q in claimed_sites):

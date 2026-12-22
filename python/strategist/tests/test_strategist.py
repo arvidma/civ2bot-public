@@ -3941,6 +3941,66 @@ class NeedsTest(unittest.TestCase):
         self.assertAlmostEqual(priced.open_sites[0].worth, operations.city_value(22.0, w)
                                * operations.expansion_premium(len(towns)))
 
+    def test_a_site_is_weighed_against_the_job_its_settler_would_else_take(self) -> None:
+        """H225: a site is open to the yards where a settler built for it would go there - against the best job nobody has
+        taken, its keep that ends as it founds counted - not where it beats the one best job of the whole continent."""
+        from strategist import operations
+        from strategist.improvements import Job
+        from strategist.settlement import SettlementPlan, Site
+        towns = [City(f"C{i}", Position(6 + 6 * i, 20), 3, T("Warriors"), 0, 0) for i in range(6)]
+        site, field = Position(22, 26), Position(24, 22)
+        plan = SettlementPlan((Site(site, 22.0),))
+        near = unit(1, "Settlers", field.x, field.y)
+        strategy = GrandStrategy(Posture.CONQUER, 0)
+
+        def job(at: Position, gain: float) -> Job:
+            return Job(at, "Build Road", gain, 2, gain, 0.95, 1e9, 40.0)
+        best = job(field, 60.0)
+
+        def got(work: "tuple[Job, ...]", units: "list[Unit]", on: bool, crowding: float = 0.0) -> operations.Allocation:
+            b = belief(world(cities=towns, units=units, turn=200, wmap=land()))
+            return allocate(b, strategy, {}, settlement=plan, work=work, sites_by_job=on, crowding=crowding)
+        # the best job stands in every site's way, though the settler on it does it: off none is open, on this one is
+        self.assertEqual(got((best,), [near], False).needs.open_sites, ())
+        opened = got((best,), [near], True)
+        self.assertIs(opened.assignments[1].task.kind, TaskKind.WORK)
+        # (the job's further places are what a settler built would find: worth less than the first)
+        self.assertEqual([x.position for x in opened.needs.open_sites], [site])
+        # a job as good that nobody does is what the settler built would take: the site stays closed
+        second = job(Position(18, 22), 60.0)
+        self.assertEqual(got((best, second), [near], True).needs.open_sites, ())
+        # its worth: no posture's cut, less what one more city costs the realm's contentment
+        clock = operations.site_clock(belief(world(cities=towns, turn=200, wmap=land())), site, operations.land_clocks((best,)))
+        full = operations.city_value(22.0, replace(strategy.weights, expansion=1.0), clock) \
+            * operations.expansion_premium(len(towns))
+        self.assertAlmostEqual(opened.needs.open_sites[0].worth, full)
+        crowded = got((best,), [near], True, crowding=2.0).needs.open_sites[0].worth
+        self.assertAlmostEqual(full - crowded, operations.crowding_worth(2.0, strategy.weights, clock))
+
+    def test_a_settler_standing_weighs_a_site_as_the_yards_do(self) -> None:
+        """H225: the settler at hand and the one to be built go by one price, so a site is not opened to the yards for a
+        settler that would turn to a job as it comes out."""
+        from strategist.improvements import Job
+        from strategist.settlement import SettlementPlan, Site
+        towns = [City(f"C{i}", Position(6 + 6 * i, 20), 3, T("Warriors"), 0, 0) for i in range(6)]
+        site = Position(22, 26)
+        plan = SettlementPlan((Site(site, 22.0),))
+        strategy = GrandStrategy(Posture.CONQUER, 0)
+        at_home = unit(1, "Settlers", 24, 20)
+        switched = 0
+        for gain in range(2, 60, 6):
+            work = (Job(Position(24, 22), "Build Road", 0.0, 2, float(gain), 0.95, 1e9, 40.0),)
+            b, empty = (belief(world(cities=towns, units=u, turn=200, wmap=land())) for u in ([at_home], []))
+            for on in (False, True):
+                goes = allocate(b, strategy, {}, settlement=plan, work=work, sites_by_job=on).assignments[1].task.kind
+                asked = allocate(empty, strategy, {}, settlement=plan, work=work, sites_by_job=on).needs.open_sites
+                if on:
+                    self.assertEqual(goes is TaskKind.SETTLE, bool(asked), gain)
+                    switched += goes is TaskKind.SETTLE
+                else:
+                    switched -= goes is TaskKind.SETTLE
+        self.assertGreater(switched, 0)                      # and it founds where it did a lesser job before
+
     def test_a_caravan_or_an_agent_is_bought_only_for_a_purpose_still_there(self):
         """b589 s2 t403-405: Caravans built as the stopgap and bought "for a trade route" where the allocator had no
         route for the city, retired into it two turns later; b600 bought Spies to stand watch while new ones retired."""
