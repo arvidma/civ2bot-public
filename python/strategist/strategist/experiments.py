@@ -319,9 +319,9 @@ class Experiment(Enum):
 # that never did, and of 64 republics that became a democracy 29 would not - so it is off until save pairs have read it
 # H217 (a neighbour's guard offered its place at its purchase's price) is a correction, folded in on: one price for the
 # buying and the keeping; on 31 such guards none was given up for less than it was bought for, and no city fell for it
-# H223 (each city's support counted, not remembered) is a correction, on in every match: the remembered figure held
-# neither a revolution nor the units built since (17 shields said, 79 paid), and pairs from a save cannot read it - a
-# bot started there has no memory to be stale
+# H223 (each city's support counted, not remembered) is off: the truer figure (17 shields said, 79 paid) has a new
+# senate give up every spare guard on its first turn, and in two matches a city whose second guard went so fell within
+# ten turns. It waits until a guard given up is priced at what having it back costs once a landing is sighted
 # H213 (a senate's unit out charged its city's discontent by the peace plan) is retired off: at its bulk checkpoint
 # (8 on / 7 off with 30+ senate turns) the senate's luxury ran lower on the arm at King (38 % against 49 %) and higher
 # at Prince (40 % against 34 %), its disorders the same way; no effect seen, and it costs a quarter of a second a
@@ -344,7 +344,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H210: "off", Experiment.H211: "off",
                                      Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on",
                                      Experiment.H152: "off", Experiment.H219: "on",
-                                     Experiment.H222: "off", Experiment.H223: "on",
+                                     Experiment.H222: "off", Experiment.H223: "off",
                                      Experiment.H224: "off",
                                      Experiment.H217: "on"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting

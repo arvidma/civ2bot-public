@@ -37,9 +37,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   democracy is what seats that took one came to run, by the rate the peace plan sets for it. The plan stands between two
   peaces of nearly one cost, no luxury with entertainers and half the trade without, and its rate alone jumps between
   them. The GOVERNMENT line says the plan's own rate (`guess_rates`).
-- What each city pays for its units is counted from the units' homes at the turn's start, where it was kept from the last
-  time the city's window was read - so a new government's cities went on keeping their units for nothing. No city
-  gives up more fighters than it pays for. (A correction; the switch `CIV2BOT_SUPPORT_COUNTED`, H223, turns it off.)
+- A switch, `CIV2BOT_SUPPORT_COUNTED` (H223), off unless set: what each city pays for its units is counted from the
+  units' homes at the turn's start, not kept from the last time the city's window was read, and no city gives up more
+  fighters than it pays for. It is the truer figure, but with it a new senate gave up its spare guards all at once, and
+  in two matches a city whose second guard went so fell within ten turns.
 - The choice of a government charges guards for no more cities to come than the realm has gained in the last 40 turns: the
   settlement plan lists twelve sites from turn 120 on, where three cities are founded. (A correction.)
 - METRICS `support` is counted by the units' homes; what the cities' windows last showed is `support_shown`.

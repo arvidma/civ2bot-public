@@ -152,11 +152,12 @@ class UnitKeepTest(unittest.TestCase):
         self.assertEqual(paid(Government.FUNDAMENTALISM), [0, 0])
         self.assertEqual(support_by_home(b.world.units, b.world.cities, None, b.role), {})
 
-    def test_the_count_is_on_in_every_match(self) -> None:
+    def test_the_count_is_off_unless_set(self) -> None:
         from strategist import experiments
         from strategist.bot import StrategistBot
         from strategist.experiments import SALT_ENV, Experiment
-        self.assertTrue(all(experiments.arm_of(Experiment.H223, {SALT_ENV: str(m)}) for m in range(64)))
+        self.assertFalse(any(experiments.arm_of(Experiment.H223, {SALT_ENV: str(m)}) for m in range(64)))
+        self.assertTrue(experiments.arm_of(Experiment.H223, {Experiment.H223.value: "on"}))
         bot = StrategistBot(None)  # type: ignore[arg-type]
         self.assertEqual(bot.support_counted(), {})
         bot.belief, _ = self.idle("Phalanx", Government.DEMOCRACY)  # type: ignore[assignment]
@@ -166,8 +167,10 @@ class UnitKeepTest(unittest.TestCase):
 
     def test_a_bot_started_without_a_memory_counts_its_support_once(self) -> None:
         """t223p003b: 14 of 57 units broken up on the first turn from a save, priced at a guess, where every city kept its
-        units for nothing. A revolution since is counted at the next turn's start."""
+        units for nothing. A revolution since is counted at the next turn's start on H223's arm; off it the figure stands
+        until the city's window is opened."""
         from strategist.bot import StrategistBot
+        from strategist.experiments import Arms, Experiment
         rome = self.rome.position
         bot = StrategistBot(None)  # type: ignore[arg-type]
         bot.belief, spare = self.idle("Phalanx", Government.FUNDAMENTALISM)  # type: ignore[assignment]
@@ -178,7 +181,10 @@ class UnitKeepTest(unittest.TestCase):
         self.assertEqual(unit_keep(bot.belief, spare, bot.unit_upkeep(), bot.support), 0.0)  # type: ignore[arg-type]
         bot.government_now, bot.support = Government.DEMOCRACY, {rome: 2}
         bot.read_support()
-        self.assertEqual(bot.support, {rome: 5})                       # not the 2 a window showed before (H223)
+        self.assertEqual(bot.support, {rome: 2})
+        bot.experiments = Arms(frozenset({Experiment.H223}))
+        bot.read_support()
+        self.assertEqual(bot.support, {rome: 5})                       # not the 2 a window showed before
 
     def test_no_more_fighters_are_given_up_than_their_city_pays_for(self) -> None:
         rome = self.rome.position
