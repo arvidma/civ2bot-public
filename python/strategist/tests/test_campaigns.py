@@ -2319,6 +2319,9 @@ class BloodlustWarTest(unittest.TestCase):
     def test_b904_a_strong_democracy_begins_the_war_it_can_win(self) -> None:
         bot = self.bot()
         self.assertTrue(bot.conquest_mandate())
+        strategy, bot.strategy = bot.strategy, None
+        self.assertIsNone(bot.conquest_entry())                             # a bot just started: read again, not kept
+        bot.strategy = strategy
         entry = bot.conquest_entry()
         assert entry is not None
         self.assertEqual(entry.target.name, "Trondheim")                    # the cheaper war of the two

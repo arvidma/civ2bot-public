@@ -13464,8 +13464,9 @@ class StrategistBot(BotBase[Topic]):
         sharing it (`alone`): shared with the campaign begun on it, the entry halved the turn after the begin while
         that campaign's keep (war_bills of its own target, nobody else sharing) charged the war whole - b924 s1 t39
         and b917 s3 t344 dropped Little Bighorn and San Francisco at age 1 at "war 10299" and "war 38397"."""
-        if self.belief is None or self.knowledge is None:
-            return None
+        if self.belief is None or self.knowledge is None or self.strategy is None:
+            return None                                     # (a bot just started: no war priced yet, nothing kept - L149
+            #                                                 read an entry of 60 for the turn, its war at 291120)
         if self.entry_read[0] == self.belief.turn:
             return self.entry_read[1]
         self.entry_read = (self.belief.turn, None)          # (read under way: no entry asked of it meanwhile)
