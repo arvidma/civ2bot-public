@@ -14168,8 +14168,8 @@ class StrategistBot(BotBase[Topic]):
 
     def say_break_ups(self) -> None:
         """The guards the turn's plan breaks up out of our cities, by their price: what they bring (the keep saved, half
-        their shields) against what the cities lose by them, and the one that was worth the most (one worth more than it brings goes for the
-        room it makes for its home's own guard, `room_wanted`). Once a turn."""
+        their shields) against what the cities lose by them, and the one that was worth the most
+        (one worth more than it brings goes for the room it makes for its home's own guard, `room_wanted`). Once a turn."""
         assert self.belief is not None and self.strategy is not None
         if self.break_ups_said == self.belief.turn:
             return
