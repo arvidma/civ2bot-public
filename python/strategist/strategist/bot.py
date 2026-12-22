@@ -18278,11 +18278,11 @@ class StrategistBot(BotBase[Topic]):
             citizens=sum(c.size for c in b.world.cities),
             science=self.science_share, attackers_out=out, war=war, breaking=breaking,
             fragility=self.fragility(unmet + recent / RIOT_WINDOW), glut=glut, waiting=breaking and near,
-            # the units the cities ask for - and a guard for each city the plan has a site for: founded within the
-            # horizon, each wants one, and under a government that pays for every unit they are its cost too (b243
-            # took a republic at turn 71 with 14 units, founded thirteen cities, and left it for a monarchy at 103)
+            # the units the cities ask for - and a guard for each city to come: founded within the horizon, each wants
+            # one, and under a government that pays for every unit they are its cost too (b243 took a republic at turn
+            # 71 with 14 units, founded thirteen cities, and left it for a monarchy at 103)
             wanted_units=(sum(self.allocation.needs.defenders.values()) if self.allocation is not None else 0)
-            + (len(self.settlement.sites) if self.settlement is not None else 0),
+            + self.cities_to_come(),
             replacing=len(self.allocation.needs.replacing) if self.allocation is not None else 0,
             idle_guards=self.idle_guards(),
             settlers=sum(1 for u in b.world.units if b.role(u) is Role.SETTLER and u.home_city is not None),
@@ -18310,6 +18310,18 @@ class StrategistBot(BotBase[Topic]):
             # their cease-fires forecloses the victory (government.conquest_overruled)
             p = government.conquest_overruled(p, self.government_weights(), self.senate_delivery())
         return p
+
+    def cities_to_come(self) -> int:
+        """The cities the realm will have besides within government.HORIZON turns, as far as it can be told: the
+        settlement plan's sites, but no more than it has gained over as many turns past. The plan lists its best sites,
+        twelve of them from turn 120 on, whether they will be taken or not: over 170 seats at Prince and King it named
+        about as many as were gained in the next 40 turns up to turn 100, four times as many by turn 180 (12 against 3)."""
+        if self.belief is None or self.settlement is None:
+            return 0
+        sites, turn = len(self.settlement.sites), self.belief.turn
+        if turn <= government.HORIZON:
+            return sites
+        return min(sites, sum(1 for t in self.city_since.values() if t > turn - government.HORIZON))
 
     def loss_rate(self, cities: int) -> float:
         """The share of the realm's cities taken from us a turn over the last LOSS_RATE_TURNS (`lost_turns`: famines

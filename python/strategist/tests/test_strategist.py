@@ -6947,6 +6947,29 @@ class IntelligenceTest(unittest.TestCase):
         self.assertEqual(out.needs.agents, 0)
 
 
+class CitiesToComeTest(unittest.TestCase):
+    """The guards a government is charged for cities not yet founded (bot.cities_to_come): no more than the realm has
+    gained of late, however many sites the settlement plan lists."""
+
+    def test_the_plans_sites_count_no_further_than_the_cities_gained_of_late(self) -> None:
+        from types import SimpleNamespace
+        from strategist.bot import StrategistBot
+        from strategist.settlement import SettlementPlan, Site
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        self.assertEqual(bot.cities_to_come(), 0)                        # nothing read yet
+        bot.settlement = SettlementPlan(tuple(Site(Position(2 * k, 20), 25.0) for k in range(12)))
+        bot.city_since = {Position(2 * k, 40): t for k, t in enumerate((0, 20, 90, 165, 180))}
+
+        def at(turn: int) -> int:
+            bot.belief = SimpleNamespace(turn=turn)  # type: ignore[assignment]
+            return bot.cities_to_come()
+        self.assertEqual(at(30), 12)                                     # too young to tell by its past
+        self.assertEqual(at(200), 2)                                     # those of 165 and 180
+        self.assertEqual(at(240), 0)
+        bot.city_since = {Position(2 * k, 40): 100 + k for k in range(20)}
+        self.assertEqual(at(120), 12)                                    # never more than the plan has sites
+
+
 class SenateTrialTest(unittest.TestCase):
     """H222: a senate taken on trial at peace and held TRIAL_TURNS, with a way out where it cannot be held."""
     M, R, D, A = Government.MONARCHY, Government.REPUBLIC, Government.DEMOCRACY, Government.ANARCHY
