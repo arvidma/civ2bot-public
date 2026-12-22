@@ -23,8 +23,8 @@ when asked, so that an old deed fades rather than being forgotten at a cut-off:
     up to hundreds. Before anything is seen the best is assumed (`PRIOR_TRUST` turns against `PRIOR_BREACHES`): a
     first treaty is read as one that holds, and a breach wipes that prior with the rest. Everything is read from the
     one hazard over the turns it is bought for: the chance a treaty breaks before a guard sent away could stand again
-    (`PAUSE_RECALL`, the threat its units carry), holds through the blow a pause averts (`SIGN_TURNS`, its *word*:
-    whether to sign), holds for an alliance's length (`RELIABLE_TURNS`, the *reliability*: alliances and what else
+    (`PAUSE_RECALL`, the threat its units carry), holds through the blow a pause averts (`SIGN_TURNS`, its *word*;
+    of a pause offered at `PAUSE_KEEPS` turns more, `pause_word`: whether to sign), holds for an alliance's length (`RELIABLE_TURNS`, the *reliability*: alliances and what else
     is bought on it for longer), and how long it is expected to hold (`expected_length`, how long our own word on a
     pause is owed). A cease-fire is a treaty with a known end: it protects only for the turns it has left;
   - *aggression* - wars declared and cities taken, against anyone, fading with the turns;
@@ -65,6 +65,10 @@ PRIOR_TRUST = 200.0                  # the best assumed at a first treaty (the u
 PRIOR_BREACHES = 0.5                 # ... many turns and broken half a treaty in them - a 2.5 % chance of a break within
                                      # PAUSE_RECALL turns; a breach of its own will wipes it with the rest of its trust
 MIN_TRUST = 1.0                      # trust is read as at least a turn: just after a breach the hazard is its breaches
+PAUSE_KEEPS = 27.0                   # ... but for the word of a pause offered (pause_word), read as this many turns more:
+                                     # of 1687 pauses signed a breaker's held 10 turns in 68 % right after a whole breach
+                                     # and 85 % after half a one, or a turn or two on, where MIN_TRUST reads 6 and 22 % - the guards and the
+                                     # short pause keep the harsher reading, for what a breaker's blow costs
 PAUSE_RECALL = 10                    # turns a guard released or a unit sent away takes to stand again (a defender's
                                      # build, the walk back; defence.THREAT_WINDOW): the threat a treaty takes off is
                                      # the chance it holds that long
@@ -237,6 +241,12 @@ class Ledger:
         """The chance a pause with it holds SIGN_TURNS: through the blow it averts - a pause is signed when it pays in
         the short run (LE), whatever is believed of it for longer."""
         return self.holds(SIGN_TURNS, now)
+
+    def pause_word(self, now: int) -> float:
+        """The word of a pause offered, or suggested by us: the chance it holds SIGN_TURNS, at what a breaker's pauses
+        were seen to hold (PAUSE_KEEPS)."""
+        trust, broken = self.record(now)
+        return math.exp(-SIGN_TURNS * broken / (PAUSE_KEEPS + trust))
 
     def breaches(self) -> list[Entry]:
         """Its breaches of a treaty with us, oldest first."""

@@ -3931,6 +3931,11 @@ class StrategistBot(BotBase[Topic]):
             return min(reliability, 1.0 - NUCLEAR_HOSTILITY)
         return reliability
 
+    def _offered_word(self, civ: int, people: People) -> float:
+        """A power's word on a pause it offers, or we suggest: what its pauses were seen to hold (Ledger.pause_word)."""
+        assert self.belief is not None
+        return self._word(civ, self.reputations.of(people).pause_word(self.belief.turn))
+
     def staged_stacks(self) -> dict[Position, float]:
         """The ports our war ferries serve (gathering or sailing) and the shields of the ship and the lift each loads
         there - the riders' own, or the ship's places at broker.ATTACKER_REF_COST while none is aboard: what an SDI
@@ -3997,7 +4002,7 @@ class StrategistBot(BotBase[Topic]):
                     if e.deed is Deed.CITY_TAKEN and e.victim == image.US and turn - e.turn < war.TOLL_TURNS)
         return taken / war.TOLL_TURNS * value / max(1, len(self.belief.world.cities))
 
-    def fight_on_gain(self, civ: int) -> float:
+    def fight_on_gain(self, civ: int, offered: bool = False) -> float:
         """What fighting on against the power can win: its cities our force can take - the lost one back, and more
         (FIGHT_ON_TARGETS) - each by the campaigns' own estimate (campaign.candidates: worth by our odds with the
         force it can bring, less what the attempt costs), less the production the attackers still to build take
@@ -4010,7 +4015,7 @@ class StrategistBot(BotBase[Topic]):
         campaign expects with the force it fields (its reckoning's ev = worth x odds - cost) - b602 refused the
         Mongols' cease-fire and 479 gold at "fighting on wins 191" the turn its campaign against Karakorum was dropped
         after 21 turns at odds 0, no force ever on its way: the candidates' odds are those of a force sized for the
-        city, which this realm had not built."""
+        city, which this realm had not built. `offered`: against a pause offered (campaign_forfeit)."""
         if self.belief is None or self.strategy is None:
             return 0.0
         arms = self.arms()
@@ -4052,14 +4057,14 @@ class StrategistBot(BotBase[Topic]):
             self._log_front(civ, "fighting on", out, held, 0.0, None)
             # ... and a running campaign on the asker is forfeited by a pause at its own ev, held by the asker's own
             # reach-weighted might (campaign_forfeit) - the rest of what fighting on wins stays held by every front
-            forfeit, cities = self.campaign_forfeit(civ)
+            forfeit, cities = self.campaign_forfeit(civ, offered)
             if forfeit > 0.0:
                 share = sum(w for k, w in found if k.position in cities) / max(1e-9, sum(w for _, w in found))
                 return held * (1.0 - min(1.0, share)) + forfeit
             return held
         return out
 
-    def campaign_forfeit(self, civ: int) -> tuple[float, frozenset[Position]]:
+    def campaign_forfeit(self, civ: int, offered: bool = False) -> tuple[float, frozenset[Position]]:
         """What a pause with the power forfeits of the campaigns running on it, and their cities (program b1113 F17,
         decided under the user's delegation 2026-11-28): each campaign landed on its target's land, in transit, or
         past FIGHT_ON_PROOF turns, at its own ev above nothing - weighed by the power's word (a pause it breaks gives
@@ -4068,7 +4073,8 @@ class StrategistBot(BotBase[Topic]):
         cities (FORFEIT_FALLS within war.TOLL_TURNS: b999 s1 refused the Mongols' cease-fire and lost every city).
         h594b t411 signed the Japanese cease-fire at "fighting on wins 0" (fronts 2.42, held 0.00) with Izumo's landed
         campaign at ev 3043, P 0.98, and dropped it the next turn; h593a refused 14 audiences and took 8 Japanese
-        cities. A typed line with both sides of the account."""
+        cities. `offered`: a pause offered, not a demand's: by the word it is signed by (_offered_word), or the pause
+        would gain by the truer word and what it gives up would not. A typed line with both sides of the account."""
         none: tuple[float, frozenset[Position]] = (0.0, frozenset())
         if self.belief is None or civ < 0:
             return none
@@ -4098,7 +4104,8 @@ class StrategistBot(BotBase[Topic]):
         if power.people in self.reputations.ledgers:
             falls = sum(1 for e in self.reputations.of(power.people).entries
                         if e.deed is Deed.CITY_TAKEN and e.victim == image.US and turn - e.turn < war.TOLL_TURNS)
-        word = self._word(civ, self.reputations.of(power.people).word(turn))
+        word = self._offered_word(civ, power.people) if offered \
+            else self._word(civ, self.reputations.of(power.people).word(turn))
         might, reach = self.war_might(civ), self.front_reach(civ)
         hold = war.front_hold(might * reach)
         ev = sum(max(0.0, rec.reckoning.ev) for rec, _ in counted if rec.reckoning is not None)
@@ -21216,16 +21223,18 @@ class StrategistBot(BotBase[Topic]):
         near = min((belief.distance(a, b) for a in theirs for b in ours), default=None) if ours else None
         return war.refusal_reach(shares, near)
 
-    def _pause_terms(self, civ: int) -> tuple[float, float, float, float, float]:
+    def _pause_terms(self, civ: int, offered: bool = False) -> tuple[float, float, float, float, float]:
         """What a pause with the power is judged by (negotiation.worth_signing, pause_gain): their word, the chance
         the war goes on unsigned, what the pause spares (_pause_worth; at war at least the toll over
         PAUSE_TURNS, _war_on_toll), the exposure on both sides, and what fighting on wins.
-        One reckoning for a cease-fire offered and for the demand that is its price."""
+        One reckoning for a cease-fire offered and for the demand that is its price - but for the word: a pause
+        `offered` is weighed, and the campaigns it gives up, by what a breaker's pauses were seen to hold
+        (_offered_word); a demand's gift buys one by the harsher record."""
         assert self.belief is not None
         power = next((p for p in self.belief.world.powers if p.civ == civ), None)
         truce = power is not None and self._in_truce(power.treaties)
-        reliability = self._word(civ, self.reputations.of(power.people).word(self.belief.turn)) \
-            if power is not None else 0.0
+        reliability = 0.0 if power is None else self._offered_word(civ, power.people) if offered \
+            else self._word(civ, self.reputations.of(power.people).word(self.belief.turn))
         unsigned = negotiation.TRUCE_ENDS_IN_WAR if truce else (
             negotiation.WAR_GOES_ON_LOSING if self._losing(civ) else negotiation.WAR_GOES_ON)
         spared = self._pause_worth(civ)
@@ -21233,7 +21242,8 @@ class StrategistBot(BotBase[Topic]):
             spared = max(spared, self._war_on_toll(civ, self._realm_loss(self.belief)[1]))
         exposure = self.truce_exposure(civ)
         # what the pause spares and keeps off, as the seat's persona values peace (persona.py)
-        return reliability, unsigned, spared * self.persona.peace, exposure * self.persona.peace, self.fight_on_gain(civ)
+        return reliability, unsigned, spared * self.persona.peace, exposure * self.persona.peace, \
+            self.fight_on_gain(civ, offered=True) if offered else self.fight_on_gain(civ)
 
     def _war_on_toll(self, civ: int, value: float) -> float:
         """What a pause spares of a war under way (H40): PAUSE_TURNS of its toll - the cities it took lately
@@ -21842,7 +21852,8 @@ class StrategistBot(BotBase[Topic]):
         """A pause with the people reckoned as `_accept` signs one (negotiation.worth_signing's terms, what they give
         apart): their word, how likely the war goes on unsigned, what the pause spares and exposes and what fighting on
         wins - one reckoning for a pause they propose and one we suggest (`_peace_line`): the postponed victory only
-        while not losing, the pause sparing its whole span.
+        while not losing, the pause sparing its whole span, their word and the campaigns given up by what a breaker's
+        pauses were seen to hold (_offered_word).
 
         `by_record` (a demand's price at war, war_on_refusal): the pause spares only the turns their record says it
         holds (spared x their ledger's expected length over CEASE_FIRE_TURNS, at most whole), and under bloodlust the
@@ -21852,10 +21863,11 @@ class StrategistBot(BotBase[Topic]):
         power = self.belief.world.power_of(speaker)
         truce = power is not None and self._in_truce(power.treaties)
         civ = self._civ(speaker)
-        reliability = self._word(civ, self.reputations.of(speaker).word(self.belief.turn))
+        reliability = self._word(civ, self.reputations.of(speaker).word(self.belief.turn)) if by_record \
+            else self._offered_word(civ, speaker)
         unsigned = negotiation.TRUCE_ENDS_IN_WAR if truce else (
             negotiation.WAR_GOES_ON_LOSING if self._losing(civ) else negotiation.WAR_GOES_ON)
-        spared, exposure, gain = self._pause_terms(civ)[2:] if civ >= 0 else (0.0, 0.0, 0.0)
+        spared, exposure, gain = self._pause_terms(civ, offered=not by_record)[2:] if civ >= 0 else (0.0, 0.0, 0.0)
         if civ >= 0:
             fronts = spared       # (the fronts' and allies' terms below are what the pause spares too: the persona's
                                   # peace multiplies them as _pause_terms' own)

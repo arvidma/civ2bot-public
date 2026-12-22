@@ -8987,6 +8987,40 @@ class FightOnTest(unittest.TestCase):
         self.assertGreaterEqual(bot.war_might(5), 2.0)
         self.assertEqual(bot.fight_on_gain(5), 0.0)                      # twice our might: nothing held
 
+    def test_a_breakers_pause_offered_is_weighed_by_what_such_pauses_hold_and_a_demand_by_the_record(self) -> None:
+        """Of the pauses signed right after a breach 83 % held five turns, where the record's hazard reads one in ten:
+        the word of a pause offered, and the campaign given up for it, take the longer reading alike; a demand's gift,
+        the short pause and the threat kept over a breaker stay with the record."""
+        from strategist import campaigns as cs, image
+        from strategist.bot import StrategistBot
+        japan = ForeignPower(5, People(5, "Japanese", "Japanese", ""), frozenset({Treaty.WAR}), None)
+        rome = City("Rome", Position(20, 20), 8, T("Legion"), 0, 0)
+        izumo = KnownCity("Izumo", Position(26, 20), 5, 3)
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.strategy = GrandStrategy(Posture.DEFEND, 0)
+        bot.log = mock.MagicMock()
+        catapults = [unit(i, "Catapult", 20, 20) for i in range(1, 9)]
+        bot.belief = belief(world(units=catapults, cities=[rome], powers=[japan], known=[izumo], turn=100))
+        bot.campaigns = {1: cs.Campaign(1, cs.Goal(cs.Kind.COUNTER, 5), cs.Target(izumo.position, "Izumo", 97),
+                                        cs.Phase.TRANSIT, 98, 97, reckoning=cs.Reckoning(3100.0, 0.98, 0.0, 0.0, 3))}
+        ledger = bot.reputations.of(japan.people)
+        self.assertAlmostEqual(ledger.pause_word(100), ledger.word(100), places=2)     # none broken: as before
+        ledger.add(image.Deed.TREATY_BROKEN, 100, image.US, severity=50.0)
+        self.assertTrue(ledger.short_pause(100))                                       # the record as before
+        offered, held = ledger.pause_word(100), ledger.word(100)
+        self.assertGreater(offered, 0.9)
+        self.assertLess(held, 0.65)
+        with mock.patch.object(bot, "contested", return_value=True), \
+                mock.patch.object(bot, "conquest_priced", return_value=False), \
+                mock.patch.object(bot, "front_hold", return_value=0.0), \
+                mock.patch.object(bot, "war_might", return_value=1.14), \
+                mock.patch.object(bot, "front_reach", return_value=1.0):
+            pause, demand = bot._pause_reckoning(japan.people), bot._pause_reckoning(japan.people, by_record=True)
+        self.assertAlmostEqual(pause[0], offered)
+        self.assertAlmostEqual(demand[0], held)
+        self.assertGreater(demand[4], 0.0)
+        self.assertAlmostEqual(pause[4] / demand[4], offered / held, places=5)         # the campaign given up alike
+
     def test_f17_a_pause_forfeits_the_running_campaign_on_the_asker(self) -> None:
         """Program b1113 F17 (decided under the user's delegation, 2026-11-28): h594b t411 signed the Japanese
         cease-fire at "fighting on wins 0" (fronts 2.42, held 0.00) with Izumo's landed campaign at ev 3043, P 0.98.
@@ -10773,7 +10807,7 @@ class PeaceTest(unittest.TestCase):
         self.assertTrue(bot._accept(cancel, EGYPTIANS))
         self.assertEqual(bot.cancels_paid[5], bot.belief.turn)            # the record its answer is read against
         # ... nor two turns after signing the Germans' own cease-fire: the word given them is in the price (word_given)
-        bot.fight_on_gain = lambda civ: 0.0  # type: ignore[method-assign]   # (no campaigns in this fixture)
+        bot.fight_on_gain = lambda civ, offered=False: 0.0  # type: ignore[method-assign]   # (no campaigns in this fixture)
         bot.pauses_signed[5] = (turn - 2, 10 * bot._pause_worth(2))
         self.assertFalse(bot._accept(cancel, EGYPTIANS))
 
@@ -10803,7 +10837,7 @@ class PeaceTest(unittest.TestCase):
             bot.took_from_us[2] = turn                               # the Egyptians are taking our cities
         cancel = Proposal("CANCELTREATY1", ProposalKind.CANCEL_TREATY, 1, 0, against=germans)
         prove = Proposal("PERHAPSSOLIDARITY", ProposalKind.JOIN_WAR, 1, 0, against=germans)
-        bot.fight_on_gain = lambda civ: 0.0  # type: ignore[method-assign]   # (no campaigns in this fixture)
+        bot.fight_on_gain = lambda civ, offered=False: 0.0  # type: ignore[method-assign]   # (no campaigns in this fixture)
         # the snapshot still shows the war with the Germans - their cease-fire signed this turn is not in it, and a war
         # on them is priced at nothing ...
         germans_at(Treaty.WAR)

@@ -128,6 +128,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   setting the seat plays the standard Strategist.
 - A greeting to another player that the game would not take (a notice up as it was said) is said again on the next
   look; before, the player was counted as greeted and never told how we deal.
+- A pause offered by a people that broke a treaty with us is weighed at what such pauses were seen to hold: right after a
+  breach the record read one in ten as holding five turns, where eight in ten did. The campaign the pause would give
+  up is weighed by the same word; a demand's gift, the guards and the campaigns kept through a short pause go by the
+  record as before. (A correction; no gain claimed.)
 
 ### The API
 - `parley_barter` and `parley_map_exchange` build a barter (advances, gold or a map each way) or a proposed map
