@@ -4208,6 +4208,23 @@ class NeedsTest(unittest.TestCase):
         self.assertEqual(allocate(belief(w), strategy, {}, best_guard=old).needs.of_another_age, frozenset())
         self.assertEqual(allocate(belief(w), strategy, {}).needs.of_another_age, frozenset())
 
+    def test_a_better_guard_than_we_can_build_makes_no_other_obsolete(self):
+        """b185 s1 t203-258: one Musketeers in a realm that could build none, and every city guarded by a Phalanx asked
+        for a guard to replace it; the yards could only build another Phalanx, so it asked again the turn after."""
+        rome = City("Rome", Position(20, 20), 3, T("Warriors"), 0, 0)
+        veii = City("Veii", Position(30, 20), 3, T("Warriors"), 0, 0)
+        strategy = GrandStrategy(Posture.BUILD_UP, 0)
+        w = world(units=[unit(1, "Phalanx", 20, 20, UnitOrders.FORTIFIED), unit(2, "Musketeers", 30, 20, UnitOrders.FORTIFIED)],
+                  cities=[rome, veii], turn=200)
+        phalanx, musketeers = (_FULL.unit(T(n)).defense_value for n in ("Phalanx", "Musketeers"))
+        b = update(None, w, _FULL)
+        needs = allocate(b, strategy, {}, best_guard=phalanx).needs
+        self.assertEqual(needs.replacing, frozenset())
+        self.assertNotIn(rome.position, {at for at, n in needs.defenders.items() if n})
+        needs = allocate(b, strategy, {}, best_guard=musketeers).needs
+        self.assertEqual(needs.replacing, frozenset({rome.position}))
+        self.assertEqual(needs.defenders[rome.position], 1)
+
     def test_the_guard_of_its_day_takes_the_first_place_from_the_old_guard_at_the_floor(self):
         """H26: where the first place's worth is its floor, the old guard and the new one tied and the lower unit id
         kept it - the new guard was broken up and its city built another (h34c: ~30 Mech. Inf. a turn)."""

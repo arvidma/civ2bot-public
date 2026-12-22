@@ -54,7 +54,8 @@ CONTEMPORARY_SHARE = 0.55             # a city's best guard below this share of 
                                      # guard of its day (H26). By defence x hit points: Warriors to Phalanx 0.5 and Phalanx to
                                      # Musketeers 0.33 are not of it; Musketeers to Riflemen 0.6 and Riflemen to Mech. Inf.
                                      # 0.56 are (at 0.6 b543's 100 cities all asked for Mech. Inf. the turn it came)
-OBSOLETE_SHARE = 0.5                  # a guard defending at less than this share of our best defender is of another age
+OBSOLETE_SHARE = 0.5                  # a guard defending at less than this share of our best defender, no better than we can
+                                      # build, is of another age
 WALL_SPY_SHARE = 0.15                 # the share of a campaign's worth a spy with the force is, where walls stand
 TYPICAL_DEFENCE = 3.0                # defence points a guard of the day is worth, before ground and walls
 GARRISON_FLOOR = 20.0                # present value a further guard must bring before it is asked for
@@ -3714,9 +3715,13 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     # a garrison of another age is replaced: where its weakest guard defends at less than OBSOLETE_SHARE of the best
     # defender we field, the city asks for one more - the broker builds it only where what it adds is worth its
     # price - and the old guard, its place taken by the stronger, is given up (RETIRE) like any unit without a place
-    # (33 Phalanx and 10 Warriors kept cities of 1856 in the b237 replay)
+    # (33 Phalanx and 10 Warriors kept cities of 1856 in the b237 replay). No stronger than the best we can build: with
+    # one Musketeers come by some other way, 45 of b185 s1's 50 cities asked turn after turn for a better guard than
+    # their Phalanx, their yards built another Phalanx, which mended nothing, and 83 units were 187 in 23 turns
     fielded = max((g.defense_value for x in units if belief.role(x) is Role.DEFENDER
                    and (g := belief.stats(x)) is not None), default=0.0)
+    if best_guard > 0.0:
+        fielded = min(fielded, best_guard)
     for at in needs:
         guards = [g.defense_value for uid, a in out.items() if a.task.kind is TaskKind.GARRISON and a.task.city == at
                   and (x := by_id.get(uid)) is not None and (g := belief.stats(x)) is not None]

@@ -132,6 +132,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   breach the record read one in ten as holding five turns, where eight in ten did. The campaign the pause would give
   up is weighed by the same word; a demand's gift, the guards and the campaigns kept through a short pause go by the
   record as before. (A correction; no gain claimed.)
+- A city's guard is called obsolete beside the best guard the realm can build, not beside a better one it has come by. With
+  one Musketeers and no way to build another, every city guarded by a Phalanx asked for a better guard, was given
+  another Phalanx, and asked again. (A correction; no gain claimed.)
 
 ### The API
 - `parley_barter` and `parley_map_exchange` build a barter (advances, gold or a map each way) or a proposed map
