@@ -107,6 +107,7 @@ class BuildChoice:
     bought_for: int = 0              # the gold its purchase was reckoned at, where buying it weighed in (`bought_now`)
     aim: Position | None = None      # the target of the further campaign an attacker is built for (None: the slot's)
     site: Position | None = None     # the site a settler is built for, where it was valued by one
+    stands_in: float | None = None   # H227: the turns until a wonder the caravans help stands, counted in `value`
 
     @property
     def reason(self) -> str:
@@ -1107,7 +1108,8 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
                               size_ahead=ahead if land_shields is not None else None)
         value += annuity(WONDER_SCORE, w.discount, start_in=stands, horizon=wonders.HORIZON)
         if value > 0:
-            out.append(BuildChoice(wonder, value, cost, Purpose.IMPROVEMENT, "wonder"))
+            out.append(BuildChoice(wonder, value, cost, Purpose.IMPROVEMENT, "wonder",
+                                   stands_in=stands if here.caravans > 0.0 else None))
     if stand is not None:
         # walls multiply what already stands in the city; barracks make what it builds next veteran
         # ... and in the duel (H29) a SAM battery and a Coastal Fortress multiply them against aircraft and ships
@@ -1351,13 +1353,19 @@ def switch_gain(current: BuildChoice, other: BuildChoice, city: City, discount: 
     shield ranking (`score`) charges the lost half off the new build's worth once, but credits the kept half to its
     price, so a cheap build ranks first from a big box: b839/b842 (t330-430) turned 66 works to Settlers "for a new
     city" in four hours, 1163 shields lost, Cremona's Granary at 45 of 60 for Settlers five turns after it had turned
-    from them (b839 s2 t411-416), Nineveh's Bank at 62 (t430). Negative where the change does not pay."""
+    from them (b839 s2 t411-416), Nineveh's Bank at 62 (t430). Negative where the change does not pay.
+    A wonder the caravans help (H227, `stands_in`) stands when they and the city have built it, and its worth counts that
+    wait already: discounted once more over the turns the city alone would take, Adam Smith's at 482 lost the order to a
+    Freight at 33 every time the box emptied, and was never begun (a lab from b110 t300)."""
     per_turn = max(1.0, float(city.shields_per_turn or 0))
     stored = max(0, city.shields_stored)
     first_current = max(1.0, current.cost - stored) / per_turn
     then_other = first_current + max(1.0, float(other.cost)) / per_turn
     first_other = max(1.0, other.cost - stored * (1.0 - SWITCH_LOSS)) / per_turn
     then_current = first_other + max(1.0, float(current.cost)) / per_turn
+    if other.stands_in is not None:
+        then_current = other.stands_in + max(1.0, float(current.cost)) / per_turn
+        first_other, then_other = 0.0, first_current
     switched = other.value * discount ** first_other + current.value * discount ** then_current
     kept = current.value * discount ** first_current + other.value * discount ** then_other
     return float(switched - kept)

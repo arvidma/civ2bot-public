@@ -5056,6 +5056,19 @@ class WonderTest(unittest.TestCase):
             self.assertEqual(bot._sites_here(self.city.position), 1)
             self.assertEqual(bot._sites_here(c.position), 0)                          # none on its own land
 
+    def test_a_wonder_the_caravans_help_is_not_put_off_for_a_caravan(self) -> None:
+        """b110 t305: Antium, 11 shields a turn, its box empty, chose Adam Smith's at 482 over a Freight at 33 and kept the
+        Freight - the order of the two reckoned the wonder at the 36 turns the city alone would take, on a worth that
+        already waits for it to stand."""
+        from strategist.broker import BuildChoice, Purpose, switch_gain
+        antium = City("Antium", Position(20, 20), 6, T("Freight"), 0, 0, 11)
+        freight = BuildChoice(T("Freight"), 33.0, 50, Purpose.TRADE_ROUTE)
+        alone = BuildChoice(T("Adam Smith's Trading Co."), 482.0, 400, Purpose.IMPROVEMENT)
+        self.assertLess(switch_gain(freight, alone, antium, 0.93), 0.0)
+        self.assertGreater(switch_gain(freight, replace(alone, stands_in=9.0), antium, 0.93), 0.0)
+        # one worth little is still put off for the caravan at hand
+        self.assertLess(switch_gain(freight, replace(alone, value=20.0, stands_in=9.0), replace(antium, shields_stored=40), 0.93), 0.0)
+
     def test_adam_smith_is_worth_the_bill_the_trade_advisor_reads(self) -> None:
         """The gold our buildings of one gold cost together, at what a gold is worth to the treasury: summed over the
         rules' kinds of building it read about 8 a turn whatever stood, for a realm of 47 cities that paid 131 (b110
