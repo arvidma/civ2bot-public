@@ -13,6 +13,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   worlds: 17 % more citizens (95 % interval 12 to 22), 22 % more cities, 9 % more shields made, no more cities lost.
 - A site for a city counts the shield the game gives a city's own tile whatever the land under it: a grassland without one,
   or a hill, read a shield a turn too low as a site. (A correction.)
+- Adam Smith's Trading Co. is priced at the gold our buildings of one gold cost together, as the trade advisor counts them.
+  The bot summed the rules' kinds of building instead and read some 8 gold a turn whatever stood, where a realm at turn
+  300 pays 80 - a third of its taxes. The Pyramids are priced as the Granary in every city they are, not as shields in the city that builds
+  them, and Hoover Dam as power to the factories there are, not as half the realm's shields. (Corrections.)
+- Settlers ordered on one land for no site by name no longer fill the count of those wanted for the open sites on another:
+  the yards beside such a site were offered none. (A correction.)
+- The switch `CIV2BOT_WONDER_CARAVANS` (H227, off): a wonder is weighed as standing when the caravans of the yards about its city
+  have helped it, not when that city alone could build it.
 - The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
   splits each city's trade by itself, the taxes first, so a city making one trade gives no science at 50 % and one
   beaker at 60 %; the review priced a point of science by what the present rate made, read it at nothing, and kept

@@ -83,7 +83,7 @@ from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose
                        settler_tiles, settler_turns, tile_yield, worth_trying)
 from .knowledge import Knowledge, Role, UnitStats
 from .trade import TradeOutlook, choose_goods
-from .operations import (EMPTY_WAR_NEAR, barbarian_rate, FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, POOL_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
+from .operations import (EMPTY_WAR_NEAR, barbarian_rate, FOUND_RATE, FOUND_RATE_FIT, GUARD_AT_GATE, GUARD_AT_GATE_RISK, GUARD_EN_ROUTE, WEARY_TURNS, HELP_SHARE, free_unit, bribe_budget, GOLD_RESERVE, CONTEMPORARY_SHARE, RESERVE_RISK, RESERVE_SLOT, POOL_SLOT, reserve_places, best_guard_value, HOLD_WORTH, JOB_WEIGHT, UNARMED, EMBASSY_ANY_WORTH, EMBASSY_BERSERK_WORTH, EMBASSY_WORTH, CARAVAN_SHIELDS, EXPANSION_PREMIUM, expansion_premium, garrison_slots, CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, SUBVERT_GOLD, beachhead_worth, buyable_cities, OPENING_CITIES, TRADE, UPKEEP, Allocation, Assignment, CampaignNeed, Needs, StrikeDue, Leg, Task, Voyage,
                          TaskKind, WonderHelp, allocate, bare_exposure, guarded, opening, quiet_start, short_exposure)
 from . import mood, pool, rapture
 from .pool import PoolOffer
@@ -1088,7 +1088,8 @@ class StrategistBot(BotBase[Topic]):
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
                                                "steal_read", "treaty_priced", "level_read", "h182_said", "riots_noted",
                                                "h193_read", "disorder_at_start", "pool_readings", "pool_kind",
-                                               "pool_offered", "break_ups_said", "guards_refused", "turn_read", "colony_landed", "reborn"}
+                                               "pool_offered", "break_ups_said", "guards_refused", "turn_read", "colony_landed", "reborn",
+                                               "_industry_memo"}
 
     def play(self, until_turn: int, timeout: float | None = None) -> None:
         """BotBase.play, with every fight weighed by the measured combat model (`civilopedia.CombatModel(measured=
@@ -1317,6 +1318,7 @@ class StrategistBot(BotBase[Topic]):
         self.airlifted: dict[Position, int] = {}         # city → the turn an airlift left it (the game allows one)
         self.dropped: dict[int, int] = {}                # paratrooper → the turn its drop was tried
         self.upkeep_turn = -UPKEEP_EVERY                 # when the trade advisor last said what the buildings cost
+        self.small_upkeep = 0                            # ... and the gold a turn those of one gold cost together
         self.rates_turn = -RATES_EVERY
         self.rates_government: Government | None = None     # the government the rates were last reviewed under
         self.rates_short = False                         # ... whether a guard in danger lacked gold then (rates_due_early)
@@ -6222,12 +6224,48 @@ class StrategistBot(BotBase[Topic]):
         shields = float(sum(c.shields_per_turn for c in cities))
         land = sum(1 for u in b.world.units if b.role(u) not in (Role.SHIP,))
         ships = sum(1 for u in b.world.units if b.role(u) is Role.SHIP)
-        small = sum(v for k, v in self.knowledge.improvement_upkeep.items() if v == 1)
+        # (`small_upkeep`, the bill for our buildings of one gold: summed over the rules' kinds of building instead, it
+        # read about 8 whatever stood, for some 80 at t300, and Adam Smith's stood free in 52 of 78 games)
         at_war = any(b.at_war_with(p.civ) for p in b.world.powers)
         return wonders.Realm(len(cities), trade, shields, land, ships,
                              sum(1 for c in cities if b.is_coastal(c.position)), len(self.unhappy),
-                             float(small), 0.5, at_war, self.research_turns, self.growth(), self.space_urgency(),
-                             walls_worth=self.walls_worth())
+                             float(self.small_upkeep), 0.5, at_war, self.research_turns, self.growth(),
+                             self.space_urgency(), walls_worth=self.walls_worth(),
+                             industry=self.industry(),
+                             gold_price=self.gold_worth)
+
+    def realm_about(self, at: Position) -> "wonders.Realm | None":
+        """`realm_summary` as the build review of the city at `at` reads it: with the caravans it could count on (H227)."""
+        realm = self.realm_summary()
+        return replace(realm, caravans=self.caravans_for(at)) \
+            if realm is not None and self.experiments.plays(Experiment.H227) else realm
+
+    def caravans_for(self, at: Position) -> float:
+        """H227: the shields a turn a wonder in the city at `at` would get in caravans: what the yards on its land within
+        CARAVAN_REACH make that build a caravan now, for a route or for a wonder, less the loss on the way (HELP_SHARE),
+        shared with the wonders other cities in that reach have under way. Reckoned at the city's own shields alone, no wonder is
+        worth beginning, none is there to help, and a caravan's shield is priced at that wonder: Sun Tzu's took Antium 61
+        turns (b182 t116) beside yards that built caravans for eight gold."""
+        b = self.belief
+        if b is None or self.knowledge is None or (land := b.continent(at)) is None:
+            return 0.0
+        about = [c for c in b.world.cities if c.position != at and b.continent(c.position) == land
+                 and b.distance(c.position, at) <= broker.CARAVAN_REACH]
+        sent = sum(c.shields_per_turn for c in about
+                   if self.purposes.get(c.position) in (Purpose.TRADE_ROUTE, Purpose.HELP_WONDER))
+        under_way = sum(1 for c in about if self.changed_builds.get(c.position, c.building) in self.knowledge.wonders)
+        return HELP_SHARE * sent / (1 + under_way)
+
+    def industry(self) -> float:
+        """The shields a turn our cities with a Factory make (factory_split): what Hoover Dam multiplies. Kept for the
+        world as read - the build reviews ask for it once a city."""
+        if self.belief is None:
+            return 0.0
+        memo: "tuple[Belief, float] | None" = getattr(self, "_industry_memo", None)
+        if memo is None or memo[0] is not self.belief:
+            memo = (self.belief, float(sum(c.shields_per_turn for c in self.factory_split(self.belief.world)[0])))
+            self._industry_memo = memo
+        return memo[1]
 
     def walls_worth(self) -> float:
         """What City Walls would be worth in our cities that have none, summed (each city's
@@ -6408,6 +6446,8 @@ class StrategistBot(BotBase[Topic]):
         except (Civ2Error, PlanRejected) as e:
             self.log.warning(Topic.ECONOMY, f"could not read what the buildings cost ({e})")
             return
+        # (with Adam Smith's ours the bill for them is 0, and so is this)
+        self.small_upkeep = sum(m.cost for m in report.maintenance if m.count > 0 and m.cost // m.count == 1)
         measured = dict(self.knowledge.improvement_upkeep)
         for m in report.maintenance:
             if m.count > 0:
@@ -15194,7 +15234,7 @@ class StrategistBot(BotBase[Topic]):
         needs = self.allocation.needs if self.allocation else None
         at = city.position
         left = remaining_needs(needs, self._purposes_elsewhere(at), self._guards_elsewhere(at),
-                               self._sites_elsewhere(at)) \
+                               self._sites_elsewhere(at), self._sites_here(at)) \
             if needs is not None else None
         guards = needs.defenders.get(at, 0) if needs is not None else 0
         if self.belief is not None and not guarded(self.belief, self.assignments, at, self.guard_reach(at)):
@@ -16376,6 +16416,18 @@ class StrategistBot(BotBase[Topic]):
         return [self.site_for[c.position] for c in self.belief.world.cities
                 if c.position != at and c.position in self.site_for and self.purposes.get(c.position) is Purpose.SETTLE]
 
+    def _sites_here(self, at: Position) -> int:
+        """The open sites on the land of `at` that no other city there has a settler under way for, by name or not:
+        each site another city there builds for, and one more for each settler it builds for no site by name, is left out."""
+        b, alloc = self.belief, self.allocation
+        if b is None or alloc is None or (land := b.continent(at)) is None:
+            return 0
+        there = [c.position for c in b.world.cities if c.position != at and self.purposes.get(c.position) is Purpose.SETTLE
+                 and b.continent(c.position) == land]
+        taken = {self.site_for[p] for p in there if p in self.site_for}
+        left = sum(1 for s in alloc.needs.open_sites if s.position not in taken and b.continent(s.position) == land)
+        return max(0, left - sum(1 for p in there if p not in self.site_for))
+
     def _purposes_elsewhere(self, at: Position) -> list[Purpose]:
         """What the other cities build for, as far as their builds are still the ones the broker chose."""
         if self.belief is None:
@@ -16542,7 +16594,7 @@ class StrategistBot(BotBase[Topic]):
             return
         city = replace(city, building=plan.production.building, shields_stored=plan.production.shields_stored)
         needs = remaining_needs(self.allocation.needs, self._purposes_elsewhere(at), self._guards_elsewhere(at),
-                                self._sites_elsewhere(at))
+                                self._sites_elsewhere(at), self._sites_here(at))
         # A city nobody guards (or is about to) builds its guard before anything else - a city founded this turn
         # too, which the plan of the turn did not know yet and would have given a settler to build.
         watched = guarded(self.belief, self.assignments, at, self.guard_reach(at))
@@ -16584,7 +16636,7 @@ class StrategistBot(BotBase[Topic]):
         else:
             held = self.held_attacker(at, city)
             choice = choose_build(city, self.belief, self.strategy, needs, available, at in self.unhappy,
-                                  self.standings, self.realm_summary(), self.known or frozenset(),
+                                  self.standings, self.realm_about(at), self.known or frozenset(),
                                   self._yields(at), self._mood(at), self.luxury,
                                   self.peace is not None and at in self.peace.unmet, self.growing_great(at),
                                   self.deficit(),
@@ -18075,6 +18127,7 @@ class StrategistBot(BotBase[Topic]):
                           science_made=round(polity.science_made, 2),
                           tax_made=round(polity.tax_made, 2), race_open=polity.race_open,
                           wanted_units=polity.wanted_units, replacing=polity.replacing,
+                          best_guard=round(self.best_guard(), 2),
                           loss_rate=round(polity.loss_rate, 4),
                           tithes=None if polity.tithes is None else round(polity.tithes), waived=round(polity.waived),
                           net=polity.net_income,

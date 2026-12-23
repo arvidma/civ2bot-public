@@ -34,6 +34,9 @@ from .value import Weights, annuity
 
 CONTENT = 0.6                        # a citizen kept content: about a worked tile that would otherwise be lost
 ADVANCE = 90.0                       # what one civilization advance is worth in shields
+GRANARY = 0.2                        # what a Granary in a city brings, per turn: it grows sooner to the size its land
+                                     # feeds, and no larger (a model of 64 realms' own land over a hundred turns: 0.1 to
+                                     # 0.3 shields and trade a city)
 VETERAN = 0.5                        # a land unit made veteran, per turn
 UPGRADE = 0.4                        # a unit kept up to date by Leonardo's Workshop, per turn
 SHIP = 1.5                           # a ship made faster or veteran, per turn
@@ -43,6 +46,7 @@ HORIZON = 80                         # turns to look ahead when a wonder never e
 APOLLO_SHARE = 0.5                   # of the realm's shields a turn, what the Apollo Program is worth with no race on ...
 APOLLO_RACE = 1.5                    # ... and what it adds at the race's full urgency: the realm's production to the ship
 MAX_GROWTH = 0.03                    # the fastest growth the projection will believe, per turn
+CARAVAN_LAG = 6.0                    # H227: turns before the first caravans built for a wonder walk into its city
 WONDER_CITIES = 3                    # a wonder is offered to this many of our cities: those best suited to it
 #: wonders whose effect is the building city's own trade: they go to the cities with the most of it
 TRADE_WONDERS = frozenset({W.COLOSSUS, W.COPERNICUS_OBSERVATORY, W.ISAAC_NEWTONS_COLLEGE})
@@ -58,7 +62,8 @@ class Realm:
     ships: int
     coastal: int                     # cities on the coast
     unhappy_cities: int
-    small_upkeep: float              # gold per turn for the buildings Adam Smith's Trading Co. would pay for
+    small_upkeep: float              # gold per turn for the buildings Adam Smith's Trading Co. would pay for: those of
+                                     # ours that cost a gold, as the trade advisor counts them (bot.read_upkeep)
     science_share: float             # of trade, the part that goes to science
     at_war: bool
     turns_per_advance: float = 20.0  # how fast we research, from the science advisor
@@ -66,6 +71,11 @@ class Realm:
     space_urgency: float = 0.0       # how pressing the space race is, 0..1 (bot.space_urgency)
     walls_worth: float = 0.0         # what City Walls would be worth in our cities that have none, summed: each
                                      # city's own (defence.Standing.worth_of_walls, the walls' build reckoning)
+    industry: float = 0.0            # the shields of our cities that have a Factory: what a plant's power multiplies
+    gold_price: float = 1.0          # shields a gold is worth to the treasury as it is (bot.gold_worth), the price the
+                                     # cities' works weigh their upkeep at
+    caravans: float = 0.0            # H227: the shields a turn the yards about the building city would send it in
+                                     # caravans (bot.caravans_for); 0 off the arm: the city builds the wonder alone
 
 
 def trade_potential(belief: Belief, city: City) -> float:
@@ -90,6 +100,15 @@ def suited(wonder: ImprovementType, city: City, belief: Belief, cities: "list[Ci
     return city.position in {c.position for c in rank[:WONDER_CITIES]}
 
 
+def build_turns(cost: float, own: float, caravans: float = 0.0) -> float:
+    """Turns until a wonder of `cost` stands in a city that makes `own` shields a turn, `caravans` more coming in from
+    CARAVAN_LAG turns on."""
+    alone = cost / max(1.0, own)
+    if caravans <= 0.0 or alone <= CARAVAN_LAG:
+        return alone
+    return (cost + caravans * CARAVAN_LAG) / (max(1.0, own) + caravans)
+
+
 def effect(wonder: ImprovementType, city: City, realm: Realm, w: Weights, own_trade: float | None = None,
            size_ahead: float | None = None) -> tuple[float, float]:
     """What the wonder gives per turn, and what it gives once, in shields (the Civilopedia's effects). `own_trade`:
@@ -107,11 +126,13 @@ def effect(wonder: ImprovementType, city: City, realm: Realm, w: Weights, own_tr
         W.SHAKESPEARES_THEATRE: (city.size * CONTENT * w.food, 0.0),
         W.WOMENS_SUFFRAGE: (realm.cities * CONTENT * w.food * (1.0 if realm.at_war else 0.2), 0.0),
         # --- what a city yields -------------------------------------------------------------------------------
-        W.PYRAMIDS: (0.25 * max(1, city.shields_per_turn) * w.shields, 0.0),
+        # a Granary in every city (PEDIA.TXT): half the food box kept as a city grows, no shield in the city itself
+        W.PYRAMIDS: (realm.cities * GRANARY * w.shields, 0.0),
         # a shield on every tile the city works - under H50 the tiles of the city it grows to (`size_ahead`)
         W.KING_RICHARDS_CRUSADE: ((size_ahead if size_ahead is not None else city.size) * w.shields, 0.0),
         W.COLOSSUS: ((own_trade if own_trade is not None else city.size * 0.6) * w.trade if coastal else 0.0, 0.0),
-        W.HOOVER_DAM: (0.5 * realm.shields * w.shields, 0.0),
+        # a Hydro Plant in every city (PEDIA.TXT): a quarter more where a Factory stands, nothing where none does
+        W.HOOVER_DAM: (0.25 * 1.1 * realm.industry * w.shields, 0.0),
         # --- the space race: the Apollo Program opens it to everyone, and a spaceship that lands wins the game; the
         # realm's production can then go into the ship (space.py) - its worth is of the order of the realm's shields
         # (valued as a view of the map only, it was never built by a realm of 75 cities that knew every advance) - and
@@ -136,7 +157,8 @@ def effect(wonder: ImprovementType, city: City, realm: Realm, w: Weights, own_tr
         W.LIGHTHOUSE: (realm.ships * SHIP, 0.0),
         W.MAGELLANS_EXPEDITION: (realm.ships * SHIP, 0.0),
         # --- the treasury -------------------------------------------------------------------------------------
-        W.ADAM_SMITHS_TRADING_CO: (realm.small_upkeep * w.gold, 0.0),
+        # (a coin saved is worth what a work's coin of upkeep costs in the same treasury)
+        W.ADAM_SMITHS_TRADING_CO: (realm.small_upkeep * realm.gold_price * w.gold, 0.0),
         # --- what the bot cannot put a price on ---------------------------------------------------------------
         W.MARCO_POLOS_EMBASSY: (INTELLIGENCE, 0.0),
         W.EIFFEL_TOWER: (UNPRICED, 0.0),

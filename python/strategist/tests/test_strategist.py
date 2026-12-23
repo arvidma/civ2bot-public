@@ -3904,6 +3904,11 @@ class NeedsTest(unittest.TestCase):
         wanted = Needs({}, settlers=1, explorers=0, workers=0, open_sites=(rich, poor))
         first = settler(near, wanted)
         assert first is not None
+        # an order on another land for no site by name fills the count: the sites here stay open to the yards beside them,
+        # as many as the need has room for once those built for by name are counted (b185 s1 t150-162)
+        self.assertEqual(remaining_needs(wanted, [Purpose.SETTLE]).settlers, 0)
+        self.assertEqual(remaining_needs(wanted, [Purpose.SETTLE], sites_here=2).settlers, 1)
+        self.assertEqual(remaining_needs(wanted, [Purpose.SETTLE], sites_elsewhere=[rich.position], sites_here=1).settlers, 0)
         # another city's settler takes the count and the rich site: this one is for the site left, not for nothing
         left = remaining_needs(wanted, [Purpose.SETTLE], sites_elsewhere=[rich.position])
         self.assertEqual((left.settlers, left.open_sites), (0, (poor,)))
@@ -5028,6 +5033,91 @@ class WonderTest(unittest.TestCase):
         """What the wonder pays for is measured, not assumed: it is the bill for the buildings of one gold."""
         self.assertGreater(self.worth(T("Adam Smith's Trading Co."), small_upkeep=40),
                            self.worth(T("Adam Smith's Trading Co."), small_upkeep=4))
+
+    def test_the_sites_left_on_a_citys_own_land(self) -> None:
+        """Each settler under way on the land leaves one site less there, by name or not; one on another land none."""
+        from strategist.bot import StrategistBot
+        from strategist.broker import Purpose
+        from strategist.operations import OpenSite
+        a, b_, c = (City(n, Position(x, 20), 3, T("Settlers"), 0, 0, 5) for n, x in (("Veii", 24), ("Cumae", 28), ("Ur", 60)))
+        bot = StrategistBot(mock.MagicMock())
+        bot.belief = belief(world(cities=[self.city, a, b_, c]))
+        spots = [Position(20, 26), Position(24, 26), Position(28, 26)]
+        needs = Needs({}, settlers=3, explorers=0, workers=0, open_sites=tuple(OpenSite(p, 100.0) for p in spots))
+        bot.allocation = mock.Mock(needs=needs)
+        land_of = lambda p: 2 if p == c.position else 1                               # noqa: E731
+        with mock.patch.object(type(bot.belief), "continent", side_effect=land_of):
+            self.assertEqual(bot._sites_here(self.city.position), 3)
+            bot.purposes = {c.position: Purpose.SETTLE}                               # over the sea
+            self.assertEqual(bot._sites_here(self.city.position), 3)
+            bot.purposes[a.position] = Purpose.SETTLE                                 # here, for no site by name
+            self.assertEqual(bot._sites_here(self.city.position), 2)
+            bot.purposes[b_.position], bot.site_for = Purpose.SETTLE, {b_.position: spots[0]}
+            self.assertEqual(bot._sites_here(self.city.position), 1)
+            self.assertEqual(bot._sites_here(c.position), 0)                          # none on its own land
+
+    def test_adam_smith_is_worth_the_bill_the_trade_advisor_reads(self) -> None:
+        """The gold our buildings of one gold cost together, at what a gold is worth to the treasury: summed over the
+        rules' kinds of building it read about 8 a turn whatever stood, for a realm of 47 cities that paid 131 (b110
+        t300, the wonder free)."""
+        from types import SimpleNamespace
+        from civ2bot.advisors import Maintenance
+        from strategist.bot import UPKEEP_EVERY, StrategistBot
+        bot = StrategistBot(mock.MagicMock())
+        bot.belief, bot.knowledge = belief(world(cities=[self.city], turn=300)), KNOWLEDGE
+        bot.gold_worth = 0.8
+        bot.upkeep_turn = 300 - UPKEEP_EVERY
+        report = SimpleNamespace(maintenance=(Maintenance(T("Temple"), 40, 40), Maintenance(T("Library"), 30, 30),
+                                              Maintenance(T("Bank"), 5, 15), Maintenance(T("Granary"), 0, 0)))
+        with mock.patch.object(bot, "after_pending", return_value=report):
+            bot.read_upkeep()
+        realm = bot.realm_summary()
+        assert realm is not None
+        self.assertEqual((realm.small_upkeep, realm.gold_price), (70.0, 0.8))
+        self.assertAlmostEqual(self.worth(T("Adam Smith's Trading Co."), small_upkeep=70.0, gold_price=0.5),
+                               self.worth(T("Adam Smith's Trading Co."), small_upkeep=35.0))
+        # the wonder ours, the game asks nothing for them
+        bot.upkeep_turn = 300 - UPKEEP_EVERY
+        with mock.patch.object(bot, "after_pending", return_value=SimpleNamespace(maintenance=(Maintenance(T("Temple"), 40, 0),))):
+            bot.read_upkeep()
+        self.assertEqual(bot.small_upkeep, 0)
+
+    def test_the_pyramids_are_a_granary_in_every_city(self) -> None:
+        """PEDIA.TXT, and the saves: the food box of a city whose people hold them stands under half in 6 % of the
+        cities, as with a Granary of its own, in 57 % without. Nothing to the shields of the city that builds them."""
+        self.assertAlmostEqual(self.worth(T("Pyramids"), cities=24), 2 * self.worth(T("Pyramids"), cities=12))
+        strong = replace(self.city, shields_per_turn=40)
+        self.assertEqual(wonders.effect(T("Pyramids"), strong, self.realm, Weights()),
+                         wonders.effect(T("Pyramids"), self.city, self.realm, Weights()))
+
+    def test_hoover_dam_is_power_to_the_factories_there_are(self) -> None:
+        """PEDIA.TXT: a Hydro Plant in every city, which adds to a Factory's output: nothing to a realm without one."""
+        self.assertEqual(self.worth(T("Hoover Dam"), industry=0.0), 0.0)
+        self.assertAlmostEqual(self.worth(T("Hoover Dam"), industry=80.0), 2 * self.worth(T("Hoover Dam"), industry=40.0))
+
+    def test_a_wonder_stands_when_the_caravans_about_it_have_helped(self) -> None:
+        """H227: 400 shields in a city of 10 a turn, 30 more in caravans from the sixth turn on; off the arm, alone."""
+        from strategist.broker import Purpose
+        from strategist.bot import StrategistBot
+        from strategist.experiments import Arms, Experiment
+        self.assertEqual(wonders.build_turns(400, 10), 40.0)
+        self.assertAlmostEqual(wonders.build_turns(400, 10, 30.0), 14.5)
+        self.assertEqual(wonders.build_turns(50, 10, 30.0), 5.0)          # done before one walks in
+        near = City("Veii", Position(24, 20), 4, T("Caravan"), 0, 0, 10)
+        far = City("Cumae", Position(48, 20), 4, T("Caravan"), 0, 0, 10)
+        guard = City("Antium", Position(20, 24), 4, T("Phalanx"), 0, 0, 10)
+        bot = StrategistBot(mock.MagicMock())
+        bot.belief = belief(world(cities=[self.city, near, far, guard]))
+        bot.knowledge = replace(KNOWLEDGE, wonders=frozenset({T("Great Library")}))
+        bot.purposes = {near.position: Purpose.TRADE_ROUTE, far.position: Purpose.TRADE_ROUTE, guard.position: Purpose.DEFEND}
+        self.assertAlmostEqual(bot.caravans_for(self.city.position), 9.0)
+        bot.changed_builds[guard.position] = T("Great Library")   # another wonder under way shares them
+        self.assertAlmostEqual(bot.caravans_for(self.city.position), 4.5)
+        for on, caravans in ((False, 0.0), (True, 4.5)):
+            bot.experiments = Arms(frozenset({Experiment.H227}) if on else frozenset())
+            realm = bot.realm_about(self.city.position)
+            assert realm is not None
+            self.assertAlmostEqual(realm.caravans, caravans)
 
     def test_an_effect_the_bot_cannot_price_is_priced_low(self) -> None:
         """Nuclear weapons for everyone is not a benefit the bot can weigh, so it is not weighed generously."""

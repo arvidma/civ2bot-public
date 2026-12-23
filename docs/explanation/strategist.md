@@ -634,7 +634,9 @@ whole treasury, and the city turned to its calming work under any government; a 
 city.
 
 **Wonders** (`wonders.py`) are valued by what each does according to the Civilopedia, in the common currency, plus
-the score a wonder brings, from the turn the city's own production would finish it; "Expires with" is read from the
+the score a wonder brings, from the turn the city's own production would finish it (with the switch H227 on, from the turn it
+would with the caravans of the yards about it). What Adam Smith's Trading Co. saves is the bill for our buildings of one
+gold, read from the trade advisor every `UPKEEP_EVERY` turns. "Expires with" is read from the
 rules, and what matters is the turns until we are likely to hold that advance. An effect in every city is worth more
 to a realm that is still growing: growth enters as a smaller discount, measured from the realm's own totals and
 capped. A wonder with shields in it is kept, and when another people is nearly done with the same wonder

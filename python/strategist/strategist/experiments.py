@@ -166,6 +166,8 @@ class Experiment(Enum):
                                          # not in an emergency (bot.purchase_candidate); step 1b: each city's
                                          # front is the strongest attacker at war that bears on it
                                          # (defence.front_in_reach), a bomber one fight a turn
+    H227 = "CIV2BOT_WONDER_CARAVANS"     # a wonder is weighed as standing when the caravans of the yards about its city have
+                                         # helped it, not when that city alone could build it (bot.caravans_for)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
@@ -315,6 +317,7 @@ class Experiment(Enum):
 # (8 on / 7 off with 30+ senate turns) the senate's luxury ran lower on the arm at King (38 % against 49 %) and higher
 # at Prince (40 % against 34 %), its disorders the same way; no effect seen, and it costs a quarter of a second a
 # turn in a large realm. The switch stays for labs
+# H227 (a wonder's caravans counted) is read by pairs from saves alone: off unless set on
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on",
@@ -334,6 +337,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on",
                                      Experiment.H152: "off", Experiment.H219: "on",
                                      Experiment.H223: "on",
+                                     Experiment.H227: "off",
                                      Experiment.H217: "on"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 

@@ -1102,9 +1102,10 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
     for wonder in knowledge.wonders & available:
         cost = knowledge.improvement_cost.get(wonder, 300)
         own = wonders.trade_potential(belief, city) if wonder.key in wonders.TRADE_WONDERS else None
-        value = wonders.worth(wonder, city, here, w, knowledge, known, build_turns=cost / shields_now, own_trade=own,
+        stands = wonders.build_turns(cost, shields_now, here.caravans)
+        value = wonders.worth(wonder, city, here, w, knowledge, known, build_turns=stands, own_trade=own,
                               size_ahead=ahead if land_shields is not None else None)
-        value += annuity(WONDER_SCORE, w.discount, start_in=cost / shields_now, horizon=wonders.HORIZON)
+        value += annuity(WONDER_SCORE, w.discount, start_in=stands, horizon=wonders.HORIZON)
         if value > 0:
             out.append(BuildChoice(wonder, value, cost, Purpose.IMPROVEMENT, "wonder"))
     if stand is not None:
@@ -1865,17 +1866,21 @@ AGENT_PURPOSES = (Purpose.EXPLORE, Purpose.LOOK, Purpose.WATCH, Purpose.BUY)   #
 
 
 def remaining_needs(needs: Needs, purposes_elsewhere: Iterable[Purpose],
-                    guards_elsewhere: Iterable[Position] = (), sites_elsewhere: Iterable[Position] = ()) -> Needs:
+                    guards_elsewhere: Iterable[Position] = (), sites_elsewhere: Iterable[Position] = (),
+                    sites_here: int = 0) -> Needs:
     """The needs left for one city once what the other cities already build for them is counted. `guards_elsewhere`:
     the cities other cities build a guard for, one entry per guard; `sites_elsewhere`: the sites other cities build
-    a settler for."""
+    a settler for. `sites_here`: the open sites on the city's own land that no settler under way there is left for - a
+    settler ordered on another land for no site by name takes none of their places (b185 s1 t150-162, three lands: five
+    such orders filled the count of four to seven, and the yards beside five sites worth 215 to 650 were offered none)."""
     count = Counter(purposes_elsewhere)
     guards = Counter(guards_elsewhere)
     taken = frozenset(sites_elsewhere)
     # H148: one spy for the walls built at a time (the next is reckoned with it under way: bot.strike_gains)
     gain = {n: g for n, g in needs.strike_gain.items() if not (count[Purpose.SABOTEUR] and n.key is UnitKey.SPY)}
     defenders = {c: n - guards[c] for c, n in needs.defenders.items() if n - guards[c] > 0}
-    return replace(needs, defenders=defenders, strike_gain=gain, settlers=max(0, needs.settlers - count[Purpose.SETTLE]),
+    settlers = max(0, needs.settlers - count[Purpose.SETTLE], min(sites_here, needs.settlers - len(taken)))
+    return replace(needs, defenders=defenders, strike_gain=gain, settlers=settlers,
                    open_sites=tuple(s for s in needs.open_sites if s.position not in taken),
                    workers=max(0, needs.workers - count[Purpose.IMPROVE_LAND]),
                    worker_gains=needs.worker_gains[count[Purpose.IMPROVE_LAND]:],
