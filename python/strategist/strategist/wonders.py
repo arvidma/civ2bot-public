@@ -89,12 +89,18 @@ def trade_potential(belief: Belief, city: City) -> float:
     return float(centre + sum(sorted(here, reverse=True)[:city.size]))
 
 
-def suited(wonder: ImprovementType, city: City, belief: Belief, cities: "list[City]") -> bool:
+def suited(wonder: ImprovementType, city: City, belief: Belief, cities: "list[City]",
+           caravans: "Mapping[Position, float] | None" = None, cost: float = 300.0) -> bool:
     """Whether the city is among the WONDER_CITIES best placed for the wonder: for one that works on the city's own
     trade, those with the most trade; for any other, those that produce the most, and so finish it soonest. A wonder
-    started in whichever city was looked at first (a size-4 city built Copernicus' Observatory) wastes the effect."""
+    started in whichever city was looked at first (a size-4 city built Copernicus' Observatory) wastes the effect.
+    `caravans` (H227): the shields a turn each city could count on from the yards about it - the soonest to have it stand
+    are then those where they and the city together build it first, not the best yard on an island of its own."""
     if wonder.key in TRADE_WONDERS:
         rank = sorted(cities, key=lambda c: (-trade_potential(belief, c), c.position))
+    elif caravans is not None:
+        rank = sorted(cities, key=lambda c: (build_turns(cost, c.shields_per_turn, caravans.get(c.position, 0.0)),
+                                             -c.shields_per_turn, -c.size, c.position))
     else:
         rank = sorted(cities, key=lambda c: (-c.shields_per_turn, -c.size, c.position))
     return city.position in {c.position for c in rank[:WONDER_CITIES]}

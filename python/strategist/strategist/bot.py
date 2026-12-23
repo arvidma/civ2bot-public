@@ -16565,8 +16565,11 @@ class StrategistBot(BotBase[Topic]):
         # a wonder goes to one of the cities best placed for it (wonders.suited): the most trade for one that works
         # on the city's own trade, the most production for the rest
         mine = list(self.belief.world.cities)
+        sent = {c.position: self.caravans_for(c.position) for c in mine} \
+            if self.experiments.plays(Experiment.H227) and available & self.knowledge.wonders else None
         available = frozenset(n for n in available if not isinstance(n, ImprovementType) or n not in self.knowledge.wonders
-                              or n == plan.production.building or wonders.suited(n, city, self.belief, mine))
+                              or n == plan.production.building
+                              or wonders.suited(n, city, self.belief, mine, sent, self.knowledge.cost_of(n) or 300))
         current = plan.production.building
         if work_key(current) in CALMING_WORKS and current in available and at in self.unhappy and not attacked \
                 and self.calms_here(at, work_key(current)):

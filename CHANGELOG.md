@@ -25,7 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A trade route's arrows count what the game's rounding leaves: between two cities of ours it drops the fraction twice, and
   the bot counted some two arrows a turn for a route that brings one at most. (A correction.)
 - The switch `CIV2BOT_WONDER_CARAVANS` (H227, off): a wonder is weighed as standing when the caravans of the yards about its city
-  have helped it, not when that city alone could build it.
+  have helped it, not when that city alone could build it, and is offered to the cities where it so stands soonest.
 - The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
   splits each city's trade by itself, the taxes first, so a city making one trade gives no science at 50 % and one
   beaker at 60 %; the review priced a point of science by what the present rate made, read it at nothing, and kept

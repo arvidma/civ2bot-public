@@ -15356,6 +15356,12 @@ class SuperCityTest(unittest.TestCase):
         self.assertGreater(wonders.trade_potential(b, roads), wonders.trade_potential(b, cities[0]))
         self.assertTrue(wonders.suited(T("Pyramids"), cities[0], b, cities))            # the most shields
         self.assertFalse(wonders.suited(T("Pyramids"), cities[4], b, cities))
+        # H227 (b158 t306, Issus on an island with two yards of a shield each): with the caravans counted, the cities where it
+        # stands soonest, not the best yards alone
+        sent = {cities[3].position: 30.0, cities[4].position: 30.0}
+        self.assertTrue(wonders.suited(T("Pyramids"), cities[4], b, cities, sent, 200))
+        self.assertTrue(wonders.suited(T("Pyramids"), cities[0], b, cities, sent, 200))
+        self.assertFalse(wonders.suited(T("Pyramids"), cities[1], b, cities, sent, 200))
 
 
 class CaravanTest(unittest.TestCase):

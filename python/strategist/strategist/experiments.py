@@ -167,7 +167,8 @@ class Experiment(Enum):
                                          # front is the strongest attacker at war that bears on it
                                          # (defence.front_in_reach), a bomber one fight a turn
     H227 = "CIV2BOT_WONDER_CARAVANS"     # a wonder is weighed as standing when the caravans of the yards about its city have
-                                         # helped it, not when that city alone could build it (bot.caravans_for)
+                                         # helped it, not when that city alone could build it (bot.caravans_for), and is
+                                         # offered to the cities where it so stands soonest (wonders.suited)
     H144 = "CIV2BOT_ATTACK_ALL"         # a scenario switch: every beatable city of a people at war with us a
                                          # campaign, several a turn, no pause signed; new wars priced (bot.attack_all)
 
