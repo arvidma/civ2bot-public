@@ -27,8 +27,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A city whose units take every shield it makes puts its citizens to work for a shield more, at the worth of the worker the
   realm asks for next. Offered no unit it could not keep, it stood on a library at a building's price for a shield, its
   citizens at sea: one city in six under a republic or a democracy made nothing for its yard. (A correction.)
-- The switch `CIV2BOT_WONDER_CARAVANS` (H227, off): a wonder is weighed as standing when the caravans of the yards about its city
-  have helped it, not when that city alone could build it, and is offered to the cities where it so stands soonest.
 - The switch `CIV2BOT_SETTLERS_CROSS` (H228, off): a settler at work sails to found a city overseas where that is worth more, the
   crossing counted, than its job. One good site left at home, wanted by nobody, keeps every settler of that land ashore, and
   those the yards build for the land across the sea take a job at home as they come out.

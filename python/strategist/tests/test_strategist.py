@@ -5075,10 +5075,6 @@ class WonderTest(unittest.TestCase):
         # it goes first at some 2.4 times the Freight's worth, and not below
         self.assertGreater(switch_gain(freight, replace(smith, value=33.0 * 2.5), antium, 0.93), 0.0)
         self.assertLess(switch_gain(freight, replace(smith, value=33.0 * 2.3), antium, 0.93), 0.0)
-        # ... as the caravans' help has it stand sooner (H227): the wait counted is that one
-        helped = replace(smith, stands_in=9.0, waited=9.0)
-        self.assertGreater(switch_gain(freight, helped, antium, 0.93), 0.0)
-        self.assertLess(switch_gain(freight, replace(helped, value=20.0), replace(antium, shields_stored=40), 0.93), 0.0)
 
     def test_a_change_between_two_works_with_their_wait_counted(self) -> None:
         """The other way about: a work under way, its worth discounted from nothing, is worth more by what its box holds.
@@ -5129,30 +5125,6 @@ class WonderTest(unittest.TestCase):
         """PEDIA.TXT: a Hydro Plant in every city, which adds to a Factory's output: nothing to a realm without one."""
         self.assertEqual(self.worth(T("Hoover Dam"), industry=0.0), 0.0)
         self.assertAlmostEqual(self.worth(T("Hoover Dam"), industry=80.0), 2 * self.worth(T("Hoover Dam"), industry=40.0))
-
-    def test_a_wonder_stands_when_the_caravans_about_it_have_helped(self) -> None:
-        """H227: 400 shields in a city of 10 a turn, 30 more in caravans from the sixth turn on; off the arm, alone."""
-        from strategist.broker import Purpose
-        from strategist.bot import StrategistBot
-        from strategist.experiments import Arms, Experiment
-        self.assertEqual(wonders.build_turns(400, 10), 40.0)
-        self.assertAlmostEqual(wonders.build_turns(400, 10, 30.0), 14.5)
-        self.assertEqual(wonders.build_turns(50, 10, 30.0), 5.0)          # done before one walks in
-        near = City("Veii", Position(24, 20), 4, T("Caravan"), 0, 0, 10)
-        far = City("Cumae", Position(48, 20), 4, T("Caravan"), 0, 0, 10)
-        guard = City("Antium", Position(20, 24), 4, T("Phalanx"), 0, 0, 10)
-        bot = StrategistBot(mock.MagicMock())
-        bot.belief = belief(world(cities=[self.city, near, far, guard]))
-        bot.knowledge = replace(KNOWLEDGE, wonders=frozenset({T("Great Library")}))
-        bot.purposes = {near.position: Purpose.TRADE_ROUTE, far.position: Purpose.TRADE_ROUTE, guard.position: Purpose.DEFEND}
-        self.assertAlmostEqual(bot.caravans_for(self.city.position), 9.0)
-        bot.changed_builds[guard.position] = T("Great Library")   # another wonder under way shares them
-        self.assertAlmostEqual(bot.caravans_for(self.city.position), 4.5)
-        for on, caravans in ((False, 0.0), (True, 4.5)):
-            bot.experiments = Arms(frozenset({Experiment.H227}) if on else frozenset())
-            realm = bot.realm_about(self.city.position)
-            assert realm is not None
-            self.assertAlmostEqual(realm.caravans, caravans)
 
     def test_an_effect_the_bot_cannot_price_is_priced_low(self) -> None:
         """Nuclear weapons for everyone is not a benefit the bot can weigh, so it is not weighed generously."""
@@ -15360,12 +15332,6 @@ class SuperCityTest(unittest.TestCase):
         self.assertGreater(wonders.trade_potential(b, roads), wonders.trade_potential(b, cities[0]))
         self.assertTrue(wonders.suited(T("Pyramids"), cities[0], b, cities))            # the most shields
         self.assertFalse(wonders.suited(T("Pyramids"), cities[4], b, cities))
-        # H227 (b158 t306, Issus on an island with two yards of a shield each): with the caravans counted, the cities where it
-        # stands soonest, not the best yards alone
-        sent = {cities[3].position: 30.0, cities[4].position: 30.0}
-        self.assertTrue(wonders.suited(T("Pyramids"), cities[4], b, cities, sent, 200))
-        self.assertTrue(wonders.suited(T("Pyramids"), cities[0], b, cities, sent, 200))
-        self.assertFalse(wonders.suited(T("Pyramids"), cities[1], b, cities, sent, 200))
 
 
 class CaravanTest(unittest.TestCase):

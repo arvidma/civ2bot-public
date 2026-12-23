@@ -6238,28 +6238,6 @@ class StrategistBot(BotBase[Topic]):
                              industry=self.industry(),
                              gold_price=self.gold_worth)
 
-    def realm_about(self, at: Position) -> "wonders.Realm | None":
-        """`realm_summary` as the build review of the city at `at` reads it: with the caravans it could count on (H227)."""
-        realm = self.realm_summary()
-        return replace(realm, caravans=self.caravans_for(at)) \
-            if realm is not None and self.experiments.plays(Experiment.H227) else realm
-
-    def caravans_for(self, at: Position) -> float:
-        """H227: the shields a turn a wonder in the city at `at` would get in caravans: what the yards on its land within
-        CARAVAN_REACH make that build a caravan now, for a route or for a wonder, less the loss on the way (HELP_SHARE),
-        shared with the wonders other cities in that reach have under way. Reckoned at the city's own shields alone, no wonder is
-        worth beginning, none is there to help, and a caravan's shield is priced at that wonder: Sun Tzu's took Antium 61
-        turns (b182 t116) beside yards that built caravans for eight gold."""
-        b = self.belief
-        if b is None or self.knowledge is None or (land := b.continent(at)) is None:
-            return 0.0
-        about = [c for c in b.world.cities if c.position != at and b.continent(c.position) == land
-                 and b.distance(c.position, at) <= broker.CARAVAN_REACH]
-        sent = sum(c.shields_per_turn for c in about
-                   if self.purposes.get(c.position) in (Purpose.TRADE_ROUTE, Purpose.HELP_WONDER))
-        under_way = sum(1 for c in about if self.changed_builds.get(c.position, c.building) in self.knowledge.wonders)
-        return HELP_SHARE * sent / (1 + under_way)
-
     def industry(self) -> float:
         """The shields a turn our cities with a Factory make (factory_split): what Hoover Dam multiplies. Kept for the
         world as read - the build reviews ask for it once a city."""
@@ -16661,11 +16639,9 @@ class StrategistBot(BotBase[Topic]):
         # a wonder goes to one of the cities best placed for it (wonders.suited): the most trade for one that works
         # on the city's own trade, the most production for the rest
         mine = list(self.belief.world.cities)
-        sent = {c.position: self.caravans_for(c.position) for c in mine} \
-            if self.experiments.plays(Experiment.H227) and available & self.knowledge.wonders else None
         available = frozenset(n for n in available if not isinstance(n, ImprovementType) or n not in self.knowledge.wonders
                               or n == plan.production.building
-                              or wonders.suited(n, city, self.belief, mine, sent, self.knowledge.cost_of(n) or 300))
+                              or wonders.suited(n, city, self.belief, mine))
         current = plan.production.building
         if work_key(current) in CALMING_WORKS and current in available and at in self.unhappy and not attacked \
                 and self.calms_here(at, work_key(current)):
@@ -16735,7 +16711,7 @@ class StrategistBot(BotBase[Topic]):
         else:
             held = self.held_attacker(at, city)
             choice = choose_build(city, self.belief, self.strategy, needs, available, at in self.unhappy,
-                                  self.standings, self.realm_about(at), self.known or frozenset(),
+                                  self.standings, self.realm_summary(), self.known or frozenset(),
                                   self._yields(at), self._mood(at), self.luxury,
                                   self.peace is not None and at in self.peace.unmet, self.growing_great(at),
                                   self.deficit(),
