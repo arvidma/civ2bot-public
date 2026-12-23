@@ -162,6 +162,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   another Phalanx, and asked again. (A correction; no gain claimed.)
 - A republic's trade against a monarchy's, and the city a trade wonder goes to, count the trade each city's own tile makes: a
   road's, though the map shows no road there. (A correction; no gain claimed.)
+- A beaker is no longer worth half as much again for a space race the realm cannot finish: where the advances a ship's parts want
+  cannot be had in the turns left at three times its pace, the research, the rates and the choice of government leave the race
+  out. A small realm at war gave up its monarchy for a democracy 29 turns before the end on that worth. (A correction.)
 
 ### The API
 - `civilopedia`: whales give 2 food, 2 shields and 3 trade, as in the rules (they read 2, 1 and 2). (A correction.)

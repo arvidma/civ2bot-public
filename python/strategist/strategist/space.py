@@ -652,6 +652,19 @@ def prior_landing(ours: float, ahead_by: int, research_turns: float, years_per_t
     return ours - apart, sigma
 
 
+REACH_PACE = 3.0                     # the pace, in the realm's own, at which the ship's advances must still come before the
+                                     # game ends for the race to weigh on the science (`out_of_reach`)
+
+
+def out_of_reach(missing: int, turns_per_advance: float, turns_left: int) -> bool:
+    """Whether the advances a ship's parts still want (`missing`) cannot be had in the turns the game has left even at
+    REACH_PACE times the pace they come at. The clock presses the race harder the nearer the end (bot.space_urgency), and
+    a realm of 46 advances with 29 turns left (b194 s1 t391) priced a beaker half as high again for a ship it could never
+    build. Over the bulk's seats with no more than 100 turns left a quarter stood so, and three of 93 had the advances
+    in the end; further off the pace has time to turn, which is what the margin is for."""
+    return missing * turns_per_advance > REACH_PACE * max(0, turns_left)
+
+
 def first_of(arrival: float, sigma: float, before: "Sequence[tuple[float, float]]") -> float:
     """The chance a ship landing in `arrival` (known to `sigma` years either way) lands before every one of `before`
     (each a year and the years either way it is known to: ours, the game's end at 0, the other rivals'), taken as

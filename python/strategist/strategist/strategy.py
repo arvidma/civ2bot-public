@@ -277,17 +277,17 @@ def choose_research(options: tuple[Advance, ...], goals: tuple[Advance, ...],
             continue
         weight = RANK_DECAY ** rank + (boosts or {}).get(goal, 0.0)
         rank += 1
-        for a in offered & (_ancestors(goal, prerequisites) - known):
+        for a in offered & (ancestors(goal, prerequisites) - known):
             scores[a] = scores.get(a, 0.0) + weight
     for goal, boost in (boosts or {}).items():       # a boosted goal the plan does not name counts by its boost alone
         if goal in known or goal in goals or goal not in prerequisites:
             continue
-        for a in offered & (_ancestors(goal, prerequisites) - known):
+        for a in offered & (ancestors(goal, prerequisites) - known):
             scores[a] = scores.get(a, 0.0) + boost
     if not scores:
         return None
     wanted = set(goals) | set(boosts or {})
-    return max(scores, key=lambda a: (round(scores[a], 9), a in wanted, -len(_ancestors(a, prerequisites)), -a.id))
+    return max(scores, key=lambda a: (round(scores[a], 9), a in wanted, -len(ancestors(a, prerequisites)), -a.id))
 
 
 def goals_by_weight(goals: tuple[Advance, ...], prerequisites: Mapping[Advance, tuple[Advance, ...]],
@@ -311,7 +311,8 @@ def goals_by_weight(goals: tuple[Advance, ...], prerequisites: Mapping[Advance, 
     return tuple(sorted(weights, key=lambda a: (-round(weights[a], 9), order[a])))
 
 
-def _ancestors(advance: Advance, prerequisites: Mapping[Advance, tuple[Advance, ...]]) -> frozenset[Advance]:
+def ancestors(advance: Advance, prerequisites: Mapping[Advance, tuple[Advance, ...]]) -> frozenset[Advance]:
+    """The advance and every one before it."""
     out: set[Advance] = set()
     stack = [advance]
     while stack:

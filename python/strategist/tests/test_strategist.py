@@ -22868,6 +22868,45 @@ class ProgramB1113Test(unittest.TestCase):
                                                                       gold_price=0.5)}
         self.assertGreater(later[T("Factory")], now.get(T("Factory"), 0.0))
 
+    def test_a_ship_out_of_reach_presses_no_science(self) -> None:
+        """b194 s1 t391 (King, 46 advances, 29 turns left): a beaker half as high again for a ship that could never be
+        built made a democracy worth 26 a turn more than its monarchy, and the revolution came with the Greeks at the
+        walls."""
+        from strategist import space
+        from strategist.bot import StrategistBot
+        from strategist.strategy import SPACE_BOOST, SPACE_ONLY, ancestors
+        from civ2bot.rulebook import AdvanceKey
+        self.assertTrue(space.out_of_reach(23, 8.5, 29))
+        self.assertFalse(space.out_of_reach(23, 8.5, 150))                   # at three times the pace it may yet come
+        self.assertFalse(space.out_of_reach(0, 8.5, 1))                      # the advances known: the yards' to build
+        ship = [a for k in SPACE_ONLY if (a := _FULL.advance(k)) is not None]
+        way = [a for a in sorted(_FULL.prerequisites, key=lambda a: a.id) if a not in ship][:40]
+        computers = _FULL.advance(AdvanceKey.COMPUTERS)
+        assert computers is not None and len(ship) == 3
+        # the ship's three advances at the end of one road of forty (the rules' own have 69 with them)
+        road: "dict[Advance, tuple[Advance, ...]]" = {b: (a,) for a, b in zip(way, way[1:])}
+        prerequisites = {**{a: () for a in _FULL.prerequisites}, **road, **{a: (way[-1],) for a in ship}}
+        self.assertEqual(len(ancestors(ship[0], prerequisites)), 41)
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge, bot.belief = replace(_FULL, prerequisites=prerequisites), belief(world(turn=200))
+        bot.known = frozenset(way[:20])                                      # 23 missing, ten turns each so far
+        bot.research_turns = 8.5
+        quiet = {"space_urgency": lambda self: 0.5, "military_gap": lambda self: 0.0, "palace_missing": lambda self: False,
+                 "guard_gap": lambda self: (0.0, 0.0, 0.0), "gap_worths": lambda self: {},
+                 "government_gains": lambda self: {}}
+
+        def left(turns: int) -> "tuple[float, float, float]":
+            with mock.patch.multiple(StrategistBot, **quiet,
+                                     deadline=lambda self, world: space.Deadline(turns, turns)):
+                return bot.science_urgency(), bot.beaker_worth(), bot.research_boosts().get(computers, 0.0)
+        near, far = left(29), left(150)
+        self.assertEqual(near[0], 0.0)
+        self.assertEqual(far[0], 0.5)
+        self.assertAlmostEqual(far[1], near[1] * 1.5)                        # the rates' beaker without the race
+        self.assertEqual((near[2], far[2]), (0.0, SPACE_BOOST * 0.5))        # ... and the research's way to the ship
+        bot.known = None                                                     # nothing read yet: the race as it was
+        self.assertEqual(left(29)[0], 0.5)
+
     def test_only_future_technology_left_makes_a_beaker_worth_little(self) -> None:
         """F2: b1113 s1 researched Future Technology at 60-70 % science under bloodlust from t401 to t500."""
         from strategist.bot import FUTURE_TECH_SHARE, StrategistBot

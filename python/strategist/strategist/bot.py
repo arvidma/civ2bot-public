@@ -91,7 +91,7 @@ from .moves import own_way_reason
 from .mood import MARGIN_AT_PEACE, RIOT_COST, STEP_LUXURIES, CalmPrices, CalmRemedy, CityMood, Peace, calm_empties, \
     luxury_step_cost, plan_peace, programme_relief, unseen_at_cut, work_relief
 from .rapture import Rapture
-from .strategy import (GOLD_GLUT, anarchy_ends_next_turn, DANGER_ENTER, DANGER_LEAVE, defend_fade, FIRST_GOVERNMENT, GOOD_SITE, MAX_CITIES, RESEARCH_PLAN, planning_government, GrandStrategy, Posture, Situation, assess, choose_research, goals_by_weight, reconsider, SPACE_BOOST, SPACE_CLOCK_LEFT, SPACE_CLOCK_TURNS, SPACE_GOALS, space_last, MILITARY_BOOST, RIOT_WINDOW)
+from .strategy import (GOLD_GLUT, anarchy_ends_next_turn, DANGER_ENTER, DANGER_LEAVE, defend_fade, FIRST_GOVERNMENT, GOOD_SITE, MAX_CITIES, RESEARCH_PLAN, planning_government, GrandStrategy, Posture, Situation, assess, choose_research, goals_by_weight, reconsider, SPACE_BOOST, SPACE_CLOCK_LEFT, SPACE_CLOCK_TURNS, SPACE_GOALS, SPACE_ONLY, ancestors, space_last, MILITARY_BOOST, RIOT_WINDOW)
 from . import approach, berserk, broker, campaigns, image, ledger, operations, shelter, space, wonders
 from . import garrison as garrisons
 from .garrison import Fought
@@ -1399,6 +1399,7 @@ class StrategistBot(BotBase[Topic]):
         self.lost_fallen: frozenset[Position] = frozenset()   # ... those of them no famine took
         self.build_value: dict[Position, float] = {}     # city → what its build is worth, as its last review valued it
         self.city_lost_turn = -LOSING_TURNS              # the turn the last city of ours was found gone
+        self.ship_out_of_reach = False                   # its advances cannot be had before the game ends (science_urgency)
         self.world_revealed = False                      # the Apollo Program has shown every player the whole map
         self.race_opened: int | None = None              # ... the turn we first knew it (space.unseen_landing's clock)
         self.ship: Spaceship | None = None               # our spaceship as its report last showed it
@@ -6562,10 +6563,10 @@ class StrategistBot(BotBase[Topic]):
         """What the space race adds to the research goals' weights (choose_research): the space advances weigh
         SPACE_BOOST at full urgency - a rival's ship on its way - 0.6 of it once the Apollo Program has opened the
         race, and by the clock alone from SPACE_CLOCK_LEFT turns before the game ends. The AI's ships landed at turns 410-517 while the plan
-        kept the space advances last (b139, b147, b148)."""
+        kept the space advances last (b139, b147, b148). Nothing where the ship is out of reach (`science_urgency`)."""
         if self.knowledge is None or self.belief is None:
             return {}
-        urgency = self.space_urgency()
+        urgency = self.science_urgency()
         boosts = {a: SPACE_BOOST * urgency for k in SPACE_GOALS if (a := self.knowledge.advance(k)) is not None}
         # a treasury overflowing under Fundamentalism: Communism is the way out of its halved science that keeps the
         # war going (wanted_government's glut) - b197 had 17000 gold and no Communism to turn to
@@ -6771,6 +6772,32 @@ class StrategistBot(BotBase[Topic]):
             left = 571 - self.belief.turn                  # the longest calendar
         return max(urgency, 0.5 * min(1.0, max(0.0, (SPACE_CLOCK_LEFT - left) / SPACE_CLOCK_TURNS)))
 
+    def science_urgency(self) -> float:
+        """How far the space race presses the science: `space_urgency`, and nothing where the advances the ship's parts
+        want cannot be had before the game ends (space.out_of_reach) - the government's choice, the rates and the
+        research then weigh a beaker by what it brings besides. The pace is the better of the Science Advisor's figure
+        (at the rates of the moment) and the whole game's own."""
+        urgency = self.space_urgency()
+        if urgency <= 0.0 or self.launched or self.belief is None or self.knowledge is None or not self.known:
+            return urgency
+        missing: set[Advance] = set()
+        for k in SPACE_ONLY:
+            if (a := self.knowledge.advance(k)) is not None:
+                missing |= ancestors(a, self.knowledge.prerequisites) - self.known
+        try:
+            left = self.deadline(self.belief.world).turns
+        except Civ2Error:
+            return urgency
+        pace = min(self.research_turns, self.belief.turn / len(self.known))
+        out = space.out_of_reach(len(missing), pace, left)
+        if out != getattr(self, "ship_out_of_reach", False):            # (a memory from before the field)
+            self.ship_out_of_reach = out
+            self.log.info(Topic.SPACE, f"space: the ship is {'out of' if out else 'within'} reach - {len(missing)} of its "
+                                       f"advances missing at {pace:.1f} turns each, {left} turns left: the science "
+                                       f"weighs {'no' if out else 'the'} race",
+                          out=out, missing=len(missing), pace=round(pace, 1), left=left)
+        return 0.0 if out else urgency
+
     def can_build(self, key: UnitKey) -> bool:
         """Whether a build list has offered the unit type at the key's place."""
         return any(isinstance(n, UnitType) and n.key is key for n in self.buildable)
@@ -6925,9 +6952,10 @@ class StrategistBot(BotBase[Topic]):
 
     def beaker_worth(self) -> float:
         """A beaker at the weight of science (as the broker values a Library's), more as the space race presses -
-        until the ship's every part can be built: from then on the race is won with gold (review_rates)."""
+        until the ship's every part can be built: from then on the race is won with gold (review_rates) - and not at
+        all where the ship is out of reach (`science_urgency`)."""
         w = self.strategy.weights if self.strategy is not None else Weights()
-        race = government.RACE_SCIENCE * self.space_urgency()
+        race = government.RACE_SCIENCE * self.science_urgency()
         parts_known = all(self.knows(k) for k in (A.SPACE_FLIGHT, A.PLASTICS, A.SUPERCONDUCTOR))
         # while the advances bind our landing in an open race, what the turns a beaker moves it are worth
         # (space.Race.beaker_worth, race_science)
@@ -18552,7 +18580,7 @@ class StrategistBot(BotBase[Topic]):
             out_by_city=tuple(afield[c.position] for c in b.world.cities),
             out_unguessed=tuple(afield[c.position] for c in b.world.cities if c.position not in self.guess_fresh),
             first_out_free=self.experiments.plays(Experiment.H136),
-            race=self.space_urgency(),
+            race=self.science_urgency(),
             since_revolution=b.turn - self.government_turn,
             danger=self.strategy.danger if self.strategy is not None else 0.0,
             fall_rate=government.MEASURED_FALL_RATE,

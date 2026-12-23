@@ -168,7 +168,7 @@ class Polity:
     seen_citizens: Mapping[Government, float] = field(default_factory=dict)
                                      # the realm's citizens when each of those was measured (`luxury_seen_now`)
     citizens: int = 0                # the realm's citizens now
-    race: float = 0.0                # how pressing the space race is (bot.space_urgency, 0..1): science counts for more
+    race: float = 0.0                # how pressing the space race is (bot.science_urgency, 0..1): science counts for more
     since_revolution: int = 10 ** 6  # turns since the last revolution: a government just taken settles before it is judged
     worth: tuple[tuple[float, bool], ...] = ()   # each unit with a home: what its task is worth a turn, and whether it
                                      # is a settler (bot.polity) - the units are reckoned one by one (`_unit_costs`)
