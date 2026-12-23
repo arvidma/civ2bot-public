@@ -135,6 +135,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A city's guard is called obsolete beside the best guard the realm can build, not beside a better one it has come by. With
   one Musketeers and no way to build another, every city guarded by a Phalanx asked for a better guard, was given
   another Phalanx, and asked again. (A correction; no gain claimed.)
+- A republic's trade against a monarchy's, and the city a trade wonder goes to, count the trade each city's own tile makes: a
+  road's, though the map shows no road there. (A correction; no gain claimed.)
 
 ### The API
 - `parley_barter` and `parley_map_exchange` build a barter (advances, gold or a map each way) or a proposed map
@@ -142,6 +144,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `Parley.greyed` names a button drawn greyed out (Accept Offer on an offer asking for what we lack), which `buttons`
   and `accept` leave out; a proposed map exchange reads as the same map in `gives` and `wants`.
 - `tools/parley_test.py` trades knowledge, gold and maps between two seats on the new fixture `parley.sav`.
+- `civilopedia.tile_yield` gives a city's own tile a road's trade (`city_center`), as the game does.
 - `Spaceship.fusion_powered` (the report's fuel line, "Fusion Powered!") and `space.flight_years(mass, pairs,
   fusion)`: a ship whose people lacks Fusion Power flies 7.5 years a ton per unit of thrust, not 5.6.
 

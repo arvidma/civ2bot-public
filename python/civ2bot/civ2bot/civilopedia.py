@@ -138,15 +138,15 @@ RIVER_DEFENSE = 1.5
 def tile_yield(terrain: Terrain, river: bool, improvements: frozenset[Improvement] = frozenset(),
                city_center: bool = False, special: int = 0) -> Yield:
     """A tile's yield from its terrain, its special resource (`special_resource`), its river and the improvements
-    on it (no government's penalty - see `govern`). A city's own tile is irrigated by itself and makes at least one
-    shield."""
+    on it (no government's penalty - see `govern`). A city's own tile is irrigated by itself, makes the trade of a road
+    (the map shows none there) and at least one shield."""
     base = SPECIAL_YIELD.get((terrain, special), BASE_YIELD[terrain]) if special else BASE_YIELD[terrain]
     food, shields, trade = base.food, base.shields, base.trade
     if city_center or Improvement.IRRIGATION in improvements or Improvement.FARMLAND in improvements:
         food += IRRIGATION_BONUS.get(terrain, 0)
     if Improvement.MINING in improvements:
         shields += MINE_BONUS.get(terrain, 0)
-    if (Improvement.ROAD in improvements or Improvement.RAILROAD in improvements) and terrain in ROAD_TRADE:
+    if (city_center or Improvement.ROAD in improvements or Improvement.RAILROAD in improvements) and terrain in ROAD_TRADE:
         trade += 1
     if river:
         trade += 1

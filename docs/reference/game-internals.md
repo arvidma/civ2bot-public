@@ -574,6 +574,8 @@ turns (tools/fixtures/history.sav is a turn before one).
   city's tile (0x4E868F, `GetResourceInCityTile(city, spiral index, resource)`: the terrain table row
   `special * 11 + terrain` with the city's modifiers). `civilopedia.special_resource` works it out the same way; it gives what the map draws, so
   `MapTile.special` is known wherever the terrain is.
+- A city's own tile makes a road's trade where a road gives any (desert, plains, grassland), one more under a republic or a
+  democracy, though the tile's improvement byte has no road bit there (`civilopedia.tile_yield`, `city_center`).
 - Movement is done with numpad keys. Map clicks are computed with the game's own `MapWindow_MapToWindow`; `MAPXY` follows
   the zoom level (tile size 80×40, 64×32 ...). "Standard Zoom" is not the level the game starts in – count zoom steps instead
   of assuming a level. Its `visible` means the tile's centre is in view, where a click lands on it: the map does not

@@ -967,7 +967,11 @@ class CivilopediaTest(unittest.TestCase):
         self.assertEqual(y(Terrain.GRASSLAND, True, frozenset({Improvement.IRRIGATION, Improvement.ROAD})),
                          civilopedia.Yield(3, 0, 2))
         self.assertEqual(y(Terrain.HILLS, False, frozenset({Improvement.MINING})), civilopedia.Yield(1, 3, 0))
-        self.assertEqual(y(Terrain.GRASSLAND, False, city_center=True), civilopedia.Yield(3, 1, 0))
+        # a city's own tile: irrigated, a shield at least, and a road's trade where a road gives any
+        self.assertEqual(y(Terrain.GRASSLAND, False, city_center=True), civilopedia.Yield(3, 1, 1))
+        self.assertEqual(y(Terrain.PLAINS, True, city_center=True), civilopedia.Yield(2, 1, 2))
+        self.assertEqual(y(Terrain.PLAINS, True, frozenset({Improvement.ROAD}), city_center=True), civilopedia.Yield(2, 1, 2))
+        self.assertEqual(y(Terrain.HILLS, False, city_center=True), civilopedia.Yield(2, 1, 0))
         self.assertEqual(civilopedia.despotism(civilopedia.Yield(3, 1, 4)), civilopedia.Yield(2, 1, 3))
 
     def test_combat_odds_from_the_rulebooks_units(self):
