@@ -3909,6 +3909,9 @@ class NeedsTest(unittest.TestCase):
         self.assertEqual(remaining_needs(wanted, [Purpose.SETTLE]).settlers, 0)
         self.assertEqual(remaining_needs(wanted, [Purpose.SETTLE], sites_here=2).settlers, 1)
         self.assertEqual(remaining_needs(wanted, [Purpose.SETTLE], sites_elsewhere=[rich.position], sites_here=1).settlers, 0)
+        # H228: a settler at work a ship could take is at hand for what is wanted by no name, never for a site here
+        self.assertEqual(remaining_needs(wanted, [], hands=1).settlers, 0)
+        self.assertEqual(remaining_needs(wanted, [], sites_here=1, hands=3).settlers, 1)
         # another city's settler takes the count and the rich site: this one is for the site left, not for nothing
         left = remaining_needs(wanted, [Purpose.SETTLE], sites_elsewhere=[rich.position])
         self.assertEqual((left.settlers, left.open_sites), (0, (poor,)))
@@ -7505,6 +7508,7 @@ class UnitsAwayRemedyTest(unittest.TestCase):
         bot = self.bot
         bot.activation_failed, bot.unreachable, bot.campaign = set(), set(), None
         bot.beachhead_agent_wanted, bot.colonists_wanted = False, 0
+        bot.experiments = experiments.Arms(frozenset())
 
         def run(value: float, search: float, rivals: "campaign.RivalSearch | None" = None) -> None:
             bot.ferries, bot.transport_wanted = {}, False
@@ -21503,6 +21507,52 @@ class ColonyLandsTest(unittest.TestCase):
         self.assertNotIn(b.continent(home.position), bot.colony_lands([home]))
         self.assertNotIn(island, bot.colony_lands([landed]))
         self.assertIn(island, bot.colony_lands([]))                  # none: every land without a city of ours
+
+    def test_h228_a_settler_at_work_beside_a_site_nobody_takes_crosses_to_a_better_one(self):
+        """b193 t295: 64 of 65 settlers at work on a land with a site left, none offered to a ship. On the arm those whose
+        job is worth less than founding overseas are, those the voyage pays for go, and the yards count them."""
+        from strategist.bot import StrategistBot
+        from strategist.experiments import Arms, Experiment
+        wmap = land(water_x=[*range(28, 34), 0, 1, 2, 3])
+        rome = City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)
+        ship = unit(1, "Trireme", 26, 20)
+        cheap, near, dear = unit(2, "Settlers", 24, 20), unit(3, "Settlers", 26, 20), unit(4, "Settlers", 24, 22)
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge, bot.strategy, bot.log = KNOWLEDGE, GrandStrategy(Posture.EXPAND, 0), mock.MagicMock()
+        b = bot.belief = belief(world(units=[ship, cheap, near, dear], cities=[rome], wmap=wmap))
+        home, island = b.continent(rome.position), b.continent(Position(40, 20))
+        assert home is not None
+        self.assertTrue(b.candidate_sites(bot.strategy.weights, [home], 16.0))     # the land at home has a site left
+
+        def job(u: Unit, value: float) -> Assignment:
+            return Assignment(u.id, u.kind, Task(TaskKind.WORK, u.position, leg="road"), value, 1, u.position)
+        bot.assignments = {2: job(cheap, 1.0), 3: job(near, 5.0), 4: job(dear, 1e6)}
+        nothing = {"beachheads": [], "ferry_targets": [], "reinforce_targets": [], "work_targets": [], "_stranded_lifts": [],
+                   "war_operations": [], "crowding": 0.0}
+
+        def missions(on: bool) -> "list[tuple[str, list[Unit], list[tuple[Position, float]]]]":
+            bot.experiments = Arms(frozenset({Experiment.H228}) if on else frozenset())
+            with mock.patch.multiple(bot, **{k: mock.MagicMock(return_value=v) for k, v in nothing.items()}):
+                return [m for m in bot.transport_missions(set()) if m[0] == "colony"]
+        self.assertEqual(missions(False), [])
+        self.assertEqual(bot._crossing_hands(rome.position), 0)
+        (_, going, targets), = missions(True)
+        self.assertEqual({u.id for u in going}, {2, 3})                             # not the one at a dear job
+        self.assertEqual({b.continent(p) for p, _ in targets}, {island})
+        with mock.patch.object(Belief, "hidden_land", return_value=0.0):
+            self.assertEqual(bot._crossing_hands(rome.position), 2)
+        with mock.patch.object(Belief, "hidden_land", return_value=30.0):           # land of its own to find: none counted
+            self.assertEqual(bot._crossing_hands(rome.position), 0)
+
+        # the voyage: the tasks left are its price, and the ferry waits only for those who go
+        far = replace(cheap, position=Position(12, 20))
+        weights, site = bot.strategy.weights, [(Position(38, 20), 100.0)]
+        plain = ferry.plan_to(b, weights, ship, [near, far], site, seats={Position(38, 20): 2})
+        priced = ferry.plan_to(b, weights, ship, [near, far], site, seats={Position(38, 20): 2}, leaves={2: 45.0, 3: 5.0})
+        assert plain is not None and priced is not None
+        self.assertEqual((plain.passengers, priced.passengers), (frozenset({2, 3}), frozenset({3})))
+        self.assertGreater(priced.value, plain.value / 2)                           # one seat of two, and no long wait
+        self.assertIsNone(ferry.plan_to(b, weights, ship, [near], site, leaves={3: 200.0}))
 
     def test_settlers_aboard_at_sea_walk_the_land_of_their_port(self):
         """b114 s1's colony ferry #76, at sea, turned to a site of the land it had sailed from."""

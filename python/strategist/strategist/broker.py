@@ -1884,19 +1884,20 @@ AGENT_PURPOSES = (Purpose.EXPLORE, Purpose.LOOK, Purpose.WATCH, Purpose.BUY)   #
 
 def remaining_needs(needs: Needs, purposes_elsewhere: Iterable[Purpose],
                     guards_elsewhere: Iterable[Position] = (), sites_elsewhere: Iterable[Position] = (),
-                    sites_here: int = 0) -> Needs:
+                    sites_here: int = 0, hands: int = 0) -> Needs:
     """The needs left for one city once what the other cities already build for them is counted. `guards_elsewhere`:
     the cities other cities build a guard for, one entry per guard; `sites_elsewhere`: the sites other cities build
     a settler for. `sites_here`: the open sites on the city's own land that no settler under way there is left for - a
     settler ordered on another land for no site by name takes none of their places (b185 s1 t150-162, three lands: five
-    such orders filled the count of four to seven, and the yards beside five sites worth 215 to 650 were offered none)."""
+    such orders filled the count of four to seven, and the yards beside five sites worth 215 to 650 were offered none).
+    `hands` (H228): the settlers at work on the city's land that a ship could take to a site its own land has not."""
     count = Counter(purposes_elsewhere)
     guards = Counter(guards_elsewhere)
     taken = frozenset(sites_elsewhere)
     # H148: one spy for the walls built at a time (the next is reckoned with it under way: bot.strike_gains)
     gain = {n: g for n, g in needs.strike_gain.items() if not (count[Purpose.SABOTEUR] and n.key is UnitKey.SPY)}
     defenders = {c: n - guards[c] for c, n in needs.defenders.items() if n - guards[c] > 0}
-    settlers = max(0, needs.settlers - count[Purpose.SETTLE], min(sites_here, needs.settlers - len(taken)))
+    settlers = max(0, needs.settlers - count[Purpose.SETTLE] - hands, min(sites_here, needs.settlers - len(taken)))
     return replace(needs, defenders=defenders, strike_gain=gain, settlers=settlers,
                    open_sites=tuple(s for s in needs.open_sites if s.position not in taken),
                    workers=max(0, needs.workers - count[Purpose.IMPROVE_LAND]),

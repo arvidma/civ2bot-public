@@ -26,6 +26,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the bot counted some two arrows a turn for a route that brings one at most. (A correction.)
 - The switch `CIV2BOT_WONDER_CARAVANS` (H227, off): a wonder is weighed as standing when the caravans of the yards about its city
   have helped it, not when that city alone could build it, and is offered to the cities where it so stands soonest.
+- The switch `CIV2BOT_SETTLERS_CROSS` (H228, off): a settler at work sails to found a city overseas where that is worth more, the
+  crossing counted, than its job. One good site left at home, wanted by nobody, keeps every settler of that land ashore, and
+  those the yards build for the land across the sea take a job at home as they come out.
+- The log says "CAMPAIGN looked at" for a target reckoned from a home port, and "CAMPAIGN staged" only for a campaign under way.
 - The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
   splits each city's trade by itself, the taxes first, so a city making one trade gives no science at 50 % and one
   beaker at 60 %; the review priced a point of science by what the present rate made, read it at nothing, and kept

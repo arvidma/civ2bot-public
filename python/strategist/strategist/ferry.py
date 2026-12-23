@@ -251,13 +251,17 @@ def boardable(belief: Belief, unit: Unit) -> bool:
 def plan_to(belief: Belief, weights: Weights, ship: Unit, passengers: list[Unit],
             targets: "Sequence[tuple[Position, float]]", purpose: str = "colony",
             port_at: Position | None = None, barred: "frozenset[tuple[int, Position]]" = frozenset(),
-            seats: "Mapping[Position, int] | None" = None) -> Ferry | None:
+            seats: "Mapping[Position, int] | None" = None,
+            leaves: "Mapping[int, float] | None" = None) -> Ferry | None:
     """A ferry for `passengers` on `ship` to the best of `targets` overseas (a tile and what reaching it is worth): a
     site for settlers, a city to buy for an agent. `port_at`: the one port the passengers wait in (a campaign's
     staging) - else the port nearest the drop-off is taken, which was twenty-two tiles from a force waiting at its
     staging port (replay2b237: a Transport refused for the walk). `barred`: (unit, tile) pairs the unit was refused a
     way to lately - a port among them is no port for that unit. `seats`: the riders each target takes at most (a
-    colony's sites: bot.colony_targets counts one settler a site), those aboard already among them."""
+    colony's sites: bot.colony_targets counts one settler a site), those aboard already among them. `leaves` (H228):
+    what each passenger's task is worth now. Those go who bring the most beyond it from where they stand, none that
+    brings less; the ferry waits for them alone, not for the farthest of all who might go, its value is the seats they
+    fill of the target's, and the targets are weighed with the tasks left taken off."""
     stats = belief.stats(ship)
     if stats is None or stats.hold <= 0 or not passengers:
         return None
@@ -352,11 +356,25 @@ def plan_to(belief: Belief, weights: Weights, ship: Unit, passengers: list[Unit]
             # ferry #591 was gone at sea t440 with its escort, nothing hostile seen near, the turn a strike was heard of
             from .convoy import crossing_strike
             struck = crossing_strike(belief, pickup, dropoff, sail)
-            value = v * weights.discount ** max(walk, approach) * SEA_DISCOUNT ** sail * 0.85 ** belief.distance(landing, p) \
-                * risk(belief, pickup, dropoff, landing) * alone * (1.0 - struck)
-            if best is None or value > best[0]:
-                room = max(0, min(stats.hold, seats.get(p, stats.hold) if seats is not None else stats.hold)
-                           - len(riding))
+            keeps = SEA_DISCOUNT ** sail * 0.85 ** belief.distance(landing, p) * risk(belief, pickup, dropoff, landing) \
+                * alone * (1.0 - struck)
+            places = max(1, seats.get(p, stats.hold) if seats is not None else stats.hold)
+            room = max(0, min(stats.hold, places) - len(riding))
+            if leaves is None:
+                value, left = v * weights.discount ** max(walk, approach) * keeps, 0.0
+            else:
+                each = v / places * keeps
+                brings = {s.id: each * weights.discount ** max(belief.distance(s.position, port.position), approach)
+                          - leaves.get(s.id, 0.0) for s in walkers}
+                walkers = sorted((s for s in walkers if brings[s.id] > 0.0),
+                                 key=lambda s: (not belief.world.pickable(s), -brings[s.id], s.id))[:room]
+                if not walkers and not riding:
+                    WHY_NOT[ship.id] = f"nobody by {port.name} whose task is worth less than {p}"
+                    continue
+                walk = max((belief.distance(s.position, port.position) for s in walkers), default=0)
+                value = each * min(places, len(riding) + len(walkers)) * weights.discount ** max(walk, approach)
+                left = sum(leaves.get(s.id, 0.0) for s in walkers)
+            if best is None or value - left > best[0]:
                 # the places by worth: an agent first (the embassy, a city to buy), then the strongest attackers, the
                 # nearest among equals - the user (2026-10-16): the envoy and the best troops are not crowded out
                 # ... and for a war, the strongest defender among them in the first place: eight Artillery set down
@@ -371,7 +389,7 @@ def plan_to(belief: Belief, weights: Weights, ship: Unit, passengers: list[Unit]
                     if guard is not None and not any(belief.role(s) is Role.DEFENDER for s in ordered[:room]):
                         ordered = [guard] + [s for s in ordered if s.id != guard.id]
                 chosen = frozenset(s.id for s in riding) | frozenset(s.id for s in ordered[:room])
-                best = (value, Ferry(ship.id, chosen, port.position, pickup, dropoff, landing, p, Stage.GATHER, belief.turn,
+                best = (value - left, Ferry(ship.id, chosen, port.position, pickup, dropoff, landing, p, Stage.GATHER, belief.turn,
                                      purpose, value, planned_turn=belief.turn))
     return best[1] if best else None
 

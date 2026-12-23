@@ -778,7 +778,10 @@ cannot walk to (`colony_lands`: a land where a unit of ours stands is still over
 no nearer than `SITE_SPACING` to another colony ferry's target; a war or a spaceship does not stop
 it. A worker on land with no site left is a colonist only when idle or at a task worth less than founding the best
 site abroad (`_colonists_free`, a "COLONISTS" line where any is kept at home), and a colony ferry takes no more riders
-than the sites its target counts (`plan_to`'s `seats`, `_colony_seats`).
+than the sites its target counts (`plan_to`'s `seats`, `_colony_seats`). With the switch H228 on, the settlers at work are the
+colonists whether their land has a site left or not (`colony_missions`, one mission a land): the jobs they leave are taken off
+what the voyage brings (`plan_to`'s `leaves`), it waits only for those who go, each city is charged what it weighs on the realm's contentment, and
+the yards of a land that hides no site build no settler for a site elsewhere while such hands are there (`_crossing_hands`).
 
 **The convoy (`convoy.py`).** A war ferry's ship sails with an escort where one pays. On the sea a stack defends with
 the unit the attacker is least likely to beat, and where that one loses every unit on the tile dies with it
@@ -1425,7 +1428,7 @@ the foothold's own force, or the home yards' force shipped over from our port on
 the foothold's attackers standing in it as those already across - the ferried where it is `FERRIED_OVER` times
 larger and one more. A city across the sea whose nearest port of ours stands on a land of fewer shields (an
 island, a foothold) is reckoned from the home yards' port too (`berserk.yards_port`), the same way. While it gathers the slot's campaign is gathered where that force comes from
-(`bot.staged_as_reckoned`, `campaign.staged`, a typed "CAMPAIGN staged" line with both counts; once at the home port it goes back only by the same margin), so the war ferry
+(`bot.staged_as_reckoned`, `campaign.staged`, a typed "CAMPAIGN staged" line with both counts, "CAMPAIGN looked at" for a target no campaign goes for yet; once at the home port it goes back only by the same margin), so the war ferry
 carries it and its transports are asked for; a campaign beside the slot's across the sea is staged the same way
 (`conduct_sides`), and its prospect reckoned as the slot's.
 The transports a reckoning counts the ports building are no more than carry in one lift what the yards could build
