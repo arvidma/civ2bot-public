@@ -607,7 +607,9 @@ stays buyable, and where it stands empty at risk its guard is bought in a neighb
 has grown or shrunk since its citizens were last put to work - the bot picks
 tiles from their terrain and improvements, weighting shields up while the city builds a unit, and more where the
 build is worth having sooner (`build_shield_worth`: a shield more a turn brings the build's worth forward, spread over
-the turns the build then takes; a settler is worth the city at the plan's best site), and food by the growth
+the turns the build then takes; a settler is worth the city at the plan's best site; where the units the city keeps take
+every shield it makes, by the worker the realm asks for next - `first_shield_worth` - for no unit is offered such a
+yard, and a building at no shield a turn is never built), and food by the growth
 it buys (`growth_worth`: a share of the citizen the food box fills to, worth `CITIZEN_YIELD` a turn for
 `GROWTH_HORIZON` turns - much in a small city, little in a big one, nothing at a size an aqueduct or a sewer gates;
 or, where that is more, the citizen at the price of the one a worker or a settler takes from the city - `value.citizen_worth`, its yield until the city stands at its gate, on the city's land discount - so that a

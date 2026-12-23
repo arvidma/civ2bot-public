@@ -24591,6 +24591,48 @@ class ArrangeAfterQuestionTest(unittest.TestCase):
         bot.log.warning.assert_not_called()                          # type: ignore[attr-defined]
         self.assertIn(Position(3, 5), bot.arranged)
 
+    def test_a_yard_its_units_have_emptied_is_arranged_again_for_a_shield(self) -> None:
+        """b194: Settlers out, the city keeps them with its only shield, and a Library is all it may build - at a building's
+        price its citizens stayed at sea for a hundred turns."""
+        from strategist.value import Weights
+        from strategist.knowledge import Role
+        at = Position(12, 14)
+        bot = self.bot(*[True] * 9)
+        town = replace(City("Cumae", at, 3, T("Library"), 0, 0), shields_per_turn=1)
+        bot.belief.world.city_at.return_value = town                 # type: ignore[union-attr]
+        bot.strategy = mock.MagicMock(weights=Weights())
+        bot.knowledge.stats_of.side_effect = None                    # type: ignore[union-attr]
+        bot.knowledge.cost_of.return_value = 80                      # type: ignore[union-attr]
+        bot.unhappy, bot.buildable, bot.allocation, bot.build_value = set(), (), None, {}
+        bot.grown_citizen = mock.MagicMock(return_value=0.0)         # type: ignore[method-assign]
+        bot.settlement = None
+
+        def weight() -> float:
+            return bot._arrange.call_args.args[2]                    # type: ignore[attr-defined,no-any-return]
+        bot.support = {at: 0}
+        bot.arrange(at, town.building)
+        self.assertLess(weight(), 2.0)
+        bot.support = {at: 1}                                        # the settler out and kept: the yard gets nothing
+        self.assertTrue(bot.yard_idle(town))
+        self.assertFalse(bot.arranged_for(town, town.building))
+        bot.arrange(at, town.building)
+        self.assertEqual(weight(), 2.0)
+        bot.arrange(at, town.building)                               # once is enough at this size and build
+        self.assertEqual(bot._arrange.call_count, 2)                 # type: ignore[attr-defined]
+        better = replace(town, shields_per_turn=2)                   # the shield won: the tile is not given back
+        bot.belief.world.city_at.return_value = better               # type: ignore[union-attr]
+        bot.arrange(at, town.building)
+        self.assertEqual(bot._arrange.call_count, 2)                 # type: ignore[attr-defined]
+        # ... and the worker the realm wants next prices the shield that would build it
+        bot.allocation = mock.MagicMock()
+        bot.allocation.needs.worker_gains = (900.0,)
+        bot.buildable = (T("Settlers"),)
+        bot.knowledge.stats_of.side_effect = lambda n: mock.MagicMock(cost=40, role=Role.SETTLER)   # type: ignore[union-attr]
+        self.assertGreater(bot.first_shield_worth(), 5.0)
+        bot.arranged[at] = (3, town.building)                        # type: ignore[assignment]   # an older memory's
+        self.assertTrue(bot.arranged_for(better, town.building))
+        self.assertFalse(bot.arranged_for(town, town.building))
+
     def test_a_second_question_leaves_the_city_to_the_next_turn(self) -> None:
         from civ2bot.plans import DecisionPending
         bot = self.bot(DecisionPending("one"), DecisionPending("two"))

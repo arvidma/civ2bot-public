@@ -237,6 +237,7 @@ BERSERK_GO = 1.0                     # ... and the least of one going ahead: its
 TERRITORY_RADIUS = 3                 # tiles from a foreign city within which our units are "in its territory" (logged)
 EARLY_TRACE_TURNS = 120              # the turns the young cities' pace is logged ("early:")
 CITY_TRACE_EVERY = 10                # after them, every so many turns (growth stalls: notes/open-evaluations.md)
+UNIT_SHIELD = 2.0                    # what a shield counts for in the arrangement of a city that builds a unit
 OPENING_GROWTH = 3                   # in the opening a city smaller than this grows before it builds
 HUNGER = 4.0                         # how much more food counts in the arrangement of a starving city
 PARLEY_PATIENCE = 90.0               # seconds to wait for the other side's move in the negotiation window
@@ -1721,7 +1722,8 @@ class StrategistBot(BotBase[Topic]):
         # of ours taken or an assault from the sea, then a treaty signed with them (war_seen, Belief.with_treaties)
         self.treaty_seen: dict[int, tuple[int, Treaty]] = {}
         self.activation_failed: set[int] = set()         # units whose activation for a new task failed: tried again   # city → the build a review set it to this turn
-        self.arranged: dict[Position, tuple[int, Buildable | None]] = {}   # None: arranged to be fed   # city → (size, build) when its citizens were last arranged
+        # city → (size, build, its yard idle) when its citizens were last arranged; no build: arranged to be fed
+        self.arranged: dict[Position, tuple[int, Buildable | None, bool]] = {}
 
     # --- the loop is BotBase's; what it hands over -------------------------------------------------------------
     def step(self, a: Attention) -> None:
@@ -3189,7 +3191,7 @@ class StrategistBot(BotBase[Topic]):
         # rearranges a city that grows or gives up a settler, and one back at a size it had was taken as done (Rome,
         # its first settler gone, worked the bare grassland again through the second)
         sizes = {c.position: c.size for c in world.cities}
-        for at in [at for at, (size, _) in self.arranged.items() if sizes.get(at) != size]:
+        for at in [at for at, key in self.arranged.items() if sizes.get(at) != key[0]]:
             del self.arranged[at]
         # H202 (H198's stage B): the clusters' pools, read before the allocation claims their places and the yards fill
         # them
@@ -15340,7 +15342,7 @@ class StrategistBot(BotBase[Topic]):
         if due:
             self.review_build(at)
             return True
-        if self.arranged.get(at) != (city.size, city.building):
+        if not self.arranged_for(city, city.building):
             # grown (or shrunk) since its citizens were put to work: the game placed the new citizen by its own
             # lights - b131's Rome, two and then three citizens on bare grassland, made a shield a turn and took
             # thirty turns over its first Settlers (bench early-a, turns 11-41)
@@ -15353,6 +15355,31 @@ class StrategistBot(BotBase[Topic]):
         if city.position not in self.support or city.position in self.unhappy:
             return None
         return max(0, city.shields_per_turn - self.support[city.position])
+
+    def yard_idle(self, city: City) -> bool:
+        """Whether the units the city keeps take every shield it makes: its yard gets nothing, and no unit is offered it."""
+        return city.shields_per_turn > 0 and self.turn_shields(city) == 0
+
+    def arranged_for(self, city: City | None, building: Buildable) -> bool:
+        """Whether the city's citizens were put to work at this size for this build - and, where its yard has gone idle
+        since (a settler came out and is kept by it), for that too. Not again when it is idle no longer: the tile that
+        gave the shield would be left for the one it was taken from."""
+        size, idle = (city.size, self.yard_idle(city)) if city is not None else (0, False)
+        done = self.arranged.get(city.position) if city is not None else None
+        # (a memory kept before the yard was looked at holds no third field)
+        return done is not None and done[:2] == (size, building) and (not idle or done[2:] == (True,))
+
+    def first_shield_worth(self) -> float:
+        """What a shield a turn is worth to a yard that gets none (`yard_idle`): a unit's shield, or the worker the realm
+        asks for next, had by that shield. A building's own price is no measure there: it is the last thing left on the list of
+        a city that can keep no unit, and at no shield a turn it is never built. b194 (King, a republic of size 1-3 cities): six
+        yards of eight turned from Settlers to a Library "fallback" at t90-t99, their citizens to the sea, and stood
+        still for a hundred turns while the next worker was reckoned at 700 to 1100."""
+        if self.allocation is None or self.strategy is None or self.knowledge is None or not self.allocation.needs.worker_gains:
+            return UNIT_SHIELD
+        cost = min((s.cost for n in self.buildable if (s := self.knowledge.stats_of(n)) is not None
+                    and s.role is Role.SETTLER), default=0)
+        return max(UNIT_SHIELD, build_shield_worth(self.allocation.needs.worker_gains[0], cost, 1, self.strategy.weights.discount))
 
     def turn_shields_at_least(self, city: City) -> int:
         """The fewest shields the city's box gets as the game next goes through our cities: turn_shields where its
@@ -17088,7 +17115,7 @@ class StrategistBot(BotBase[Topic]):
                     self.log.debug(Topic.CITIES, f"{name}: feeding waits for a question of the game's")
                     return                                       # tried again next turn: nothing was learnt
                 if out.committed:
-                    self.arranged[at] = (detail.size, None)      # the build's arrangement waits until it is fed
+                    self.arranged[at] = (detail.size, None, False)      # the build's arrangement waits until it is fed
                     self.log.info(Topic.CITIES, f"{name}: starving; citizens moved to food"
                                                 f"{f', {placed} specialist(s) back on the land' if placed else ''} ({out.delta})", city=name)
                 else:
@@ -17683,10 +17710,10 @@ class StrategistBot(BotBase[Topic]):
         if self.strategy is None or self.knowledge is None or self.belief is None:
             return
         city = self.belief.world.city_at(at)
-        key = (city.size if city else 0, building)
-        if self.arranged.get(at) == key:                 # tried already for this size and build
+        if self.arranged_for(city, building):            # tried already for this size and build
             return
-        self.arranged[at] = key
+        idle = city is not None and self.yard_idle(city)
+        self.arranged[at] = (city.size if city else 0, building, idle)
         w = self.strategy.weights
         stats = self.knowledge.stats_of(building)
         st = self.standings.get(at)
@@ -17707,13 +17734,17 @@ class StrategistBot(BotBase[Topic]):
             shield_weight = w.shields * 0.5              # a celebrating city grows a citizen a turn on its food surplus
             w = replace(w, food=w.food * 1.5)
         else:
-            shield_weight = 2.0 if stats is not None else w.shields * 1.2
+            shield_weight = UNIT_SHIELD if stats is not None else w.shields * 1.2
             # ... and more where the build is worth having sooner: its worth brought forward by a shield more a turn
             # (citizens.build_shield_worth)
             if city is not None and building is not None and self.knowledge is not None:
                 remaining = max(0, (self.knowledge.cost_of(building) or 0) - city.shields_stored)
                 shield_weight = max(shield_weight, build_shield_worth(self.build_worth(at, building, settler), remaining,
                                                                       city.shields_per_turn, w.discount))
+            if idle:
+                shield_weight = max(shield_weight, self.first_shield_worth())
+                self.log.info(Topic.CITIES, f"{name}: its units take every shield it makes; its citizens to win one, at "
+                                            f"{shield_weight:.1f} a shield", city=name, idle_yard=round(shield_weight, 2))
         if city is not None and self.size_caps is not None:
             # food is worth the growth it buys: a share of a citizen, by the size of the box (citizens.growth_worth)
             capped = city.size in self.size_caps
