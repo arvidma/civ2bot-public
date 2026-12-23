@@ -27,7 +27,7 @@ from typing import Mapping
 from civ2bot.civilopedia import tile_yield
 from civ2bot.rulebook import Advance, ImprovementKey, ImprovementType
 from civ2bot.rulebook import ImprovementKey as W
-from civ2bot.world import City
+from civ2bot.world import City, Position
 from .belief import Belief
 from .knowledge import Knowledge
 from .value import Weights, annuity
