@@ -3957,24 +3957,23 @@ class NeedsTest(unittest.TestCase):
             return Job(at, "Build Road", gain, 2, gain, 0.95, 1e9, 40.0)
         best = job(field, 60.0)
 
-        def got(work: "tuple[Job, ...]", units: "list[Unit]", on: bool, crowding: float = 0.0) -> operations.Allocation:
+        def got(work: "tuple[Job, ...]", units: "list[Unit]", crowding: float = 0.0) -> operations.Allocation:
             b = belief(world(cities=towns, units=units, turn=200, wmap=land()))
-            return allocate(b, strategy, {}, settlement=plan, work=work, sites_by_job=on, crowding=crowding)
-        # the best job stands in every site's way, though the settler on it does it: off none is open, on this one is
-        self.assertEqual(got((best,), [near], False).needs.open_sites, ())
-        opened = got((best,), [near], True)
+            return allocate(b, strategy, {}, settlement=plan, work=work, crowding=crowding)
+        # the best job does not stand in the site's way while the settler on it does it
+        opened = got((best,), [near])
         self.assertIs(opened.assignments[1].task.kind, TaskKind.WORK)
         # (the job's further places are what a settler built would find: worth less than the first)
         self.assertEqual([x.position for x in opened.needs.open_sites], [site])
         # a job as good that nobody does is what the settler built would take: the site stays closed
         second = job(Position(18, 22), 60.0)
-        self.assertEqual(got((best, second), [near], True).needs.open_sites, ())
+        self.assertEqual(got((best, second), [near]).needs.open_sites, ())
         # its worth: no posture's cut, less what one more city costs the realm's contentment
         clock = operations.site_clock(belief(world(cities=towns, turn=200, wmap=land())), site, operations.land_clocks((best,)))
         full = operations.city_value(22.0, replace(strategy.weights, expansion=1.0), clock) \
             * operations.expansion_premium(len(towns))
         self.assertAlmostEqual(opened.needs.open_sites[0].worth, full)
-        crowded = got((best,), [near], True, crowding=2.0).needs.open_sites[0].worth
+        crowded = got((best,), [near], crowding=2.0).needs.open_sites[0].worth
         self.assertAlmostEqual(full - crowded, operations.crowding_worth(2.0, strategy.weights, clock))
 
     def test_a_settler_standing_weighs_a_site_as_the_yards_do(self) -> None:
@@ -3987,19 +3986,16 @@ class NeedsTest(unittest.TestCase):
         plan = SettlementPlan((Site(site, 22.0),))
         strategy = GrandStrategy(Posture.CONQUER, 0)
         at_home = unit(1, "Settlers", 24, 20)
-        switched = 0
+        went = []
         for gain in range(2, 60, 6):
             work = (Job(Position(24, 22), "Build Road", 0.0, 2, float(gain), 0.95, 1e9, 40.0),)
             b, empty = (belief(world(cities=towns, units=u, turn=200, wmap=land())) for u in ([at_home], []))
-            for on in (False, True):
-                goes = allocate(b, strategy, {}, settlement=plan, work=work, sites_by_job=on).assignments[1].task.kind
-                asked = allocate(empty, strategy, {}, settlement=plan, work=work, sites_by_job=on).needs.open_sites
-                if on:
-                    self.assertEqual(goes is TaskKind.SETTLE, bool(asked), gain)
-                    switched += goes is TaskKind.SETTLE
-                else:
-                    switched -= goes is TaskKind.SETTLE
-        self.assertGreater(switched, 0)                      # and it founds where it did a lesser job before
+            goes = allocate(b, strategy, {}, settlement=plan, work=work).assignments[1].task.kind
+            asked = allocate(empty, strategy, {}, settlement=plan, work=work).needs.open_sites
+            self.assertEqual(goes is TaskKind.SETTLE, bool(asked), gain)
+            went.append(goes is TaskKind.SETTLE)
+        self.assertTrue(went[0])                             # founds before a small job, works on a large one
+        self.assertFalse(went[-1])
 
     def test_a_caravan_or_an_agent_is_bought_only_for_a_purpose_still_there(self):
         """b589 s2 t403-405: Caravans built as the stopgap and bought "for a trade route" where the allocator had no
@@ -23144,7 +23140,7 @@ class ProgramB1113Pass585Test(unittest.TestCase):
         towns = [City(f"C{i}", Position(6 + 6 * i, 20), 3, T("Warriors"), 0, 0) for i in range(6)]
         site, home = Position(22, 26), Position(18, 20)
         plan = SettlementPlan((Site(site, 22.0),))
-        job = improvements.Job(Position(19, 21), improvements.IRRIGATE, 0.0, 5, gain=7.0,
+        job = improvements.Job(Position(19, 21), improvements.IRRIGATE, 0.0, 5, gain=12.0,
                                discount=improvements.LAND_SAFE, city=home)
         b = belief(world(units=[unit(40, "Settlers", 20, 22)], cities=towns, turn=200, wmap=land()))
         clock = operations.site_clock(b, site, operations.land_clocks((job,)))

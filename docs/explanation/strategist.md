@@ -97,10 +97,9 @@ settler or a worker only the
 share of it its home city can feed (`broker.fed_share`): it eats from the city's surplus, and where the surplus
 falls short the food box runs down and the game disbands it, a settler judged over its trip (`SETTLER_TRIP`), a
 worker over the whole horizon. A site is left open to
-the yards only where its city, after the walk, is worth more than the best single land job on its continent. The
-experiment `CIV2BOT_SITES_BY_JOB` (H225, off unless set on) weighs it by one price for a settler standing and one to be
-built: against the best job nobody has taken, at that job's own worth, the settler's keep counted, which ends as it founds
-(as a break-up is credited it); no posture takes a cut of the city's worth, which carries the danger already in its
+the yards only where its city, after the walk, is worth more than the job the settler would else take, by one price for a settler
+standing and one to be built: the best job nobody has taken, at that job's own worth, the settler's keep counted, which
+ends as it founds (as a break-up is credited it); no posture takes a cut of the city's worth, which carries the danger already in its
 safety, its founding loss and its clock; and each city more is charged what it costs the realm's contentment
 (`bot.crowding`: the rules' riot factor, in the cities with no margin to spare). A library is worth a share of **the
 city's own science** (its window's totals, kept from the last look at it) times the weight of science, minus upkeep

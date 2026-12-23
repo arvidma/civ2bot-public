@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ## Unreleased
 
 ### The Strategist
+- A site for a city is weighed against the job its settler would else take - the best nobody has taken - and no longer
+  against the best job on the whole continent, whoever does it; a realm at war or building up no longer marks a new city down for
+  its posture, and each city more is charged what it costs the realm's contentment. A realm that stopped expanding left good sites
+  unfounded for the rest of the game. Measured at Prince from turn 100 to turn 200, 64 pairs of matches over eleven
+  worlds: 17 % more citizens (95 % interval 12 to 22), 22 % more cities, 9 % more shields made, no more cities lost.
 - The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
   splits each city's trade by itself, the taxes first, so a city making one trade gives no science at 50 % and one
   beaker at 60 %; the review priced a point of science by what the present rate made, read it at nothing, and kept

@@ -190,7 +190,6 @@ FOREIGN_WALK = 1.5                    # a walk to a foreign city is in legs whos
 CARAVAN_SHIELDS = 50                  # a caravan's shields, where the rules are not at hand
 HELP_SHARE = 0.9                      # of a wonder's shield, what one carried there by caravan is worth
 CONTACT_WORTH = 40.0                  # meeting a people: treaties, trade, embassies - and every other player is one
-IMPROVE_WORTH = 9.0
 HOLD_WORTH = 0.5
 SAFE_STAND_REACH = 3                 # tiles from the siege within which a city of ours is the landed force's stand
 HOME_SLOT = 1000                     # garrison places beyond a city's guards for units called home (one each)
@@ -2070,8 +2069,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
              arms_for: "frozenset[int] | None" = None, sweep: float = 0.0,
              links: "Mapping[Position, float] | None" = None, found_rate: float = FOUND_RATE,
              barbarians: float = 0.0, ferry_sites: Collection[Position] = (),
-             ferry_spacing: int = 0, bound_by_duel: bool = False, sites_by_job: bool = False,
-             crowding: float = 0.0) -> Allocation:
+             ferry_spacing: int = 0, bound_by_duel: bool = False, crowding: float = 0.0) -> Allocation:
     """Tasks for every unit except the `reserved` ones (a ferry's), and the needs nobody covers.
 
     `ferry_sites`: the sites a colony ferry of ours sails for and those its worth counts beside them (bot
@@ -2079,13 +2077,14 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     a settler's target on its land and the settler took the ferry's: b127 s1 colony ferry #24 turned at sea four times
     in t368-374 as settler #10's site moved to the ferry's (40,20), then to its new (23,29).
 
-    `sites_by_job` (H225): a site is weighed against the job the settler there would else take, by one price for a settler
-    that stands and one to be built: the city as it is offered (after the walk, at the site's safety, less `crowding`, what
-    one more city costs the realm's contentment a turn - bot.crowding) with the settler's keep, which ends as it founds,
-    against the best job nobody has taken, at that job's own worth. No posture takes a cut of the city's worth (a war's danger
-    is in the site's safety, its founding loss and its clock, and no job takes the cut; JOB_WEIGHT set a planned job over
-    the game's automation, which is not used). Off: a settler standing weighs the two without the keep and at JOB_WEIGHT, and a site is
-    left open to the yards only where it beats the best single job on its whole continent, whoever does it.
+    A site is weighed against the job the settler there would else take (H225), by one price for a settler that stands and
+    one to be built: the city as it is offered (after the walk, at the site's safety, less `crowding`, what one more city
+    costs the realm's contentment a turn - bot.crowding) with the settler's keep, which ends as it founds, against the best
+    job nobody has taken, at that job's own worth. No posture takes a cut of the city's worth (a war's danger is in the
+    site's safety, its founding loss and its clock, and no job takes the cut). Weighed against the best single job of the
+    whole continent, whoever did it, with the posture's cut taken, a realm that conquers, defends or builds up founded a
+    quarter as many cities a turn as one that expands: 64 pairs at Prince from t100 to t200 read 17 % more citizens (12 to 22) on
+    this price.
 
     `found_rate` (H190, FOUND_RATE_FIT on the arm): the chance a turn, per point of threat, that a new city standing
     empty is taken (H111's founding risk: the settlers' offers, an escort's worth, a settler waiting for its escort).
@@ -2457,8 +2456,6 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     def _city_worth(p: Position, v: float) -> float:
         """The city founded at `p` for a gain of `v` a turn, the turn it is founded."""
         worth = city_value(v, w, site_clocks.get(p)) * premium
-        if not sites_by_job:
-            return worth
         # (the posture's cut is not taken: what war and danger do to a city is in the site's safety, its founding loss and
         # its clock already, and the jobs beside it take no such cut)
         return worth / min(1.0, WEIGHTS[strategy.posture].expansion) - crowding_worth(crowding, w, site_clocks.get(p))
@@ -2991,7 +2988,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                     if reading.waits:
                         kept = w.discount ** max(0.0, _escort_eta(p)[0] - eta)
                     offer(u, Task(TaskKind.SETTLE, p), _city_worth(p, v) * travel ** eta * safety * kept
-                          + (_ended_keep(unit_keep(belief, u, upkeep, support), eta) if sites_by_job else 0.0))
+                          + _ended_keep(unit_keep(belief, u, upkeep, support), eta))
                     site_offered = True
                 # ... and a settler kept for the city it may yet found: the premium of a young realm on waiting for the
                 # next site, against giving the settler up (the start's second settler joined the capital the turn
@@ -3017,7 +3014,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             for j, eta in nearby_jobs:                    # one offer per place in the crew
                 for k in range(MAX_CREW):
                     offer(u, Task(TaskKind.WORK, j.position, slot=k, leg=j.order),
-                          (1.0 if sites_by_job and site_offered else JOB_WEIGHT) * j.marginal(k + 1) * w.discount ** eta)
+                          (1.0 if site_offered else JOB_WEIGHT) * j.marginal(k + 1) * w.discount ** eta)
             # A settler at work is kept for that site as well: waiting idle beats no job (b550 t225: 19 of 24 workers on
             # hold at 13 with 25 jobs open, some taken off roads under way; b547 13 of 15 at 64 with 32 jobs)
             if not nearby_jobs:
@@ -3763,13 +3760,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                 missing[at] = max(1, missing.get(at, 0))
     # good sites nobody walks to, that do not crowd each other, and that a settler from the nearest own city on the same
     # continent would take over improving land - valued the way the settlers themselves value them above
-    # ... the alternative being the game's automation or the best planned job on the same continent: a settler built
-    # for a site it would then leave for a job costs a citizen for nothing
-    improve = IMPROVE_WORTH * w.food * min(1.0, len(belief.world.cities) / 4)
-    best_job: dict[int | None, float] = {}
-    for j in work:
-        land = belief.continent(j.position)
-        best_job[land] = max(best_job.get(land, 0.0), JOB_WEIGHT * j.marginal(1))
+    # ... the alternative being the best job nobody has taken there (_job_left): a settler built for a site it would then
+    # leave for a job costs a citizen for nothing
     engineer = new_worker is not None and new_worker.rate > 1.0
     left_from: dict[Position, float] = {}
 
@@ -3798,13 +3790,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
         nearest = min(home, key=lambda c: (belief.distance(c, p), c))
         walk = belief.distance(nearest, p)                    # settlers move one tile a turn
         founded = _city_worth(p, v)
-        if sites_by_job:
-            founded *= 1.0 / (1.0 + belief.path_threat(nearest, p) / 2 + belief.threat(p) / 2)
-            paid = upkeep if support is None or nearest not in support else float(support[nearest] > 0)   # (unit_keep's)
-            fits = founded > 0.0 and founded * TRAVEL_DISCOUNT ** walk + _ended_keep(paid, walk) > _job_left(nearest)
-        else:
-            fits = founded * TRAVEL_DISCOUNT ** walk > max(improve, best_job.get(belief.continent(p), 0.0))
-        if not fits:
+        founded *= 1.0 / (1.0 + belief.path_threat(nearest, p) / 2 + belief.threat(p) / 2)
+        paid = upkeep if support is None or nearest not in support else float(support[nearest] > 0)   # (unit_keep's)
+        if founded <= 0.0 or founded * TRAVEL_DISCOUNT ** walk + _ended_keep(paid, walk) <= _job_left(nearest):
             outbid += 1
             continue
         if all(belief.distance(p, q) >= MIN_CITY_DISTANCE for q in claimed_sites):

@@ -14085,11 +14085,10 @@ class StrategistBot(BotBase[Topic]):
                                    ferry_sites=frozenset(q for f in self.ferries.values() if f.purpose == "colony"
                                                          for q in (f.site, *f.counted)),
                                    ferry_spacing=theatre.SITE_SPACING,
-                                   sites_by_job=self.experiments.plays(Experiment.H225),
-                                   crowding=self.crowding() if self.experiments.plays(Experiment.H225) else 0.0)
+                                   crowding=self.crowding())
 
     def crowding(self) -> float:
-        """H225: what one more city costs the realm's contentment a turn. The rules' riot factor is read as the step at
+        """What one more city costs the realm's contentment a turn (H225). The rules' riot factor is read as the step at
         which each city has one more citizen born unhappy (Rulebook.riot_factor; the game's own scaling of it by government
         and level is in no file a player reads), so a city more is a riot factor's share of a face in every city - felt
         where the window showed no margin to spare, and settled there by the luxuries that move one citizen. Cities whose
