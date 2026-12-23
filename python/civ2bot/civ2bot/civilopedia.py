@@ -51,7 +51,7 @@ SPECIAL_YIELD: Mapping[tuple[Terrain, int], Yield] = {
     (Terrain.GLACIER, 1): Yield(1, 1, 4), (Terrain.GLACIER, 2): Yield(0, 4, 0),        # Ivory, Oil
     (Terrain.SWAMP, 1): Yield(1, 4, 0), (Terrain.SWAMP, 2): Yield(3, 0, 4),            # Peat, Spice
     (Terrain.JUNGLE, 1): Yield(1, 0, 4), (Terrain.JUNGLE, 2): Yield(4, 0, 1),          # Gems, Fruit
-    (Terrain.OCEAN, 1): Yield(3, 0, 2), (Terrain.OCEAN, 2): Yield(2, 1, 2),            # Fish, Whales
+    (Terrain.OCEAN, 1): Yield(3, 0, 2), (Terrain.OCEAN, 2): Yield(2, 2, 3),            # Fish, Whales
 }
 
 

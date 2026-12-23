@@ -973,6 +973,9 @@ class CivilopediaTest(unittest.TestCase):
         self.assertEqual(y(Terrain.PLAINS, True, frozenset({Improvement.ROAD}), city_center=True), civilopedia.Yield(2, 1, 2))
         self.assertEqual(y(Terrain.HILLS, False, city_center=True), civilopedia.Yield(2, 1, 0))
         self.assertEqual(civilopedia.despotism(civilopedia.Yield(3, 1, 4)), civilopedia.Yield(2, 1, 3))
+        # whales and fish, as RULES.TXT has them
+        self.assertEqual(y(Terrain.OCEAN, False, special=2), civilopedia.Yield(2, 2, 3))
+        self.assertEqual(y(Terrain.OCEAN, False, special=1), civilopedia.Yield(3, 0, 2))
 
     def test_combat_odds_from_the_rulebooks_units(self):
         def kind(name: str, a: int, d: int, hp: int = 1) -> UnitType:

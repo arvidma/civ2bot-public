@@ -599,11 +599,13 @@ def t_specials(p):
     """The special of a tile (civilopedia.special_resource) is the game's own: the shields of every city's worked
     tiles, counted with the specials, are the city window's to within a shield or two for all of them together -
     without the specials the model misses a fifth of them (senior.sav: 2 against 20). Their food is the window's
-    exactly: what the city eats ("Food: 13") and what is left over ("Surplus: 3")."""
+    exactly: what the city eats ("Food: 13") and what is left over ("Surplus: 3"). Their trade is the window's trade and
+    corruption together in the cities without trade routes."""
     from civ2bot import civilopedia as C
     gov = p.realm.inspect().government
     counted = missed = shown = 0
     specials = 0
+    trades = []                                          # a city without routes: what its tiles trade, and the window's
     for city in p.world.survey(with_map=False).cities:
         d = p.cities.inspect(city.position)
         worked = [t for t in d.tiles if t.worked and t.terrain is not None]
@@ -615,12 +617,18 @@ def t_specials(p):
         food = sum(C.govern(C.tile_yield(t.terrain, t.river, t.improvements, city_center=t.is_center,
                                          special=t.special), gov).food for t in worked)
         assert food == d.totals.food_produced, (city.name, food, d.totals)   # "Food: 13 Surplus: 3" - 16 in all
+        if not p.cities.commerce(city.position).routes:
+            trade = sum(C.govern(C.tile_yield(t.terrain, t.river, t.improvements, city_center=t.is_center,
+                                              special=t.special), gov).trade for t in worked)
+            trades.append((city.name, trade, (d.totals.trade or 0) + (d.totals.corruption or 0)))
         shown += d.totals.shields or 0
         counted += abs(sum(shields) - (d.totals.shields or 0))
         missed += abs(sum(plain) - (d.totals.shields or 0))
         p.turn.close_city()
+    # (an arrow of Toledo's comes from no tile we can tell; a wrong special would put every city working one out)
+    assert len(trades) >= 4 and sum(abs(made - said) for _, made, said in trades) <= 1, trades
     assert specials > 0 and counted <= 3 and missed > 3 * counted, (specials, counted, missed)
-    return f"{specials} specials worked; shields off by {counted} of {shown} with them, {missed} without"
+    return f"{specials} specials worked; shields off by {counted} of {shown} with them, {missed} without; the trade of {len(trades)} cities"
 
 
 @check("the realm: budget, evaluate (reversible), rejection")
@@ -2973,8 +2981,7 @@ def t_blank_tribe(m):
         assert powers == {botulf_civ: botulf, third.index: twin}, powers
         talk = p.diplomacy.request_audience(botulf)
         assert talk.people == botulf, talk
-        if not talk.is_over:
-            p.diplomacy.end(talk)
+        # (the talk is left standing, the game is started anew: an emissary who opens with a demand cannot be left politely)
         return (f"two peoples named blank, led by Botulf (civ {botulf_civ}) and {third_leader} (civ {third.index}): the "
                 f"minister's rows, the powers and an audience told them apart; emissaries asked: "
                 f"{int(asked_first) + int(asked_second)}")

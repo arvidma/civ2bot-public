@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   its posture, and each city more is charged what it costs the realm's contentment. A realm that stopped expanding left good sites
   unfounded for the rest of the game. Measured at Prince from turn 100 to turn 200, 64 pairs of matches over eleven
   worlds: 17 % more citizens (95 % interval 12 to 22), 22 % more cities, 9 % more shields made, no more cities lost.
+- A site for a city counts the shield the game gives a city's own tile whatever the land under it: a grassland without one,
+  or a hill, read a shield a turn too low as a site. (A correction.)
 - The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
   splits each city's trade by itself, the taxes first, so a city making one trade gives no science at 50 % and one
   beaker at 60 %; the review priced a point of science by what the present rate made, read it at nothing, and kept
@@ -144,6 +146,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   road's, though the map shows no road there. (A correction; no gain claimed.)
 
 ### The API
+- `civilopedia`: whales give 2 food, 2 shields and 3 trade, as in the rules (they read 2, 1 and 2). (A correction.)
 - `parley_barter` and `parley_map_exchange` build a barter (advances, gold or a map each way) or a proposed map
   exchange to the page Transmit Offer sends; a long list in the window is read whole and scrolled to the row ticked;
   `Parley.greyed` names a button drawn greyed out (Accept Offer on an offer asking for what we lack), which `buttons`

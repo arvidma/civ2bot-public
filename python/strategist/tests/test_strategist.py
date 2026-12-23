@@ -456,6 +456,18 @@ class SettlementTest(unittest.TestCase):
         self.assertFalse(settlement.starved_here(100, 178, hungry=True))               # an old city's famine
         self.assertFalse(settlement.starved_here(None, 178, hungry=True))
 
+    def test_a_citys_own_tile_makes_a_shield_whatever_the_land_under_it(self):
+        """The game gives a city's own tile a shield at least: a site on a grassland without one is worth what its
+        neighbour with one is, and the shield is left for a citizen to work."""
+        p = Position(20, 14)
+        grid = land()
+        for terrain, special, more in ((Terrain.GRASSLAND, 0, 1), (Terrain.GRASSLAND, 1, 0), (Terrain.HILLS, 0, 1),
+                                       (Terrain.PLAINS, 0, 0), (Terrain.FOREST, 0, 0)):
+            wmap = WorldMap(grid.width, grid.height, {**grid.tiles, p: MapTile(p, terrain, False, frozenset(), special=special)})
+            b = belief(world(cities=[self.rome], wmap=wmap))
+            self.assertAlmostEqual(b.centre_value(p, self.w) - b.tile_value(p, self.w), more * self.w.shields, msg=terrain)
+        self.assertEqual(b.centre_value(Position(1, 401), self.w), b.tile_value(Position(1, 401), self.w))   # off the map we know
+
     def test_poor_land_gives_smaller_gains_and_glacier_none(self):
         rich = settlement.plan(belief(world(cities=[self.rome])), self.w)
         poor = settlement.plan(belief(world(cities=[self.rome], wmap=land(Terrain.TUNDRA))), self.w)

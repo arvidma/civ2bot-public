@@ -20,7 +20,7 @@ import math
 import time
 
 from civ2bot import civilopedia
-from civ2bot.civilopedia import MOVE_COST, TERRAIN_DEFENSE
+from civ2bot.civilopedia import MOVE_COST, TERRAIN_DEFENSE, govern, tile_yield
 from civ2bot.kit import Sighting, TerrainModel, remember_sightings
 from civ2bot.world import City, Government, KnownCity, MapTile, Position, Terrain, Treaty, Unit, World, WorldMap, distance
 from .image import PAUSE_RECALL
@@ -285,6 +285,14 @@ class Belief:
             return weights.tile(developed_yield(t.terrain, t.river, self.government, t.special))
         return self.terrain_model.expected(p, lambda terrain, river: weights.tile(developed_yield(terrain, river,
                                                                                                   self.government)))
+
+    def centre_value(self, p: Position, weights: Weights) -> float:
+        """What a tile is worth under a city: a city's own tile is irrigated, makes a road's trade and gives at least one
+        shield (civilopedia.tile_yield) - as `tile_value` where it is unexplored."""
+        t = self.tile(p)
+        if t is None:
+            return self.tile_value(p, weights)
+        return weights.tile(govern(tile_yield(t.terrain, t.river, city_center=True, special=t.special), self.government))
 
     def tile_food(self, p: Position) -> float:
         """The food a tile gives once developed, under the government - on average where it is unexplored."""

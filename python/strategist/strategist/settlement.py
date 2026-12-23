@@ -145,13 +145,14 @@ class _Realm:
         return r
 
     def centre_value(self, p: Position) -> float:
-        """The city's own tile: what it yields, plus what the ground is worth to its defenders where the place is
+        """The city's own tile: what it yields to the city on it (irrigated and with a road's trade of itself, and at least
+        one shield: a site on a grassland without one loses nothing by it), plus what the ground is worth to its defenders where the place is
         exposed (belief.exposure) - a city on hills at the border is worth the poorer fields."""
         v = self._centre.get(p)
         if v is None:
             t = self.b.tile(p)
             defence = (TERRAIN_DEFENSE.get(t.terrain, 1.0) - 1.0 + (0.5 if t.river else 0.0)) if t is not None else 0.0
-            v = self.tile_value(p) + DEFENCE_VALUE * defence * (DEFENCE_AT_HOME + self.b.exposure(p))
+            v = self.b.centre_value(p, self.w) + DEFENCE_VALUE * defence * (DEFENCE_AT_HOME + self.b.exposure(p))
             self._centre[p] = v
         return v
 
