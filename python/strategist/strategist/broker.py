@@ -107,7 +107,9 @@ class BuildChoice:
     bought_for: int = 0              # the gold its purchase was reckoned at, where buying it weighed in (`bought_now`)
     aim: Position | None = None      # the target of the further campaign an attacker is built for (None: the slot's)
     site: Position | None = None     # the site a settler is built for, where it was valued by one
-    stands_in: float | None = None   # H227: the turns until a wonder the caravans help stands, counted in `value`
+    stands_in: float | None = None   # H227: the turns until a wonder the caravans help stands, from nothing
+    waited: float = 0.0              # the turns of its own building `value` is discounted over already: an improvement's
+                                     # and a worker's from nothing, 0 for any other unit, whose worth is as it comes out
 
     @property
     def reason(self) -> str:
@@ -456,7 +458,8 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
                 annuity(1.5 * w.food, w.discount, start_in=4, horizon=HORIZON, left=w.turns_left)
             # (a worker is fed by its home city for as long as it works: over the forecast's horizon)
             worth *= kept * fed_share(yields, city.food_stored, eats, HORIZON, freed)
-            out.append(BuildChoice(worker.kind, worth, worker.cost, Purpose.IMPROVE_LAND))
+            out.append(BuildChoice(worker.kind, worth, worker.cost, Purpose.IMPROVE_LAND,
+                                   waited=worker.cost / per_turn_shields if needs.worker_gains else 0.0))
     # H198 stage B: the attacker for the cluster's pool where it is short, in the city the pool reading chose - at
     # the next unit's relief less its upkeep; its shields are the build's cost (pool.read)
     if (offer := needs.pool.get(city.position)) is not None and offer.kind in units and offer.worth > 0.0:
@@ -1109,7 +1112,7 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
         value += annuity(WONDER_SCORE, w.discount, start_in=stands, horizon=wonders.HORIZON)
         if value > 0:
             out.append(BuildChoice(wonder, value, cost, Purpose.IMPROVEMENT, "wonder",
-                                   stands_in=stands if here.caravans > 0.0 else None))
+                                   stands_in=stands if here.caravans > 0.0 else None, waited=stands))
     if stand is not None:
         # walls multiply what already stands in the city; barracks make what it builds next veteran
         # ... and in the duel (H29) a SAM battery and a Coastal Fortress multiply them against aircraft and ships
@@ -1136,10 +1139,11 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
             work = as_built(name, available)
             cost = knowledge.improvement_cost.get(work, 60) if work is not None else 60
             upkeep = knowledge.improvement_upkeep.get(work, 1) if work is not None else 1
-            value = max(curve * w.discount ** (cost / shields_now), duel) \
-                - annuity(upkeep * upkeep_gold, w.discount, 0, HORIZON)
+            waited = cost / shields_now
+            value = max(curve * w.discount ** waited, duel) - annuity(upkeep * upkeep_gold, w.discount, 0, HORIZON)
             if work is not None and value > 0:
-                out.append(BuildChoice(work, value, cost, Purpose.DEFEND, f"for {city.name}"))
+                out.append(BuildChoice(work, value, cost, Purpose.DEFEND, f"for {city.name}",
+                                       waited=waited if curve * w.discount ** waited > duel else 0.0))
     for name, benefit in per_turn.items():
         building = as_built(name, available)
         if building is None or benefit <= 0:
@@ -1152,7 +1156,7 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
             # the burst's citizens come once the work stands: discounted on to its building where that is later
             v += gate_lump * w.discount ** max(0.0, cost / shields_now - (gate_growth.burst_in or 0.0))
         if v > 0:
-            out.append(BuildChoice(building, v, cost, Purpose.IMPROVEMENT))
+            out.append(BuildChoice(building, v, cost, Purpose.IMPROVEMENT, waited=cost / shields_now))
     # The ship's yards: in an open race bound by the yards, a Factory adds a quarter to the city's shields for parts
     # (every city builds parts, a Factory or none: b845 s3's 33 yards had none) and a Power Plant a quarter more where
     # one stands - each at what a part shield moves our landing (space.Race.shield_worth), over the turns to it, less
@@ -1177,7 +1181,8 @@ def _improvement_candidates(city: City, belief: Belief, strategy: GrandStrategy,
                                                                      horizon=HORIZON, left=race_turns))
             if v > 0:
                 out = [c for c in out if c.item != building] + [BuildChoice(building, v + next(
-                    (c.value for c in out if c.item == building), 0.0), cost, Purpose.IMPROVEMENT, "for the ship")]
+                    (c.value for c in out if c.item == building), 0.0), cost, Purpose.IMPROVEMENT, "for the ship",
+                    waited=start)]
     return out
 
 
@@ -1354,21 +1359,25 @@ def switch_gain(current: BuildChoice, other: BuildChoice, city: City, discount: 
     price, so a cheap build ranks first from a big box: b839/b842 (t330-430) turned 66 works to Settlers "for a new
     city" in four hours, 1163 shields lost, Cremona's Granary at 45 of 60 for Settlers five turns after it had turned
     from them (b839 s2 t411-416), Nineveh's Bank at 62 (t430). Negative where the change does not pay.
-    A wonder the caravans help (H227, `stands_in`) stands when they and the city have built it, and its worth counts that
-    wait already: discounted once more over the turns the city alone would take, Adam Smith's at 482 lost the order to a
-    Freight at 33 every time the box emptied, and was never begun (a lab from b110 t300)."""
+    A build's worth may count its own building already (`BuildChoice.waited`: an improvement's is discounted over the
+    turns it takes from nothing, a unit's is as it comes out), so what is discounted here is the turn it stands less
+    those turns. Discounted over them twice, a wonder of 400 shields at 11 a turn went before a Freight from an empty
+    box only at 33 times the Freight's worth, at 0.93, where 2.4 times is enough.
+    A wonder the caravans help (H227, `stands_in`) stands when they and the city have built it."""
     per_turn = max(1.0, float(city.shields_per_turn or 0))
     stored = max(0, city.shields_stored)
-    first_current = max(1.0, current.cost - stored) / per_turn
-    then_other = first_current + max(1.0, float(other.cost)) / per_turn
-    first_other = max(1.0, other.cost - stored * (1.0 - SWITCH_LOSS)) / per_turn
-    then_current = first_other + max(1.0, float(current.cost)) / per_turn
-    if other.stands_in is not None:
-        then_current = other.stands_in + max(1.0, float(current.cost)) / per_turn
-        first_other, then_other = 0.0, first_current
-    switched = other.value * discount ** first_other + current.value * discount ** then_current
-    kept = current.value * discount ** first_current + other.value * discount ** then_other
-    return float(switched - kept)
+
+    def takes(c: BuildChoice, box: float) -> float:
+        """The turns `c` takes from `box` shields already paid."""
+        lacks = max(1.0, c.cost - box)
+        return c.stands_in * lacks / c.cost if c.stands_in is not None else lacks / per_turn
+
+    def worth(c: BuildChoice, stands: float) -> float:
+        return float(c.value * discount ** (stands - c.waited))
+
+    first_current, first_other = takes(current, stored), takes(other, stored * (1.0 - SWITCH_LOSS))
+    kept = worth(current, first_current) + worth(other, first_current + takes(other, 0.0))
+    return worth(other, first_other) + worth(current, first_other + takes(current, 0.0)) - kept
 
 
 ORDER_EXEMPT = frozenset({Purpose.DEFEND}) | frozenset({Purpose.ATTACK, Purpose.AIR_STRIKE, Purpose.CARRY,

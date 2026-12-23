@@ -7,7 +7,7 @@ Payments"; CivFanatics, "The caravan trade formula"):
     payment   = (distance + 10) * (trade of both cities) / 24
                 * 2 to another continent, / 2 between two cities of one people, * 3/2 by Freight,
                 * the commodity's bonus where the city demands it, * 2/3 after Railroad and * 2/3 again after Flight
-    per turn  = (trade of both cities + 4) / 8, halved between two cities of one people
+    per turn  = (trade of both cities + 4) / 8, halved between two cities of one people, the fraction dropped each time
 
 The payment comes twice: "Revenue: N gold" goes into the treasury and N beakers into the research under way, one for
 one whatever the city, the distance or the owner (docs/reference/game-internals.md, the caravan's entry). Only the gold
@@ -32,6 +32,8 @@ COASTAL_TRADE = 1.0                  # ... and the ocean's arrows of a coastal c
 DEMAND_BONUS = 2.0                   # the payment where the goods are wanted: 2 for hides, salt, wool ... up to 4
 DEMAND_ROUTE_BONUS = 1.5             # ... and the route's own trade, a guess
 DEMAND_CHANCE = 0.2                  # a city wants 3 of the 16 commodities: the chance where its wants are not known
+ROUNDED_OFF = 7 / 16                 # what dropping the fraction of a sum of whole arrows over 8 takes on the average,
+ROUNDED_OFF_OWN = 15 / 32            # ... and of half that, dropped again, at each end between two cities of one people
 FREIGHT_BONUS = 1.5
 AGE_CUT = 2 / 3                      # after Railroad, and again after Flight
 
@@ -68,8 +70,11 @@ def payment(r: Route) -> float:
 
 
 def trade_per_turn(r: Route) -> float:
-    """The trade arrows the route brings us each turn: halved between two cities of ours, but then both are ours."""
-    arrows = (r.home_trade + estimated_trade(r.partner_size) + 4) / 8
+    """The trade arrows the route brings us each turn: halved between two cities of ours, but then both are ours. The
+    game drops the fractions at each step - nothing at all until two cities of ours make twelve arrows together - and
+    the cities' trade is a guess here, so what the rounding takes on the average is taken off (ROUNDED_OFF)."""
+    whole = (r.home_trade + estimated_trade(r.partner_size) + 4) / 8
+    arrows = max(0.0, whole - ROUNDED_OFF) if r.foreign else 2 * max(0.0, whole / 2 - ROUNDED_OFF_OWN)
     return arrows * (1 + r.demanded * (DEMAND_ROUTE_BONUS - 1))
 
 

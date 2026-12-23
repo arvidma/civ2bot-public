@@ -5056,18 +5056,37 @@ class WonderTest(unittest.TestCase):
             self.assertEqual(bot._sites_here(self.city.position), 1)
             self.assertEqual(bot._sites_here(c.position), 0)                          # none on its own land
 
-    def test_a_wonder_the_caravans_help_is_not_put_off_for_a_caravan(self) -> None:
+    def test_a_dear_work_is_not_put_off_for_its_own_building_time_twice(self) -> None:
         """b110 t305: Antium, 11 shields a turn, its box empty, chose Adam Smith's at 482 over a Freight at 33 and kept the
-        Freight - the order of the two reckoned the wonder at the 36 turns the city alone would take, on a worth that
-        already waits for it to stand."""
+        Freight - the order of the two discounted over the wonder's 36 turns a worth discounted over them already
+        (`waited`). It is an order of two builds as they stand: 482 is 6770 thirty-six turns on."""
         from strategist.broker import BuildChoice, Purpose, switch_gain
         antium = City("Antium", Position(20, 20), 6, T("Freight"), 0, 0, 11)
         freight = BuildChoice(T("Freight"), 33.0, 50, Purpose.TRADE_ROUTE)
-        alone = BuildChoice(T("Adam Smith's Trading Co."), 482.0, 400, Purpose.IMPROVEMENT)
-        self.assertLess(switch_gain(freight, alone, antium, 0.93), 0.0)
-        self.assertGreater(switch_gain(freight, replace(alone, stands_in=9.0), antium, 0.93), 0.0)
-        # one worth little is still put off for the caravan at hand
-        self.assertLess(switch_gain(freight, replace(alone, value=20.0, stands_in=9.0), replace(antium, shields_stored=40), 0.93), 0.0)
+        smith = BuildChoice(T("Adam Smith's Trading Co."), 482.0, 400, Purpose.IMPROVEMENT, waited=400 / 11)
+        gain = switch_gain(freight, smith, antium, 0.93)
+        d, first = 0.93, 50 / 11
+        self.assertAlmostEqual(gain, 482.0 * (1 - d ** first) - 33.0 * (d ** first - d ** (first + 400 / 11)), places=6)
+        self.assertGreater(gain, 0.0)
+        self.assertLess(switch_gain(freight, replace(smith, waited=0.0), antium, 0.93), 0.0)     # (as it was reckoned)
+        # it goes first at some 2.4 times the Freight's worth, and not below
+        self.assertGreater(switch_gain(freight, replace(smith, value=33.0 * 2.5), antium, 0.93), 0.0)
+        self.assertLess(switch_gain(freight, replace(smith, value=33.0 * 2.3), antium, 0.93), 0.0)
+        # ... as the caravans' help has it stand sooner (H227): the wait counted is that one
+        helped = replace(smith, stands_in=9.0, waited=9.0)
+        self.assertGreater(switch_gain(freight, helped, antium, 0.93), 0.0)
+        self.assertLess(switch_gain(freight, replace(helped, value=20.0), replace(antium, shields_stored=40), 0.93), 0.0)
+
+    def test_a_change_between_two_works_with_their_wait_counted(self) -> None:
+        """The other way about: a work under way, its worth discounted from nothing, is worth more by what its box holds.
+        A Temple half paid at 2 shields a turn is finished before Settlers worth three times as much twenty turns off."""
+        from strategist.broker import BuildChoice, Purpose, switch_gain
+        city = City("Agrippina", Position(20, 20), 3, T("Temple"), 0, 0, 2)
+        temple = BuildChoice(T("Temple"), 12.2, 40, Purpose.IMPROVEMENT, waited=20.0)
+        settler = BuildChoice(T("Settlers"), 39.9, 40, Purpose.SETTLE)
+        self.assertLess(switch_gain(temple, settler, city, 0.93), 0.0)
+        self.assertGreater(switch_gain(replace(temple, waited=0.0), settler, city, 0.93), 0.0)
+        self.assertGreater(switch_gain(temple, replace(settler, value=80.0), city, 0.93), 0.0)
 
     def test_adam_smith_is_worth_the_bill_the_trade_advisor_reads(self) -> None:
         """The gold our buildings of one gold cost together, at what a gold is worth to the treasury: summed over the
@@ -8361,6 +8380,20 @@ class MoodTest(unittest.TestCase):
         values = {c.item: c.value for c in _improvement_candidates(rome, b, s, offered, KNOWLEDGE, False, yields=yields)}
         self.assertGreater(values[T("University")], values[T("Research Lab")])  # 24/3 against 24/4 a turn
         self.assertGreater(values[T("Research Lab")], 0.0)
+
+    def test_a_works_worth_says_the_wait_counted_in_it(self) -> None:
+        """BuildChoice.waited: the turns an improvement and a wonder are discounted over, for the order of two builds."""
+        from strategist.broker import Purpose, _improvement_candidates
+        from civ2bot.city import CityTotals
+        rome = City("Rome", Position(20, 20), 5, T("Warriors"), 0, 0, shields_per_turn=8)
+        b = belief(world(cities=[rome], wmap=land()))
+        offered = frozenset({T("University"), T("Library"), T("Great Library"), T("King Richard's Crusade")})
+        works = _improvement_candidates(rome, b, GrandStrategy(Posture.BUILD_UP, 0), offered, KNOWLEDGE, False,
+                                        yields=CityTotals(trade=40, tax=8, luxury=10, science=24))
+        self.assertGreater(len(works), 1)
+        for c in works:
+            self.assertIs(c.purpose, Purpose.IMPROVEMENT)
+            self.assertAlmostEqual(c.waited, c.cost / 8, msg=str(c.item))
 
     def test_the_broker_prices_a_temple_by_the_citys_mood_where_it_has_one(self) -> None:
         from strategist.broker import _improvement_candidates
@@ -15396,7 +15429,7 @@ class CaravanTest(unittest.TestCase):
         """A route pays when it is set up and adds trade for good, whether or not the other city wants the goods: a
         city with room for one and a city far enough away builds a caravan for it - until it has its three."""
         from strategist.broker import Purpose
-        far = City("Ravenna", Position(44, 20), 4, T("Temple"), 0, 0)
+        far = City("Ravenna", Position(44, 20), 8, T("Temple"), 0, 0)
         guard = unit(2, "Warriors", 20, 20, UnitOrders.FORTIFIED)
         b = update(None, world(units=[guard], cities=[self.rome, far]), self.knowledge)
         strategy = GrandStrategy(Posture.BUILD_UP, 0)
@@ -15438,6 +15471,21 @@ class TradeWorthTest(unittest.TestCase):
                                                                 horizon=trade.ROUTE_HORIZON)
         self.assertAlmostEqual(trade.worth(r, w, 0.0), expected)
         self.assertLess(trade.worth(r, w, 10.0), trade.worth(r, w, 0.0))          # a long walk is worth less
+
+    def test_a_routes_arrows_are_what_the_games_rounding_leaves(self) -> None:
+        """Pass 370, 2593 cities: the game drops the fraction of (a + b + 4) / 8 and again of its half between two cities
+        of one people; 62 % of our ends gave nothing, and 2.2 arrows a route were counted where 0.9 came. Over the
+        sums a guess may stand for, the mean of the whole numbers."""
+        from strategist import trade
+        for foreign in (False, True):
+            for guess in (16.0, 24.0, 33.0):
+                sums = [guess - 8 + 0.5 + k for k in range(16)]                     # whole sums about it, a full round
+                whole = [int(x + 0.5) // 8 if foreign else 2 * (int(x + 0.5) // 8 // 2) for x in sums]
+                r = trade.Route(20, home_trade=guess - 4 - trade.estimated_trade(4), partner_size=4, foreign=foreign,
+                                demanded=0.0)
+                self.assertAlmostEqual(trade.trade_per_turn(r), sum(whole) / 16, delta=0.07)
+        small = trade.Route(20, home_trade=2.0, partner_size=1, foreign=False, demanded=0.0)
+        self.assertLess(trade.trade_per_turn(small), 0.1)
 
     def test_what_the_other_city_wants(self) -> None:
         from strategist import trade

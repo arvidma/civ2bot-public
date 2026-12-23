@@ -19,6 +19,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   them, and Hoover Dam as power to the factories there are, not as half the realm's shields. (Corrections.)
 - Settlers ordered on one land for no site by name no longer fill the count of those wanted for the open sites on another:
   the yards beside such a site were offered none. (A correction.)
+- When a yard's build is weighed against another as an order of the two, each is discounted to the turn it stands once. An
+  improvement's worth has its own building time in it already and was discounted over it again, so a dear work was put off
+  for the next cheap unit, and a half-built one given up for it. (A correction.)
+- A trade route's arrows count what the game's rounding leaves: between two cities of ours it drops the fraction twice, and
+  the bot counted some two arrows a turn for a route that brings one at most. (A correction.)
 - The switch `CIV2BOT_WONDER_CARAVANS` (H227, off): a wonder is weighed as standing when the caravans of the yards about its city
   have helped it, not when that city alone could build it.
 - The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
