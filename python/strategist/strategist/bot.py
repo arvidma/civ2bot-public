@@ -1076,7 +1076,7 @@ class StrategistBot(BotBase[Topic]):
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
     persona: Persona = personas.STANDARD            # the seat's priorities (persona.py; __init__ reads the settings)
     persona_unread: str | None = None               # ... why the settings' persona was not read, where it was not
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"exposure_read", "experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "bound_away_said",
@@ -1702,6 +1702,8 @@ class StrategistBot(BotBase[Topic]):
         self.war_held_turn = -1                          # ... and the turn they were read
         self.strike_turn: tuple[int, Position] | None = None   # (turn, target) the turn began with the strike due
         self.exposure_said = 0.0                         # the last break_exposure attack_worth weighed (the log)
+        self.exposure_read = (0, 0.0, 0.0)               # ... its parts: the turns to the strike, a turn's loss, the
+                                                         # worth of the force in the field (the log)
         self.break_hold: str | None = None               # why the last resort's break waits, as attack_worth last said
         self.senate_overruled: dict[int, Government] = {}  # people → the government whose senate overruled our attack
         self.goto_balked: dict[int, int] = {}            # unit → the turn the game's Go To asked to attack for it
@@ -20846,12 +20848,14 @@ class StrategistBot(BotBase[Topic]):
             return max(self.berserk_worth if self.berserk_worth is not None else 0.0, BERSERK_GO)
         civ = self._civ(people)
         best: tuple[float, float] | None = None
+        parts = (0, 0.0, 0.0)
         held = civ in self.kept_pauses and self.short_pause(civ)    # LM: kept through its pause, never its breach
         for op in [self.campaign, *self.side_operations()]:
             if op is not None and op.owner == civ and not held:
                 worth = self._operation_worth(op)
                 if best is None or worth > best[0]:
                     best, self.break_for = (worth, self.exposure_said), op
+                    parts = self.exposure_read
         if best is None:
             return None
         self.exposure_said = best[1]
@@ -20870,7 +20874,9 @@ class StrategistBot(BotBase[Topic]):
         # (the terms, for the H99 treaty hold's line: b1215 s2 began Malaga at "kept at 1310 - war 1290" while its
         # go-ahead read -395 every turn - the line names the term between the two)
         self.go_ahead_terms = {"operation": terms.worth, "held": terms.held, "war": terms.war,
-                               "new_front": terms.new_front, "word": terms.word, "senate": terms.senate}
+                               "new_front": terms.new_front, "word": terms.word, "senate": terms.senate,
+                               "exposed": best[1], "exposed_turns": float(parts[0]), "exposed_loss": parts[1],
+                               "in_field": parts[2]}
         return terms.net
 
     def break_terms(self, civ: int, worth: float, bill: float, said: bool = False) -> campaign.BreakTerms:
@@ -21111,14 +21117,17 @@ class StrategistBot(BotBase[Topic]):
         allies at their chance of coming in, known and unseen (war_side) - and the target's garrison sallying beside
         it), each unit worth its share of the strike (attack_shares) or its shields. h9o t411-413: the go-ahead
         reckoned the Indians and our enemies only, and the Spanish, the Indians' allies, killed 15 of the force."""
+        self.exposure_read = (0, 0.0, 0.0)
         if self.belief is None or self.striking:
             return 0.0
         belief = self.belief
         if t.when == 0 and self.strike_turn == (belief.turn, c.target) or not self._field_stacks(c.target):
             return 0.0
-        loss, _ = self.side_loss(c.target, c.owner, self.war_side(c.owner), operation.EXPOSURE_MEMORY, 1,
-                                 shares=self.attack_shares(c) or {})
-        return max(1, t.when) * loss
+        loss, value = self.side_loss(c.target, c.owner, self.war_side(c.owner), operation.EXPOSURE_MEMORY, 1,
+                                     shares=self.attack_shares(c) or {})
+        turns = max(1, t.when)
+        self.exposure_read = (turns, loss, value)
+        return turns * loss
 
     def _force_closing(self, turn: int | None = None) -> bool:
         """Whether the last resort's force is still closing in on its own: within the last CLOSING_TURNS turns its

@@ -18424,6 +18424,23 @@ class WarCostTest(unittest.TestCase):
         bot.strike_turn = None
         bot.striking = True
         self.assertEqual(bot.break_exposure(c, now), 0.0)                 # within the strike itself
+        self.assertEqual(bot.exposure_read, (0, 0.0, 0.0))
+
+    def test_the_break_s_exposure_says_its_parts(self):
+        """The log's go-ahead names the turns, a turn's loss and what the force in the field is worth: the exposure
+        multiplies the loss by the turns, past the whole of it (b189 s1 t264: two units, the strike in 9)."""
+        from strategist import operation
+        from unittest import mock
+        bot = self.bot(set())
+        bot.belief = mock.Mock(turn=404)
+        c = campaign.Campaign("Trondheim", Position(26, 20), 3, Position(20, 20), Position(24, 20), 4,
+                              campaign.Stage.MARCH, 90, 95, value=100000.0)
+        bot._field_stacks = lambda target: [1]                             # type: ignore[method-assign]
+        bot.war_side = lambda owner: {owner: 1.0}                          # type: ignore[method-assign]
+        bot.attack_shares = lambda c: {}                                   # type: ignore[method-assign]
+        bot.side_loss = lambda *a, **k: (60.0, 100.0)                      # type: ignore[method-assign]
+        self.assertEqual(bot.break_exposure(c, operation.Timing(9, 500.0, 0.0, 2, 0)), 540.0)
+        self.assertEqual(bot.exposure_read, (9, 60.0, 100.0))
 
     def test_a_stack_in_the_open_is_lost_whole_and_in_a_fortress_one_at_a_time(self):
         from strategist import operation, strike
