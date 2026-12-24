@@ -1085,7 +1085,7 @@ class StrategistBot(BotBase[Topic]):
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
     persona: Persona = personas.STANDARD            # the seat's priorities (persona.py; __init__ reads the settings)
     persona_unread: str | None = None               # ... why the settings' persona was not read, where it was not
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"exposure_read", "experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"resorts", "exposure_read", "experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "bound_away_said",
@@ -1580,6 +1580,7 @@ class StrategistBot(BotBase[Topic]):
         self.ledger_kills: dict[int, int] = {}           # last turn's units destroyed in our attacks, by their owner
         self.build_for: dict[Position, int] = {}         # a city building for a campaign → the campaign (its ledger)
         self.berserk_verdict: tuple[object, ...] = ()    # the last assessment said, to say it again only when it changes
+        self.resorts: frozenset[People] = frozenset()    # the peoples a last resort against pays, as reckoned this turn
         self.battles: list[object] = []                  # what the fighting showed us this turn
         self.fought: dict[Position, list[Fought]] = {}   # city → what each turn's assaults on it showed (garrison.py)
         self.strike_absorbed: dict[Position, float] = {}   # city → this turn's defenders shown beyond those killed + 1
@@ -5591,6 +5592,7 @@ class StrategistBot(BotBase[Topic]):
         lead_close = lead is not None and best is not None and (lead is first and close or space.first_chance(
             best[1], lead.arrival, measured, self.theirs_sigma(lead)) >= space.RACE_FAVOURITE)
         self.outpaced = None if lead is None or lead_close else lead.people
+        self.resorts = frozenset()
         self.outpaced_by = 0.0 if lead is None else float("inf") if best is None \
             else max(0.0, float(best[1] - lead.arrival))
         if best is not None and close:
@@ -5632,6 +5634,8 @@ class StrategistBot(BotBase[Topic]):
             # before them, and stood down the next turn each time
             clear = space.clear_of(launch.arrival, [(e.arrival, self.theirs_sigma(e)) for e in unstopped])
             a, by = judged
+            if a.go:
+                self.resorts |= {launch.people}
             verdict = (launch.people, a.capital.name if a.capital else None, a.go, round(a.odds, 1))
             if verdict != self.berserk_verdict:            # said when it changes, not every turn
                 self.berserk_verdict = verdict
@@ -6073,8 +6077,7 @@ class StrategistBot(BotBase[Topic]):
         # (with no last resort to put the treasury into - the verdict on the sooner ship not 'go' - the ship is the
         # one chance left, and only a race lost by twice the margin stands it down: the Romans of replay3b237,
         # a module short, would have stood down for the Germans' estimate eleven years sooner, Genoa out of reach)
-        resort = isinstance(self.berserk_verdict, tuple) and len(self.berserk_verdict) > 2 and bool(self.berserk_verdict[2])
-        lost_by = space.LOST_BY_YEARS if resort else 2 * space.LOST_BY_YEARS
+        lost_by = space.LOST_BY_YEARS if self.resort_on_lead() else 2 * space.LOST_BY_YEARS
         lead_launched = self.outpaced is not None and self.outpaced in self.launches \
             and self.launches[self.outpaced].earliest is None
         if self.outpaced is not None and not self.launched and space.race_lost(
@@ -6110,6 +6113,15 @@ class StrategistBot(BotBase[Topic]):
         if space.complete(self.space_design, self.ship):
             self.log.important(Topic.SPACE, "space: the ship is complete - launching it")
             self.launch_ship()
+
+    def resort_on_lead(self) -> bool:
+        """Whether a last resort pays, or is under way, against the very people whose ship lands before ours: the one that
+        lets the program wait on an estimate at the single margin. One against another people stops nobody ahead of us. b039
+        s1 t404 (Prince): the Babylonians' ship, no city of theirs known, 13 years ahead by an estimate, the last
+        resort that paid the Chinese one's, whose ship came 40 years later - the program waited, 301 shields of parts were
+        lost (a module at 267 of 320), and it went on two turns later. Of the 14 waits begun on a ship not launched, 10 to 20
+        years ahead (b001-b196), 11 rested on a last resort against another people."""
+        return self.outpaced is not None and (self.outpaced == self.berserk_people or self.outpaced in self.resorts)
 
     def apollo_plan(self, world: World) -> bool:
         """The gate to the race: while nobody has built the Apollo Program and we can, it is the first part of the

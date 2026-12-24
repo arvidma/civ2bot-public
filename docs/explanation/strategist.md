@@ -952,8 +952,8 @@ whole component pairs, and the structurals the table asks for. The design is the
 the turns it flies. Against a rival's ship the race is judged by the pace ours has actually grown at (`ship_pace`,
 `measured_pace` over `PACE_WINDOW` turns while the program runs): the yards' nominal shields overstate it, a part
 takes a city's whole box and the cities build other things too. Outpaced by less than `LOST_BY_YEARS` the program
-builds on - the estimates are noisy both ways, and where no last resort is possible the ship is the one chance
-left; by more, it stands down and the treasury goes elsewhere. A last resort runs beside the program: the yards
+builds on - the estimates are noisy both ways - and by less than twice that where no last resort pays against the very
+people ahead (`resort_on_lead`), for then the ship is the one chance left; by more, it stands down and the treasury goes elsewhere. A last resort runs beside the program: the yards
 keep building parts while the rest of the realm's capacity goes to the force. It is held, and measured each turn against what the game has left (`Deadline`): it gives way to a faster design
 only one landing `DESIGN_HOLD_TURNS` sooner, the shields already in the yards' boxes counted (`space.boxed`); when it no
 longer lands in time, the design from the ship as it stands that still does takes its place; when none does, the

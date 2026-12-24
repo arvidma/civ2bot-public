@@ -17734,6 +17734,35 @@ class RaceWorthTest(unittest.TestCase):
         self.assertFalse(space.race_lost(5, lost_by, True, False))
         self.assertTrue(space.race_lost(25, lost_by, False, False))
 
+    def test_a_last_resort_against_another_people_stands_no_program_down(self) -> None:
+        """b039 s1 t404: the Babylonians' ship (no city of theirs known) read 13 years ahead of ours, the last resort that
+        paid was against the Chinese, whose ship came 40 years later - the program waited at the single margin."""
+        from strategist import berserk
+        from strategist.bot import StrategistBot
+        lead, later = (People(n, name + "s", name, "A", 0, 0, 0) for n, name in ((1, "Babylonian"), (11, "Chinese")))
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.belief, bot.knowledge, bot.log = mock.MagicMock(), mock.MagicMock(), mock.MagicMock()
+        bot.government_now = Government.ANARCHY
+        bot.launches, bot.buildable, bot.ship_pace = {}, frozenset(), []
+        bot.berserk_ship_said, bot.berserk_verdict = None, ()
+        ships = {p: berserk.Launch(p, year, 398, earliest=year) for p, year in ((lead, 1912), (later, 1952))}
+        taken = mock.MagicMock(go=True, odds=0.9, capital=None)
+        for name, value in {"expected_launches": ships, "observe_race": None, "game_end_landing": 2020.0, "launch_if_first": False,
+                            "our_arrival": (mock.MagicMock(), 1925), "theirs_sigma": 3.0, "_ours": False}.items():
+            setattr(bot, name, mock.MagicMock(return_value=value))
+        with mock.patch.object(StrategistBot, "berserk_people", None):
+            for against, waits in ((later, False), (lead, True)):
+                bot.assess_rival = mock.MagicMock(                  # type: ignore[method-assign]
+                    side_effect=lambda world, launch, *_: (taken, None) if launch.people is against else None)
+                bot.consider_berserk(mock.MagicMock())
+                self.assertEqual((bot.outpaced, bot.outpaced_by, bot.resorts), (lead, 13.0, frozenset({against})))
+                self.assertEqual(bot.resort_on_lead(), waits)
+        bot.resorts = frozenset()
+        with mock.patch.object(StrategistBot, "berserk_people", lead):   # one under way against the lead counts, reckoned or not
+            self.assertTrue(bot.resort_on_lead())
+            bot.outpaced = None
+            self.assertFalse(bot.resort_on_lead())
+
     def test_a_rival_landing_read_as_a_band_holds_the_chance_through_one_swing(self):
         """H47 (b611 s1: 2044 → 2012 → 2029 → 2016 in 18 turns, a last resort begun and stood down twice): the band's
         median moves little on one reading, its spread widens the chance's curve so that one swing does not flip

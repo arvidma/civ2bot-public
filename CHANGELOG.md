@@ -36,6 +36,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   list, which has the turns of its own building in it already, the turns a purchase saves.
 - A city's science and taxes are taken at the rates its window was read under. After a change of rates they were read as the new
   rates', which made the buildings look worth far more or far less and could call a revolution the same turn.
+- The spaceship program no longer waits for a rival's ship that is still being built because a last resort against some
+  other people would pay. It stood down on an estimate 10 to 20 years ahead, threw away half the shields in the parts' boxes and
+  often went on a few turns later. (A correction.)
 - An experiment, off unless `CIV2BOT_SHIP_TAXES` is set on (H231): while only the yards hold the spaceship up, the tax review
   weighs each choice of rates by how much sooner its gold would finish the missing parts.
 - The log says "CAMPAIGN looked at" for a target reckoned from a home port, and "CAMPAIGN staged" only for a campaign under way.
