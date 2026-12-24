@@ -23620,6 +23620,25 @@ class ConvoyTest(unittest.TestCase):
         self.assertIn("nuclear", str(nuked))
         self.assertIsNone(convoy.best_offer([aegis], transport, 480, 0.5, raid, 1, 1.0, 1.0))   # a sure strike
 
+    def test_a_crossing_s_stake_is_its_riders_and_ship_times_the_loss_at_sea(self) -> None:
+        # b091 s1: 109 war ferries sunk to 6 landed, most of them planned at a worth below what they carried
+        from strategist import ferry
+        from civ2bot.world import Unit, UnitOrders
+        near, far = Position(26, 20), Position(35, 20)
+        ship = Unit(1, _kind("Transport"), near, False, 0, UnitOrders.NONE, None)
+        rider = Unit(2, _kind("Howitzer"), near, False, 0, UnitOrders.NONE, None)
+        f = ferry.Ferry(1, frozenset({2}), Position(25, 20), near, far, Position(36, 20), Position(37, 20),
+                        ferry.Stage.GATHER, 50, "war", 80.0)
+        for seen in ([], [SightedUnit(_kind("Destroyer"), Position(30, 20), 2, False, 0)]):
+            b = self._belief(list(seen))
+            b = replace(b, world=replace(b.world, units=(ship, rider)))  # type: ignore[type-var, attr-defined]
+            lost, stake = ferry.crossing_stake(b, f, ship, 1.5)  # type: ignore[arg-type]
+            cost = sum(st.cost for u in (ship, rider) if (st := b.stats(u)) is not None)
+            self.assertGreater(cost, 0)
+            self.assertAlmostEqual(lost, 1.0 - ferry.sea_keep(b, near, far))  # type: ignore[arg-type]
+            self.assertAlmostEqual(stake, lost * cost * 1.5)
+            self.assertEqual(lost > 0.0, bool(seen))
+
     def test_an_escort_away_from_its_ship_on_orders_of_its_own_is_woken(self) -> None:
         # h601a #557: joined t427, on a Go To and at rest t428-432 while ferry #535 sailed off: never asked again
         from strategist import convoy

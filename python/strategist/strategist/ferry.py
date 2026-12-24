@@ -162,6 +162,22 @@ def sea_keep(belief: Belief, start: Position, end: Position) -> float:
     return float(seen * belief.sunk_keep(start, end))
 
 
+def crossing_stake(belief: Belief, f: Ferry, ship: Unit, shields: float) -> tuple[float, float]:
+    """The chance the voyage is lost at sea as `plan_to` reckons it - the ship's empty way to the pickup, the warships and
+    the sinkings by the crossing, the nuclear strikes on it - and what goes down with it, in shield equivalents: the
+    riders and the ship at what they cost to build, times that chance. The voyage's value counts the chance as a share of
+    its gain alone; the log says this beside it."""
+    from .convoy import crossing_strike
+    stats = belief.stats(ship)
+    if stats is None:
+        return 0.0, 0.0
+    sail = belief.distance(f.pickup, f.dropoff) / max(1, stats.moves)
+    alone = sea_keep(belief, ship.position, f.pickup) if ship.position != f.pickup else 1.0
+    lost = 1.0 - alone * sea_keep(belief, f.pickup, f.dropoff) * (1.0 - crossing_strike(belief, f.pickup, f.dropoff, sail))
+    aboard = sum(st.cost for u in belief.world.units if u.id in f.passengers and (st := belief.stats(u)) is not None)
+    return lost, lost * (aboard + stats.cost) * shields
+
+
 def killers_near(belief: Belief, at: Position) -> "tuple[tuple[str, str, int, int], ...]":
     """The hostile armed ships and aircraft seen within KILLER_REACH tiles of where a ship of ours was lost, in the
     last KILLER_TURNS turns - (domain, kind, distance, turns since seen), nearest first: what the player saw near the

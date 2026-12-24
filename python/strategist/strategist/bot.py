@@ -11955,7 +11955,9 @@ class StrategistBot(BotBase[Topic]):
                 siege = plan.landing if b.distance(plan.landing, war.target) <= 1 \
                     else campaign.siege_tile(b, war.target, plan.landing)
                 self.set_siege(war, siege)
-            self.log.info(Topic.FERRY, f"FERRY planned ({plan.purpose}): {plan}", spectators=True)
+            loss, stake = ferry.crossing_stake(b, plan, next(u for u in ships if u.id == plan.ship), w.shields)
+            self.log.info(Topic.FERRY, f"FERRY planned ({plan.purpose}): {plan}", spectators=True,
+                          value=round(plan.value), loss=round(loss, 2), stake=round(stake))
             self.say_route_priced(plan)
         # a ship with men aboard and no ferry - its own given up at sea - brings them to the nearest city of ours
         aboard_ferries = frozenset(i for f in self.ferries.values() for i in f.passengers)
@@ -16272,7 +16274,14 @@ class StrategistBot(BotBase[Topic]):
                    if peace.rate else ""))
         if word != self.mood_said:
             self.mood_said = word
-            self.log.info(Topic.ECONOMY, word, rate=peace.rate)
+            named = {c.position: c.name for c in self.belief.world.cities}
+            moods = {m.at: m for m in fresh}
+            self.log.info(Topic.ECONOMY, word, rate=peace.rate, penalty=round(penalty), trade_price=round(price, 2),
+                          # what each rate would cost, and the cities short at the one chosen: what holds it up
+                          costs=[round(mood.peace_at(fresh, r, realm_trade, weights, self.luxury, penalty, price, True).cost)
+                                 for r in range(0, mood.RATE_MAX + 1, mood.RATE_STEP)],
+                          short=[{"city": named.get(at), "steps": n, "size": moods[at].size, "fragile": moods[at].fragile,
+                                  "wanted": moods[at].required} for at, n in peace.unmet.items()])
 
     def read_unseen_moods(self) -> None:
         """Before the peace plan lowers the luxury rate, the windows of the cities it left out - not seen within
