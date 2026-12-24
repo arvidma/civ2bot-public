@@ -659,12 +659,17 @@ game's end only the part of it that the next advance has time to yield, `value.b
 `ROUNDED_TRADE` trade each on average, an option's beakers are the trade its income leaves, read off the tax window
 (`bot.beakers_shown`): the game splits each city's trade by itself, the taxes first, so a city of one trade makes no
 beaker at 50 % science and one at 60 %. In a larger realm a point of the rate is worth what the present rate's points
-make (`science_per_point`). (The switch `CIV2BOT_RATES_AS_SHOWN`, H219, turns the reading off for a comparison.) The worth of gold is smoothed (`GOLD_WORTH_SMOOTHING`), the
+make (`science_per_point`), each city's window taken at the rates it was read under (`bot.rates_read`, as in the government's
+reckoning of what the buildings make of the trade). (The switch `CIV2BOT_RATES_AS_SHOWN`, H219, turns the reading off for a comparison.) The worth of gold is smoothed (`GOLD_WORTH_SMOOTHING`), the
 rates in force stay unless another option scores `RATES_MARGIN` better, and a treasury above twice its reserve may
 run a deficit of `DEFICIT_TURNS`. The experiment `CIV2BOT_GUARD_GOLD` (H214, on in every match; off only where its variable says so) counts the reserve and the price of
 every guard in danger left unbought (`broker.danger_gold`: the purchases buy each one the treasury can pay for, worth
 its price or not) as gold that is spent or kept, not piled up idle: the net that makes it up within `RATES_LOOK`
-turns counts undamped, and while those guards lack gold the rates in force keep no margin. The open race (`bot.observe_race`, `space.Race`) - a rival's ship launched or
+turns counts undamped, and while those guards lack gold the rates in force keep no margin. The experiment `CIV2BOT_SHIP_TAXES` (H231, off unless
+set on) gives the ship's parts a claim on the taxes: while the yards alone bind the landing (`bot.ship_asks`), each option is
+read by the turns until the last missing part stands, every part in its own yard and its shortfall bought from the option's net
+(`space.paid_turns`). The turns saved against the rates in force are worth what the landing they bring forward is
+(`Race.moved_worth`), and the gold the parts take is not counted as piling up; the peace plan's price for the luxury is left as it is. The open race (`bot.observe_race`, `space.Race`) - a rival's ship launched or
 expected from its Spaceships report, the leading people whose ship is not seen read from its advances
 (`bot.rival_prior`; a ship whose pace is not yet measured, read at `PACE_FLOOR`, leaves its people's prior and the
 AI's measured race, `space.unseen_landing`, standing beside it - `berserk.paced`), or, with none of these, the game's

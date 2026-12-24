@@ -152,7 +152,7 @@ def rates_due_early(turn: int, last: int, short: bool, short_then: bool) -> bool
 
 
 def rates_score(net: float, beakers: float, coin: float, treasury: float, earmarked: float, earmark: float,
-                scale: float, kept: float | None = None) -> float:
+                scale: float, kept: float | None = None, ship: "Callable[[float], tuple[float, float]] | None" = None) -> float:
     """A rates option's worth in the review (review_rates): its net gold a turn at a coin's worth, damped by the
     treasury it piles up RATES_LOOK turns on (broker.treasury_damping; the gold earmarked for the guards in danger is
     no idle gold), the part of it that makes up what those guards lack at their gain per gold (`earmark`, at a coin's
@@ -161,10 +161,18 @@ def rates_score(net: float, beakers: float, coin: float, treasury: float, earmar
 
     H214 (`kept`): the gold that is no idle gold is the reserve and every guard in danger left unbought (danger_gold),
     not the earmark alone - the reserve is kept for a city attacked, and the purchases buy each guard in danger the
-    treasury can pay for, worth its price or not; the net that makes it up within RATES_LOOK turns counts undamped."""
+    treasury can pay for, worth its price or not; the net that makes it up within RATES_LOOK turns counts undamped.
+
+    H231 (`ship`): while the yards alone bind the ship, what the net left after the guards brings it - for a net a turn, the
+    gold of it the missing parts take and what the turns they stand sooner are worth, a turn (bot.ship_paid). That gold is
+    spent, not piled up; the rest as before."""
     held = earmarked if kept is None else max(float(earmarked), kept)
     damped = treasury_damping(treasury - held, net, scale, RATES_LOOK)
     filled = shortfall_filled(net, held - treasury, RATES_LOOK)
+    if ship is not None:
+        spent, sooner = ship(max(0.0, net - filled))
+        damped = treasury_damping(treasury - held, net - spent, scale, RATES_LOOK)
+        return (net - filled - spent) * coin * damped + filled * max(coin, earmark) + sooner + beakers
     return (net - filled) * coin * damped + filled * max(coin, earmark) + beakers
 
 
@@ -1268,6 +1276,8 @@ class StrategistBot(BotBase[Topic]):
         self.territory_demands: dict[People, int] = {}      # demands to withdraw our troops, by the people making them
         self.yields: dict[Position, tuple[int, CityTotals]] = {}   # city → (turn, its window's totals) as last seen
         self.yields_under: dict[Position, Government | None] = {}   # ... and the government the window was read under
+        self.yields_rates: dict[Position, tuple[float, float]] = {}   # ... and the science and luxury rates, as shares
+        self.rates_told = False                          # ... which the tax window has told us, or we set
         self.tile_yields: dict[Position, tuple[civilopedia.Yield, ...]] = {}   # H61: the raw yields of the tiles each city works
         self.last_riot_turn = -99                        # the turn a city of ours was last reported in disorder
         self.riot_turns: list[int] = []                  # the turns a city of ours was reported in disorder, lately
@@ -1323,6 +1333,7 @@ class StrategistBot(BotBase[Topic]):
         self.rates_turn = -RATES_EVERY
         self.rates_government: Government | None = None     # the government the rates were last reviewed under
         self.rates_short = False                         # ... whether a guard in danger lacked gold then (rates_due_early)
+        self.rates_parts = False                         # ... whether the ship's parts asked for gold then (H231, ship_asks)
         self.known: frozenset[Advance] | None = None          # the advances we know (the Science Advisor's list)
         self.known_stale = True
         self.revolution_turn = -1
@@ -5322,6 +5333,38 @@ class StrategistBot(BotBase[Topic]):
     def beakers_now(self) -> float:
         """The beakers the realm makes a turn, as the cities' windows last gave them."""
         return sum(float(t.science) for _, t in self.yields.values() if t.science is not None)
+
+    def ship_asks(self) -> bool:
+        """H231: whether the ship's missing parts have a use for gold that comes in - the program at work on parts, every
+        advance they want known (the yards alone bind it), the ship not launched. b039 s1 t374-425 (Prince): the last two
+        modules 33 and 97 shields short in yards of 14 and 11, the yards binding ("a part shield 28.70"), the rates at 20 %
+        taxes and 60 % science for 80 gold a turn where the tax window offered 470 at 60 % - outraced a module short."""
+        return self.experiments.plays(Experiment.H231) and self.race is not None and not self.race.research_bound \
+            and not self.launched and self.space_design is not None and bool(set(self.space_plan.values()) & set(space.PARTS))
+
+    def ship_turns(self, gold: float, income: float) -> tuple[int, float]:
+        """H231: turns until the ship's missing parts stand with `gold` now and `income` a turn for them, and the gold
+        they take (space.paid_turns)."""
+        if self.belief is None or self.space_design is None:
+            return 0, 0.0
+        yards = [space.Yard(c.position, c.shields_per_turn, c.building, c.shields_stored)
+                 for c in self.belief.world.cities if c.position in self.space_yards]
+        return space.paid_turns(space.missing(self.space_design, self.ship), self.space_plan, yards, max(0.0, gold), income)
+
+    def ship_paid(self, gold: float, net: float) -> "Callable[[float], tuple[float, float]]":
+        """H231, for a rates option (rates_score's `ship`): of a net a turn, the gold the ship's parts take a turn, and what
+        the turns they stand sooner or later than at the rates in force (`net`) are worth (space.Race.moved_worth: our
+        landing is read at those), spread over the turns the ship takes at them. `gold`: what the treasury holds beyond its
+        reserve and the guards in danger."""
+        now = max(1, self.ship_turns(gold, net)[0])
+        race = self.race
+
+        def paid(option: float) -> tuple[float, float]:
+            turns, price = self.ship_turns(gold, option)
+            if race is None or turns <= 0:
+                return 0.0, 0.0
+            return min(option, max(0.0, price - max(0.0, gold)) / turns), race.moved_worth((now - turns) * race.years_per_turn) / now
+        return paid
 
     def yard_shields(self) -> float:
         """The shields the yards (the cities that can build the parts) make a turn."""
@@ -16475,6 +16518,33 @@ class StrategistBot(BotBase[Topic]):
         if self.belief is not None:
             self.yields[at] = (self.belief.turn, totals)
             self.yields_under[at] = self.government_now
+            if self.rates_told:
+                self.yields_rates[at] = (self.science_share, self.luxury / 100)
+
+    def rates_shown(self, science: int, luxury: int) -> None:
+        """The rates in force as the tax window tells them: the windows read before it was first opened were read under
+        these."""
+        if not self.rates_told:
+            self.rates_told = True
+            self.yields_rates = {at: (science / 100, luxury / 100) for at in self.yields}
+
+    def rates_read(self, at: Position) -> tuple[float, float]:
+        """The science and luxury rates (shares) the city's window was read under: its beakers and its taxes are those
+        rates', not the rates set since. L163 (b169 from t400): the rates moved from 70 % science to 20 % on windows read at
+        70 %, the buildings' share of the science read 4.0 for 1.3, and a revolution to Democracy began the same turn."""
+        return self.yields_rates.get(at, (self.science_share, self.luxury / 100))
+
+    def science_at(self, rate: float) -> float:
+        """The beakers the cities last seen would make at the science `rate` (a share), each from its window's at the rate
+        it was read under; the plain trade's where that rate was nothing."""
+        out = 0.0
+        for at, (_, t) in self.yields.items():
+            if t.science is None:
+                continue
+            then = self.rates_read(at)[0]
+            out += float(t.science) if then == rate else float(t.science) * rate / then if then > 0.0 \
+                else max(float(t.science), float(t.trade or 0) * rate)
+        return out
 
     def _yields(self, at: Position) -> CityTotals | None:
         """The city's totals for its build review: as last seen within REVIEW_EVERY turns, else looked at now."""
@@ -17572,6 +17642,7 @@ class StrategistBot(BotBase[Topic]):
         Communism's 588, where at t447 under Communism it had read 1439 against 1234."""
         self.science_share = science / 100
         self.luxury = luxury
+        self.rates_told = True
 
     def raise_luxury_step(self) -> bool:
         """The luxury rate a step up, from science first (as a player drags the slider): held as the riots' rate,
@@ -17894,8 +17965,11 @@ class StrategistBot(BotBase[Topic]):
         # and the taxes it raised stood as long after the guard was bought (pass 275)
         short = self.earmarked > self.treasury
         early = rates_due_early(self.belief.turn, self.rates_turn, short, self.rates_short)
+        # H231: the ship's parts coming to ask for gold, or asking no more (built, launched, an advance binding), likewise
+        parts = self.ship_asks()
+        asked = rates_due_early(self.belief.turn, self.rates_turn, parts, self.rates_parts)
         due = self.belief.turn - self.rates_turn >= RATES_EVERY or luxury != self.luxury \
-            or self.rates_government is not self.government_now or early
+            or self.rates_government is not self.government_now or early or asked
         if not due:
             return
         if early:
@@ -17905,15 +17979,22 @@ class StrategistBot(BotBase[Topic]):
                                          + f" ({self.belief.turn - self.rates_turn} turns since the last review)",
                           short=short, earmarked=self.earmarked, treasury=self.treasury,
                           since=self.belief.turn - self.rates_turn)
-        was = (self.rates_turn, self.rates_government, self.rates_short)
+        if asked:
+            self.log.info(Topic.ECONOMY, "rates reviewed early: the ship's parts "
+                                         + ("ask for gold, the yards bind it" if parts else "ask no more gold")
+                                         + f" ({self.belief.turn - self.rates_turn} turns since the last review)",
+                          ship_parts=parts, since=self.belief.turn - self.rates_turn)
+        was = (self.rates_turn, self.rates_government, self.rates_short, self.rates_parts)
         self.rates_turn = self.belief.turn
         self.rates_government = self.government_now
         self.rates_short = short
+        self.rates_parts = parts
         try:
             plan = self.after_pending(self.p.realm.plan)     # the turn's notices first (b685 s2 t337)
             b = plan.budget
             self.net_income = b.net
             self.science_share = b.rates.science / 100
+            self.rates_shown(b.rates.science, b.rates.luxuries)
             top = b.maximum_rate
             self.max_rate = top
             # the tax window's own figures: what the treasury takes in and what the buildings and units cost it
@@ -17928,7 +18009,7 @@ class StrategistBot(BotBase[Topic]):
             # reserve, DEFICIT_TURNS of it. The rates were the most science that kept the treasury out of the red,
             # whatever the gold could have bought or the science was worth.
             w = self.strategy.weights if self.strategy is not None else Weights()
-            science_now = sum(float(t.science) for _, t in self.yields.values() if t.science is not None)
+            science_now = self.science_at(b.rates.science / 100)
             realm_trade = sum(t if c.position in self.yields and (t := self.yields[c.position][1].trade) is not None
                               else 1.0 + c.size * 1.2 for c in self.belief.world.cities)
             per_point = science_per_point(science_now, b.rates.science, realm_trade)
@@ -17948,6 +18029,8 @@ class StrategistBot(BotBase[Topic]):
             danger = getattr(self, "danger_gold", 0)
             kept = float(reserve + danger) if h214 else None
             margin = 0.0 if h214 and danger > self.treasury else RATES_MARGIN
+            spare = self.treasury - max(float(self.earmarked), kept if kept is not None else float(reserve))
+            ship = self.ship_paid(spare, b.net) if parts else None
             best, best_score, now_score = None, 0.0, None
             scored: list[tuple[int, int, int, float]] = []     # (taxes, science, net, score) of each option tried
             # every option tried in one open tax window (realm.evaluate_each): the same figures as one evaluate an
@@ -17979,7 +18062,7 @@ class StrategistBot(BotBase[Topic]):
                 # ... and the gold that makes up what those guards lack buys them as it comes in: at their gain per
                 # gold, not at a coin's worth (broker.shortfall_filled)
                 score = rates_score(net, made[taxes, science] * beaker, coin, self.treasury, self.earmarked,
-                                    self.earmark_worth * w.gold, IDLE_GOLD * max(1, reserve), kept)
+                                    self.earmark_worth * w.gold, IDLE_GOLD * max(1, reserve), kept, ship)
                 scored.append((taxes, science, net, round(score, 1)))
                 if (taxes, science, luxury) == (b.rates.taxes, b.rates.science, b.rates.luxuries):
                     now_score = score
@@ -17994,7 +18077,10 @@ class StrategistBot(BotBase[Topic]):
                                             if self.earmarked else "")
                                          + f"reserve {reserve}"
                                          + (f", H214 kept {kept:.0f} (guards in danger {danger}, margin {margin:.2f})"
-                                            if kept is not None else "") + "); "
+                                            if kept is not None else "")
+                                         + (", the ship's parts in turns: " + "/".join(
+                                             str(self.ship_turns(spare, n)[0]) for _, _, n, _ in scored) if ship is not None else "")
+                                         + "); "
                                          + ", ".join(f"{t}/{s} net {n} → {v}" for t, s, n, v in scored)
                                          + ("; H219 beakers as the window's income shows them: "
                                             + ", ".join(f"{s} % {made[t, s]:.1f}" for t, s, _, _ in scored)
@@ -18002,7 +18088,7 @@ class StrategistBot(BotBase[Topic]):
                           per_point=round(per_point, 2), beaker=round(beaker, 3),
                           gold=round(coin, 3), treasury=self.treasury, reserve=reserve, earmarked=self.earmarked,
                           earmark_worth=round(self.earmark_worth, 3), options=[list(o) for o in scored],
-                          danger=danger, kept=kept, h214=h214, h219=h219,
+                          danger=danger, kept=kept, h214=h214, h219=h219, ship_parts=parts,
                           shown=[round(x, 1) for x in shown] if shown is not None else None,
                           research_left=self.research_left(), research_lasts=round(lasts, 3))
             if best is None:
@@ -18043,7 +18129,7 @@ class StrategistBot(BotBase[Topic]):
         except Civ2Error as e:
             if isinstance(e, QuestionPending):
                 # not reviewed: due again at the next look (a new government's rates waited RATES_EVERY turns so)
-                self.rates_turn, self.rates_government, self.rates_short = was
+                self.rates_turn, self.rates_government, self.rates_short, self.rates_parts = was
             self.log.warning(Topic.ECONOMY, f"rates: {e}")
 
     def government_weights(self) -> Weights:
@@ -18645,16 +18731,15 @@ class StrategistBot(BotBase[Topic]):
         """H42: what the realm's buildings make of the trade's science share and of its taxes, as the city windows read
         under the government there is give them (government.Polity.science_made, tax_made)."""
         now = self.government_now
-        cities = [t for pos, (_, t) in self.yields.items()
+        cities = [(t, *self.rates_read(pos)) for pos, (_, t) in self.yields.items()
                   if self.yields_under.get(pos) is now and t.trade is not None]
-        trade = sum(float(t.trade or 0) for t in cities)
-        science = sum(float(t.science or 0) for t in cities)
-        tax = sum(float(t.tax or 0) for t in cities)
-        rate = self.science_share
-        if now is Government.FUNDAMENTALISM:
-            rate = min(rate, government.FUNDAMENTALISM_SCIENCE_RATE)
-        share = rate * government.science_kept(now)
-        taxes = max(0.0, 1.0 - self.science_share - self.luxury / 100)
+        trade = sum(float(t.trade or 0) for t, _, _ in cities)
+        science = sum(float(t.science or 0) for t, _, _ in cities)
+        tax = sum(float(t.tax or 0) for t, _, _ in cities)
+        # the trade that went to science and to the taxes, each city's by the rates its window was read under
+        most = government.FUNDAMENTALISM_SCIENCE_RATE if now is Government.FUNDAMENTALISM else 1.0
+        to_science = sum(float(t.trade or 0) * min(rate, most) for t, rate, _ in cities) * government.science_kept(now)
+        to_taxes = sum(float(t.trade or 0) * max(0.0, 1.0 - rate - luxury) for t, rate, luxury in cities)
         # the tithes come in the tax column under Fundamentalism (a gold or two a city from its temples and the like,
         # government.TITHES): taken off before the buildings' share is read, or b641's 20 % taxes read as made four
         # times over - and every government's gold with them
@@ -18662,8 +18747,8 @@ class StrategistBot(BotBase[Topic]):
             tithes = self.tithes_by_city()
             tax = max(0.0, tax - sum(tithes.get(pos, 0) for pos, (_, t) in self.yields.items()
                                      if self.yields_under.get(pos) is now and t.trade is not None))
-        return (government.made_by_buildings(science, trade * share, trade),
-                government.made_by_buildings(tax, trade * taxes, trade, government.TAX_MULTIPLIER_MAX))
+        return (government.made_by_buildings(science, to_science, trade),
+                government.made_by_buildings(tax, to_taxes, trade, government.TAX_MULTIPLIER_MAX))
 
     def consider_revolution(self) -> None:
         """A revolution costs a few turns of anarchy, so it is worth only where the government is plainly wrong.

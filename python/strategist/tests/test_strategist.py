@@ -19516,6 +19516,93 @@ class WorkKeyTest(unittest.TestCase):
         self.assertEqual(bought_now(choice.item, 40.0, 80, rome, rich, 20.0), off)
         self.assertGreater(bought_now(choice.item, 40.0, 80, rome, replace(rich, once_done=True), 20.0)[0], 2 * off[0])
 
+    def test_a_window_is_read_at_the_rates_it_was_read_under(self) -> None:
+        """L163, b169 from t400 under Communism: the taxes went from 30 % to 80 % on windows read at 70 % science, the
+        buildings read as making four times the science's trade, and a revolution to Democracy began the same turn."""
+        from unittest import mock
+        from strategist import government
+        from strategist.bot import StrategistBot
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.belief = belief(world(cities=[], turn=403))
+        bot.government_now = Government.DEMOCRACY
+        rome, veii = Position(20, 20), Position(24, 20)
+        window = mock.MagicMock(trade=20, science=21, tax=9)        # 70 % and 30 % of 20, half as much again
+        bot._note_yields(rome, window)                               # read before the tax window told the rates
+        bot.science_share = 0.7
+        bot.rates_shown(70, 0)
+        bot._note_yields(veii, window)
+        self.assertEqual(bot.yields_rates, {rome: (0.7, 0.0), veii: (0.7, 0.0)})
+        kept = government.science_kept(Government.DEMOCRACY)
+        fresh = bot.trade_multipliers()
+        self.assertAlmostEqual(fresh[0], 1.5 / kept)
+        self.assertAlmostEqual(fresh[1], 1.5)
+        self.assertAlmostEqual(bot.science_at(0.7), 42.0)
+        bot.rates_set(20, 0)                                         # the rates move, the windows stand
+        for was, now in zip(fresh, bot.trade_multipliers()):
+            self.assertAlmostEqual(was, now)
+        self.assertAlmostEqual(bot.science_at(0.2), 12.0)
+        bot._note_yields(veii, mock.MagicMock(trade=20, science=6, tax=24))      # one read again under the new
+        for was, now in zip(fresh, bot.trade_multipliers()):
+            self.assertAlmostEqual(was, now)
+        self.assertAlmostEqual(bot.science_at(0.2), 12.0)
+        bot.rates_set(0, 0)                                          # a window at no science tells the plain trade alone
+        bot.yields.clear()
+        bot._note_yields(rome, mock.MagicMock(trade=20, science=0, tax=30))
+        self.assertAlmostEqual(bot.science_at(0.5), 10.0)
+
+    def test_h231_the_ships_parts_take_the_gold_the_rates_offer(self) -> None:
+        """H231, on and off (as written: off). b039 s1 t400 (Prince), the ship bound by its yards alone, its last modules 33
+        and 97 shields short in yards of 14 and 11: the review kept 20/60 (net 81) over 60/20 (net 470), the more gold
+        counted as piling up idle. Counted by the turns the parts stand sooner, the taxes go to what saves a turn - and
+        come back once the parts are paid for."""
+        from collections import Counter
+        from unittest.mock import patch
+        from strategist import space
+        from strategist.bot import StrategistBot, rates_score
+        from strategist.experiments import Experiment, arms
+        self.assertFalse(arms({}).plays(Experiment.H231))
+        cities = [City(name, Position(20 + 2 * k, 20), 8, T(part), box, 5, shields_per_turn=rate) for k, (name, part, box, rate) in
+                  enumerate((("Neapolis", "SS Module", 287, 14), ("Palmyra", "SS Module", 223, 11), ("Tyrus", "SS Component", 54, 14),
+                             ("Rome", "SS Component", 100, 11), ("Naples", "SS Component", 151, 7)))]
+        yards = [space.Yard(c.position, c.shields_per_turn, c.building, c.shields_stored) for c in cities]
+        plan = {c.position: space.on_part(y) for c, y in zip(cities, yards)}
+        left = Counter({space.MODULE: 2, space.COMPONENT: 3})
+        self.assertEqual(space.paid_turns(left, plan, yards, 0, 0)[0], 9)             # the last module, 97 at 11 a turn
+        self.assertEqual(space.paid_turns(left, plan, yards, 0, 470)[0], 2)
+        self.assertEqual(space.paid_turns(left, plan, yards, 100_000, 0)[0], 1)
+        self.assertEqual(space.paid_turns(Counter(), plan, yards, 0, 0), (0, 0.0))
+        # a part no yard is at work on waits for the first yard free: a second box's worth of turns
+        self.assertGreater(space.paid_turns(left + Counter({space.MODULE: 1}), plan, yards, 0, 0)[0], 20)
+        race = space.Race(1916.0, 1912.0, True, 1.0, space.race_stake(space.Design(1, 7)), False, 14.0)
+        options = [(20, 60, 81, 590.1), (30, 50, 189, 561.5), (40, 40, 270, 501.0), (50, 30, 373, 436.5),
+                   (60, 20, 470, 365.3), (70, 10, 571, 291.3), (80, 0, 664, 214.5)]
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.belief = belief(world(cities=cities, turn=400))
+        bot.space_yards = set(plan)
+        bot.space_design, bot.race, bot.space_plan = space.Design(1, 1), race, plan
+        self.assertFalse(bot.ship_asks())                                      # off
+        bot.experiments = arms({Experiment.H231.value: "on"})
+        self.assertTrue(bot.ship_asks())
+
+        def best(gold: float, on: bool = True) -> int:
+            with patch.object(space, "missing", lambda design, ship: left):
+                ship = bot.ship_paid(gold, 81) if on else None
+                return max(options, key=lambda o: rates_score(o[2], 9.2 * o[1] * 0.9, 1.92, 131, 0, 0.0, 1370.0, 137.0, ship))[0]
+        for taxes, science, net, logged in options:
+            self.assertAlmostEqual(rates_score(net, 9.2 * science * 0.9, 1.92, 131, 0, 0.0, 1370.0, 137.0), logged, delta=8.0)
+        self.assertEqual(best(0.0, on=False), 20)
+        self.assertGreaterEqual(best(0.0), 60)
+        self.assertEqual(best(100_000.0), 20)                                  # paid for already: the science again
+        self.assertGreater(race.moved_worth(3.0), race.moved_worth(1.0))
+        self.assertEqual(race.moved_worth(0.0), 0.0)
+        self.assertAlmostEqual(race.moved_worth(-3.0), -replace(race, ours=1919.0).sooner_worth(3.0))
+        bot.race = replace(race, research_bound=True)
+        self.assertFalse(bot.ship_asks())                                      # an advance binds: the science's turn
+        bot.race, bot.space_plan = race, {}
+        self.assertFalse(bot.ship_asks())                                      # the program waits
+        bot.space_plan, bot.launched = plan, True
+        self.assertFalse(bot.ship_asks())
+
     def test_a_box_the_turn_fills_is_not_bought(self) -> None:
         """A box its own surplus fills at the next turn change is delivered then whatever we pay (b839 t170 Veii's
         Settlers, 39 of 40, bought for 2 gold); with no support read, a shield for each unit the city keeps (b840 s1

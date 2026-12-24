@@ -281,6 +281,43 @@ def in_time(design: Design, ship: Spaceship | None, shields_per_turn: float, gol
                            flight_years(design, ship), years_per_turn)
 
 
+def paid_turns(left: "Mapping[ImprovementKey, int]", plan: "Mapping[Position, ImprovementKey]", yards: "Sequence[Yard]",
+               gold: float, income: float) -> tuple[int, float]:
+    """Turns until the parts `left` stand with each in the yard the `plan` gives it and the treasury buying what the
+    yards are short of - `gold` now and `income` a turn, at PART_GOLD_PER_SHIELD - and the gold spent on them (H231). A
+    part is as late as its own yard and the last part is the ship: a module 97 shields short in a yard of eleven a turn
+    is nine turns however many yards stand free, and two with 80 gold a turn more. A part with no yard of its own is
+    begun by the yard free soonest. PAID_LOOK turns at the most."""
+    at = {y.city: y for y in yards}
+    work: list[tuple[float, float, int]] = []            # (shields short, a turn, the turn it is begun) of each part
+    free: list[tuple[int, int]] = []                    # (the turn a yard of the plan is done, its shields a turn)
+    for part, n in left.items():
+        mine = sorted((part_turns(at[c], part), -at[c].shields_per_turn, c) for c, p in plan.items() if p is part and c in at)
+        for turns, _, c in mine[:max(0, n)]:
+            whole = on_part(at[c]) is not None or on_wonder(at[c])
+            box = at[c].stored if whole else int(at[c].stored * (1.0 - SWITCH_LOSS))
+            work.append((float(max(0, COST[part] - box)), float(at[c].shields_per_turn), 0))
+            free.append((turns, at[c].shields_per_turn))
+    for part, n in left.items():
+        for _ in range(max(0, n - sum(1 for c, p in plan.items() if p is part and c in at))):
+            begun, rate = min(free, key=lambda f: (f[0], -f[1]), default=(PAID_LOOK, 0))
+            if free:
+                free.remove((begun, rate))
+                free.append((begun + max(1, -(-COST[part] // max(1, rate))), rate))
+            work.append((float(COST[part]), float(rate), begun))
+    if not work:
+        return 0, 0.0
+    price = 0.0
+    for turn in range(1, PAID_LOOK + 1):
+        price = PART_GOLD_PER_SHIELD * sum(max(0.0, short - rate * max(0, turn - begun)) for short, rate, begun in work)
+        if price <= gold + max(0.0, income) * turn:
+            return turn, price
+    return PAID_LOOK, price
+
+
+PAID_LOOK = 60                       # turns ahead the ship's parts are reckoned as the treasury buys them (paid_turns)
+
+
 def choose_design(shields_per_turn: float, gold: int, cities: int, fusion: bool = True) -> Design:
     """The design that arrives soonest, counted in turns: built, then flown a year a turn (`fusion`: with Fusion
     Power known). Of two that arrive together, the one with fewer shields."""
@@ -834,6 +871,11 @@ class Race:
         sooner = first_chance(self.ours - years, self.theirs, self.measured, self.theirs_sigma, self.ours_sigma)
         chance = self.stake * max(0.0, sooner - first_chance(self.ours, self.theirs, self.measured, self.theirs_sigma, self.ours_sigma))
         return max(chance, WIN_TURN_SHARE * self.landing_worth() * years / max(1.0, self.years_per_turn))
+
+    def moved_worth(self, years: float) -> float:
+        """What our landing moved `years` sooner is worth (`sooner_worth`), and moved later (negative), what it costs: the
+        same years won back from there."""
+        return self.sooner_worth(years) if years >= 0.0 else -replace(self, ours=self.ours - years).sooner_worth(-years)
 
     def fusion_worth(self, learn_turns: float) -> float:
         """What Fusion Power learned in `learn_turns` is worth to the race: the years it takes off our flight

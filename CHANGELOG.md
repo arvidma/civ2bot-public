@@ -34,6 +34,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - An experiment, off unless `CIV2BOT_BUY_AT_DONE` is set on (H230): a building is bought at what it is worth once it stands, and
   one the city makes for want of anything better is not bought. Without it a building is weighed at its worth in the yard's
   list, which has the turns of its own building in it already, the turns a purchase saves.
+- A city's science and taxes are taken at the rates its window was read under. After a change of rates they were read as the new
+  rates', which made the buildings look worth far more or far less and could call a revolution the same turn.
+- An experiment, off unless `CIV2BOT_SHIP_TAXES` is set on (H231): while only the yards hold the spaceship up, the tax review
+  weighs each choice of rates by how much sooner its gold would finish the missing parts.
 - The log says "CAMPAIGN looked at" for a target reckoned from a home port, and "CAMPAIGN staged" only for a campaign under way.
 - The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
   splits each city's trade by itself, the taxes first, so a city making one trade gives no science at 50 % and one
