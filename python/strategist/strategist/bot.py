@@ -620,7 +620,6 @@ ROUTE_READS_PER_TURN = 2             # city windows opened a turn to count a cit
 ROUTE_READ_EVERY = 20                # turns a city's count of routes is trusted before it is read again
 AIRLIFT_GAIN = 8                     # tiles nearer its target a unit must land for an airlift to be worth the city's one
 PARADROP_RANGE = 10                  # tiles paratroopers drop from a city or an airbase
-COLONY_TARGETS = 15                  # H228: the sites overseas, a cluster each, that every ship is weighed for
 COLONISTS = 4                        # settlers a colony sails with (a transport's hold takes eight)
 BOUND_TURNS = 20                     # turns a guard bought for a city stays bound to it (bound_guards): its stay is priced
                                      # by what the city loses without it, which fades with the threat
@@ -1090,7 +1089,7 @@ class StrategistBot(BotBase[Topic]):
                                                "wall_diplomats_read", "_palace_where", "parley_chosen",
                                                "steal_read", "treaty_priced", "level_read", "h182_said", "riots_noted",
                                                "h193_read", "disorder_at_start", "pool_readings", "pool_kind",
-                                               "pool_offered", "break_ups_said", "guards_refused", "turn_read", "colony_landed", "crossing_hands", "reborn",
+                                               "pool_offered", "break_ups_said", "guards_refused", "turn_read", "colony_landed", "reborn",
                                                "_industry_memo"}
 
     def play(self, until_turn: int, timeout: float | None = None) -> None:
@@ -1669,7 +1668,6 @@ class StrategistBot(BotBase[Topic]):
         self.fallback_said: dict[int, int] = {}          # unit → turn its refused action and the fallback were said
         self.boxed: dict[int, tuple[int, int]] = {}       # unit → (first turn, last turn) it was boxed in on its task
         self.colonists_wanted = 0                        # settlers to build for a colony overseas
-        self.crossing_hands: Counter[int] = Counter()    # H228: a land → the settlers there a ship could take overseas
         self.beachhead_agent_wanted = False              # an agent to build, for a city to buy across the sea
         self.buildable: set[Buildable] = set()                 # every item seen on a build list
         self.units_seen: set[int] = set()                # unit numbers at the start of the last turn
@@ -11878,7 +11876,6 @@ class StrategistBot(BotBase[Topic]):
         search = self.finding() if self.rival_search() is not None else self.sea_search()
         exploring = {uid for uid, a in self.assignments.items() if a.task.kind is TaskKind.EXPLORE} if search > 0 else set()
         charged_off: set[str] = set()
-        crossing = self.experiments.plays(Experiment.H228)
         for ship in ships:
             current = self.ferries.get(ship.id)
             if current is not None and current.purpose != ferry.HOME \
@@ -11895,17 +11892,12 @@ class StrategistBot(BotBase[Topic]):
                     if purpose == "war" and targets and targets[0][0] in ports else None
                 if port_at is None and purpose == "war" and targets and targets[0][0] in ports:
                     port_at = self._lift_port(ship, passengers)
-                leaves = self.task_worths(passengers) if purpose == "colony" and crossing else None
                 plan = ferry.plan_to(b, w, ship, passengers, targets, purpose,
                                      port_at=port_at,
-                                     barred=frozenset(self.unreachable), seats=self._colony_seats(purpose), leaves=leaves)
+                                     barred=frozenset(self.unreachable), seats=self._colony_seats(purpose))
                 if plan is not None:
                     plan = self.war_lift(plan)            # a war ship at its part in the campaign (decision 18)
                     net = plan.value - ferry.weary_cost(b, ship, plan, weary)
-                    if leaves is not None:                # H228: the tasks its settlers leave are what the voyage costs
-                        net -= sum(leaves.get(i, 0.0) for i in plan.passengers)
-                        if net <= 0.0:
-                            continue
                     if ship.id in exploring:
                         net -= search
                         if net <= 0.0:
@@ -11934,10 +11926,6 @@ class StrategistBot(BotBase[Topic]):
                     continue
                 again = self.war_lift(again)
                 value, plan = again.value, again
-            if crossing and plan.purpose == "colony" and any(
-                    b.distance(plan.site, q) < theatre.SITE_SPACING for s, f in self.ferries.items()
-                    if f.purpose == "colony" and s != plan.ship for q in (f.site, *f.counted)):
-                continue                                   # H228: a site a ship before it goes to (its next best, next turn)
             current = self.ferries.get(plan.ship)
             if current is not None:
                 # another purpose only: a better target of its own kind is reconsider_ferry's (b200 reassigned one ship
@@ -12072,15 +12060,12 @@ class StrategistBot(BotBase[Topic]):
         if self.colony_reckoned[0] != b.turn:
             self.colony_reckoned = (b.turn, {})
         reckoned = self.colony_reckoned[1]
-        crowded = self.crowding() if self.experiments.plays(Experiment.H228) else 0.0
         for p, v in abroad:
             others = [(q, u) for q, u in spaced.get(b.continent(p) or -1, []) if q != p][:max(0, settlers - 1)]
             clock = operations.site_clock(b, p, clocks) or home
             discount, horizon = clock if clock is not None else (w.discount, float(CITY_HORIZON))
             per_turn = v + sum(u for _, u in others)
             worth = operations.city_value(per_turn, w, clock) * premium
-            if crowded > 0.0:                             # H228: each city weighs on the realm's contentment, as at home
-                worth -= (1 + len(others)) * operations.crowding_worth(crowded, w, clock)
             reckoned[p] = ColonyReckoning(per_turn, 1 + len(others), discount, horizon, premium, worth,
                                           tuple(q for q, _ in others))
             out.append((p, worth))
@@ -12140,15 +12125,7 @@ class StrategistBot(BotBase[Topic]):
         # fall below SEA_SITES (b226, a small archipelago: Map Making at turn 64, its first colony ferried at 163,
         # once the last site at home was taken)
         short = max(0.0, 1.0 - len(self.settlement.sites) / SEA_SITES) if self.settlement is not None else 0.0
-        if self.experiments.plays(Experiment.H228) and self.berserk_people is None:
-            ours = self.colony_missions(free)
-            at_hand = {u.id for _, hands, _ in ours for u in hands}
-            self.crossing_hands = Counter(land for u in free if u.id in at_hand
-                                          and (land := b.continent(u.position)) is not None)
-            self.colonists_wanted = max(0, math.ceil(COLONISTS * short) - len(at_hand)) if abroad else 0
-            out += ours
-            stranded = []
-        elif short > 0.0 and abroad and self.berserk_people is None:
+        if short > 0.0 and abroad and self.berserk_people is None:
             idle = [u for u in free if b.role(u) is Role.SETTLER
                     and ((a := self.assignments.get(u.id)) is None or a.task.kind is TaskKind.HOLD)]
             stranded = list({u.id: u for u in stranded + idle}.values())
@@ -12208,50 +12185,6 @@ class StrategistBot(BotBase[Topic]):
         if spare and (wanted := self.reinforce_targets(spare[:2])):
             out.append(("reinforce", spare[:2], wanted))
         return out
-
-    def colony_missions(self, free: "Sequence[Unit]") -> "list[tuple[str, list[Unit], list[tuple[Position, float]]]]":
-        """H228: a colony's mission for each land with settlers of ours that no site at home holds: those idle or at a job
-        worth less than founding the best site they cannot walk to, whether their land has a site left or not. One site
-        nobody would take kept every settler of its land at home: b193 t295, 64 of 65 at work beside 35 such tiles, none
-        offered to the ships, and the settlers the yards built for the land across the sea took a job as they came out
-        (30 ordered t200-299, 2 founded). What each leaves is weighed where the voyage is priced (ferry.plan_to's `leaves`).
-        The targets are the best site of each cluster, COLONY_TARGETS of them: every ship weighs each."""
-        b = self.belief
-        assert b is not None and self.strategy is not None
-        lands: dict[int, list[Unit]] = {}
-        for u in free:
-            if b.role(u) is Role.SETTLER and (land := b.continent(u.position)) is not None \
-                    and ((a := self.assignments.get(u.id)) is None or a.task.kind in (TaskKind.HOLD, TaskKind.WORK)):
-                lands.setdefault(land, []).append(u)
-        out: list[tuple[str, list[Unit], list[tuple[Position, float]]]] = []
-        for _, hands in sorted(lands.items()):
-            abroad = b.candidate_sites(self.strategy.weights, self.colony_lands(hands), GOOD_SITE)
-            going = self._colonists_free(hands, abroad)
-            if not going or not abroad:
-                continue
-            best: list[tuple[Position, float]] = []
-            for p, v in sorted(self.colony_targets(abroad, min(COLONISTS, len(going)), origin=going[0].position),
-                               key=lambda pv: (-pv[1], pv[0])):
-                if v <= 0.0 or len(best) >= COLONY_TARGETS:
-                    break
-                if all(b.distance(p, q) >= theatre.SITE_SPACING for q, _ in best):
-                    best.append((p, v))
-            if best:
-                out.append(("colony", going, best))
-        return out
-
-    def task_worths(self, units: "Sequence[Unit]") -> dict[int, float]:
-        """What each unit's task was last offered at; nothing for one that holds or has none."""
-        return {u.id: a.value for u in units if (a := self.assignments.get(u.id)) is not None and a.task.kind is not TaskKind.HOLD}
-
-    def _crossing_hands(self, at: Position) -> int:
-        """H228: the settlers on the land of `at` a ship could take to a site overseas (colony_missions), where that land
-        hides no site itself: they are at hand for the sites its yards would build a settler for by no name."""
-        b = self.belief
-        if b is None or not self.experiments.plays(Experiment.H228) or (land := b.continent(at)) is None \
-                or b.hidden_land((land,)) >= operations.TILES_PER_SITE:
-            return 0
-        return self.crossing_hands[land]
 
     def _colonists_free(self, workers: "Sequence[Unit]", abroad: "Sequence[tuple[Position, float]]") -> list[Unit]:
         """The workers on land with no site left that a colony may take: the idle (no task, or holding) and those whose
@@ -15330,7 +15263,7 @@ class StrategistBot(BotBase[Topic]):
         needs = self.allocation.needs if self.allocation else None
         at = city.position
         left = remaining_needs(needs, self._purposes_elsewhere(at), self._guards_elsewhere(at),
-                               self._sites_elsewhere(at), self._sites_here(at), self._crossing_hands(at)) \
+                               self._sites_elsewhere(at), self._sites_here(at)) \
             if needs is not None else None
         guards = needs.defenders.get(at, 0) if needs is not None else 0
         if self.belief is not None and not guarded(self.belief, self.assignments, at, self.guard_reach(at)):
@@ -16723,7 +16656,7 @@ class StrategistBot(BotBase[Topic]):
             return
         city = replace(city, building=plan.production.building, shields_stored=plan.production.shields_stored)
         needs = remaining_needs(self.allocation.needs, self._purposes_elsewhere(at), self._guards_elsewhere(at),
-                                self._sites_elsewhere(at), self._sites_here(at), self._crossing_hands(at))
+                                self._sites_elsewhere(at), self._sites_here(at))
         # A city nobody guards (or is about to) builds its guard before anything else - a city founded this turn
         # too, which the plan of the turn did not know yet and would have given a settler to build.
         watched = guarded(self.belief, self.assignments, at, self.guard_reach(at))

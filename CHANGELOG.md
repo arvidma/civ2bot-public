@@ -30,9 +30,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - Near the game's end the tax review counts a beaker only for what the advance it goes to has time to yield. It was worth as
   much on the last turn as on the first, so realms gave half their trade or more to science to the end while guards for
   cities in danger waited for gold. (A correction.)
-- The switch `CIV2BOT_SETTLERS_CROSS` (H228, off): a settler at work sails to found a city overseas where that is worth more, the
-  crossing counted, than its job. One good site left at home, wanted by nobody, keeps every settler of that land ashore, and
-  those the yards build for the land across the sea take a job at home as they come out.
 - The log says "CAMPAIGN looked at" for a target reckoned from a home port, and "CAMPAIGN staged" only for a campaign under way.
 - The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
   splits each city's trade by itself, the taxes first, so a city making one trade gives no science at 50 % and one

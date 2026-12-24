@@ -780,10 +780,7 @@ cannot walk to (`colony_lands`: a land where a unit of ours stands is still over
 no nearer than `SITE_SPACING` to another colony ferry's target; a war or a spaceship does not stop
 it. A worker on land with no site left is a colonist only when idle or at a task worth less than founding the best
 site abroad (`_colonists_free`, a "COLONISTS" line where any is kept at home), and a colony ferry takes no more riders
-than the sites its target counts (`plan_to`'s `seats`, `_colony_seats`). With the switch H228 on, the settlers at work are the
-colonists whether their land has a site left or not (`colony_missions`, one mission a land): the jobs they leave are taken off
-what the voyage brings (`plan_to`'s `leaves`), it waits only for those who go, each city is charged what it weighs on the realm's contentment, and
-the yards of a land that hides no site build no settler for a site elsewhere while such hands are there (`_crossing_hands`).
+than the sites its target counts (`plan_to`'s `seats`, `_colony_seats`).
 
 **The convoy (`convoy.py`).** A war ferry's ship sails with an escort where one pays. On the sea a stack defends with
 the unit the attacker is least likely to beat, and where that one loses every unit on the tile dies with it
