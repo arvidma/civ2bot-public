@@ -27,6 +27,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A city whose units take every shield it makes puts its citizens to work for a shield more, at the worth of the worker the
   realm asks for next. Offered no unit it could not keep, it stood on a library at a building's price for a shield, its
   citizens at sea: one city in six under a republic or a democracy made nothing for its yard. (A correction.)
+- Near the game's end the tax review counts a beaker only for what the advance it goes to has time to yield. It was worth as
+  much on the last turn as on the first, so realms gave half their trade or more to science to the end while guards for
+  cities in danger waited for gold. (A correction.)
 - The switch `CIV2BOT_SETTLERS_CROSS` (H228, off): a settler at work sails to found a city overseas where that is worth more, the
   crossing counted, than its job. One good site left at home, wanted by nobody, keeps every settler of that land ashore, and
   those the yards build for the land across the sea take a job at home as they come out.

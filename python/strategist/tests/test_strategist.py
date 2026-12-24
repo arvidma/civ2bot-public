@@ -22907,6 +22907,40 @@ class ProgramB1113Test(unittest.TestCase):
         bot.known = None                                                     # nothing read yet: the race as it was
         self.assertEqual(left(29)[0], 0.5)
 
+    def test_a_beaker_is_worth_what_its_advance_has_time_to_yield(self) -> None:
+        """b194 s1 t395-420 (King, a game of 420 turns): 50 to 90 % science to the last turn, five cities lost with
+        their guards unbought for want of gold."""
+        from strategist.bot import StrategistBot
+        from strategist.strategy import WEIGHTS
+        from strategist.value import beaker_lasts
+        self.assertAlmostEqual(beaker_lasts(1e9, 4.0, 0.95), 1.0)            # far from the end: the whole weight
+        self.assertAlmostEqual(beaker_lasts(65.0, 4.0, 0.95), 1.0)
+        shares = [beaker_lasts(left, 4.0, 0.95) for left in (29.0, 20.0, 10.0, 5.0)]
+        self.assertEqual(shares, sorted(shares, reverse=True))
+        self.assertTrue(0.7 < shares[0] < 0.8 and 0.2 < shares[2] < 0.3)
+        self.assertEqual(beaker_lasts(4.0, 4.0, 0.95), 0.0)                  # the advance comes with the last turn
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge, bot.belief, bot.research_turns = KNOWLEDGE, belief(world(turn=391)), 8.0
+        known = list(KNOWLEDGE.prerequisites)
+        bot.known = frozenset(known[:-2])
+        quiet = {"science_urgency": lambda self: 0.0, "military_gap": lambda self: 0.0, "race_science": lambda self: None}
+        with mock.patch.multiple(StrategistBot, **quiet):
+            def worth(left: float, to_advance: "float | None" = None) -> float:
+                bot.strategy = GrandStrategy(Posture.BUILD_UP, 380, turns_left=left)
+                return bot.beaker_worth(to_advance)
+            whole = WEIGHTS[Posture.BUILD_UP].science
+            self.assertAlmostEqual(worth(300.0), whole)
+            self.assertAlmostEqual(worth(29.0), whole * beaker_lasts(29.0, 4.0, 0.95))
+            self.assertEqual(worth(1.0), 0.0)
+            self.assertGreater(worth(5.0, 0.0), worth(5.0))                  # an advance stolen yields at once
+            # only Future Technology left: its score counts at the end, however near
+            with mock.patch.object(StrategistBot, "research_left", lambda self: 0.2):
+                self.assertAlmostEqual(worth(1.0), whole * 0.2)
+            # the race for a ship within reach presses as before: it lands or not, it has no yield a turn
+            with mock.patch.object(StrategistBot, "science_urgency", lambda self: 0.5), \
+                    mock.patch.object(StrategistBot, "knows", lambda self, key: False):
+                self.assertAlmostEqual(worth(1.0), whole * 0.5)
+
     def test_only_future_technology_left_makes_a_beaker_worth_little(self) -> None:
         """F2: b1113 s1 researched Future Technology at 60-70 % science under bloodlust from t401 to t500."""
         from strategist.bot import FUTURE_TECH_SHARE, StrategistBot

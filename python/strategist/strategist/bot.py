@@ -100,7 +100,7 @@ from .strike import Garrison
 from civ2bot.kit import Sighting
 from .image import Deed
 from .tactics import HOLD_ORDERS, Failed, GoTo, Order, Step, act
-from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, Weights, annuity, citizen_worth
+from .value import CITIZEN_YIELD, FOOD_ROW, GOLD_IN_SHIELDS, Weights, annuity, beaker_lasts, citizen_worth
 
 GOTO_BALKED_TURNS = 10               # turns a unit whose Go To the game stopped at a treaty walks our own way (b972 #103)
 POCKET_BARS_LOGGED = 8               # foreign tiles named in the line about a pocket of land
@@ -6950,10 +6950,26 @@ class StrategistBot(BotBase[Topic]):
         return self.attack_all and self.belief is not None \
             and any(k.owner == civ for k in self.belief.world.known_cities)
 
-    def beaker_worth(self) -> float:
-        """A beaker at the weight of science (as the broker values a Library's), more as the space race presses -
-        until the ship's every part can be built: from then on the race is won with gold (review_rates) - and not at
-        all where the ship is out of reach (`science_urgency`)."""
+    def research_lasts(self, to_advance: float | None = None) -> float:
+        """The share of a beaker's worth the turns left give it time for (value.beaker_lasts): the advance it goes to is
+        known in `to_advance` turns, half a discovery's turns on the average where none is given, at the pace
+        `science_urgency` reads. All of it once only Future Technology is left: that is worth its score, which counts at
+        the end."""
+        if self.strategy is None or self.research_left() < 1.0:
+            return 1.0
+        w = self.strategy.weights
+        if to_advance is None:
+            pace = self.research_turns
+            if self.belief is not None and self.known:
+                pace = min(pace, self.belief.turn / len(self.known))
+            to_advance = pace / 2
+        return beaker_lasts(w.turns_left, to_advance, w.discount)
+
+    def beaker_worth(self, to_advance: float | None = None) -> float:
+        """A beaker at the weight of science (as the broker values a Library's), as far as the turns left give the
+        advance it goes to time to yield (`research_lasts`), more as the space race presses - until the ship's every
+        part can be built: from then on the race is won with gold (review_rates) - and not at all where the ship is out
+        of reach (`science_urgency`)."""
         w = self.strategy.weights if self.strategy is not None else Weights()
         race = government.RACE_SCIENCE * self.science_urgency()
         parts_known = all(self.knows(k) for k in (A.SPACE_FLIGHT, A.PLASTICS, A.SUPERCONDUCTOR))
@@ -6963,7 +6979,8 @@ class StrategistBot(BotBase[Topic]):
         moved = race_read.beaker_worth(self.beakers_now()) if race_read is not None else 0.0
         # a beaker on the way to a better guard takes the cities' loss off sooner (military_gap)
         gap = self.military_gap()
-        return w.science * self.research_left() * (1.0 + (0.0 if parts_known else race) + gap) + moved
+        return w.science * self.research_left() * ((1.0 + gap) * self.research_lasts(to_advance)
+                                                   + (0.0 if parts_known else race)) + moved
 
     def research_left(self) -> float:
         """What the research still open is worth, as a share of a beaker's weight: 1 while any advance besides Future
@@ -17946,7 +17963,7 @@ class StrategistBot(BotBase[Topic]):
             # and the press goes to the taxes (the b237 seats researched on at 60 % with the design in hand)
             race = government.RACE_SCIENCE * self.space_urgency()
             parts_known = all(self.knows(k) for k in (A.SPACE_FLIGHT, A.PLASTICS, A.SUPERCONDUCTOR))
-            beaker = self.beaker_worth()
+            beaker, lasts = self.beaker_worth(), self.research_lasts()
             gold_press = 1.0 + (race if parts_known else 0.0)
             reserve = BUY_RESERVE + BUY_RESERVE_PER_CITY * len(self.belief.world.cities)
             allowed = -max(0.0, self.treasury - 2 * reserve) / DEFICIT_TURNS
@@ -17996,7 +18013,8 @@ class StrategistBot(BotBase[Topic]):
                     best, best_score = (taxes, science), score
             if best is not None and now_score is not None and best_score <= now_score * (1.0 + margin):
                 best = (b.rates.taxes, b.rates.science)      # the rates in force stay unless another is clearly better
-            self.log.info(Topic.ECONOMY, f"rates weighed: a science point {per_point:.1f} beakers at {beaker:.2f}, a gold "
+            self.log.info(Topic.ECONOMY, f"rates weighed: a science point {per_point:.1f} beakers at {beaker:.2f}"
+                                         + (f" ({lasts:.0%} of it before the end)" if lasts < 0.995 else "") + ", a gold "
                                          f"{coin:.2f} (treasury {self.treasury}, "
                                          + (f"earmarked {self.earmarked} at {self.earmark_worth:.2f}, "
                                             if self.earmarked else "")
@@ -18012,7 +18030,7 @@ class StrategistBot(BotBase[Topic]):
                           earmark_worth=round(self.earmark_worth, 3), options=[list(o) for o in scored],
                           danger=danger, kept=kept, h214=h214, h219=h219,
                           shown=[round(x, 1) for x in shown] if shown is not None else None,
-                          research_left=self.research_left())
+                          research_left=self.research_left(), research_lasts=round(lasts, 3))
             if best is None:
                 # no rates keep the treasury out of the red: the most taxes the government allows, the luxuries the
                 # riots ask for all the same (Verona rioted twice and brought b077's democracy down while the rates
@@ -19743,8 +19761,9 @@ class StrategistBot(BotBase[Topic]):
 
     def steal_worth(self) -> float:
         """H180: what an advance stolen is worth, in the allocator's terms: the beakers a discovery takes at today's
-        pace (the Science Advisor's turns per discovery x the beakers the cities make) at a beaker's worth."""
-        return self.research_turns * self.beakers_now() * self.beaker_worth()
+        pace (the Science Advisor's turns per discovery x the beakers the cities make) at a beaker's worth, known at
+        once."""
+        return self.research_turns * self.beakers_now() * self.beaker_worth(to_advance=0.0)
 
     def war_steal_targets(self) -> dict[Position, tuple[str, float]]:
         """H180 (pass 110, b017's late game: no theft in five seats t300-540 while s4 stood at war with the Germans,

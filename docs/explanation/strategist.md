@@ -650,7 +650,8 @@ its net gold a turn at what a gold is worth (`broker.gold_worth`: the best gain 
 purchases left unbought, `GOLD_WORTH_MAX` below the reserve) against its beakers at what science is worth (the
 trade's weight, more as the space race presses - until every part of the ship can be built, when the race's
 press goes to the gold, which buys the parts - and only `FUTURE_TECH_SHARE` of it once Future Technology is all
-that is left to research, `research_left`, which also scales the science works' worth in the build review), the gold worth less the more the option piles up (the treasury
+that is left to research, `research_left`, which also scales the science works' worth in the build review; near the
+game's end only the part of it that the next advance has time to yield, `value.beaker_lasts`), the gold worth less the more the option piles up (the treasury
 `RATES_LOOK` turns on, against `IDLE_GOLD` reserves, `broker.treasury_damping`). While the cities make less than
 `ROUNDED_TRADE` trade each on average, an option's beakers are the trade its income leaves, read off the tax window
 (`bot.beakers_shown`): the game splits each city's trade by itself, the taxes first, so a city of one trade makes no

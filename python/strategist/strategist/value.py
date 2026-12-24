@@ -43,6 +43,17 @@ def annuity(per_turn: float, discount: float, start_in: float = 0.0, horizon: fl
     return per_turn * first * (1 - float(discount ** horizon)) / (1 - discount)
 
 
+def beaker_lasts(left: float, to_advance: float, discount: float) -> float:
+    """The share of a beaker's worth the game has time for. A beaker is worth nothing in itself: it brings an advance
+    nearer, which yields a turn once it is known (`to_advance` turns from now) and no further than the game's last
+    turn. The weight of science is that yield over `annuity`'s whole horizon; here is the part of it that fits in the
+    `left` turns: 1 far from the end, 0 where no advance comes before it. A coin buys a guard the same turn, and what
+    that is worth counts the end already. b194 s1 gave 90 % of its trade to science on the game's last turn, and lost
+    five cities in the twenty before it with their guards unbought for want of gold."""
+    whole = annuity(1.0, discount, start_in=to_advance)
+    return annuity(1.0, discount, start_in=to_advance, left=left) / whole if whole > 0.0 else 0.0
+
+
 CITIZEN_YIELD = 2.5                  # what a citizen yields a turn, in shields: the tile it works, less the food it eats
 FOOD_ROW = 10                        # food a row of the food box holds; the box has a row for each citizen and one more
 SURPLUS = 2                          # the food surplus a growing city is counted to have where none is read
