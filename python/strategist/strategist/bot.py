@@ -1397,7 +1397,7 @@ class StrategistBot(BotBase[Topic]):
         self.lost_unread: tuple[Position, ...] = ()      # cities of ours found gone whose new owner is still to be read
         self.lost_fallen: frozenset[Position] = frozenset()   # ... those of them no famine took
         self.build_value: dict[Position, float] = {}     # city → what its build is worth, as its last review valued it
-        self.build_done: dict[Position, float] = {}      # ... and once it stands (BuildChoice.once_done): a purchase's
+        self.build_done: dict[Position, float] = {}      # ... and once it stands (BuildChoice.once_done): a purchase's, H230
         self.city_lost_turn = -LOSING_TURNS              # the turn the last city of ours was found gone
         self.ship_out_of_reach = False                   # its advances cannot be had before the game ends (science_urgency)
         self.world_revealed = False                      # the Apollo Program has shown every player the whole map
@@ -15392,7 +15392,7 @@ class StrategistBot(BotBase[Topic]):
         turn, promised = self.promised
         gold = self.treasury - (promised if turn == self.belief.turn else 0)
         return SpareGold(gold, self.purchase_reserve(self.treasury, len(self.belief.world.cities)),
-                         self.strategy.weights.discount)
+                         self.strategy.weights.discount, once_done=self.experiments.plays(Experiment.H230))
 
     def front_read(self) -> bool:
         """Whether the cities' fall is read in the front's own units (defence.standings `front_units`): H195's switch,
@@ -15560,13 +15560,17 @@ class StrategistBot(BotBase[Topic]):
             # Settlers 39 of 40 for 2 gold). A guard the build is changed to is still bought: the purchase changes it
             return None
         turns = -(-remaining // max(1, city.shields_per_turn))
-        # what it is worth once it stands: an improvement's review counts the turns of its own building, the very turns a
-        # purchase saves. Taken as it was, a work of twelve turns was priced at under half its worth: b193 s1
-        # (Prince, fundamentalism) let 19 100 gold gather by t325 with works in its yards worth their price
-        value = self.build_done.get(city.position, self.build_value.get(city.position))
-        if value == 0.0 and urgency is Urgency.NORMAL:
+        value = self.build_value.get(city.position)
+        by_done = self.experiments.plays(Experiment.H230)
+        if by_done:
+            # H230, what it is worth once it stands: an improvement's review counts the turns of its own building, the very
+            # turns a purchase saves. Taken as it is, a work of twelve turns is priced at under half its worth: b193 s1
+            # (Prince, fundamentalism) let 19 100 gold gather by t325 with works in its yards worth their price
+            value = self.build_done.get(city.position, value)
+        if value == 0.0 and urgency is Urgency.NORMAL and (by_done or purpose is not Purpose.IMPROVEMENT):
             # the stopgap (fallback_build): nothing on the list was worth its keep, so there is nothing to buy it for -
-            # a work no more than a unit. At its cost for a worth, such works took a fifth of all gold spent after t200
+            # under H230 a work no more than a unit; without it a work is bought at its cost for a worth, a fifth of all
+            # gold spent after t200
             return None
         value = value or float(cost)
         if purpose is Purpose.SETTLE and st is not None and st.shortfall > 0.0:

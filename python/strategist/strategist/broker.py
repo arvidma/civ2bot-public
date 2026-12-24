@@ -1960,7 +1960,7 @@ class PurchaseCandidate:
     purpose: Purpose
     urgency: Urgency
     value: float                     # what the build is worth once done, in shield equivalents (the review's value,
-                                     # its own building not discounted: BuildChoice.once_done)
+                                     # under H230 its own building not discounted: BuildChoice.once_done)
     turns: int                       # turns the city would take to finish it on its own
     price: int                       # the game's price, or `estimated_price` before it is asked
     empty: bool = False              # nothing in the box yet: the game asks twice what a turn's shields make it
@@ -2191,10 +2191,12 @@ def max_price(c: PurchaseCandidate, gold: int, reserve: int, discount: float) ->
 @dataclass(frozen=True)
 class SpareGold:
     """The treasury as a build review may draw on it: the gold the turn's reviews have not already reckoned on buying
-    with, the reserve the purchases keep (`plan_purchases`), and what a turn sooner is worth."""
+    with, the reserve the purchases keep (`plan_purchases`), and what a turn sooner is worth. `once_done` (H230): a work
+    is bought at what it is worth once it stands, not at the review's value."""
     gold: int
     reserve: int
     discount: float
+    once_done: bool = False
 
 
 NOT_BOUGHT_SO = frozenset({I.CAPITALIZATION, I.SS_STRUCTURAL, I.SS_COMPONENT, I.SS_MODULE})   # never finished; the
@@ -2209,14 +2211,15 @@ def bought_now(item: Buildable, value: float, cost: int, city: City, spare: Spar
     (`purchase_gain`) against its price at the hurdle the treasury left stands at - the box as the change leaves it
     (SWITCH_LOSS across the game's kinds of build), and from an empty box, where the game asks twice, bought the turn
     after at the single price where that is worth more (`worth_waiting`'s reasoning). `value` counts `waited` turns of
-    the work's own building already (`BuildChoice.waited`), which are what the purchase saves: they are taken off it."""
+    the work's own building already (`BuildChoice.waited`), which are what the purchase saves: with `spare.once_done`
+    (H230) they are taken off it."""
     if spare is None or not isinstance(item, ImprovementType) or item.is_wonder or item.key in NOT_BOUGHT_SO \
             or value <= 0.0:
         return 0.0, 0
     same = city.building is not None and build_category(item) == build_category(city.building)
     kept = city.shields_stored if same else int(city.shields_stored * (1.0 - SWITCH_LOSS))
     per_turn = max(1, city.shields_per_turn or 0)
-    done = float(value * spare.discount ** -waited)
+    done = float(value * spare.discount ** -waited) if spare.once_done else value
     best = (0.0, 0)
     for wait in ((0, 1) if kept <= 0 else (0,)):
         box = kept + wait * per_turn
