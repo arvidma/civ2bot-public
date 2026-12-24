@@ -118,6 +118,13 @@ class BuildChoice:
     def ratio(self) -> float:
         return self.value / max(1, self.cost)
 
+    def once_done(self, discount: float) -> float:
+        """What the build is worth the turn it stands: its value without the turns of its own building. A wonder's stays as
+        reviewed: it is discounted on a clock of its own (wonders.worth), and another people may complete it first."""
+        if isinstance(self.item, ImprovementType) and self.item.is_wonder:
+            return self.value
+        return float(self.value * discount ** -self.waited)
+
 
 def delivery(distance: int, moves: int) -> float:
     """The turns an attacker built `distance` tiles from where it gathers takes to get there at its `moves` (S3): the
@@ -1275,7 +1282,7 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     stored = city.shields_stored
     # what buying each improvement at once adds (b600 held 1581-3753 gold at t527-546 while its purchases went to
     # Freight and Spies, the cities on Capitalization with no science work under way to buy)
-    buying = {i: bought_now(c.item, c.value, c.cost, city, spare) for i, c in enumerate(candidates)}
+    buying = {i: bought_now(c.item, c.value, c.cost, city, spare, c.waited) for i, c in enumerate(candidates)}
 
     def score(i: int, c: BuildChoice) -> float:
         # a change across the game's kinds of build loses SWITCH_LOSS of the box, charged off the change's worth
@@ -1952,7 +1959,8 @@ class PurchaseCandidate:
     item: Buildable
     purpose: Purpose
     urgency: Urgency
-    value: float                     # what the build is worth once done, in shield equivalents (the review's value)
+    value: float                     # what the build is worth once done, in shield equivalents (the review's value,
+                                     # its own building not discounted: BuildChoice.once_done)
     turns: int                       # turns the city would take to finish it on its own
     price: int                       # the game's price, or `estimated_price` before it is asked
     empty: bool = False              # nothing in the box yet: the game asks twice what a turn's shields make it
@@ -2193,19 +2201,22 @@ NOT_BOUGHT_SO = frozenset({I.CAPITALIZATION, I.SS_STRUCTURAL, I.SS_COMPONENT, I.
                                                                      # ship's parts bought by the space plan's own reckoning
 
 
-def bought_now(item: Buildable, value: float, cost: int, city: City, spare: SpareGold | None) -> tuple[float, int]:
+def bought_now(item: Buildable, value: float, cost: int, city: City, spare: SpareGold | None,
+               waited: float = 0.0) -> tuple[float, int]:
     """What buying an improvement at once - the city switched to it and the build bought, or the build under way
     bought - adds to its worth over building it, in shield equivalents, and the price reckoned; (0, 0) where the
     purchase plan would not buy it. The same reckoning as `plan_purchases`: the build had `turns` sooner
     (`purchase_gain`) against its price at the hurdle the treasury left stands at - the box as the change leaves it
     (SWITCH_LOSS across the game's kinds of build), and from an empty box, where the game asks twice, bought the turn
-    after at the single price where that is worth more (`worth_waiting`'s reasoning)."""
+    after at the single price where that is worth more (`worth_waiting`'s reasoning). `value` counts `waited` turns of
+    the work's own building already (`BuildChoice.waited`), which are what the purchase saves: they are taken off it."""
     if spare is None or not isinstance(item, ImprovementType) or item.is_wonder or item.key in NOT_BOUGHT_SO \
             or value <= 0.0:
         return 0.0, 0
     same = city.building is not None and build_category(item) == build_category(city.building)
     kept = city.shields_stored if same else int(city.shields_stored * (1.0 - SWITCH_LOSS))
     per_turn = max(1, city.shields_per_turn or 0)
+    done = float(value * spare.discount ** -waited)
     best = (0.0, 0)
     for wait in ((0, 1) if kept <= 0 else (0,)):
         box = kept + wait * per_turn
@@ -2217,7 +2228,7 @@ def bought_now(item: Buildable, value: float, cost: int, city: City, spare: Spar
         if after < spare.reserve:
             continue
         turns = -(-remaining // per_turn)
-        c = PurchaseCandidate(city.position, item, Purpose.IMPROVEMENT, Urgency.NORMAL, value, turns, price,
+        c = PurchaseCandidate(city.position, item, Purpose.IMPROVEMENT, Urgency.NORMAL, done, turns, price,
                               empty=box <= 0)
         if worth_waiting(c, spare.discount):
             continue                                   # the plan waits a turn for this one: the next pass weighs it

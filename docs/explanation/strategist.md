@@ -525,7 +525,9 @@ windows show, less the share each one's distance to the new seat leaves (`broker
 now rather than in the turns the city would take (an attacker for a campaign too while a city of ours is at risk:
 the guards in danger come first by their urgency), against the price the game asks, times a bar (`hurdle`) that rises
 steeply as the gold nears the reserve - kept for a city attacked out of nowhere - and falls below one for a treasury
-of many reserves (`IDLE_GOLD`). Nothing but a guard in danger is bought below the reserve, and a guard in danger the
+of many reserves (`IDLE_GOLD`). An improvement's value in the review counts the turns of its own building, which are what the
+purchase saves, so it is taken as it is worth once it stands (`BuildChoice.once_done`; a wonder's stays as reviewed); a
+stopgap, built because nothing on the list was worth it, is not bought at all. Nothing but a guard in danger is bought below the reserve, and a guard in danger the
 treasury falls short of raises the reserve to its price while that is within `SAVE_REACH` of the gold. Where the
 turn's net income makes that price up sooner than the city builds the guard, a lesser guard in danger is bought before
 it only if its gain beats what the delay costs the one saved for: that guard's gain a turn, for the turns the income

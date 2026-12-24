@@ -1397,6 +1397,7 @@ class StrategistBot(BotBase[Topic]):
         self.lost_unread: tuple[Position, ...] = ()      # cities of ours found gone whose new owner is still to be read
         self.lost_fallen: frozenset[Position] = frozenset()   # ... those of them no famine took
         self.build_value: dict[Position, float] = {}     # city → what its build is worth, as its last review valued it
+        self.build_done: dict[Position, float] = {}      # ... and once it stands (BuildChoice.once_done): a purchase's
         self.city_lost_turn = -LOSING_TURNS              # the turn the last city of ours was found gone
         self.ship_out_of_reach = False                   # its advances cannot be had before the game ends (science_urgency)
         self.world_revealed = False                      # the Apollo Program has shown every player the whole map
@@ -15559,9 +15560,14 @@ class StrategistBot(BotBase[Topic]):
             # Settlers 39 of 40 for 2 gold). A guard the build is changed to is still bought: the purchase changes it
             return None
         turns = -(-remaining // max(1, city.shields_per_turn))
-        value = self.build_value.get(city.position)
-        if value == 0.0 and urgency is Urgency.NORMAL and purpose is not Purpose.IMPROVEMENT:
-            return None                                # a unit as the stopgap (fallback_build): nothing to buy it for
+        # what it is worth once it stands: an improvement's review counts the turns of its own building, the very turns a
+        # purchase saves. Taken as it was, a work of twelve turns was priced at under half its worth: b193 s1
+        # (Prince, fundamentalism) let 19 100 gold gather by t325 with works in its yards worth their price
+        value = self.build_done.get(city.position, self.build_value.get(city.position))
+        if value == 0.0 and urgency is Urgency.NORMAL:
+            # the stopgap (fallback_build): nothing on the list was worth its keep, so there is nothing to buy it for -
+            # a work no more than a unit. At its cost for a worth, such works took a fifth of all gold spent after t200
+            return None
         value = value or float(cost)
         if purpose is Purpose.SETTLE and st is not None and st.shortfall > 0.0:
             # a settler bought is a guard not bought: its worth net of what the city is expected to lose on the evidence
@@ -15648,6 +15654,7 @@ class StrategistBot(BotBase[Topic]):
                                            f"{purchases.misplanned} came out otherwise than planned")
                 break
             bought += self.buy(world, by_tile[c.city], c, purchases)
+        self._say_purchases(candidates, plan, purchases, world)
         # what a gold is worth, from the whole turn's builds as the treasury stood before them: smoothed - the turn's
         # unbought builds vary, and the rates set by the price swung 80 % to 20 % taxes in ten turns
         everything, made = candidates + purchases.bought, plan + purchases.bought
@@ -15664,6 +15671,26 @@ class StrategistBot(BotBase[Topic]):
                                                                     purchases.gold_before, 0, discount)
                                                          - self.guard_gold_worth)
         return bought
+
+    def _say_purchases(self, candidates: "Sequence[PurchaseCandidate]", plan: "Sequence[PurchaseCandidate]",
+                       purchases: "PurchaseRound", world: World) -> None:
+        """Why the turn's gold lies where it does, once a turn: the treasury and its reserve, the bar a purchase that is
+        not urgent must clear, what the turn bought, what the yards were left with and the best of it a gold, and the
+        yards on a stopgap, which has nothing to buy it for."""
+        discount = self.strategy.weights.discount if self.strategy is not None else 1.0
+        left = [c for c in candidates if c not in plan and c.price > 0]
+        best = max((purchase_gain(c, discount) / c.price for c in left), default=0.0)
+        bar = broker.hurdle(purchases.gold, purchases.reserve)
+        stopgaps = sum(1 for c in world.cities if self.build_done.get(c.position) == 0.0 and c.position not in self.unhappy
+                       and self.purposes.get(c.position) is Purpose.IMPROVEMENT and work_key(c.building) is not COINAGE)
+        works = sum(1 for c in purchases.bought if c.purpose is Purpose.IMPROVEMENT)
+        self.log.info(Topic.BUILD, f"purchases: {purchases.gold_before} gold, {purchases.gold} left, reserve {purchases.reserve}; "
+                                   f"bought {len(purchases.bought)} ({works} works); left {len(left)} for "
+                                   f"{sum(c.price for c in left)} gold, the best {best:.2f} a gold against {bar:.2f}; "
+                                   f"{stopgaps} on a stopgap",
+                      gold=purchases.gold_before, left=purchases.gold, reserve=purchases.reserve,
+                      bought=len(purchases.bought), works=works, unbought=len(left), asked=sum(c.price for c in left),
+                      best=round(best, 3), bar=round(bar, 3) if bar != float("inf") else None, stopgaps=stopgaps)
 
     def _say_guards_unbought(self, candidates: "Sequence[PurchaseCandidate]", plan: "Sequence[PurchaseCandidate]",
                              purchases: "PurchaseRound", by_tile: "Mapping[Position, City]") -> None:
@@ -16767,6 +16794,7 @@ class StrategistBot(BotBase[Topic]):
         self.reviewed[at] = self.belief.turn
         self.kept.pop(at, None)
         self.build_value[at] = choice.value if choice else 0.0
+        self.build_done[at] = choice.once_done(self.strategy.weights.discount) if choice else 0.0
         self.purposes[at] = choice.purpose if choice else \
             Purpose.DEFEND if not watched and item is not None and self.belief_has_defender_build(item) else \
             fallback_purpose(item, self.knowledge, needs) if item else Purpose.IMPROVEMENT

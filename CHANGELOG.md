@@ -30,6 +30,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - Near the game's end the tax review counts a beaker only for what the advance it goes to has time to yield. It was worth as
   much on the last turn as on the first, so realms gave half their trade or more to science to the end while guards for
   cities in danger waited for gold. (A correction.)
+- A building is bought at what it is worth once it stands. Its worth in the yard's list has the turns of its own building in it
+  already, the turns a purchase saves, so in a slow yard it was weighed at a half to a tenth of that and seldom bought, while
+  a rich treasury grew. A building the city makes for want of anything better is no longer bought: it was priced at its cost
+  and took a fifth of the gold spent after turn 200. The log says each turn what the purchases left and why. (Corrections.)
 - The log says "CAMPAIGN looked at" for a target reckoned from a home port, and "CAMPAIGN staged" only for a campaign under way.
 - The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
   splits each city's trade by itself, the taxes first, so a city making one trade gives no science at 50 % and one

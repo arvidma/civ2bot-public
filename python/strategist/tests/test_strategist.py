@@ -19471,6 +19471,35 @@ class WorkKeyTest(unittest.TestCase):
         assert c is not None
         self.assertIs(c.urgency, Urgency.URGENT)
 
+    def test_a_purchase_saves_the_turns_the_works_value_counts_already(self) -> None:
+        """b193 s1 held 19 100 gold with works on offer in every yard: a work's value is discounted over its own building,
+        and the purchase, which takes those turns away, was weighed at that value - a work of twenty turns at a
+        fourth of its worth. A stopgap work, worth nothing to the review, was weighed at its cost and bought instead."""
+        from strategist.bot import StrategistBot
+        from strategist.broker import BuildChoice, SpareGold, bought_now, purchase_gain, GOLD_PER_SHIELD
+        discount = 0.93
+        choice = BuildChoice(T("Library"), 40.0, 80, Purpose.IMPROVEMENT, waited=20.0)
+        stands = choice.once_done(discount)
+        self.assertAlmostEqual(stands * discount ** 20, 40.0)
+        self.assertEqual(replace(choice, waited=0.0).once_done(discount), 40.0)     # a unit's worth is as it comes out
+        self.assertEqual(replace(choice, item=T("Hoover Dam")).once_done(discount), 40.0)    # a wonder's clock is its own
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.strategy = GrandStrategy(Posture.CONQUER, 0)
+        rome = City("Rome", Position(20, 20), 8, T("Library"), 8, 5, shields_per_turn=4)
+        bot.belief = belief(world(cities=[rome], turn=300))
+        bot.purposes = {rome.position: Purpose.IMPROVEMENT}
+        bot.build_value, bot.build_done = {rome.position: 40.0}, {rome.position: stands}
+        c = bot.purchase_candidate(rome, False)
+        assert c is not None
+        self.assertAlmostEqual(purchase_gain(c, discount), (stands - stands * discount ** c.turns) * GOLD_PER_SHIELD)
+        # the review's own reckoning of the same purchase: the Library had now, less what it is worth built
+        rich = SpareGold(100_000, 200, discount)
+        self.assertGreater(bought_now(choice.item, 40.0, 80, rome, rich, 20.0)[0], 2 * bought_now(choice.item, 40.0, 80, rome, rich)[0])
+        # the stopgap: no gold for it, unless it calms a city
+        bot.build_value, bot.build_done = {rome.position: 0.0}, {rome.position: 0.0}
+        self.assertIsNone(bot.purchase_candidate(rome, False))
+
     def test_a_box_the_turn_fills_is_not_bought(self) -> None:
         """A box its own surplus fills at the next turn change is delivered then whatever we pay (b839 t170 Veii's
         Settlers, 39 of 40, bought for 2 gold); with no support read, a shield for each unit the city keeps (b840 s1
