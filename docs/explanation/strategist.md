@@ -165,7 +165,8 @@ with the distance to the palace (`CORRUPTION`, `CORRUPTION_PER_CITY`), Fundament
 its rate (`FUNDAMENTALISM_SCIENCE_RATE`) and brings tithes (`TITHES`, apart from the buildings' tax multiplier, which
 is the rules' `TAX_MULTIPLIER_MAX` at most), a gold is worth less the more the treasury holds unspent (`gold_damping`:
 half at `IDLE_GOLD` purchase reserves, as the rates review damps an option's gold) and `GLUT_GOLD` to a treasury that
-overflows (`GOLD_GLUT` a city, half that to keep Communism); the units are reckoned one by one after the realm has rebalanced them (`_unit_costs`): each costs its share of the
+overflows (`GOLD_GLUT` a city, half that to keep Communism); near the game's end a beaker counts for the part of its worth the next advance has time to
+yield (`Polity.science_lasts`, as in the rates review), the race's part apart; the units are reckoned one by one after the realm has rebalanced them (`_unit_costs`): each costs its share of the
 shields beyond the cities' free support and, a settler, its food (one, or two under a senate) - or, where that is more
 than its task is worth a turn, the worth given up, for it is retired then. The free support is each city's own, as the game
 pays it (under despotism as many units as the city's size, `civilopedia.free_support`): a unit costs the share of its home city's units beyond that city's free ones (`Polity.homes`/`homed`), and a

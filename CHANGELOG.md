@@ -39,7 +39,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - What a broken treaty exposes a force in the field to before its strike is at most the whole force. A turn's loss was
   multiplied by the turns until the strike, so the same units were lost many times over. (A correction.)
 - A city's science and taxes are taken at the rates its window was read under. After a change of rates they were read as the new
-  rates', which made the buildings look worth far more or far less and could call a revolution the same turn.
+  rates', which made the buildings look worth far more or far less and could call a revolution the same turn. (A correction.)
+- Near the game's end the choice of a government counts science only for what the next advance has time to yield, as the tax
+  review does. A revolution for science was begun with as little as nine turns left, too late to pay for its anarchy. (A correction.)
 - The spaceship program no longer waits for a rival's ship that is still being built because a last resort against some
   other people would pay. It stood down on an estimate 10 to 20 years ahead, threw away half the shields in the parts' boxes and
   often went on a few turns later. (A correction.)

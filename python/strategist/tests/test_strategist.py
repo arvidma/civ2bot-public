@@ -6842,6 +6842,21 @@ class GovernmentChoiceTest(unittest.TestCase):
         # the democracy's fall at the measured rate: worth something again (-299 at the off arm's 1.0)
         self.assertGreater(government.value(self.D, raced, w), government.value(self.D, replace(raced, fall_rate=1.0), w) + 300)
 
+    def test_near_the_end_a_government_s_science_counts_as_far_as_it_has_time_to_yield(self):
+        # b179 s1 (King) went from communism to a republic 17 turns before the calendar's end, for science alone
+        from strategist import government
+        from strategist.strategy import WEIGHTS, Posture
+        from strategist.value import beaker_lasts
+        w = replace(WEIGHTS[Posture.BUILD_UP], turns_left=17.0)
+        p = government.Polity(self.M, 20, 130, 100, 30, wanted_units=30, luxury=0.1, science=0.6)
+        known = {self.M, self.R}
+        self.assertIs(government.choose(known, p, w)[0], self.R)              # a beaker worth as much as ever
+        late = replace(p, science_lasts=beaker_lasts(17.0, 3.0, w.discount))
+        self.assertIs(government.choose(known, late, w)[0], self.M)
+        # the race's part is the ship's, not the advance's yield: it stands
+        raced = [government.value(self.R, replace(x, race=1.0), w) - government.value(self.R, x, w) for x in (p, late)]
+        self.assertAlmostEqual(*raced)
+
     def test_fundamentalisms_gold_is_the_rules_multiplier_and_damped_as_the_treasury_grows(self):
         # b641 s1 (King, 76 cities): Fundamentalism from t283, valued 1309 against a monarchy's 471 at t300 (1557
         # gold, 316 a turn in) and 2261 against 997 at t400 (7114 gold, 783 in) with tax_made read at 4.0 - the

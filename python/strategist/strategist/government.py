@@ -186,6 +186,7 @@ class Polity:
     science_made: float = 1.0        # H42: what the buildings make of the trade's science share (Library, University,
                                      # the wonders), as the windows read it: the beakers Fundamentalism halves
     tax_made: float = 1.0            # ... and of its taxes (Marketplace, Bank): the gold it gets in their place
+    science_lasts: float = 1.0       # the share of a beaker's worth the turns left give it time for (bot.research_lasts)
     race_open: bool = False          # H42: the space race is still to be run (no bloodlust, no ship of ours on its way):
                                      # a government that halves the science is left again for it - a second anarchy
     idle: float = 0.0                # the treasury in purchase reserves (bot.polity): a gold is worth 1/(1 + idle/IDLE_GOLD)
@@ -505,7 +506,10 @@ def terms(g: Government, p: Polity, w: Weights) -> Terms:
     trade = _trade_under(g, p)
     # ... more as the space race presses (RACE_SCIENCE): science is the ship's way, and b229's democracy of 37
     # cities was given up for Fundamentalism at turn 315, its science halved, for a few shields a turn more
-    science = w.trade * w.science * (1.0 + RACE_SCIENCE * p.race)
+    # ... and near the game's end only as far as the advance a beaker goes to has time to yield, as the rates review
+    # counts it: of the 20 revolutions in the last 40 turns of 143 seats some six were for science that came too late
+    # to pay for the anarchy (b179 s1, b161 s2, b164 s1)
+    science = w.trade * w.science * (p.science_lasts + RACE_SCIENCE * p.race)
     # H42: a share of the trade as the realm's buildings make it - the beakers a Fundamentalism halves are those its
     # Libraries and Universities have multiplied (b595 s2 t332, 65 advances: halved at the trade's share alone)
     science *= max(1.0, p.science_made)
