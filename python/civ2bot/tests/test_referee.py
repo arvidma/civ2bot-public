@@ -385,6 +385,15 @@ class StartSaveTest(unittest.TestCase):
         self.assertEqual(host.answer.call_count, 2)
         host.save_game.assert_called_once_with("auto-t000.sav")
 
+    def test_quick_turns_of_one_seat_are_looked_at_oftener(self) -> None:
+        """t235i006a: a save every fifth turn, turns of 2.5 s and a look every five: t25 due, never made by t30."""
+        self.assertEqual(referee.watch_pause(5, False, 2.5, False), referee.QUICK_WATCH)
+        for slow in (referee.watch_pause(5, False, 60.0, False),      # the turns take longer than a few looks
+                     referee.watch_pause(5, False, 2.5, True),        # the screen was the bot's: not asked for oftener
+                     referee.watch_pause(5, True, 2.5, False),        # a network game waits for its seats
+                     referee.watch_pause(0, False, 2.5, False)):      # no saves asked for
+            self.assertEqual(slow, referee.WATCH_EVERY)
+
     def test_the_save_tried_again_while_the_first_turn_is_set_up(self) -> None:
         host = self.host(referee.Section.INIT)
         host.save_game.side_effect = [referee.Civ2Error("no such menu item"), None]

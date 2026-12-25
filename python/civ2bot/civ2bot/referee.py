@@ -488,6 +488,13 @@ START_SAVE_WAIT = 10.0        # seconds the start save is tried again after the 
                               # bot takes the world over START_CALM (30 s) after the notice has gone
 
 
+def watch_pause(save_every: int, network: bool, last_turn: float, barred: bool) -> float:
+    """Seconds to the referee's next look. A game of one seat plays its first turns in two or three seconds: at WATCH_EVERY
+    four in ten of the saves due to t60 were never made (32 games). `last_turn`: the seconds the turn before took; `barred`: the save
+    due was tried and the screen was the bot's - it is not asked for more often than before."""
+    return QUICK_WATCH if save_every > 0 and not network and last_turn < QUICK_TURN and not barred else WATCH_EVERY
+
+
 def start_save(turn: int, save_every: int, fresh: bool) -> int | None:
     """The turn whose save is due as the referee begins to follow the match: a fresh world's first, with saves on
     (the start position a same-world pair is played from: the user's Writing-or-Monarchy test, 2026-12-03); else
@@ -496,6 +503,8 @@ def start_save(turn: int, save_every: int, fresh: bool) -> int | None:
 
 
 WATCH_EVERY = 5.0             # seconds between the referee's looks at the match
+QUICK_WATCH = 1.0             # ... while a match of one seat with saves passes its turns so fast that a look at WATCH_EVERY
+QUICK_TURN = 4 * WATCH_EVERY  #     misses the one to save, or finds it only between the bot's steps (turns of 2-3 s)
 HOST_TRANSFER_WAIT = 1200.0   # seconds every seat still in the game may wait on the host's move before the match is over
 HOST_GONE_WAIT = 120.0        # ... when the host's own game is over: nobody is left to move the hosting (b041)
 
@@ -1019,14 +1028,16 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
             _log.info(RefereeTopic.SAVE, f"auto-t{due:03d} not saved at the start ({problem}); trying again", turn=due)
         BOARD.saved = saved
     looked = time.monotonic()
+    last_turn = 0.0                                  # the seconds the turn before took
     while True:
-        time.sleep(WATCH_EVERY)
+        # (a turn that stands is looked at in the slow step too: its own seconds count as soon as they are the more)
+        time.sleep(pause := watch_pause(save_every, network, max(last_turn, time.time() - moved), warned))
         at = time.monotonic()
         slept, looked = at - looked, at
         if thawed(slept, WATCH_EVERY):
             # the containers stood paused (tools/bulk.py pause): the frozen time is no turn standing
-            moved += slept - WATCH_EVERY
-            transfer_since = transfer_since and transfer_since + slept - WATCH_EVERY
+            moved += slept - pause
+            transfer_since = transfer_since and transfer_since + slept - pause
             _keep_stall_clock(StallClock(turn, moved, BOARD.stall[1] if BOARD.stall else None, resumes))
         try:
             nxt = following(players, seat)
@@ -1098,6 +1109,7 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
                 logs.set_turn(now)
                 _log.info(RefereeTopic.TURN, f"turn {now} ({time.time() - moved:.0f} s for the last one)", turn=now,
                           seconds=round(time.time() - moved, 1))
+                last_turn = time.time() - moved
                 turn, moved, reported, resumes, BOARD.stall = now, time.time(), False, 0, None
                 _keep_stall_clock(StallClock(turn, moved))
                 keeper.turn(now)
@@ -1106,7 +1118,7 @@ def watch(players: list[Player], save_every: int, stall: float | None, game_name
                     _log.info(RefereeTopic.SAVE, f"auto-t{due:03d} given up: not made by t{start_turn + START_TURNS}", turn=due)
                     due = None
                 if save_due(now, saved, save_every):
-                    due = now
+                    due, warned = now, False
             asked = BOARD.asked
             if asked > BOARD.answered and due != turn:
                 # a save asked for at once (tools/arena.py suspend): the turn standing, made as a turn's save is
