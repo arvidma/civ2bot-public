@@ -63,6 +63,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   irrigation finished, a tile seen at last or let go by a neighbour, a new government. They were arranged once for each size and
   build. The food a Harbor adds at sea, a senate's trade and what a city's settlers eat count as the tiles are chosen, and
   a neighbour's tiles are those it works after its last change, not before. (Corrections.)
+- An experiment, off unless `CIV2BOT_SEA_AHEAD` is set on (H235): Map Making is weighed in time for the turn the land at home is
+  full, by what the sites over the sea lose if one advance more is taken before it. A realm on a small island asked for the sea
+  when its land was full, and its next city came some fifty turns later.
 - An experiment, off unless `CIV2BOT_BUY_BY_NET` is set on (H232): the turns a purchase saves are counted at the shields a
   city's units leave its yard, not at all it makes.
 - The log says "CAMPAIGN looked at" for a target reckoned from a home port, and "CAMPAIGN staged" only for a campaign under way.

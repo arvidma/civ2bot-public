@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 BARBARIANS = 0                       # civ 0 is the barbarians
 FOG_CLEAR = 2                        # H183 rev 9: a fogged tile an agent's way in crosses lies beyond this many tiles of
                                      # every foreign unit last seen and every foreign city known (L50)
+DARK_REACH = 8                       # H235: the tiles round our cities whose unseen land dark_land expects
 JOIN_REACH = 6                       # H156: the most tiles from a frontier tile of ours to a foreign city "overseas" read as
                                      # maybe on our land across the unexplored tiles between (Belief.land_links)
 #: the seconds zone_reachable took, the floods made for it and the questions asked, since the bot last read them (its
@@ -1207,6 +1208,28 @@ class Belief:
                         seen.add(q)
                         total += self.terrain_model.p_land(q)
         return total
+
+    @cached_property
+    def dark_land(self) -> tuple[float, float]:
+        """The land expected on the unseen tiles within DARK_REACH of our cities: (our own land going on, land over the
+        sea), in tiles. A tile whose nearest seen tile is land is taken for that land's, one whose nearest is sea for land
+        beyond it: over 110 seats at t50 the second read right on small islands (8 sites, 8 there) and too high
+        elsewhere (4 for 0.4), where the coast turns; the first a quarter low there (H235)."""
+        nearest = {p: t.terrain.is_land for p, t in self.world.map.tiles.items()}
+        about = {q for c in self.world.cities for q in self.within(c.position, DARK_REACH) if q not in nearest}
+        # (the land's edges first: a tile as near to seen land as to seen sea is the land's)
+        todo = deque(sorted((q for q in nearest if any(n not in nearest for n in self.world.map.adjacent(q))),
+                            key=lambda q: (not nearest[q], q)))
+        left = len(about)
+        while todo and left:
+            p = todo.popleft()
+            for q in self.world.map.adjacent(p):
+                if q not in nearest:
+                    nearest[q] = nearest[p]
+                    left -= q in about
+                    todo.append(q)
+        ours = sum(self.terrain_model.p_land(q) for q in about if nearest.get(q, False))
+        return ours, sum(self.terrain_model.p_land(q) for q in about if not nearest.get(q, False))
 
     # --- the sea -------------------------------------------------------------------------------
     def seas_at(self, position: Position) -> frozenset[int]:
