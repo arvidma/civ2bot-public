@@ -165,19 +165,17 @@ class Peace:
 
 
 def peace_at(cities: Sequence[CityMood], rate: int, realm_trade: float, weights: Weights, rate_before: int,
-             unmet_penalty: float = 0.0, trade_price: float = 0.0, famine: bool = False, fall_once: bool = False) -> Peace:
+             unmet_penalty: float = 0.0, trade_price: float = 0.0, famine: bool = False) -> Peace:
     """The peace at one luxury rate and what it costs (`plan_peace`'s reckoning for each rate it weighs). With
     `famine` (H77) the steps a city lacks for want of food are entertainers at a famine's price (FAMINE_TILES of its
     tile) rather than its riot: under a democracy a city short so was priced at half the realm's trade a step, and
     h308a held 60 % luxury 60 turns "0 below their margin" (pass 309) - while a riot's calm starves the city all the
-    same (H32), and the famine takes an entertainer and leaves the city calm (pass 66). `fall_once` (H234): `unmet_penalty`, the price of
-    the government falling, is paid once for a city short even so, not once a step it lacks."""
+    same (H32), and the famine takes an entertainer and leaves the city calm (pass 66)."""
     luxuries = rate / 100 * realm_trade * (weights.trade + trade_price)
     hungry = {c.at: c.famine_at(rate) for c in cities} if famine else {}
     ents = {c.at: c.entertainers_at(rate) + hungry.get(c.at, 0) for c in cities}
     unmet = {c.at: n for c in cities if (n := c.short_at(rate) - hungry.get(c.at, 0)) > 0}
-    riots = sum((c.output + c.luxury_per_point * 100 * trade_price) * RIOT_COST
-                + unmet_penalty * (1 if fall_once else unmet[c.at])
+    riots = sum((c.output + c.luxury_per_point * 100 * trade_price) * RIOT_COST + unmet_penalty * unmet[c.at]
                 for c in cities if c.at in unmet)
     cost = luxuries \
         + sum((c.tile_worth + TILE_TRADE * trade_price) * c.entertainers_at(rate) for c in cities) \
@@ -189,8 +187,7 @@ def peace_at(cities: Sequence[CityMood], rate: int, realm_trade: float, weights:
 
 
 def plan_peace(cities: Sequence[CityMood], realm_trade: float, weights: Weights, rate_before: int,
-               floor: int = 0, unmet_penalty: float = 0.0, trade_price: float = 0.0, famine: bool = False,
-               fall_once: bool = False) -> Peace:
+               floor: int = 0, unmet_penalty: float = 0.0, trade_price: float = 0.0, famine: bool = False) -> Peace:
     """The luxury rate and the entertainers that keep every city at its required margin for the least: the rate's
     cost is the realm's trade it takes, an entertainer's the tile it gives up, a step the rate moves a share of the
     luxuries it costs (hysteresis), and a city short even so its output. `floor` is a rate wanted for other
@@ -198,12 +195,12 @@ def plan_peace(cities: Sequence[CityMood], realm_trade: float, weights: Weights,
     every rate is nearer its riot at a lower one (b207 lowered 40 % to 20 % with three cities short at either, and
     Nimrud rioted the government down two turns later). `trade_price` is what a unit of trade is worth besides its
     weight (H43: the turns it moves our landing in an open space race) - on the luxuries, on the tile an entertainer
-    gives up and on a rioting city's trade alike. `famine`: H77, `fall_once`: H234 (`peace_at`)."""
+    gives up and on a rioting city's trade alike. `famine`: H77 (`peace_at`)."""
     best: Peace | None = None
     for rate in range(max(0, floor - floor % RATE_STEP), RATE_MAX + 1, RATE_STEP):
         if rate < floor:
             continue
-        peace = peace_at(cities, rate, realm_trade, weights, rate_before, unmet_penalty, trade_price, famine, fall_once)
+        peace = peace_at(cities, rate, realm_trade, weights, rate_before, unmet_penalty, trade_price, famine)
         if best is None or peace.cost < best.cost - 1e-9:
             best = peace
     return best if best is not None else Peace(floor)
@@ -211,8 +208,7 @@ def plan_peace(cities: Sequence[CityMood], realm_trade: float, weights: Weights,
 
 def charged_once(peace: Peace, unmet_penalty: float) -> float:
     """What the peace would cost with `unmet_penalty` paid once for a city short even so, however many steps it lacks:
-    a city two steps short riots no more than one a single step short. The log's figure; the plan pays it a step, or so
-    too on H234's arm (`peace_at`'s `fall_once`)."""
+    a city two steps short riots no more than one a single step short. For the log alone - the plan pays it a step."""
     return peace.cost - unmet_penalty * sum(n - 1 for n in peace.unmet.values())
 
 

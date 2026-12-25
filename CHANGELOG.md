@@ -62,8 +62,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   a neighbour's tiles are those it works after its last change, not before. (Corrections.)
 - An experiment, off unless `CIV2BOT_BUY_BY_NET` is set on (H232): the turns a purchase saves are counted at the shields a
   city's units leave its yard, not at all it makes.
-- An experiment, off unless `CIV2BOT_FALL_ONCE` is set on (H234): the luxury rate is chosen with a democracy's fall charged once
-  for a city that stays short of contentment, not once for each step it lacks.
 - The log says "CAMPAIGN looked at" for a target reckoned from a home port, and "CAMPAIGN staged" only for a campaign under way.
 - The tax review reads a young realm's science off the income the tax window shows for each choice of rates. The game
   splits each city's trade by itself, the taxes first, so a city making one trade gives no science at 50 % and one

@@ -8346,44 +8346,6 @@ class MoodTest(unittest.TestCase):
         calm = mood.peace_at(moods[1:], 20, 100, w, 20, unmet_penalty=50.0)
         self.assertEqual(mood.charged_once(calm, 50.0), calm.cost)
 
-    def test_a_fall_charged_once_lets_the_rate_of_a_city_no_rate_keeps_calm_down(self) -> None:
-        """H234, on and off (as written: off): b086 ran 60 % luxury for two cities short at every rate."""
-        from strategist import mood
-        from strategist.bot import StrategistBot
-        from strategist.experiments import Experiment, arms
-        from strategist.value import Weights
-        # a city short at every rate, one step more at each 20 points, and eight content at any
-        hopeless = self.city((40, 2), -9, trade=10, rate_now=60, feedable=0, fragile=1)
-        rich = [self.city((2 * i, 2), 6, trade=20, rate_now=60) for i in range(8)]
-        w, trade = Weights(), 170.0
-        penalty = trade * w.trade * 0.5
-        by_step = mood.plan_peace([hopeless, *rich], trade, w, 60, unmet_penalty=penalty)
-        once = mood.plan_peace([hopeless, *rich], trade, w, 60, unmet_penalty=penalty, fall_once=True)
-        self.assertGreater(by_step.rate, once.rate)
-        self.assertEqual(len(once.unmet), 1)
-        # one city more short at the lower rate is a fall more, whichever way it is charged: the rate stays up for it
-        edge = self.city((44, 2), 0, trade=20, rate_now=60, feedable=0, fragile=0, workers=0)
-        for so in (False, True):
-            held = mood.plan_peace([edge, *rich], trade, w, 60, unmet_penalty=penalty, fall_once=so)
-            self.assertEqual((held.rate, dict(held.unmet)), (60, {}))
-        self.assertFalse(arms({}).plays(Experiment.H234))
-        for said, rate in (("off", by_step.rate), ("on", once.rate)):
-            bot = StrategistBot(None)  # type: ignore[arg-type]
-            bot.knowledge = KNOWLEDGE
-            bot.experiments = arms({Experiment.H234.value: said})
-            bot.strategy = GrandStrategy(Posture.EXPAND, 0)
-            cities = [City(f"C{i}", m.at, m.size, T("Library"), 20, 5) for i, m in enumerate([hopeless, *rich])]
-            bot.belief = belief(world(cities=cities, turn=300))
-            bot.government_now, bot.government_turn, bot.luxury = Government.DEMOCRACY, 200, 60
-            bot.moods = {m.at: (300, m) for m in [hopeless, *rich]}
-            bot.yields = {m.at: (300, CityTotals(trade=10 if m is hopeless else 20)) for m in [hopeless, *rich]}
-            with mock.patch.object(type(bot), "military_gap", return_value=0.0), mock.patch.object(bot.log, "info") as line:
-                bot.review_mood()
-            assert bot.peace is not None
-            data = line.call_args.kwargs
-            self.assertEqual((bot.peace.rate, data["fall_once"]), (rate, said == "on"))
-            self.assertEqual((data["rate_by_step"], data["rate_once"]), (by_step.rate, once.rate))   # both, on either arm
-
     def test_under_fundamentalism_the_rate_s_happy_citizens_go_back_to_content(self) -> None:
         # b707 s1 (King) t300-347: windows read at 40 % luxury under Fundamentalism, each step a content citizen made
         # happy; taken away at 0 % they were counted as unhappy ("at 0 %: 34 entertainer(s), 16 short") and the plan
