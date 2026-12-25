@@ -12330,11 +12330,10 @@ class StrategistBot(BotBase[Topic]):
         # no such unit of ours stands on (operations.overseas_frontiers, the allocator's offer there): x002a's agents
         # had nothing left at home from t190 with 59 % of the map and four peoples unknown. One lift at a time.
         needs = self.allocation.needs if self.allocation is not None else None
-        if needs is not None and needs.overseas_scouting and not any(f.purpose == ferry.EXPLORE
-                                                                     for f in self.ferries.values()):
-            scouts = [u for u in free if u.id in needs.stranded_scouts and u.id not in sent]
-            if scouts:
-                out.append((ferry.EXPLORE, scouts[:1], list(needs.overseas_scouting)))
+        if needs is not None and not any(f.purpose == ferry.EXPLORE for f in self.ferries.values()):
+            scouts = [u for u in free if u.id in needs.stranded_scouts and u.id not in sent][:1]
+            if scouts and (unscouted := self.scouting_targets(scouts)):
+                out.append((ferry.EXPLORE, scouts, unscouted))
         # A defender for a city across the sea short of defence, from a city that has one to spare
         # - never the last of a city's defenders: two taken from a city of two left it short, and its own
         # reinforcement came back for it (i002a seat3 t202-t205)
@@ -12505,13 +12504,27 @@ class StrategistBot(BotBase[Topic]):
                        for u in b.world.units if u.id in f.passengers]
             return self.work_targets(carried)
         if purpose == ferry.EXPLORE:
-            return list(self.allocation.needs.overseas_scouting) if self.allocation is not None else []
+            return self.scouting_targets(riders)
         sites = b.candidate_sites(self.strategy.weights, self.colony_lands(riders, origin), GOOD_SITE)
         # (the ferry's own settlers, on the clock of their own land: the first colony ferry's count valued every one;
         # aboard at sea, the land of their port - at sea a site lost the home clock and read at the posture's)
         hold = len(riders) or next((len(f.passengers) for f in self.ferries.values() if f.purpose == "colony"), 1)
         ashore = next((u.position for u in riders if b.continent(u.position) is not None), None)
         return self.colony_targets(sites, hold, ship, ashore if ashore is not None else origin)
+
+    def scouting_targets(self, riders: "Sequence[Unit]") -> list[tuple[Position, float]]:
+        """The frontiers over the sea a ferry may lift a scout (`riders`) to: the last allocation's offers
+        (operations.overseas_frontiers), less those on a land where another unit that explores for good stands now.
+        The offers are made while such a unit is still at sea, its land counted open for its own ferry: the turn it
+        stepped ashore the next scout was sent after it to the same tile, and the ferry given up the turn after
+        (L164 t82: #56 to (74,38), where #25 had landed that turn)."""
+        b = self.belief
+        if b is None or self.allocation is None:
+            return []
+        own = {u.id for u in riders}
+        scouted = {b.continent(u.position) for u in b.world.units
+                   if u.id not in own and b.role(u) in (Role.EXPLORER, Role.DIPLOMAT)}
+        return [(p, v) for p, v in self.allocation.needs.overseas_scouting if b.continent(p) not in scouted]
 
     def war_ferry_committed(self, f: Ferry) -> bool:
         """Program F6: whether `f` is a war ferry gathering for the campaign under way - its target the campaign's,
@@ -12863,11 +12876,14 @@ class StrategistBot(BotBase[Topic]):
         riders = [u for u in b.world.units if u.id in f.passengers]
         targets = self.ferry_targets(f.purpose, riders, f.ship, f.port)
         worth = dict(targets).get(f.site, 0.0)
+        over = "its target is worth nothing now" if worth <= 0 else "no way for it now"
         if f.stage is ferry.Stage.GATHER:
             # the ferry as it is - its port, its pickup - valued again: the same target is not re-planned from another port
             seats = self._colony_seats(f.purpose)
             valued = ferry.plan_to(b, w, ship, riders, [(f.site, worth)], f.purpose, port_at=f.port,
                                    seats=seats) if worth > 0 else None
+            if worth > 0 and valued is None:
+                over += f": {ferry.WHY_NOT.get(ship.id, '?')}"
             # ... and ended where the plan no longer holds for this ship (a trireme with no coastal way to the
             # pickup kept the replay's embassy ferry gathering, its envoy asleep at the port, until the stall)
             now = replace(f, value=valued.value) if valued is not None else None
@@ -12913,7 +12929,7 @@ class StrategistBot(BotBase[Topic]):
             self.log.info(Topic.FERRY, f"FERRY kept for the campaign: {f}", ship=f.ship)
             return f
         if now is None:
-            self.say_ferry_over(f, " - its target is worth nothing now")
+            self.say_ferry_over(f, f" - {over}")
         return now
 
     def _gather_port_kept(self, f: Ferry, best: Ferry | None, same_port: Ferry | None) -> Ferry | None:

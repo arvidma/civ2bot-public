@@ -319,7 +319,13 @@ def plan_to(belief: Belief, weights: Weights, ship: Unit, passengers: list[Unit]
                 # the way a trireme can take: along the coast, crossing no strait wider than a turn's moves - to the
                 # pickup first (a trireme twelve tiles from its port, no coast between, was given the embassy's
                 # ferry and never came: replayb237), then to the drop-off
-                way = belief.coastal_path(pickup, dropoff.__eq__, max(1, stats.moves), COAST_SEARCH)
+                # (none at all where the two shores share one water tile: the search never answers with its own start,
+                # and each strait a tile wide lost its ferry the turn the ship lay at the pickup - with the ship away
+                # another tile of the far shore was the nearest, and the plan held again: L164 t75, pickup and drop-off
+                # (133,85). b167 s1's #57, its goal two steps over the water from the port, was given the scout's voyage
+                # and gave it up four times in t128-t135)
+                way = [] if pickup == dropoff \
+                    else belief.coastal_path(pickup, dropoff.__eq__, max(1, stats.moves), COAST_SEARCH)
                 if way is None:
                     WHY_NOT[ship.id] = f"no coastal way {pickup} → {dropoff}"
                     continue

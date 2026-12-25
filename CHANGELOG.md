@@ -63,6 +63,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   irrigation finished, a tile seen at last or let go by a neighbour, a new government. They were arranged once for each size and
   build. The food a Harbor adds at sea, a senate's trade and what a city's settlers eat count as the tiles are chosen, and
   a neighbour's tiles are those it works after its last change, not before. (Corrections.)
+- A Diplomat or an Explorer sent to see the land beside a treaty partner's city goes there. It weighed each evening the chance of
+  being sent home against one night's delay on a tile out of their reach, and since the last tile was as dangerous every evening it
+  stood where it was for good: one turn in seven of the scouts' to turn 200 and half of them after it. A stop for the
+  night is now always nearer the goal than the turn began. (A correction.)
+- A trireme's ferry crosses a strait one tile wide. The way from the pickup to a landing reached from the same tile read as none, so
+  the ferry was planned while the ship was away and given up the turn it arrived, over and over. (A correction.)
+- A scout under way by ship keeps its goal's own worth while the goal is open. Each land was read by its best tile alone, so a voyage was
+  given up the turn another tile of the same land came to be worth a little more. (A correction.)
+- No second scout is shipped to a land where one has just stepped ashore, and the line of a ferry given up says whether its
+  target is worth nothing now or no way there is left. (A correction.)
 - An experiment, off unless `CIV2BOT_SEA_AHEAD` is set on (H235): Map Making is weighed in time for the turn the land at home is
   full, by what the sites over the sea lose if one advance more is taken before it. A realm on a small island asked for the sea
   when its land was full, and its next city came some fifty turns later.

@@ -2452,6 +2452,7 @@ class AllocationTest(unittest.TestCase):
         peoples unknown. An agent standing by on a land wholly known is named for a lift to the best frontier of a
         land beyond the sea (the allocator's own offer there), one a land, none where an agent of ours stands or
         where nothing is hidden; the ship carries it to explore from there."""
+        from strategist.bot import StrategistBot
         from strategist.operations import overseas_frontiers
         strategy = GrandStrategy(Posture.BUILD_UP, 0)
         sea = [*range(28, 34), 0, 1, 2, 3]
@@ -2481,11 +2482,33 @@ class AllocationTest(unittest.TestCase):
         assert f is not None
         legs = ferry.tasks(f, b)
         self.assertEqual((legs[100].kind, legs[100].target), (TaskKind.EXPLORE, target))
+        # the offer was made while another agent was at sea: once it stands on that land no second one is sent after it
+        # (L164 t82), while its own ferry keeps the target
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.allocation = allocate(b, strategy, {}, peoples_unmet=3)
+        landed = unit(101, "Diplomat", target.x, target.y)
+        bot.belief = belief(world(units=[guard, agent, ship], cities=[port], wmap=veiled, turn=200))
+        self.assertEqual(bot.scouting_targets([agent]), list(bot.allocation.needs.overseas_scouting))
+        self.assertEqual(len(bot.scouting_targets([agent])), 1)
+        bot.belief = belief(world(units=[guard, agent, ship, landed], cities=[port], wmap=veiled, turn=201))
+        self.assertEqual(bot.scouting_targets([agent]), [])
+        self.assertEqual(len(bot.scouting_targets([agent, landed])), 1)
         # the pure choice: the best tile of each land it would not flee from, the most worth first
         worths = {Position(1, 1): 5.0, Position(3, 1): 9.0, Position(5, 1): 0.0, Position(7, 1): 4.0}
         self.assertEqual(overseas_frontiers({1: [Position(1, 1), Position(3, 1)], 2: [Position(5, 1)],
                                              3: [Position(7, 1)]}, worths.__getitem__, Position(3, 1).__eq__),
                          ((Position(1, 1), 5.0), (Position(7, 1), 4.0)))
+        # ... and the tile a scout sails for, at its own worth beside its land's best (b197 s1 t108) while it is open
+        lands = {1: [Position(1, 1), Position(3, 1)], 2: [Position(5, 1)]}
+        self.assertEqual(overseas_frontiers(lands, worths.__getitem__, lambda p: False, {Position(1, 1), Position(9, 1)}),
+                         ((Position(3, 1), 9.0), (Position(1, 1), 5.0)))
+        self.assertEqual(overseas_frontiers(lands, worths.__getitem__, Position(1, 1).__eq__, {Position(1, 1), Position(5, 1)}),
+                         ((Position(3, 1), 9.0),))
+        # the allocator hands it the lifted scout's own tile: one that is not its land's best stays worth something
+        other = next(p for p in sorted(b.frontier(b.continent(target))) if p != target)
+        kept = allocate(b, strategy, {}, reserved=frozenset({100}), peoples_unmet=3,
+                        ferried={100: Task(TaskKind.EXPLORE, other)}).needs.overseas_scouting
+        self.assertEqual({p for p, _ in kept}, {target, other})
 
 
 class CampaignTest(unittest.TestCase):
@@ -3441,6 +3464,27 @@ class FerryTest(unittest.TestCase):
         antium = City("Antium", Position(29, 21), 3, T("Warriors"), 0, 0)
         self.assertEqual(on_leg(ferry.tasks(f, belief(world(units=riders, cities=[rome, antium], wmap=wmap)))[2]),
                          ("land", antium.position))
+
+    def test_a_trireme_crosses_a_strait_one_tile_wide_from_the_pickup_itself(self) -> None:
+        """L164 t75: the way from the pickup to a drop-off on the same tile read as none, so a ferry planned while the
+        ship was away was given up the turn it lay at the pickup."""
+        wmap = land(water_x=[27, 28, 0, 1, 2, 3])
+        rome = City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)
+        ship, agent = unit(1, "Trireme", 28, 20), unit(2, "Diplomat", 26, 20)
+        b = belief(world(units=[ship, agent], cities=[rome], wmap=wmap))
+        w = GrandStrategy(Posture.EXPAND, 0).weights
+        target = Position(30, 20)
+        self.assertNotEqual(b.continent(target), b.continent(rome.position))
+        f = ferry.plan_to(b, w, ship, [agent], [(target, 1000.0)], ferry.EXPLORE)
+        assert f is not None, ferry.WHY_NOT
+        self.assertEqual(f.pickup, f.dropoff)
+        # the ship away and the ship at the pickup: one plan holds on both turns
+        away = replace(ship, position=Position(28, 24))
+        g = ferry.plan_to(belief(world(units=[away, agent], cities=[rome], wmap=wmap)), w, away, [agent],
+                          [(target, 1000.0)], ferry.EXPLORE)
+        assert g is not None, ferry.WHY_NOT
+        self.assertIsNotNone(ferry.plan_to(b, w, replace(ship, position=g.pickup), [agent], [(g.site, 1000.0)],
+                                           ferry.EXPLORE, port_at=g.port))
 
     def test_the_cargo_lands_in_the_turn_the_ship_arrives(self):
         """The settlers went ashore a turn late, and the empty ship unloaded five more times."""
@@ -6359,6 +6403,32 @@ class TacticsTest(unittest.TestCase):
         self.assertEqual(act(Task(TaskKind.EXPLORE, goal), agent, {UnitAction.FORTIFY}, b, 2)[0], GoTo(goal))
         # at war the night is the tactics' flight's, not an expulsion's
         self.assertEqual(self._expulsion_world(Treaty.WAR).expulsion_risk(Position(38, 20)), 0.0)
+
+    def test_an_agent_beside_a_goal_at_risk_every_night_goes_in_instead_of_waiting_for_good(self) -> None:
+        """L157 b086 t106-t125: #40 stood two tiles from its goal beside Hamburg and skipped every turn - the safe tile
+        it stood on was always "shorter" than a 0.17 chance of the way from the capital, and never got it nearer."""
+        from strategist.tactics import night_stop
+        rome, thebes, goal = Position(10, 20), Position(40, 20), Position(39, 19)           # the goal beside Thebes
+        b = self._expulsion_world(Treaty.PEACE, agent_at=Position(36, 20))
+        agent = b.world.units[0]
+        self.assertGreater(b.expulsion_risk(goal), 0.0)
+        self.assertEqual(b.distance(goal, thebes), 1)
+        self.assertEqual(b.expulsion_risk(agent.position), 0.0)
+        stop = night_stop(agent, goal, b, rome, 2)
+        self.assertTrue(stop is None or b.distance(stop, goal) < b.distance(agent.position, goal), stop)
+        # turn after turn, a stop is always nearer the goal, so the walk ends there
+        at, turns = agent.position, 0
+        while at != goal:
+            stop = night_stop(replace(agent, position=at), goal, b, rome, 2)
+            if stop is None:
+                break
+            self.assertLess(b.distance(stop, goal), b.distance(at, goal))
+            at, turns = stop, turns + 1
+        self.assertLessEqual(turns, 2)
+        self.assertNotIsInstance(act(Task(TaskKind.EXPLORE, goal), replace(agent, position=at),
+                                     {UnitAction.FORTIFY, UnitAction.SKIP_TURN}, b, 2, home=rome)[0], Order)
+        # with its moves partly spent it still holds the safe tile it has reached for the night
+        self.assertEqual(night_stop(replace(agent, position=at), goal, b, rome, 1), at)
 
     def test_no_detour_longer_than_the_expected_delay(self):
         """Sent home to a capital near the goal costs little: the walk's end beside Thebes is kept, a safe tile a tile

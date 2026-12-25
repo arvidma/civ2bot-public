@@ -1462,11 +1462,15 @@ def explore_worth(opened: float, hidden: Hidden, w: Weights, moves: int, agent: 
 
 
 def overseas_frontiers(frontiers: "Mapping[int, Sequence[Position]]", worth: "Callable[[Position], float]",
-                       flees: "Callable[[Position], bool]") -> tuple[tuple[Position, float], ...]:
+                       flees: "Callable[[Position], bool]",
+                       bound: "Collection[Position]" = ()) -> tuple[tuple[Position, float], ...]:
     """The ferry lift's targets for a unit that explores for good (H132): on each land of `frontiers` (its open
     frontier tiles), the tile worth most to it (`worth`, the allocator's offer there before the walk) that it would
     not flee from, where worth anything; one a land - the lift sets it down there and the land's own frontiers are
-    offered to it from then on. The most worth first."""
+    offered to it from then on. The most worth first. And the tiles a scout is on its way to by ship (`bound`), each at
+    its own worth while it is open: read by the land's best tile alone, a ferry's target was worth nothing the turn
+    another tile of that land came to be worth a little more, a hundred tiles off or not (b197 s1 t108: (151,1) for
+    (50,0), and the ferry ended)."""
     out: list[tuple[Position, float]] = []
     for land in sorted(frontiers):
         for p in sorted(frontiers[land], key=lambda q: (-worth(q), q)):
@@ -1476,6 +1480,9 @@ def overseas_frontiers(frontiers: "Mapping[int, Sequence[Position]]", worth: "Ca
             if not flees(p):
                 out.append((p, v))
                 break
+    best = {p for p, _ in out}
+    out += [(p, v) for tiles in frontiers.values() for p in tiles if p in bound and p not in best
+            if (v := worth(p)) > 0.0 and not flees(p)]
     return tuple(sorted(out, key=lambda pv: (-pv[1], pv[0])))
 
 
@@ -4027,17 +4034,22 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             idle = [x for x in units if belief.role(x) in (Role.EXPLORER, Role.DIPLOMAT) and x.id in out
                     and out[x.id].task.kind in STANDING_BY and belief.continent(x.position) is not None
                     and not _frontier(x)]
-            lifted = [i for i, t in (ferried or {}).items() if t.kind is TaskKind.EXPLORE]
+            lifted = {i: t.target for i, t in (ferried or {}).items() if t.kind is TaskKind.EXPLORE}
             if idle or lifted:
                 kept_by = {belief.continent(x.position) for x in belief.world.units
                            if belief.role(x) in (Role.EXPLORER, Role.DIPLOMAT)
                            and not (x.id in (ferried or {}) and (ferried or {})[x.id].kind is TaskKind.EXPLORE)}
-                lift_moves = max((lst.moves for x in idle if (lst := belief.stats(x)) is not None), default=moves)
-                lift_brake = max((brake_of.get(i, 0.0) for i in [x.id for x in idle] + lifted), default=0.0)
+                # (the one lifted counts as it did when it stood idle: at the moves of the best scout there is, an
+                # unbuilt Spy's, its goal was another tile the turn after)
+                lifting = {x.id for x in idle} | set(lifted)
+                lift_moves = max((lst.moves for x in belief.world.units if x.id in lifting
+                                  and (lst := belief.stats(x)) is not None), default=moves)
+                lift_brake = max((brake_of.get(i, 0.0) for i in lifting), default=0.0)
                 overseas = overseas_frontiers(
                     {land: [p for p in belief.frontier(land) if p not in blocked]
                      for land in sorted(set(belief.continents.values()) - kept_by)},
-                    lambda p: _scout_worth(p, veiled, lift_moves, True, lift_brake), _flees)
+                    lambda p: _scout_worth(p, veiled, lift_moves, True, lift_brake), _flees,
+                    {at for at in lifted.values() if at is not None})
                 best_there = max((v for _, v in overseas), default=0.0)
                 stranded_scouts = frozenset(x.id for x in idle if out[x.id].value < best_there)
     # the air arm: bombers for a war that has a campaign, fighters where enemy aircraft have been seen near our cities

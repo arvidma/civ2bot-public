@@ -441,9 +441,15 @@ def night_stop(unit: Unit, target: Position, belief: Belief, home: Position,
     `Belief.expulsion_risk`, the rest of the way then from there; a tile of the turn's moves with no such chance is
     taken instead where its way left is shorter than the walk's expected one - (1 - risk) x the walk's end's way
     left + risk x the way from home, in tiles. None: the walk ends where it would (no risk there, or no safe tile
-    worth the delay)."""
+    worth the delay).
+
+    With its whole moves left the unit stops only nearer its goal than it stands. A stop where it began the turn is
+    no delay of one night: the next turn is the same turn again, and the last tile beside a treaty partner's city is
+    at risk every night - L157's b086 #40 skipped twenty turns running two tiles from its goal, and of the turns the
+    scouts of the memories on file were sent out, one in seven to t200 and half after it stood so."""
     stats = belief.stats(unit)
-    moves = float(moves_left if moves_left is not None else max(1, stats.moves if stats else 1))
+    whole = max(1, stats.moves if stats else 1)
+    moves = float(moves_left if moves_left is not None else whole)
     land = belief.continent(unit.position)
     ends = []
     for q, m in belief.travel(unit.position, moves).items():
@@ -459,6 +465,8 @@ def night_stop(unit: Unit, target: Position, belief: Belief, home: Position,
     if risk <= 0.0:
         return None
     expected = (1.0 - risk) * left + risk * belief.distance(home, target)
+    if moves >= whole:
+        expected = min(expected, float(belief.distance(unit.position, target)))
     # the safe tiles nearest the target first, of those the fewest moves away: a stop reached holds there
     for d, m, q in sorted((d, -m, q) for d, m, q in ends):
         if d >= expected:
