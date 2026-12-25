@@ -201,6 +201,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - When a yard's build is weighed against another as an order of the two, the shields the change throws away are charged: with both
   built, all that comes after them is as much later. Left out, a unit worth hardly more than its wait took a half-built
   work's yard. (A correction.)
+- A change to a cheaper build is charged what the box holds beyond its cost, which the game throws away: Settlers a turn from
+  done made way for a Diplomat, or a Caravan for a Phalanx, as if the change were free. (A correction.)
 
 ### The API
 - `civilopedia`: whales give 2 food, 2 shields and 3 trade, as in the rules (they read 2, 1 and 2). (A correction.)

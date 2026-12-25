@@ -1279,7 +1279,6 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
                 return BuildChoice(g.kind, EMPTY_CITY_GUARD, g.cost, Purpose.DEFEND, "under attack", city.position)
     if not candidates:
         return None
-    stored = city.shields_stored
     # what buying each improvement at once adds (b600 held 1581-3753 gold at t527-546 while its purchases went to
     # Freight and Spies, the cities on Capitalization with no science work under way to buy)
     buying = {i: bought_now(c.item, c.value, c.cost, city, spare, c.waited) for i, c in enumerate(candidates)}
@@ -1288,8 +1287,9 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
         # a change across the game's kinds of build loses SWITCH_LOSS of the box, charged off the change's worth
         # (b565 s1, H20 on, gave up City Walls at 57 shields for Pikemen of value 4, 28 lost); each build is weighed by
         # what is still to pay (re-weighed whole each turn, a half-built SDI Defense lost to every Mech. Inf.: program F5)
+        # - and what is left of the box beyond the new build's cost is thrown away as it comes out (change_loss)
         switching = city.building is not None and build_category(c.item) != build_category(city.building)
-        loss = stored * SWITCH_LOSS if switching else 0.0
+        loss = change_loss(c.item, c.cost, city)
         if switching and turned_from is not None and build_category(c.item) == build_category(turned_from[0]):
             loss += turned_from[1]                  # H164: back to the kind turned from - the first change's loss too
         worth = c.value + buying[i][0]
@@ -1319,7 +1319,7 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     under_way = next((c for c in candidates if c.item == city.building), None)
     if under_way is not None and best.item != city.building and buying[i][1] <= 0 \
             and (best.purpose not in ORDER_EXEMPT or sdi_under_way(under_way, city) or sdi_worth_having(best)) \
-            and build_category(best.item) != build_category(under_way.item) \
+            and change_loss(best.item, best.cost, city) > 0.0 \
             and switch_gain(under_way, best, city, strategy.weights.discount) <= 0.0:
         return under_way
     if buying[i][1] <= 0:
@@ -1357,7 +1357,8 @@ def agent_under_way(city: City, needs: Needs, units: Mapping[UnitType, UnitStats
 
 def switch_gain(current: BuildChoice, other: BuildChoice, city: City, discount: float) -> float:
     """What changing the build to `other` now gains over finishing `current` first and building `other` after it,
-    where the change crosses the game's kinds of build and loses half the box (SWITCH_LOSS): each build's worth
+    where the change throws shields away (change_loss: half the box across the game's kinds of build, and what is left of it
+    beyond the cost of `other`): each build's worth
     discounted to the turn it comes out, at the city's production. Finished first, `current` asks only what its box
     lacks; begun after the change it asks its whole cost again, while `other` starts with the half box kept. The per
     shield ranking (`score`) charges the lost half off the new build's worth once, but credits the kept half to its
@@ -1370,7 +1371,8 @@ def switch_gain(current: BuildChoice, other: BuildChoice, city: City, discount: 
     box only at 33 times the Freight's worth, at 0.93, where 2.4 times is enough.
     With both built the yard is behind by the shields the change lost, and all it builds after them is as much later:
     charged a shield for a shield from the turn both stand. Left out, Settlers took the yard from a Harbour of 50 shields
-    in 60 at five a turn, two turns from done, for an order worth three shields more and 25 thrown away."""
+    in 60 at five a turn, two turns from done, for an order worth three shields more and 25 thrown away. A box too full for
+    the build turned to is lost the same way: Settlers of 39 in 40 made way for a Diplomat of 30, a turn before they came out."""
     per_turn = max(1.0, float(city.shields_per_turn or 0))
     stored = max(0, city.shields_stored)
 
@@ -1381,10 +1383,10 @@ def switch_gain(current: BuildChoice, other: BuildChoice, city: City, discount: 
     def worth(c: BuildChoice, stands: float) -> float:
         return float(c.value * discount ** (stands - c.waited))
 
-    first_current, first_other = takes(current, stored), takes(other, stored * (1.0 - SWITCH_LOSS))
+    first_current, first_other = takes(current, stored), takes(other, box_kept(other.item, city))
     both = first_other + takes(current, 0.0)
     kept = worth(current, first_current) + worth(other, first_current + takes(other, 0.0))
-    behind = stored * SWITCH_LOSS * discount ** both
+    behind = change_loss(other.item, other.cost, city) * discount ** both
     return float(worth(other, first_other) + worth(current, both) - behind - kept)
 
 
@@ -1420,13 +1422,27 @@ def _broken_up(c: BuildChoice) -> bool:
 CAMPAIGN_BUILDS = frozenset({Purpose.ATTACK, Purpose.AIR_STRIKE, Purpose.CARRY, Purpose.ESCORT})
 
 
+def box_kept(item: Buildable, city: City) -> float:
+    """The shields the city's box holds for `item`: all of them within the kind of what is under way, SWITCH_LOSS less across
+    the kinds (the game's rule)."""
+    same_kind = city.building is not None and build_category(item) == build_category(city.building)
+    return max(0, city.shields_stored) * (1.0 if same_kind else 1.0 - SWITCH_LOSS)
+
+
+def change_loss(item: Buildable, cost: int, city: City) -> float:
+    """The shields a change of the city's build to `item` throws away: what the game takes across its kinds of build, and what
+    the box then holds beyond the cost - whatever is built, the box starts from nothing after it. Within a kind the change
+    was reckoned free: in 177 seats one shield in a hundred made before turn 120 went so (Settlers of 39 in 40 to a Diplomat of 30, a
+    Caravan of 40 to a Phalanx of 20), half of it a turn before the build under way would have come out."""
+    kept = box_kept(item, city)
+    return max(0, city.shields_stored) - kept + max(0.0, kept - cost)
+
+
 def to_pay(item: Buildable, cost: int, city: City) -> float:
     """The shields a build still asks of the city: its cost less what the box holds for it - all of it within the
     build's kind, SWITCH_LOSS less across kinds (the game's rule) - and at least a turn's production, since a box
     overfull for a cheap build gains no more than the turn it takes to finish."""
-    same_kind = city.building is not None and build_category(item) == build_category(city.building)
-    kept = city.shields_stored * (1.0 if same_kind else 1.0 - SWITCH_LOSS)
-    return max(1.0, float(city.shields_per_turn or 0), cost - kept)
+    return max(1.0, float(city.shields_per_turn or 0), cost - box_kept(item, city))
 
 
 FALLBACK_IMPROVEMENTS = (I.LIBRARY, I.MARKETPLACE, I.HARBOR, I.GRANARY, I.TEMPLE)
@@ -1726,10 +1742,12 @@ def _fallback_build(available: frozenset[Buildable], knowledge: Knowledge, curre
         return min(works, key=lambda n: (knowledge.improvement_upkeep.get(n, 1) if short else 0,
                                          knowledge.improvement_cost.get(n, 999), n.id))
     # nothing peaceful to build yet (the opening): the cheapest guard, which escorts, garrisons or gives half its
-    # shields back to the city it is broken up in - Barracks would cost gold every turn and do nothing
+    # shields back to the city it is broken up in - Barracks would cost gold every turn and do nothing; of a fuller box than
+    # its cost, the guard that throws the least of it away
+    box = stored if isinstance(current, UnitType) else stored * SWITCH_KEEPS
     guards = sorted((s for n, s in knowledge.units.items() if n in payable
                      and s.role in (Role.DEFENDER, Role.ATTACKER) and s.defense > 0 and s.domain is Domain.GROUND),
-                    key=lambda s: (s.cost, -s.defense, s.kind.id))
+                    key=lambda s: (max(0, box - s.cost), s.cost, -s.defense, s.kind.id))
     if guards:
         return guards[0].kind
     # the last resort is never the Palace or a Courthouse (NEVER_FALLBACK): with nothing else on the list the build is

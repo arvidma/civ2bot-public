@@ -510,7 +510,9 @@ weakest. The last resort's force is sized by its own estimate and asks for neith
 A build under way is given up for one of another kind only where the new one is worth more a shield with the half box
 counted lost, and, but for a guard or a campaign's unit, where taking it first beats taking it after the work under way
 (`broker.switch_gain`): the two weighed as an order of builds, each at the turn it stands, less the shields the change
-throws away, by which all the yard builds after them is later.
+throws away, by which all the yard builds after them is later. What the change throws away (`broker.change_loss`) is the half the
+game takes and whatever the box then holds beyond the new build's cost, for the box starts from nothing after any build: so
+within a kind too, Settlers a turn from done make way for a cheaper unit only where it is worth that.
 
 When no candidate is worth its shields, the **fallback** holds: a city with nobody in it builds the guard with the
 most defence per shield; a city never builds what it cannot finish; a unit nobody needs is not built as a stopgap -

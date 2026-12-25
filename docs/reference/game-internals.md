@@ -1128,6 +1128,9 @@ standard rules, normal combat.
     - *Settlers eat two food from Communism on*: a city of 6 with one Settlers eats 13 under monarchy and despotism,
       14 under Communism, Fundamentalism and democracy (RULES.TXT @COSMIC "Settlers eat (govt >= Communism)" 2; the
       PEDIA's one for Communism is not what the game does).
+- **What a box holds beyond the cost is lost, whatever was built.** The turn after a unit, an improvement or a wonder comes
+  out the box is empty, not at the rest (3,800 boxes of match logs with shields over). A
+  build bought fills the box to its cost, so all the city's shields of that turn are lost.
 - **A change of build across kinds loses half the box; the spaceship parts count with the wonders.** The game warns
   first (`PRODCHANGE`) and keeps half the shields where a unit, an improvement and a wonder are changed for one
   another. The parts count apart from the improvements: in the build records of b695, b701, b709 and b716 an

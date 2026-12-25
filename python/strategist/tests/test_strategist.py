@@ -5192,6 +5192,32 @@ class WonderTest(unittest.TestCase):
         self.assertLess(switch_gain(temple, replace(settler, value=even + 1.0), half, d), 0.0)
         self.assertGreater(switch_gain(temple, replace(settler, value=even + 12.0 * d ** (70 / 4) / sooner), half, d), 0.0)
 
+    def test_a_box_fuller_than_the_build_turned_to_loses_the_rest(self) -> None:
+        """Whatever is built, the box starts from nothing after it. Settlers of 36 shields in 40 at four a turn, a turn before they
+        came out, made way for a Diplomat of 30 as if the change were free: it throws six away, and puts them off ten turns."""
+        from strategist.broker import BuildChoice, Purpose, change_loss, switch_gain
+        city = City("Rome", Position(20, 20), 3, T("Settlers"), 36, 0, 4)
+        self.assertEqual(change_loss(T("Diplomat"), 30, city), 6.0)
+        self.assertEqual(change_loss(T("Phalanx"), 20, city), 16.0)
+        self.assertEqual(change_loss(T("Caravan"), 50, city), 0.0)
+        self.assertEqual(change_loss(T("Temple"), 40, city), 18.0)                       # half, and it holds the rest
+        wonder = replace(city, building=T("Colossus"), shields_stored=122)
+        self.assertEqual(change_loss(T("Diplomat"), 30, wonder), 61.0 + 31.0)
+        settler, scout = BuildChoice(T("Settlers"), 60.0, 40, Purpose.SETTLE), BuildChoice(T("Diplomat"), 80.0, 30, Purpose.EXPLORE)
+        d = 0.93
+        self.assertAlmostEqual(switch_gain(settler, scout, city, d),
+                               80.0 * d ** 0.25 + 60.0 * d ** 10.25 - 6.0 * d ** 10.25 - 60.0 * d - 80.0 * d ** 8.5, places=6)
+        self.assertLess(switch_gain(settler, replace(scout, value=50.0), city, d), 0.0)
+        self.assertGreater(switch_gain(settler, scout, city, d), 0.0)
+
+    def test_a_guard_nobody_asked_for_throws_the_least_of_the_box_away(self) -> None:
+        """With nothing peaceful on the list a box of Settlers no longer offered went to Warriors, 28 of 38 shields lost."""
+        from strategist.broker import Needs, fallback_build
+        offered = frozenset({T("Warriors"), T("Phalanx"), T("Legion")})
+        for stored, item in ((38, "Legion"), (18, "Phalanx"), (4, "Warriors")):
+            self.assertEqual(fallback_build(offered, KNOWLEDGE, T("Settlers"), Posture.EXPAND, Needs({}, 0, 0, 0), Position(20, 20), 1,
+                                            stored=stored), T(item))
+
     def test_adam_smith_is_worth_the_bill_the_trade_advisor_reads(self) -> None:
         """The gold our buildings of one gold cost together, at what a gold is worth to the treasury: summed over the
         rules' kinds of building it read about 8 a turn whatever stood, for a realm of 47 cities that paid 131 (b110
