@@ -91,7 +91,7 @@ from .moves import own_way_reason
 from .mood import MARGIN_AT_PEACE, RIOT_COST, STEP_LUXURIES, CalmPrices, CalmRemedy, CityMood, Peace, calm_empties, \
     luxury_step_cost, plan_peace, programme_relief, unseen_at_cut, work_relief
 from .rapture import Rapture
-from .strategy import (GOLD_GLUT, WEIGHTS, anarchy_ends_next_turn, DANGER_ENTER, DANGER_LEAVE, defend_fade, FIRST_GOVERNMENT, GOOD_SITE, MAX_CITIES, RESEARCH_PLAN, planning_government, GrandStrategy, Posture, Situation, assess, choose_research, goals_by_weight, reconsider, SPACE_BOOST, SPACE_CLOCK_LEFT, SPACE_CLOCK_TURNS, SPACE_GOALS, SPACE_ONLY, ancestors, space_last, MILITARY_BOOST, RIOT_WINDOW)
+from .strategy import (GOLD_GLUT, anarchy_ends_next_turn, DANGER_ENTER, DANGER_LEAVE, defend_fade, FIRST_GOVERNMENT, GOOD_SITE, MAX_CITIES, RESEARCH_PLAN, planning_government, GrandStrategy, Posture, Situation, assess, choose_research, goals_by_weight, reconsider, SPACE_BOOST, SPACE_CLOCK_LEFT, SPACE_CLOCK_TURNS, SPACE_GOALS, SPACE_ONLY, ancestors, space_last, MILITARY_BOOST, RIOT_WINDOW)
 from . import approach, berserk, broker, campaigns, image, ledger, operations, shelter, space, wonders
 from . import garrison as garrisons
 from .garrison import Fought
@@ -6652,28 +6652,6 @@ class StrategistBot(BotBase[Topic]):
             goals = goals[1:]
         return goals
 
-    def sea_ahead(self) -> "theatre.SeaAhead | None":
-        """H235: the turn the home land is full against the first city over the sea, and what Map Making put off by an
-        advance costs (theatre.sea_ahead), a site over the sea taken for one of ours in the middle; None once it is
-        known, or with no city."""
-        b, know = self.belief, self.knowledge
-        if b is None or know is None or self.strategy is None or self.settlement is None or not b.world.cities:
-            return None
-        known = self.known or frozenset()
-        sea = know.advance(A.MAP_MAKING)
-        if sea is None or sea in known:
-            return None
-        w = self.strategy.weights
-        # (what a posture takes off a new city is not taken, as at home: operations' _city_worth)
-        w = replace(w, expansion=w.expansion / min(1.0, WEIGHTS[self.strategy.posture].expansion))
-        home = sorted(v for _, v in b.candidate_sites(w, b.my_continents, GOOD_SITE))
-        abroad = b.candidate_sites(w, self.colony_lands(()), GOOD_SITE)
-        return theatre.sea_ahead(b, w, len(self.settlement.sites), [p for p, _ in abroad],
-                                 wonders.advances_to(sea, know, known),
-                                 self.research_turns,
-                                 home[len(home) // 2] if home else GOOD_SITE,
-                                 operations.site_clock(b, b.world.cities[0].position, operations.land_clocks(self.work)))
-
     def research_boosts(self) -> dict[Advance, float]:
         """What the space race adds to the research goals' weights (choose_research): the space advances weigh
         SPACE_BOOST at full urgency - a rival's ship on its way - 0.6 of it once the Apollo Program has opened the
@@ -6692,8 +6670,6 @@ class StrategistBot(BotBase[Topic]):
         sea = self.knowledge.advance(A.MAP_MAKING)
         if sea is not None and sea not in (self.known or ()) and self.settlement is not None:
             boost = sea_boost(cities, len(self.settlement.sites), self.belief.hidden_land(self.belief.my_continents))
-            if self.experiments.plays(Experiment.H235) and (ahead := self.sea_ahead()) is not None:
-                boost = max(boost, ahead.worth / negotiation.ADVANCE_WORTH)
             if boost > 0.0:
                 boosts[sea] = max(boosts.get(sea, 0.0), boost)
         if self.government_now is Government.FUNDAMENTALISM and self.treasury > GOLD_GLUT * max(1, cities) \
@@ -20856,14 +20832,6 @@ class StrategistBot(BotBase[Topic]):
                     ((a, v) for a, v in boosts.items() if v > 0 and a not in known), key=lambda av: -av[1])[:3])
                 # ... and what the game offered: b814 t417 took Theology with Superconductor the heaviest goal and The
                 # Laser researchable - offered or not, the line did not tell
-                if (ahead := self.sea_ahead()) is not None:
-                    self.log.info(Topic.RESEARCH, f"sea ahead: the land full in {ahead.full:.0f} turns, a city over the sea in "
-                                                  f"{ahead.lead:.0f} at the soonest, {ahead.sites:.0f} site(s) there; an advance "
-                                                  f"before Map Making costs {ahead.worth:.0f} (arm "
-                                                  f"{'on' if self.experiments.plays(Experiment.H235) else 'off'})",
-                                  full=round(ahead.full), lead=round(ahead.lead), sites=round(ahead.sites, 1),
-                                  worth=round(ahead.worth), cities=len(self.belief.world.cities) if self.belief is not None else 0,
-                                  offered=self.knowledge.advance(A.MAP_MAKING) in q.advances)
                 offer = ", ".join(str(a) for a in q.advances)
                 self.log.info(Topic.RESEARCH, f"research: {choice} (heaviest goal {first}" + (f"; boosts {pushed}" if pushed else "")
                               + f"; offered {offer})", offered=offer)

@@ -13,17 +13,16 @@ Pure: `theatres()` from the belief and a few numbers the bot measures.
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from enum import Enum
-from typing import Mapping, Sequence
+from typing import Mapping
 
 from civ2bot.rulebook import Ability
 from civ2bot.world import Position, Treaty
 from . import berserk, campaign, ferry, operation
 from .belief import Belief
 from .knowledge import UnitStats
-from .operations import CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, TILES_PER_SITE, buy_worth, city_value, expansion_premium
+from .operations import CITY_HORIZON, CITY_RAMP, REVOLT_PER_SIZE, TILES_PER_SITE, buy_worth
 from .strategy import GOOD_SITE
 from .value import Weights, annuity
 
@@ -250,47 +249,3 @@ def coast_search(belief: Belief, w: Weights, moves: int = 3) -> tuple[float, flo
     per_city = annuity(1.0, w.discount, start_in=1, horizon=CITY_HORIZON, left=w.turns_left) * CITY_RAMP * w.expansion
     sail = -(-SEA_SEARCH // max(1, moves))
     return sites, sites * GOOD_SITE * per_city * w.discount ** (sail + HOME_WALK) * COLONY_LANDS
-
-
-# H235, the sea asked for in time: 15 of 99 seats began on a small island, had it full at t63 in the middle seat and founded
-# over the sea 52 turns later (pass 403), Map Making asked for once under SEA_SITES sites were left and no land hidden
-REALM_DOUBLES = 22                   # turns a realm with land left takes to double its cities: 20 to 25 in the middle of 160 seats,
-                                     # t25 to t75
-SEA_LEAD = 24                        # turns from Map Making to a city over the sea: the ship, land seen, the ferry - 16 to 24 in
-                                     # the middle of 26 seats
-
-
-@dataclass(frozen=True)
-class SeaAhead:
-    """When the home land is full, when a city could stand over the sea, and what one advance more before Map Making
-    costs (H235)."""
-    full: float                          # turns until no site is left at home
-    lead: float                          # turns from now to the first city over the sea, Map Making researched next
-    sites: float                         # sites the sea may hold
-    worth: float                         # shields lost by taking another advance first: nothing while `full` is beyond it
-
-
-def sea_ahead(belief: Belief, w: Weights, home_sites: int, abroad: Sequence[Position], steps: int, advance_turns: float,
-              site: float, clock: "tuple[float, float] | None") -> SeaAhead:
-    """H235: whether the sea is wanted now for the turn the land is full. `home_sites`: the sites open at home, to
-    which the dark beyond our land adds its own (Belief.dark_land, TILES_PER_SITE); a realm that doubles its cities in
-    REALM_DOUBLES turns has them founded in `full`. The sea holds the sites known there (`abroad`, the best first) or, if
-    more, those the dark beyond the coast may hold - the fewer, the more of the dark is our own land's: there the coast
-    turns, and the sea ends in it again. `steps`: the advances to Map Making, `advance_turns` each. Every site over the sea is worth what one of
-    `site` a turn is at home (`clock`, the premium of the realm grown to the land's end), at the share of colonies that
-    land, from the turn it can be founded - and no sooner than the land is full: a site at home is as good."""
-    ours, over = belief.dark_land
-    cities = max(1, len(belief.world.cities))
-    left = home_sites + ours / TILES_PER_SITE
-    full = REALM_DOUBLES * math.log2(1.0 + left / cities)
-    lead = steps * advance_turns + SEA_LEAD
-    dark = over / TILES_PER_SITE * (over / (over + ours) if over > 0.0 else 0.0)
-    known: list[Position] = []
-    for p in abroad:
-        if len(known) < OVERSEAS_COUNTED and all(belief.distance(p, q) >= SITE_SPACING for q in known):
-            known.append(p)
-    sites = min(float(OVERSEAS_COUNTED), max(float(len(known)), dark))
-    each = city_value(site, w, clock) * expansion_premium(round(cities + left)) * COLONY_LANDS
-    discount = clock[0] if clock is not None else w.discount
-    return SeaAhead(full, lead, sites,
-                    sites * each * (discount ** max(full, lead) - discount ** max(full, lead + advance_turns)))

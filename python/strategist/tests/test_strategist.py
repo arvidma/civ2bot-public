@@ -6008,52 +6008,6 @@ class TacticsTest(unittest.TestCase):
         self.assertEqual(sea_boost(1, SEA_SITES, 0.0), 0.0)               # sites enough at home
         self.assertGreater(boxed, sea_boost(8, 1, 0.0))                   # a grown realm wants it less
 
-    def test_the_sea_is_wanted_in_time_for_the_turn_the_land_is_full(self) -> None:
-        """H235, on and off (as written: off): of 99 starts the 15 on small islands had them full at t63 in the middle one
-        and founded over the sea 52 turns later. What an advance more before Map Making costs is nothing while the
-        land lasts beyond the first landing, and grows as it runs out; a continent's dark is taken for its own land."""
-        from strategist import theatre
-        from strategist.bot import StrategistBot
-        from strategist.experiments import Experiment, arms
-        whole = {p: t if abs(p.x - 20) <= 4 and abs(p.y - 20) <= 3 else replace(t, terrain=Terrain.OCEAN) for p, t in land().tiles.items()}
-        def seen(near: int, sea: bool = True) -> WorldMap:
-            ground = whole if sea else land().tiles
-            return WorldMap(WIDTH, HEIGHT, {p: t for p, t in ground.items() if abs(p.x - 20) <= near and abs(p.y - 20) <= near})
-        rome = City("Rome", Position(20, 20), 3, U("Warriors"), 0, 5)
-        island, coast = belief(world(cities=[rome], wmap=seen(8))), belief(world(cities=[rome], wmap=seen(8, False)))
-        ours, over = island.dark_land
-        self.assertGreater(over, 0.0)
-        self.assertEqual(coast.dark_land[1], 0.0)                         # no sea seen: all the dark is our land's
-        self.assertGreater(coast.dark_land[0], ours)
-        w = Weights()
-        def cost(sites: int, b: Belief = island, steps: int = 1) -> theatre.SeaAhead:
-            return theatre.sea_ahead(b, w, sites, [], steps, 8.0, 25.0, (0.98, 40.0))
-        self.assertEqual(cost(40).worth, 0.0)                             # land enough for longer than the way there
-        self.assertGreater(cost(0).worth, 0.0)
-        self.assertGreater(cost(0).worth, cost(0, steps=3).worth)         # farther off, less is lost by an advance more
-        self.assertLess(cost(0).full, cost(3).full)
-        self.assertEqual(cost(0, coast).worth, 0.0)                       # nothing known over the sea, nor expected
-        sites = [Position(30, 10), Position(31, 11), Position(36, 10)]    # two of them one site
-        self.assertEqual(theatre.sea_ahead(coast, w, 0, sites, 1, 8.0, 25.0, None).sites, 2.0)
-
-        bot = StrategistBot(None)  # type: ignore[arg-type]
-        bot.knowledge, bot.strategy, bot.known = _FULL, GrandStrategy(Posture.EXPAND, 0), frozenset()
-        bot.belief = island
-        bot.settlement = mock.Mock(sites=[])
-        sea = _FULL.advance(AdvanceKey.MAP_MAKING)
-        assert sea is not None
-        ahead = bot.sea_ahead()
-        assert ahead is not None
-        self.assertFalse(arms({}).plays(Experiment.H235))
-        quiet = {"space_urgency": lambda self: 0.0, "guard_gap": lambda self: (0.0, 0.0, 0.0), "palace_missing": lambda self: False,
-                 "government_gains": lambda self: {}, "gap_worths": lambda self: {}}
-        with mock.patch("strategist.bot.sea_boost", return_value=0.0), mock.patch.multiple(StrategistBot, **quiet):
-            for said, weight in (("off", None), ("on", ahead.worth / negotiation.ADVANCE_WORTH)):
-                bot.experiments = arms({Experiment.H235.value: said})
-                self.assertEqual(bot.research_boosts().get(sea), weight)
-        bot.known = frozenset({sea})
-        self.assertIsNone(bot.sea_ahead())
-
     def test_the_rival_search_with_no_hull_to_sail_researches_the_one_nearest(self) -> None:
         """b917 s2 (King, bloodlust): "0 ship(s) searching, 3 more wanted" t105-199 with only the Trireme to build,
         Seafaring passed over for Gunpowder. While the search wants ships and no hull it can sail is buildable, the
