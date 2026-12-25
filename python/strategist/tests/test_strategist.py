@@ -8115,6 +8115,23 @@ class MoodTest(unittest.TestCase):
         self.assertEqual(self.city((1, 1), -1, trade=10, fragile=1).starvable, 0)
         self.assertEqual(poor.starvable, 6)
 
+    def test_the_log_s_other_price_charges_a_short_city_once(self) -> None:
+        # what holds a late democracy at 50 % luxury and more: a city short by several steps is charged several riots
+        from strategist import mood
+        from strategist.value import Weights
+        w = Weights()
+        moods = [self.city((2, 2), -4, trade=10, feedable=0, rate_now=60), self.city((6, 2), 20, trade=100, rate_now=60)]
+        for rate in (20, 60):
+            peace = mood.peace_at(moods, rate, 110, w, 60, unmet_penalty=50.0)
+            free = mood.peace_at(moods, rate, 110, w, 60)
+            self.assertEqual(list(peace.unmet), [moods[0].at])
+            steps = peace.unmet[moods[0].at]
+            self.assertGreater(steps, 1)
+            self.assertAlmostEqual(peace.cost, free.cost + 50.0 * steps)
+            self.assertAlmostEqual(mood.charged_once(peace, 50.0), free.cost + 50.0)
+        calm = mood.peace_at(moods[1:], 20, 100, w, 20, unmet_penalty=50.0)
+        self.assertEqual(mood.charged_once(calm, 50.0), calm.cost)
+
     def test_under_fundamentalism_the_rate_s_happy_citizens_go_back_to_content(self) -> None:
         # b707 s1 (King) t300-347: windows read at 40 % luxury under Fundamentalism, each step a content citizen made
         # happy; taken away at 0 % they were counted as unhappy ("at 0 %: 34 entertainer(s), 16 short") and the plan

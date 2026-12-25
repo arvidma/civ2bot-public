@@ -206,6 +206,12 @@ def plan_peace(cities: Sequence[CityMood], realm_trade: float, weights: Weights,
     return best if best is not None else Peace(floor)
 
 
+def charged_once(peace: Peace, unmet_penalty: float) -> float:
+    """What the peace would cost with `unmet_penalty` paid once for a city short even so, however many steps it lacks:
+    a city two steps short riots no more than one a single step short. For the log alone - the plan pays it a step."""
+    return peace.cost - unmet_penalty * sum(n - 1 for n in peace.unmet.values())
+
+
 def trade_point_worth(beakers_per_trade: float, beaker: float, gold_per_trade: float, coin: float, taxes: int,
                       science: int, top: int) -> float:
     """H73: what a point of the realm's trade taken by the luxury rate is worth in the rates review's own currency -

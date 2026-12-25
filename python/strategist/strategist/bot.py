@@ -16299,10 +16299,15 @@ class StrategistBot(BotBase[Topic]):
             self.mood_said = word
             named = {c.position: c.name for c in self.belief.world.cities}
             moods = {m.at: m for m in fresh}
+            at_rate = [mood.peace_at(fresh, r, realm_trade, weights, self.luxury, penalty, price, True)
+                       for r in range(0, mood.RATE_MAX + 1, mood.RATE_STEP)]
+            once = {p.rate: mood.charged_once(p, penalty) for p in at_rate}
             self.log.info(Topic.ECONOMY, word, rate=peace.rate, penalty=round(penalty), trade_price=round(price, 2),
                           # what each rate would cost, and the cities short at the one chosen: what holds it up
-                          costs=[round(mood.peace_at(fresh, r, realm_trade, weights, self.luxury, penalty, price, True).cost)
-                                 for r in range(0, mood.RATE_MAX + 1, mood.RATE_STEP)],
+                          costs=[round(p.cost) for p in at_rate],
+                          # ... and with each short city's riot charged once, not once a step: the rate it would choose
+                          costs_once=[round(c) for c in once.values()],
+                          rate_once=min((r for r in once if r >= self.rapture.rate), key=lambda r: once[r], default=peace.rate),
                           short=[{"city": named.get(at), "steps": n, "size": moods[at].size, "fragile": moods[at].fragile,
                                   "wanted": moods[at].required} for at, n in peace.unmet.items()])
 
