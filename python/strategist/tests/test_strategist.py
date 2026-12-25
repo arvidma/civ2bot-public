@@ -19501,13 +19501,11 @@ class WorkKeyTest(unittest.TestCase):
         self.assertIs(c.urgency, Urgency.URGENT)
 
     def test_a_purchase_saves_the_turns_the_works_value_counts_already(self) -> None:
-        """H230, on and off (as written: off). b193 s1 held 19 100 gold with works on offer in every yard: a work's value is discounted over its own building,
+        """b193 s1 held 19 100 gold with works on offer in every yard: a work's value is discounted over its own building,
         and the purchase, which takes those turns away, was weighed at that value - a work of twenty turns at a
         fourth of its worth. A stopgap work, worth nothing to the review, was weighed at its cost and bought instead."""
         from strategist.bot import StrategistBot
         from strategist.broker import BuildChoice, SpareGold, bought_now, purchase_gain, GOLD_PER_SHIELD
-        from strategist.experiments import Experiment, arms
-        self.assertFalse(arms({}).plays(Experiment.H230))
         discount = 0.93
         choice = BuildChoice(T("Library"), 40.0, 80, Purpose.IMPROVEMENT, waited=20.0)
         stands = choice.once_done(discount)
@@ -19520,30 +19518,21 @@ class WorkKeyTest(unittest.TestCase):
         rome = City("Rome", Position(20, 20), 8, T("Library"), 8, 5, shields_per_turn=4)
         bot.belief = belief(world(cities=[rome], turn=300))
         bot.purposes = {rome.position: Purpose.IMPROVEMENT}
-        for said, worth in (("off", 40.0), ("on", stands)):
-            bot.experiments = arms({Experiment.H230.value: said})
-            bot.build_value, bot.build_done = {rome.position: 40.0}, {rome.position: stands}
-            c = bot.purchase_candidate(rome, False)
-            assert c is not None
-            self.assertAlmostEqual(purchase_gain(c, discount), (worth - worth * discount ** c.turns) * GOLD_PER_SHIELD)
-            # the stopgap: at its cost for a worth, or no gold for it unless it calms a city
-            bot.build_value, bot.build_done = {rome.position: 0.0}, {rome.position: 0.0}
-            c = bot.purchase_candidate(rome, False)
-            if said == "off":
-                assert c is not None
-                self.assertEqual(c.value, KNOWLEDGE.cost_of(T("Library")))
-            else:
-                self.assertIsNone(c)
-            # the build review's treasury plays the same arm
-            bot.treasury, bot.promised = 100_000, (0, 0)
-            spare = bot.spare_gold()
-            assert spare is not None
-            self.assertEqual(spare.once_done, said == "on")
+        bot.build_value, bot.build_done = {rome.position: 40.0}, {rome.position: stands}
+        c = bot.purchase_candidate(rome, False)
+        assert c is not None
+        self.assertAlmostEqual(purchase_gain(c, discount), (stands - stands * discount ** c.turns) * GOLD_PER_SHIELD)
+        # the stopgap: no gold for it unless it calms a city
+        bot.build_value, bot.build_done = {rome.position: 0.0}, {rome.position: 0.0}
+        self.assertIsNone(bot.purchase_candidate(rome, False))
+        temple = replace(rome, building=T("Temple"))
+        self.assertIsNone(bot.purchase_candidate(temple, False))
+        bot.unhappy = {rome.position}
+        self.assertIsNotNone(bot.purchase_candidate(temple, False))
         # the review's own reckoning of the same purchase: the Library had now, less what it is worth built
         rich = SpareGold(100_000, 200, discount)
-        off = bought_now(choice.item, 40.0, 80, rome, rich)
-        self.assertEqual(bought_now(choice.item, 40.0, 80, rome, rich, 20.0), off)
-        self.assertGreater(bought_now(choice.item, 40.0, 80, rome, replace(rich, once_done=True), 20.0)[0], 2 * off[0])
+        unwaited = bought_now(choice.item, 40.0, 80, rome, rich)
+        self.assertGreater(bought_now(choice.item, 40.0, 80, rome, rich, 20.0)[0], 2 * unwaited[0])
 
     def test_a_window_is_read_at_the_rates_it_was_read_under(self) -> None:
         """L163, b169 from t400 under Communism: the taxes went from 30 % to 80 % on windows read at 70 % science, the

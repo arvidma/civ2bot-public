@@ -160,9 +160,6 @@ class Experiment(Enum):
     H223 = "CIV2BOT_SUPPORT_COUNTED"     # what each city pays for its units is counted from their homes at the turn's
                                          # start (operations.support_by_home), not kept from the city's last window, and
                                          # no city gives up more fighters than it pays for (allocate's retire_paid)
-    H230 = "CIV2BOT_BUY_AT_DONE"         # an improvement is bought at what it is worth once it stands, not at its value
-                                         # in the review, which has its own building's turns in it (broker.BuildChoice
-                                         # .once_done), and a stopgap work not at all (bot.purchase_candidate)
     H231 = "CIV2BOT_SHIP_TAXES"          # while the yards alone bind the ship, the gold its missing parts still ask is
                                          # worth what a turn of the race is, and none of it idle, in the rates review
     H215 = "CIV2BOT_FUTILE_GUARD"        # the front read in the attacker's own units (H195's, defence.standings
@@ -320,8 +317,6 @@ class Experiment(Enum):
 # (8 on / 7 off with 30+ senate turns) the senate's luxury ran lower on the arm at King (38 % against 49 %) and higher
 # at Prince (40 % against 34 %), its disorders the same way; no effect seen, and it costs a quarter of a second a
 # turn in a large realm. The switch stays for labs
-# H230 (a building bought at what it is worth once it stands, a stopgap not at all) is off: a replay of the saves' yards moves
-# ten times the gold to such works under Fundamentalism, too much to go in unmeasured. The switch is for pairs
 # H231 (the ship's missing parts as a use for the taxes) is off: it takes the taxes from some 30 % to some 65 % for the
 # turns the yards bind the ship, too much to go in unmeasured. The switch is for pairs
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
@@ -342,7 +337,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H210: "off", Experiment.H211: "off",
                                      Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on",
                                      Experiment.H152: "off", Experiment.H219: "on",
-                                     Experiment.H223: "on", Experiment.H230: "off", Experiment.H231: "off",
+                                     Experiment.H223: "on", Experiment.H231: "off",
                                      Experiment.H217: "on"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 

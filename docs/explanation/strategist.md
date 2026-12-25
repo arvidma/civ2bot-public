@@ -525,10 +525,9 @@ windows show, less the share each one's distance to the new seat leaves (`broker
 now rather than in the turns the city would take (an attacker for a campaign too while a city of ours is at risk:
 the guards in danger come first by their urgency), against the price the game asks, times a bar (`hurdle`) that rises
 steeply as the gold nears the reserve - kept for a city attacked out of nowhere - and falls below one for a treasury
-of many reserves (`IDLE_GOLD`). An improvement is weighed at its value in the review, which counts the turns of its own building,
-and a stopgap improvement, built because nothing on the list was worth it, at its cost. The experiment
-`CIV2BOT_BUY_AT_DONE` (H230, off unless set on) takes an improvement at what it is worth once it stands, since those turns
-are what the purchase saves (`BuildChoice.once_done`; a wonder's stays as reviewed), and buys no stopgap. Nothing but a guard in danger is bought below the reserve, and a guard in danger the
+of many reserves (`IDLE_GOLD`). An improvement is weighed at what it is worth once it stands: its value in the review counts the turns
+of its own building, which are what the purchase saves (`BuildChoice.once_done`; a wonder's stays as reviewed). A stopgap
+improvement, built because nothing on the list was worth it, is not bought unless it calms a city in disorder. Nothing but a guard in danger is bought below the reserve, and a guard in danger the
 treasury falls short of raises the reserve to its price while that is within `SAVE_REACH` of the gold. Where the
 turn's net income makes that price up sooner than the city builds the guard, a lesser guard in danger is bought before
 it only if its gain beats what the delay costs the one saved for: that guard's gain a turn, for the turns the income
