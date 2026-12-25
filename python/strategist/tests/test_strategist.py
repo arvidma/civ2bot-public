@@ -3804,6 +3804,8 @@ class CitizensTest(unittest.TestCase):
                 bot.build_lists[at] = (0, options)
                 bot.p.production.commit.return_value = mock.Mock(complete=True, after=None)
                 self.assertTrue(bot.settler_too_soon(city, T("Settlers")))
+                temple = replace(city, building=T("Temple"))                                  # half its box is left by the change
+                self.assertFalse(bot.settler_too_soon(temple, T("Settlers")))
                 with mock.patch.object(StrategistBot, "arrange") as arrange:
                     self.assertTrue(bot.review_or_arrange(bot.belief.world, city))
                 item = bot.p.production.commit.call_args.args[0].steps[0].item

@@ -15424,9 +15424,11 @@ class StrategistBot(BotBase[Topic]):
             return False
         stats = self.knowledge.unit(settler)
         coming = self.next_shields(city)
-        if stats is None or stats.role is not Role.SETTLER or city.shields_stored + coming < stats.cost:
+        # (what a change from another kind of build leaves of its box)
+        box = city.shields_stored if isinstance(city.building, UnitType) else int(city.shields_stored * broker.SWITCH_KEEPS)
+        if stats is None or stats.role is not Role.SETTLER or box + coming < stats.cost:
             return False
-        return broker.settler_box_lost(city, stats.cost, coming, self.food_surplus(city.position))
+        return broker.settler_box_lost(replace(city, shields_stored=box), stats.cost, coming, self.food_surplus(city.position))
 
     def next_shields(self, city: City) -> int:
         """The shields the next pass of the game's adds to the city's box: turn_shields, or all it makes where no support
