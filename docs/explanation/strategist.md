@@ -667,9 +667,9 @@ rates in force stay unless another option scores `RATES_MARGIN` better, and a tr
 run a deficit of `DEFICIT_TURNS`. The experiment `CIV2BOT_GUARD_GOLD` (H214, on in every match; off only where its variable says so) counts the reserve and the price of
 every guard in danger left unbought (`broker.danger_gold`: the purchases buy each one the treasury can pay for, worth
 its price or not) as gold that is spent or kept, not piled up idle: the net that makes it up within `RATES_LOOK`
-turns counts undamped, and while those guards lack gold the rates in force keep no margin. The experiment `CIV2BOT_SHIP_TAXES` (H231, off unless
-set on) gives the ship's parts a claim on the taxes: while the yards alone bind the landing (`bot.ship_asks`), each option is
-read by the turns until the last missing part stands, every part in its own yard and its shortfall bought from the option's net
+turns counts undamped, and while those guards lack gold the rates in force keep no margin. The ship's parts
+have a claim of their own on the taxes: while the yards alone bind the landing (`bot.ship_asks`), each option is read by
+the turns until the last missing part stands, every part in its own yard and its shortfall bought from the option's net
 (`space.paid_turns`). The turns saved against the rates in force are worth what the landing they bring forward is
 (`Race.moved_worth`), and the gold the parts take is not counted as piling up; the peace plan's price for the luxury is left as it is. The open race (`bot.observe_race`, `space.Race`) - a rival's ship launched or
 expected from its Spaceships report, the leading people whose ship is not seen read from its advances

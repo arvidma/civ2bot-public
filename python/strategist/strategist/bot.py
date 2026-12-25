@@ -163,7 +163,7 @@ def rates_score(net: float, beakers: float, coin: float, treasury: float, earmar
     not the earmark alone - the reserve is kept for a city attacked, and the purchases buy each guard in danger the
     treasury can pay for, worth its price or not; the net that makes it up within RATES_LOOK turns counts undamped.
 
-    H231 (`ship`): while the yards alone bind the ship, what the net left after the guards brings it - for a net a turn, the
+    `ship`: while the yards alone bind the ship, what the net left after the guards brings it - for a net a turn, the
     gold of it the missing parts take and what the turns they stand sooner are worth, a turn (bot.ship_paid). That gold is
     spent, not piled up; the rest as before."""
     held = earmarked if kept is None else max(float(earmarked), kept)
@@ -1333,7 +1333,7 @@ class StrategistBot(BotBase[Topic]):
         self.rates_turn = -RATES_EVERY
         self.rates_government: Government | None = None     # the government the rates were last reviewed under
         self.rates_short = False                         # ... whether a guard in danger lacked gold then (rates_due_early)
-        self.rates_parts = False                         # ... whether the ship's parts asked for gold then (H231, ship_asks)
+        self.rates_parts = False                         # ... whether the ship's parts asked for gold then (ship_asks)
         self.known: frozenset[Advance] | None = None          # the advances we know (the Science Advisor's list)
         self.known_stale = True
         self.revolution_turn = -1
@@ -5337,15 +5337,15 @@ class StrategistBot(BotBase[Topic]):
         return sum(float(t.science) for _, t in self.yields.values() if t.science is not None)
 
     def ship_asks(self) -> bool:
-        """H231: whether the ship's missing parts have a use for gold that comes in - the program at work on parts, every
+        """Whether the ship's missing parts have a use for gold that comes in - the program at work on parts, every
         advance they want known (the yards alone bind it), the ship not launched. b039 s1 t374-425 (Prince): the last two
         modules 33 and 97 shields short in yards of 14 and 11, the yards binding ("a part shield 28.70"), the rates at 20 %
         taxes and 60 % science for 80 gold a turn where the tax window offered 470 at 60 % - outraced a module short."""
-        return self.experiments.plays(Experiment.H231) and self.race is not None and not self.race.research_bound \
+        return self.race is not None and not self.race.research_bound \
             and not self.launched and self.space_design is not None and bool(set(self.space_plan.values()) & set(space.PARTS))
 
     def ship_turns(self, gold: float, income: float) -> tuple[int, float]:
-        """H231: turns until the ship's missing parts stand with `gold` now and `income` a turn for them, and the gold
+        """Turns until the ship's missing parts stand with `gold` now and `income` a turn for them, and the gold
         they take (space.paid_turns)."""
         if self.belief is None or self.space_design is None:
             return 0, 0.0
@@ -5354,7 +5354,7 @@ class StrategistBot(BotBase[Topic]):
         return space.paid_turns(space.missing(self.space_design, self.ship), self.space_plan, yards, max(0.0, gold), income)
 
     def ship_paid(self, gold: float, net: float) -> "Callable[[float], tuple[float, float]]":
-        """H231, for a rates option (rates_score's `ship`): of a net a turn, the gold the ship's parts take a turn, and what
+        """For a rates option (rates_score's `ship`): of a net a turn, the gold the ship's parts take a turn, and what
         the turns they stand sooner or later than at the rates in force (`net`) are worth (space.Race.moved_worth: our
         landing is read at those), spread over the turns the ship takes at them. `gold`: what the treasury holds beyond its
         reserve and the guards in danger."""
@@ -18035,7 +18035,7 @@ class StrategistBot(BotBase[Topic]):
         # and the taxes it raised stood as long after the guard was bought (pass 275)
         short = self.earmarked > self.treasury
         early = rates_due_early(self.belief.turn, self.rates_turn, short, self.rates_short)
-        # H231: the ship's parts coming to ask for gold, or asking no more (built, launched, an advance binding), likewise
+        # ... and the ship's parts coming to ask for gold, or asking no more (built, launched, an advance binding), likewise
         parts = self.ship_asks()
         asked = rates_due_early(self.belief.turn, self.rates_turn, parts, self.rates_parts)
         due = self.belief.turn - self.rates_turn >= RATES_EVERY or luxury != self.luxury \

@@ -284,7 +284,7 @@ def in_time(design: Design, ship: Spaceship | None, shields_per_turn: float, gol
 def paid_turns(left: "Mapping[ImprovementKey, int]", plan: "Mapping[Position, ImprovementKey]", yards: "Sequence[Yard]",
                gold: float, income: float) -> tuple[int, float]:
     """Turns until the parts `left` stand with each in the yard the `plan` gives it and the treasury buying what the
-    yards are short of - `gold` now and `income` a turn, at PART_GOLD_PER_SHIELD - and the gold spent on them (H231). A
+    yards are short of - `gold` now and `income` a turn, at PART_GOLD_PER_SHIELD - and the gold spent on them. A
     part is as late as its own yard and the last part is the ship: a module 97 shields short in a yard of eleven a turn
     is nine turns however many yards stand free, and two with 80 gold a turn more. A part with no yard of its own is
     begun by the yard free soonest. PAID_LOOK turns at the most."""
