@@ -15370,6 +15370,12 @@ class StrategistBot(BotBase[Topic]):
             return None
         return max(0, city.shields_per_turn - self.support[city.position])
 
+    def yard_pace(self, city: City) -> int:
+        """The shields a turn the city's build is reckoned to come at where a purchase saves its turns, one at the least:
+        its production, and on H232's arm what its units' keep leaves of it (turn_shields)."""
+        left = self.turn_shields(city) if self.experiments.plays(Experiment.H232) else None
+        return max(1, city.shields_per_turn if left is None else left)
+
     def yard_idle(self, city: City) -> bool:
         """Whether the units the city keeps take every shield it makes: its yard gets nothing, and no unit is offered it."""
         return city.shields_per_turn > 0 and self.turn_shields(city) == 0
@@ -15439,15 +15445,16 @@ class StrategistBot(BotBase[Topic]):
         # H179 rev 8: a city named too dear that a turn or two of income buys - the treasury kept toward its price
         return max(reserve, self.siege_saving())
 
-    def spare_gold(self) -> SpareGold | None:
-        """The treasury a build review may reckon on buying with (broker.bought_now): the turn's gold less what the
-        reviews before this one reckoned on, the purchases' reserve kept."""
+    def spare_gold(self, city: City) -> SpareGold | None:
+        """The treasury the city's build review may reckon on buying with (broker.bought_now): the turn's gold less what
+        the reviews before this one reckoned on, the purchases' reserve kept."""
         if self.belief is None or self.strategy is None:
             return None
         turn, promised = self.promised
         gold = self.treasury - (promised if turn == self.belief.turn else 0)
         return SpareGold(gold, self.purchase_reserve(self.treasury, len(self.belief.world.cities)),
-                         self.strategy.weights.discount)
+                         self.strategy.weights.discount,
+                         self.turn_shields(city) if self.experiments.plays(Experiment.H232) else None)
 
     def front_read(self) -> bool:
         """Whether the cities' fall is read in the front's own units (defence.standings `front_units`): H195's switch,
@@ -15559,7 +15566,7 @@ class StrategistBot(BotBase[Topic]):
             guard, why = self.cheapest_adequate(city, st)
             if isinstance(guard, UnitType):
                 left = self.knowledge.cost_of(guard) - city.shields_stored
-                turns = -(-left // max(1, city.shields_per_turn)) if left > 0 else 0
+                turns = -(-left // self.yard_pace(city)) if left > 0 else 0
                 waited = st.wait_loss(turns, defence.strength_of(self.knowledge.unit(guard), st.ground, st.walls,
                                                                  horse=st.horse))
                 if left > 0 and waited > (self.build_value.get(city.position) or 0.0):
@@ -15614,7 +15621,7 @@ class StrategistBot(BotBase[Topic]):
             # sooner (b829's seats bought 552 of 1494 boxes for 12 gold or less, b833's 78 of 569; b839 t170 Veii's
             # Settlers 39 of 40 for 2 gold). A guard the build is changed to is still bought: the purchase changes it
             return None
-        turns = -(-remaining // max(1, city.shields_per_turn))
+        turns = -(-remaining // self.yard_pace(city))
         # what it is worth once it stands: an improvement's review counts the turns of its own building, the very turns a
         # purchase saves. Taken as it is, a work of twelve turns is priced at under half its worth: b193 s1 (Prince,
         # fundamentalism) let 19 100 gold gather by t325 with works in its yards worth their price
@@ -15964,14 +15971,14 @@ class StrategistBot(BotBase[Topic]):
                     arrive = belief.distance(n.position, at) / max(1, s.moves)
                     strength = defence.strength_of(s, st.ground, st.walls, horse=st.horse)
                     stored = n.shields_stored if n.building != item else 0      # a unit's box goes into the guard
-                    put_back = stored * (1.0 - discount ** -(-stored // max(1, n.shields_per_turn)))
+                    put_back = stored * (1.0 - discount ** -(-stored // self.yard_pace(n)))
                     gain = st.relay_worth(strength, arrive) - put_back
                     if gain <= 0.0:
                         continue
                     price = estimated_price(max(0, s.cost - n.shields_stored), n.shields_stored, unit=True)
                     rank = gain - price * worth_of_gold
                     if best is None or rank > best[0]:
-                        turns = -(-max(1, s.cost - n.shields_stored) // max(1, n.shields_per_turn))
+                        turns = -(-max(1, s.cost - n.shields_stored) // self.yard_pace(n))
                         best = (rank, PurchaseCandidate(
                             n.position, item, Purpose.DEFEND, Urgency.EMERGENCY, gain, turns, price,
                             empty=n.shields_stored <= 0, change_from=n.building,
@@ -16812,7 +16819,7 @@ class StrategistBot(BotBase[Topic]):
                                   self._yields(at), self._mood(at), self.luxury,
                                   self.peace is not None and at in self.peace.unmet, self.growing_great(at),
                                   self.deficit(),
-                                  self.spare_gold(), *self.race_shield(), palace=self.palace_trade(at),
+                                  self.spare_gold(city), *self.race_shield(), palace=self.palace_trade(at),
                                   race_yard=self.race_yard(at, city.shields_per_turn), relief=self.work_relief(at),
                                   shielded=self.sdi_shields(),
                                   programme=self.programme_share(at),

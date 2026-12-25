@@ -2198,6 +2198,8 @@ class SpareGold:
     gold: int
     reserve: int
     discount: float
+    box_a_turn: int | None = None    # H232: the shields a turn puts in the reviewed city's box, its units' keep taken off;
+                                     # None (off the arm, or no keep read): its production
 
 
 NOT_BOUGHT_SO = frozenset({I.CAPITALIZATION, I.SS_STRUCTURAL, I.SS_COMPONENT, I.SS_MODULE})   # never finished; the
@@ -2219,10 +2221,11 @@ def bought_now(item: Buildable, value: float, cost: int, city: City, spare: Spar
         return 0.0, 0
     same = city.building is not None and build_category(item) == build_category(city.building)
     kept = city.shields_stored if same else int(city.shields_stored * (1.0 - SWITCH_LOSS))
-    per_turn = max(1, city.shields_per_turn or 0)
+    fills = spare.box_a_turn is None or spare.box_a_turn > 0
+    per_turn = max(1, (city.shields_per_turn or 0) if spare.box_a_turn is None else spare.box_a_turn)
     done = float(value * spare.discount ** -waited)
     best = (0.0, 0)
-    for wait in ((0, 1) if kept <= 0 else (0,)):
+    for wait in ((0, 1) if kept <= 0 and fills else (0,)):
         box = kept + wait * per_turn
         remaining = cost - box
         if remaining <= 0:
@@ -2233,7 +2236,7 @@ def bought_now(item: Buildable, value: float, cost: int, city: City, spare: Spar
             continue
         turns = -(-remaining // per_turn)
         c = PurchaseCandidate(city.position, item, Purpose.IMPROVEMENT, Urgency.NORMAL, done, turns, price,
-                              empty=box <= 0)
+                              empty=box <= 0, fills=fills)
         if worth_waiting(c, spare.discount):
             continue                                   # the plan waits a turn for this one: the next pass weighs it
         net = (purchase_gain(c, spare.discount) - price * hurdle(after, spare.reserve)) * spare.discount ** wait

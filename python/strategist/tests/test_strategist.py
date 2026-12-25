@@ -19561,6 +19561,38 @@ class WorkKeyTest(unittest.TestCase):
         assert c is not None
         self.assertTrue(c.fills)
 
+    def test_a_purchase_saves_the_turns_the_units_keep_makes_longer(self) -> None:
+        """H232, on and off (as written: off): a city of six shields that keeps four units builds at two a turn."""
+        from strategist.bot import StrategistBot
+        from strategist.broker import SpareGold, bought_now
+        from strategist.experiments import Experiment, arms
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.strategy = GrandStrategy(Posture.CONQUER, 0)
+        rome = City("Rome", Position(20, 20), 8, T("Library"), 20, 5, shields_per_turn=6)
+        bot.belief = belief(world(cities=[rome], turn=300))
+        bot.purposes = {rome.position: Purpose.IMPROVEMENT}
+        bot.build_value = bot.build_done = {rome.position: 400.0}
+        bot.support = {rome.position: 4}
+        left = KNOWLEDGE.cost_of(T("Library")) - 20
+        self.assertFalse(arms({}).plays(Experiment.H232))
+        for said, pace, box in (("off", 6, None), ("on", 2, 2)):
+            bot.experiments = arms({Experiment.H232.value: said})
+            c = bot.purchase_candidate(rome, False)
+            assert c is not None
+            self.assertEqual(c.turns, -(-left // pace))
+            spare = bot.spare_gold(rome)
+            assert spare is not None
+            self.assertEqual(spare.box_a_turn, box)
+        library = T("Library")
+        rich = SpareGold(12_000, 300, 0.93)
+        self.assertGreater(bought_now(library, 100.0, 80, rome, replace(rich, box_a_turn=2))[0], bought_now(library, 100.0, 80, rome, rich)[0])
+        # nothing left to it: the empty box is bought at once, at the double price, for no turn fills it
+        bare = replace(rome, shields_stored=0)
+        self.assertGreater(bought_now(library, 400.0, 80, bare, replace(rich, box_a_turn=0))[1], bought_now(library, 400.0, 80, bare, rich)[1])
+        del bot.support[rome.position]                         # no keep read: all it makes
+        self.assertEqual(bot.yard_pace(rome), 6)
+
     def test_a_window_is_read_at_the_rates_it_was_read_under(self) -> None:
         """L163, b169 from t400 under Communism: the taxes went from 30 % to 80 % on windows read at 70 % science, the
         buildings read as making four times the science's trade, and a revolution to Democracy began the same turn."""
