@@ -26,14 +26,14 @@ from strategist.opponents import FIGURES, Opponent
 from strategist.broker import (PurchaseCandidate, Purpose, Urgency, BuildChoice, choose_build, to_pay,
                                            fallback_build, fallback_purpose, hurdle, plan_purchases, remaining_needs,
                                            treasury_damping, UNDER_ATTACK)
-from strategist.citizens import (choose_tiles, in_disorder, moves, release_order, release_order_free,
+from strategist.citizens import (LandSeen, choose_tiles, eaten, in_disorder, moves, release_order, release_order_free,
                                              worth_trying)
 from civ2bot.city import CityDetail, CityTile, CityTotals, Citizen, Mood, Moods, TileOffset
 from civ2bot.espionage import CityIntelligence
 from civ2bot.world import Town, CITY_RADIUS, direction_towards, distance
 from strategist.knowledge import Knowledge, UnitStats
 from civ2bot import civilopedia
-from civ2bot.civilopedia import Fighter, attack_odds, fight
+from civ2bot.civilopedia import Fighter, Yield, attack_odds, fight
 from strategist.operations import Assignment, Leg, Needs, Task, TaskKind, Voyage, allocate, garrison_slots
 from strategist.strategy import (DANGER_ENTER, GrandStrategy, MIN_DURATION, Posture, Situation,
                                               choose_research, goals_by_weight, reconsider)
@@ -3861,6 +3861,71 @@ class CitizensTest(unittest.TestCase):
         self.assertFalse(worth_trying(city, city.arrangement.worked, w, shield_weight=2.0))
         tundra = frozenset({TileOffset(-2, 0), TileOffset(-1, 1)})
         self.assertFalse(worth_trying(city, tundra, w, shield_weight=2.0))      # a loss is not tried either
+
+    def test_a_harbour_a_senate_and_the_settlers_food_count_in_the_tiles_chosen(self) -> None:
+        w = replace(GrandStrategy(Posture.EXPAND, 0).weights, food=2.0)
+        city = self.city(2, {(2, 0), (0, 2)})                                   # two bare grasslands (2/0/0) beside the sea (1/0/2)
+        sea = frozenset({TileOffset(1, 1), TileOffset(-1, 1)})
+        self.assertEqual(choose_tiles(city, w, shield_weight=0.5), city.arrangement.worked)
+        self.assertEqual(choose_tiles(city, w, shield_weight=0.5, harbour=True), sea)        # 2/0/2 with one
+        self.assertFalse(worth_trying(city, sea, w, shield_weight=0.5))
+        self.assertTrue(worth_trying(city, sea, w, shield_weight=0.5, harbour=True))
+        # what a republic adds to every tile with trade counts in the promise as in the choice
+        dear = replace(w, food=1.0, trade=0.6)
+        one = frozenset({TileOffset(1, 1), TileOffset(0, 2)})
+        self.assertFalse(worth_trying(city, one, dear, shield_weight=0.5))
+        self.assertTrue(worth_trying(city, one, dear, shield_weight=0.5, government=Government.REPUBLIC))
+        # a city that keeps settlers is fed when they are too: two citizens and theirs, it goes on working the grassland
+        w = GrandStrategy(Posture.EXPAND, 0).weights
+        self.assertIn(TileOffset(1, -1), choose_tiles(city, w, shield_weight=2.0))
+        kept = replace(city, totals=CityTotals(food=7, food_surplus=-1))
+        self.assertEqual(eaten(kept), 8)
+        self.assertEqual(eaten(replace(city, totals=CityTotals(food=5, food_surplus=1))), 5)
+        self.assertEqual(choose_tiles(kept, w, shield_weight=2.0), city.arrangement.worked)
+
+    def test_a_city_is_looked_at_again_once_a_free_tile_has_come_to_give_more(self) -> None:
+        """A road or an irrigation finished, a tile let go by a neighbour or seen at last, a harbour: the citizens were
+        arranged once for a size and a build, and stood where they were."""
+        w = replace(GrandStrategy(Posture.EXPAND, 0).weights, food=2.0)
+        a, b, c = Position(20, 18), Position(22, 20), Position(20, 22)
+        seen = LandSeen({a: Yield(2, 0, 0), b: Yield(2, 0, 0)}, Government.MONARCHY, w)
+        worked = [Yield(2, 0, 0)]
+        self.assertFalse(seen.outdone({b: Yield(2, 0, 0)}, worked, Government.MONARCHY))
+        self.assertTrue(seen.outdone({b: Yield(2, 0, 1)}, worked, Government.MONARCHY))         # a road on it
+        self.assertFalse(seen.outdone({b: Yield(1, 0, 1)}, worked, Government.MONARCHY))        # changed, and poorer
+        self.assertTrue(seen.outdone({c: Yield(2, 1, 1)}, worked, Government.MONARCHY))         # not to be had then
+        richer = LandSeen({b: Yield(2, 0, 2)}, Government.MONARCHY, w)
+        self.assertFalse(richer.outdone({b: Yield(2, 0, 2)}, worked, Government.MONARCHY))      # weighed then, and left
+        self.assertTrue(richer.outdone({b: Yield(2, 0, 3)}, worked, Government.REPUBLIC))
+        self.assertFalse(seen.outdone({b: Yield(9, 9, 9)}, [], Government.MONARCHY))            # nobody on the land
+
+    def test_the_land_changed_is_read_off_the_map(self) -> None:
+        from types import SimpleNamespace
+        from strategist.bot import StrategistBot
+        at, neighbour = Position(20, 20), Position(24, 20)
+        road, other = Position(22, 20), Position(23, 21)
+        tiles = {p: MapTile(p, Terrain.GRASSLAND, False, frozenset()) for p in (at, Position(20, 18), road)}
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.government_now, bot.harbours = Government.MONARCHY, set()
+        w = GrandStrategy(Posture.EXPAND, 0).weights
+        bot.arranged = {at: (1, T("Warriors"), False)}
+        bot.arranged_on = {at: LandSeen({p: Yield(2, 0, 0) for p in (Position(20, 18), road)}, Government.MONARCHY, w)}
+        bot.worked_by = {at: frozenset({(20, 18)}), neighbour: frozenset({(other.x, other.y)})}
+
+        def changed(more: dict[Position, MapTile], foreign: frozenset[Position] = frozenset()) -> tuple[Position, ...]:
+            world = SimpleNamespace(cities=(SimpleNamespace(position=at),), map=WorldMap(80, 50, {**tiles, **more}))
+            bot.belief = SimpleNamespace(foreign_occupied=foreign, all_cities=(at, neighbour))  # type: ignore[assignment]
+            return bot.land_changed(world)                                     # type: ignore[arg-type]
+        self.assertEqual(changed({}), ())
+        built = {road: MapTile(road, Terrain.GRASSLAND, False, frozenset({Improvement.ROAD}))}
+        self.assertEqual(changed(built), (at,))
+        self.assertEqual(changed(built, frozenset({road})), ())                # a foreign unit stands on it
+        ocean = {other: MapTile(other, Terrain.GRASSLAND, True, frozenset({Improvement.ROAD}))}
+        self.assertEqual(changed(ocean), ())                                   # the neighbour works it
+        bot.worked_by[neighbour] = frozenset()
+        self.assertEqual(changed(ocean), (at,))                                # ... and has let it go
+        bot.arranged = {}                                                      # due already
+        self.assertEqual(changed(ocean), ())
 
 
 class StackTest(unittest.TestCase):

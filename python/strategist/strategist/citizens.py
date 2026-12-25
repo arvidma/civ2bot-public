@@ -9,17 +9,20 @@ commits it.
 from __future__ import annotations
 
 import math
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, replace
 
 from civ2bot.city import CityDetail, CityTile, Moods, TileOffset
 from civ2bot import civilopedia
 from civ2bot.civilopedia import Yield
-from civ2bot.world import Government
+from civ2bot.world import Government, Improvement, MapTile, Position, Terrain
 from .value import Weights
 
 FOOD_PER_CITIZEN = 2
 MIN_SURPLUS = 1
 FOOD_ROW = 10                        # food a row of the food box holds; the box has a row for each citizen and one more
 GROWTH_HORIZON = 30                  # turns a citizen grown is counted for, in what a box of food is worth
+HARBOUR_FOOD = 1                     # what a Harbour adds to every ocean tile its city works
 MIN_PROMISE = 0.5                    # weighted yield an arrangement must promise before the game is asked: a young
                                      # city's one tile is worth asking for (at 1.5 b131's Rome, at size 2 on a fish and a
                                      # bare grassland, never traded the grassland for plains: a shield a turn for its
@@ -40,16 +43,60 @@ def build_shield_worth(value: float, remaining: int, rate: int, discount: float)
     return float(value * (discount ** sooner - discount ** now) / max(1.0, sooner))
 
 
-def tile_yield(t: CityTile, government: Government | None = None) -> Yield:
-    """The tile's yield as the Civilopedia gives it for its terrain and the improvements on it, under the government."""
-    if t.terrain is None:
+def tile_yield(t: CityTile, government: Government | None = None, harbour: bool = False) -> Yield:
+    """The tile's yield as the Civilopedia gives it for its terrain and the improvements on it, under the government -
+    and with the city's `harbour`, a food more on the ocean."""
+    return _land_yield(t.terrain, t.river, t.improvements, t.special, t.is_center, government, harbour)
+
+
+def map_yield(t: MapTile, government: Government | None = None, harbour: bool = False) -> Yield:
+    """`tile_yield` of a tile nobody's city stands on, read off the map."""
+    return _land_yield(t.terrain, t.river, t.improvements, t.special, False, government, harbour)
+
+
+def _land_yield(terrain: Terrain | None, river: bool, improvements: frozenset[Improvement], special: int, center: bool,
+                government: Government | None, harbour: bool) -> Yield:
+    if terrain is None:
         return Yield(0, 0, 0)
-    return civilopedia.govern(civilopedia.tile_yield(t.terrain, t.river, t.improvements, city_center=t.is_center, special=t.special),
-                              government)
+    y = civilopedia.tile_yield(terrain, river, improvements, city_center=center, special=special)
+    if harbour and terrain is Terrain.OCEAN:
+        y = replace(y, food=y.food + HARBOUR_FOOD)
+    return civilopedia.govern(y, government)
+
+
+@dataclass(frozen=True)
+class LandSeen:
+    """The land a city's citizens were arranged on: what each tile they could have worked gave (their own among them),
+    under which government, and how it was weighed."""
+    gives: Mapping[Position, Yield]
+    government: Government | None
+    weights: Weights                 # shields at what they counted for there
+
+    def outdone(self, now: Mapping[Position, Yield], worked: Collection[Yield], government: Government | None) -> bool:
+        """Whether a tile of `now`, those nobody works, has come to be worth more than the poorest of the `worked` ones
+        since: improved, seen for the first time or let go by another city or a foreign unit - or anything, under
+        another government, which changes what every tile gives. A tile that gave as much when the citizens were
+        arranged was weighed then."""
+        if not worked:
+            return False
+        poorest = min(self.weights.tile(y) for y in worked)
+        return any(self.weights.tile(y) >= poorest + MIN_PROMISE
+                   and (government is not self.government or p not in self.gives
+                        or self.weights.tile(y) > self.weights.tile(self.gives[p]))
+                   for p, y in now.items())
+
+
+def eaten(city: CityDetail) -> int:
+    """The food the city eats a turn: two a citizen, and its settlers' share as the window's totals count it (a hungry
+    city's "Food" is what it has, its hunger beside it). Without the settlers' the tiles chosen left a city that keeps
+    some hungry, and the game's totals turned the whole arrangement down."""
+    citizens, totals = FOOD_PER_CITIZEN * city.size, city.totals
+    return citizens if totals.food is None else max(citizens, totals.food - min(0, totals.food_surplus or 0))
 
 
 def choose_tiles(city: CityDetail, weights: Weights, shield_weight: float,
-                 taken: frozenset[TileOffset] = frozenset(), government: Government | None = None) -> frozenset[TileOffset]:
+                 taken: frozenset[TileOffset] = frozenset(), government: Government | None = None,
+                 harbour: bool = False) -> frozenset[TileOffset]:
     """The tiles the city's land workers should work: the most valuable under the weights (shields counted with
     `shield_weight`), traded for food until the city is fed with a surplus. `taken` are tiles the game refused
     (worked by a neighbouring city, or an enemy stands there)."""
@@ -58,7 +105,7 @@ def choose_tiles(city: CityDetail, weights: Weights, shield_weight: float,
                and (t.worked or t.offset not in taken)]
     if workers == 0 or not options:
         return frozenset(t.offset for t in city.worked_tiles)
-    yields = {t.offset: tile_yield(t, government) for t in options}
+    yields = {t.offset: tile_yield(t, government, harbour) for t in options}
 
     def score(o: TileOffset) -> float:
         y = yields[o]
@@ -68,7 +115,7 @@ def choose_tiles(city: CityDetail, weights: Weights, shield_weight: float,
     ranked = sorted(yields, key=lambda o: (-score(o), o not in worked, o.dx, o.dy))   # ties: the tile worked now
     chosen = ranked[:workers]
     center = next((tile_yield(t, government) for t in city.tiles if t.is_center), Yield(0, 0, 0))
-    need = FOOD_PER_CITIZEN * city.size + MIN_SURPLUS
+    need = eaten(city) + MIN_SURPLUS
 
     def food(tiles: list[TileOffset]) -> int:
         return center.food + sum(yields[o].food for o in tiles)
@@ -159,21 +206,22 @@ def growth_worth(size: int, citizen_yield: float, capped: bool, citizen: float =
     return 0.0 if capped else max(citizen_yield * GROWTH_HORIZON, citizen) / (FOOD_ROW * (size + 1))
 
 
-def worth_trying(city: CityDetail, target: frozenset[TileOffset], weights: Weights, shield_weight: float) -> bool:
+def worth_trying(city: CityDetail, target: frozenset[TileOffset], weights: Weights, shield_weight: float,
+                 government: Government | None = None, harbour: bool = False) -> bool:
     """Whether the target arrangement promises enough to ask the game (an evaluation opens the city: about a second).
     The Civilopedia's yields miss special resources, so a small promised gain is often none at all."""
     current = frozenset(t.offset for t in city.worked_tiles)
     if target == current:
         return False
-    yields = {t.offset: tile_yield(t) for t in city.tiles}
+    yields = {t.offset: tile_yield(t, government, harbour) for t in city.tiles}
 
     def total(tiles: frozenset[TileOffset]) -> tuple[float, int]:
         ys = [yields[o] for o in tiles if o in yields]
         return (sum(y.food * weights.food + y.shields * shield_weight + y.trade * weights.trade for y in ys),
                 sum(y.food for y in ys))
     (now, food_now), (then, food_then) = total(current), total(target)
-    center = next((tile_yield(t).food for t in city.tiles if t.is_center), 0)
-    hungry = center + food_now < FOOD_PER_CITIZEN * city.size + MIN_SURPLUS
+    center = next((tile_yield(t, government).food for t in city.tiles if t.is_center), 0)
+    hungry = center + food_now < eaten(city) + MIN_SURPLUS
     return (hungry and food_then > food_now) or then - now >= MIN_PROMISE
 
 

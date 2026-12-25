@@ -79,7 +79,7 @@ from .broker import (as_built, danger_gold, earmark_worth, earmarked_gold, gold_
                      choose_build, fallback_build, fallback_purpose, plan_purchases, remaining_needs,
                      still_needed, purpose_holds, SpareGold, palace_trade, worker_box_kept,
                      attack_behind, escort_behind, escort_sail, force_share, walks_in)
-from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose_tiles, feedable_entertainers, surplus_with_entertainers, growth_worth, in_disorder, moves, release_order, release_order_free, settler_second,
+from .citizens import (FOOD_PER_CITIZEN, MIN_SURPLUS, build_shield_worth, choose_tiles, feedable_entertainers, surplus_with_entertainers, growth_worth, in_disorder, LandSeen, map_yield, moves, release_order, release_order_free, settler_second,
                        settler_tiles, settler_turns, tile_yield, worth_trying)
 from .knowledge import Knowledge, Role, UnitStats
 from .trade import TradeOutlook, choose_goods
@@ -1740,6 +1740,8 @@ class StrategistBot(BotBase[Topic]):
         self.activation_failed: set[int] = set()         # units whose activation for a new task failed: tried again   # city → the build a review set it to this turn
         # city → (size, build, its yard idle) when its citizens were last arranged; no build: arranged to be fed
         self.arranged: dict[Position, tuple[int, Buildable | None, bool]] = {}
+        self.arranged_on: dict[Position, LandSeen] = {}  # ... and the land they were arranged on (land_changed)
+        self.harbours: set[Position] = set()             # our cities with a Harbour, as their build lists last showed it
 
     # --- the loop is BotBase's; what it hands over -------------------------------------------------------------
     def step(self, a: Attention) -> None:
@@ -1904,7 +1906,7 @@ class StrategistBot(BotBase[Topic]):
         self.assignments, self.kept, self.territory_demands, self.supplies, self.demands = {}, {}, {}, {}, {}
         self.space_plan, self.launches, self.heard_cities, self.build_lists, self.reports = {}, {}, {}, {}, {}
         self.taken_by_us = set()
-        self.defence_works, self.boxes, self.unbuildable, self.arranged = {}, {}, {}, {}
+        self.defence_works, self.boxes, self.unbuildable, self.arranged, self.harbours = {}, {}, {}, {}, set()
         self.buildable, self.rival_wonders, self.wonders_gone = set(), set(), set()
         self.players, self.players_read, self.known_stale = frozenset(), -PLAYERS_EVERY, True
         self.turn_started = -1
@@ -3209,6 +3211,15 @@ class StrategistBot(BotBase[Topic]):
         sizes = {c.position: c.size for c in world.cities}
         for at in [at for at, key in self.arranged.items() if sizes.get(at) != key[0]]:
             del self.arranged[at]
+        for at in self.worked_by.keys() - sizes.keys():
+            del self.worked_by[at]                     # (a city lost works no land of its neighbours')
+        # ... and one that has come by a better tile nobody works
+        if changed := self.land_changed(world):
+            for at in changed:
+                self.arranged.pop(at, None)
+            self.log.info(Topic.CITIES, f"{len(changed)} of {len(world.cities)} cities arranged anew: a free tile gives more than "
+                                        f"when their citizens were put to work ({', '.join(self._label(at) for at in changed)})",
+                          arranged_anew=len(changed), cities=len(world.cities))
         # H202 (H198's stage B): the clusters' pools, read before the allocation claims their places and the yards fill
         # them
         self.pool_readings = self.read_pool() if self.experiments.plays(Experiment.H202) else ()
@@ -5167,6 +5178,30 @@ class StrategistBot(BotBase[Topic]):
             if I.SUPERMARKET not in works(o.item for o in listed[1]):
                 out.add(c.position)
         return frozenset(out)
+
+    def land_changed(self, world: World) -> tuple[Position, ...]:
+        """The cities whose citizens stand as they were arranged while a tile nobody works has come to be worth more than
+        one they work (LandSeen.outdone): a road or an irrigation finished, a tile seen for the first time or let go by a
+        neighbour, a new government. Read off the map; a city is looked at once for each such change, for its new
+        arrangement is made on the land as it then is."""
+        if self.belief is None:
+            return ()
+        barred = self.belief.foreign_occupied
+        centres = {(p.x, p.y) for p in self.belief.all_cities}
+        out: list[Position] = []
+        for c in world.cities:
+            at, seen = c.position, self.arranged_on.get(c.position)
+            if seen is None or at not in self.arranged or at not in self.worked_by:
+                continue
+            harbour = at in self.harbours
+            mine = self.worked_by[at]
+            others = centres.union(*(tiles for p, tiles in self.worked_by.items() if p != at))
+            land = {p: map_yield(t, self.government_now, harbour) for p in world.map.city_radius(at)
+                    if p != at and (t := world.map.get(p)) is not None}
+            free = {p: y for p, y in land.items() if (p.x, p.y) not in mine and (p.x, p.y) not in others and p not in barred}
+            if seen.outdone(free, [y for p, y in land.items() if (p.x, p.y) in mine], self.government_now):
+                out.append(at)
+        return tuple(out)
 
     def capped_cities(self, world: World) -> frozenset[Position]:
         """Our cities that cannot grow (program F1, pass 602): at the size an Aqueduct gates with one offered in their
@@ -16887,6 +16922,10 @@ class StrategistBot(BotBase[Topic]):
         done = {w for w in DEFENCE_WORKS if w in works(self.buildable) and w not in works(available)}
         if done:
             self.defence_works.setdefault(at, set()).update(done)
+        if I.HARBOR in works(self.buildable) and I.HARBOR not in works(available) and self.belief.is_coastal(at):
+            self.harbours.add(at)                          # (likewise: its citizens find more food at sea)
+        else:
+            self.harbours.discard(at)
         # a wonder another of our cities is building is not started twice, nor one another people is about to finish
         # (by what each builds now: the turn's snapshot does not know the reviews before this one - Alalia, Capua and
         # Cartenna each started the Apollo Program in one turn, and each was bought, two of them for nothing)
@@ -17356,7 +17395,8 @@ class StrategistBot(BotBase[Topic]):
                 detail = self._city_to_plan(at)
                 self._note_city(at, detail)
                 target = choose_tiles(detail, replace(w, food=w.food * HUNGER), w.shields * 0.3,
-                                      frozenset(taken) | self.worked_by_others(at, detail), self.government_now)
+                                      frozenset(taken) | self.worked_by_others(at, detail), self.government_now,
+                                      at in self.harbours)
                 pairs = moves(detail.arrangement.worked, target)
                 plan = detail.plan()
                 for source, destination in pairs:
@@ -17396,6 +17436,7 @@ class StrategistBot(BotBase[Topic]):
                     self.log.debug(Topic.CITIES, f"{name}: feeding waits for a question of the game's")
                     return                                       # tried again next turn: nothing was learnt
                 if out.committed:
+                    self._note_city(at, out.after)
                     self.arranged[at] = (detail.size, None, False)      # the build's arrangement waits until it is fed
                     self.log.info(Topic.CITIES, f"{name}: starving; citizens moved to food"
                                                 f"{f', {placed} specialist(s) back on the land' if placed else ''} ({out.delta})", city=name)
@@ -18086,15 +18127,21 @@ class StrategistBot(BotBase[Topic]):
         # arrangement built on them was tried tile by tile and dropped (b131's Rome kept two bare grasslands and a
         # shield a turn for twenty turns of settler, with plains and a shield grassland to hand)
         refused = taken | self.worked_by_others(at, detail)
+        harbour = at in self.harbours
+        # (a tile the game refused is taken as seen: its worker is in no window of ours, and asking again finds the same)
+        self.arranged_on[at] = LandSeen({Position(t.x, t.y): tile_yield(t, self.government_now, harbour) for t in detail.tiles
+                                         if not t.is_center and t.terrain is not None and (t.offset in taken or t.offset not in refused)},
+                                        self.government_now, replace(w, shields=shield_weight))
         for_settler = settler_tiles(detail, *settler_left, refused, self.government_now) \
             if settler_left is not None else None
         second = settler_second(detail, refused, self.government_now) if for_settler is not None else 0
         target = for_settler if for_settler is not None else \
-            choose_tiles(detail, w, shield_weight, refused, self.government_now)
+            choose_tiles(detail, w, shield_weight, refused, self.government_now, harbour)
         pairs = moves(detail.arrangement.worked, target)
-        if not pairs or (for_settler is None and not worth_trying(detail, target, w, shield_weight)):
+        if not pairs or (for_settler is None and not worth_trying(detail, target, w, shield_weight,
+                                                                       self.government_now, harbour)):
             # said with the land as the plan saw it: a city kept on a shield a turn should show why
-            lands = {t.offset: tile_yield(t, self.government_now) for t in detail.tiles if not t.is_center}
+            lands = {t.offset: tile_yield(t, self.government_now, harbour) for t in detail.tiles if not t.is_center}
             worked = sorted(o for o in lands if o in {t.offset for t in detail.worked_tiles})
             self.log.debug(Topic.CITIES, f"{name}: citizens stay ({'the tiles worked are the plan' if not pairs else 'too little to gain'}"
                                          f" at food {w.food:.1f}, shields {shield_weight:.1f}): worked "
@@ -18134,9 +18181,11 @@ class StrategistBot(BotBase[Topic]):
             return True
         if out.before.totals.support is not None:
             self.support[at] = out.before.totals.support   # what this city actually pays to keep our units
+        if out.committed:
+            # the city as it stands now: what its tiles give, and for its neighbours the ones it works and those it left
+            self._note_city(at, out.after)
         if out.committed and for_settler is not None and settler_left is not None:
             b, a = out.before.totals, out.after.totals
-            self._note_yields(at, a)                       # what the tile gives now, not what the one left gave
             self.log.info(Topic.CITIES, f"{name}: citizens moved {len(pairs)} for the settler sooner "
                                         f"({settler_turns(b.food_surplus or 0, b.production or 0, *settler_left, second):.0f}"
                                         f" → {settler_turns(a.food_surplus or 0, a.production or 0, *settler_left, second):.0f}"

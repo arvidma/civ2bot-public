@@ -619,8 +619,10 @@ stays buyable, and where it stands empty at risk its guard is bought in a neighb
 (`relay_candidates`), as for an empty city with no shield to spare.
 
 **Citizens** (`citizens.py`): the game's own arrangement favours food and trade, so after a review - and when a city
-has grown or shrunk since its citizens were last put to work - the bot picks
-tiles from their terrain and improvements, weighting shields up while the city builds a unit, and more where the
+has grown or shrunk since its citizens were last put to work, or a tile nobody works has come to give more than one they
+work (`land_changed`, read off the map: an improvement finished, a tile seen for the first time or let go by a
+neighbour, a new government; once for each such change) - the bot picks
+tiles from their terrain and improvements - and a food more at sea in a city with a Harbor - weighting shields up while the city builds a unit, and more where the
 build is worth having sooner (`build_shield_worth`: a shield more a turn brings the build's worth forward, spread over
 the turns the build then takes; a settler is worth the city at the plan's best site; where the units the city keeps take
 every shield it makes, by the worker the realm asks for next - `first_shield_worth` - for no unit is offered such a
@@ -630,7 +632,7 @@ it buys (`growth_worth`: a share of the citizen the food box fills to, worth `CI
 or, where that is more, the citizen at the price of the one a worker or a settler takes from the city - `value.citizen_worth`, its yield until the city stands at its gate, on the city's land discount - so that a
 food in a city of two weighs about twice as much and bare grassland goes before a forest; the land plan's irrigation
 (`improvements.jobs`) and a Harbor's food are weighed the same way),
-and trades tiles back for food until the city is fed; it tries the arrangement with `cities.evaluate()` and commits it only when the
+and trades tiles back for food until the city is fed, its settlers' food counted (`eaten`); it tries the arrangement with `cities.evaluate()` and commits it only when the
 game's own totals are better. A city of one building a settler instead puts its citizen where the settler comes out
 soonest (`settler_tiles`, `settler_turns`): the box to fill to a second citizen and the shields to make, the slower
 of the two setting the time - plains over an ocean tile where both feed the same - and the broker counts a settler
