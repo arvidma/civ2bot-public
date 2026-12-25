@@ -460,7 +460,10 @@ class Standing:
         """The city's danger on the evidence: the risk curve's (`risk_seen`), and on H120's arm (`duel_danger`) the
         duel's where it is more (`duel_seen`) - one model with the guard's worth, which since H107 is the duel's. The
         curve alone read Lugdunum (b1214 s1) at 0.35 even empty while the duel asked 3 guards, and the city turned its
-        Temple to a Cannon for a campaign 15 tiles off and fell two turns later."""
+        Temple to a Cannon for a campaign 15 tiles off and fell two turns later.
+        It says what happens if all that the evidence stands for attacks, not how likely it is to: over 202 seats the
+        cities read at 95 % or more fell within three turns in 19 % of the cases, those at 40 to 60 % in 2 %. It ranks
+        the cities by danger; it is no chance a turn."""
         curve = self.risk_seen()
         return max(curve, self.duel_seen()) if self.duel_danger else curve
 
