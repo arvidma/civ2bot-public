@@ -3784,6 +3784,48 @@ class CitizensTest(unittest.TestCase):
         self.assertIsNone(box_holder([*units, dear], replace(near, food_stored=10), 4, 1))    # 80 by the time it has grown
         self.assertIsNone(box_holder([*units, dear], nineveh, 4, 0))                          # it never grows
 
+    def test_no_settler_from_a_city_that_would_starve_it_the_turn_after(self) -> None:
+        """b194 s1 (King, a republic) t98: Veii, just grown to two on plains with an empty food box, had its Settlers bought for 56
+        gold; the city of one makes three food for its citizen and the settler, who eat four, and the game disbanded it two passes on."""
+        from civ2bot.production import BuildOption
+        from strategist.bot import StrategistBot
+        from strategist.broker import settler_starved
+        from strategist.mood import CityMood
+        self.assertTrue(settler_starved(0, 1, 2))
+        self.assertFalse(settler_starved(0, 1, 1))                              # a despotism's settler eats one
+        self.assertFalse(settler_starved(1, 1, 2))                              # a turn or two on the box
+        at = Position(20, 20)
+        two = City("Veii", at, 2, T("Settlers"), 21, 0, shields_per_turn=3)
+        for government, food, read_at, surplus, starved in (
+                (Government.REPUBLIC, 0, 2, 0, True), (Government.REPUBLIC, 0, 1, 1, True),       # (the window of the city of one)
+                (Government.REPUBLIC, 0, 2, 1, False), (Government.REPUBLIC, 1, 2, 0, False),
+                (Government.DESPOTISM, 0, 2, 0, False)):
+            with self.subTest(government=government, food=food, read_at=read_at, surplus=surplus):
+                city = replace(two, food_stored=food)
+                bot = StrategistBot(mock.MagicMock())
+                bot.log = mock.MagicMock()
+                bot.knowledge = KNOWLEDGE
+                bot.belief = update(None, world([unit(1, "Warriors", 20, 20)], [city]), KNOWLEDGE)
+                bot.strategy = GrandStrategy(Posture.EXPAND, 0)
+                bot.government_now = government
+                bot.allocation = mock.Mock(needs=Needs({}, 1, 0, 0, 0), assignments={})
+                bot.yields[at] = (bot.belief.turn, CityTotals(food_surplus=surplus, production=3))
+                bot.moods[at] = (bot.belief.turn, CityMood(at, read_at, read_at, 1, 0.02, 2.0, 6.0, 0, government=government))
+                bot.support[at] = 0
+                bot.build_lists[at] = (0, tuple(BuildOption(T(n), None, "") for n in ("Settlers", "Warriors", "Phalanx")))
+                bot.p.production.commit.return_value = mock.Mock(complete=True, after=None)
+                self.assertEqual(bot.settler_too_soon(city, T("Settlers")), starved)
+                self.assertFalse(bot.settler_too_soon(city, T("Warriors")))
+                bot.purposes[at] = Purpose.SETTLE
+                bot.build_value[at] = 200.0
+                with mock.patch.object(StrategistBot, "can_support", return_value=True), \
+                        mock.patch.object(StrategistBot, "serves", return_value=True):
+                    self.assertEqual(bot.purchase_candidate(city, False) is None, starved)
+                with mock.patch.object(StrategistBot, "arrange"):
+                    bot.review_build(at)
+                changed = [c.args[0].steps[0].item for c in bot.p.production.commit.call_args_list]
+                self.assertEqual(bool(changed) and T("Settlers") not in changed, starved)
+
     def test_a_unit_comes_before_settlers_whose_box_would_be_full_too_soon(self):
         """A city of one at a food and three shields a turn: the box of 40 full at the fourteenth pass, the second citizen at
         the seventeenth (b195 s1's Antium t41-t53, one of 285 such boxes)."""

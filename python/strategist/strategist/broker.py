@@ -1510,6 +1510,18 @@ def settler_box_lost(city: City, cost: int, coming: int, surplus: int) -> bool:
         and city.food_stored + surplus <= FOOD_ROW * (city.size + 1)
 
 
+LEAST_FOOD = 1                       # the food of the tile a shrinking city gives up, at the least: its poorest that feeds anyone
+
+
+def settler_starved(stored: int, surplus: int, eats: int) -> bool:
+    """Whether a settler that comes out of a city is disbanded before it can found or work: the city, a citizen smaller, has
+    `stored` food in its box and gains `surplus` a turn before the settler's `eats`. Its box is under nothing the turn the settler
+    stands there, and the game takes the settler as it next goes through the cities (FAMINE0). A city grown to two on plains
+    makes three food with one citizen: under a republic, where a settler eats two, it loses the settler (b194 five of its fifteen
+    to turn 105, b138 s1 six of thirteen; 28 of 228 built under a senate to turn 120, all from an empty box)."""
+    return stored + surplus - eats < 0
+
+
 def box_holder(units: Iterable[UnitStats], city: City, coming: int, surplus: int) -> UnitStats | None:
     """The unit whose yard keeps a settler's full box until the city of one has grown: the cheapest dearer than what the
     box holds by then - a change between units loses no shield, and the settler is taken up again at two citizens.

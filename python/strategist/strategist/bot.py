@@ -15455,16 +15455,30 @@ class StrategistBot(BotBase[Topic]):
 
     def settler_too_soon(self, city: City, settler: Buildable) -> bool:
         """Whether `settler` in the yard would lose its box as the game next goes through the cities: full before the city
-        of one has grown (broker.settler_box_lost)."""
-        if self.knowledge is None or city.size >= broker.CITIZEN_COST_SIZE or not isinstance(settler, UnitType):
+        of one has grown (broker.settler_box_lost) - or, from a larger city, would be lost itself to a famine."""
+        if self.knowledge is None or not isinstance(settler, UnitType):
             return False
         stats = self.knowledge.unit(settler)
+        if city.size >= broker.CITIZEN_COST_SIZE:
+            return stats is not None and stats.role is Role.SETTLER and self.settler_starved(city)
         coming = self.next_shields(city)
         # (what a change from another kind of build leaves of its box)
         box = city.shields_stored if isinstance(city.building, UnitType) else int(city.shields_stored * broker.SWITCH_KEEPS)
         if stats is None or stats.role is not Role.SETTLER or box + coming < stats.cost:
             return False
         return broker.settler_box_lost(replace(city, shields_stored=box), stats.cost, coming, self.food_surplus(city.position))
+
+    def settler_starved(self, city: City) -> bool:
+        """Whether a settler that came out of the city now would be disbanded before it could found or work
+        (broker.settler_starved): the city's food as its window last showed it, read at this size - the citizen who leaves takes the
+        poorest tile with it - or before it grew to it."""
+        seen = self.yields.get(city.position)                # (no window opened for it: the purchases are planned without any)
+        if seen is None or seen[1].food_surplus is None:
+            return False
+        mood = self._mood(city.position)
+        smaller = seen[1].food_surplus + (0 if mood is not None and mood.size < city.size
+                                          else broker.CITIZEN_FOOD - broker.LEAST_FOOD)
+        return broker.settler_starved(city.food_stored, smaller, operations.settler_food(self.government_now))
 
     def before_settler(self, city: City, settler: Buildable, offered: frozenset[Buildable] | None) -> frozenset[UnitType]:
         """The units to build before `settler` in a city of one that grows later than the settler's box fills
@@ -15768,6 +15782,8 @@ class StrategistBot(BotBase[Topic]):
             return None
         if purpose in (Purpose.SETTLE, Purpose.IMPROVE_LAND) and city.size < 2:
             return None                                # a settler from a city of one would empty it
+        if purpose in (Purpose.SETTLE, Purpose.IMPROVE_LAND) and self.settler_starved(city):
+            return None                                # ... and one its city cannot feed is lost the turn after
         item, why = city.building, ""
         if urgency is Urgency.EMERGENCY and purpose is Purpose.DEFEND and isinstance(city.building, UnitType) \
                 and st is not None:
@@ -16960,11 +16976,12 @@ class StrategistBot(BotBase[Topic]):
         needs = remaining_needs(self.allocation.needs, self._purposes_elsewhere(at), self._guards_elsewhere(at),
                                 self._sites_elsewhere(at), self._sites_here(at))
         # a settler the city of one could not pay when its box is full is not offered: the box goes into a unit dear
-        # enough to keep it until the city has grown, or else into the best of the other builds
+        # enough to keep it until the city has grown, or else into the best of the other builds - nor one a larger city
+        # could not feed the turn it stands there
         too_soon = frozenset(n for n in available if self.settler_too_soon(city, n))
         holder = broker.box_holder((s for n in available if isinstance(n, UnitType) and (s := self.knowledge.unit(n)) is not None),
                                    city, self.next_shields(city), self.food_surplus(at)) \
-            if too_soon and isinstance(current, UnitType) else None
+            if too_soon and city.size < broker.CITIZEN_COST_SIZE and isinstance(current, UnitType) else None
         available -= too_soon
         # A city nobody guards (or is about to) builds its guard before anything else - a city founded this turn
         # too, which the plan of the turn did not know yet and would have given a settler to build.
