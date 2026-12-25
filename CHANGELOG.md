@@ -34,6 +34,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A building is bought at what it is worth once it stands, and one the city makes for want of anything better is not bought.
   A building was weighed at its worth in the yard's list, which has the turns of its own building in it already, the turns a
   purchase saves, and one made for want of anything better at its cost. (A correction.)
+- A building in a city whose units take every shield it makes is bought from its empty box, at the double price where it is worth
+  that. The purchase was put off a turn for the box to fill, every turn, and it never did. (A correction.)
 - A city's science and taxes are taken at the rates its window was read under. After a change of rates they were read as the new
   rates', which made the buildings look worth far more or far less and could call a revolution the same turn.
 - The spaceship program no longer waits for a rival's ship that is still being built because a last resort against some

@@ -19534,6 +19534,30 @@ class WorkKeyTest(unittest.TestCase):
         unwaited = bought_now(choice.item, 40.0, 80, rome, rich)
         self.assertGreater(bought_now(choice.item, 40.0, 80, rome, rich, 20.0)[0], 2 * unwaited[0])
 
+    def test_a_box_that_never_fills_is_not_waited_for(self) -> None:
+        """A democracy's city of one shield and one unit: the game asks twice for its empty box, next turn as now. Its
+        Colosseum was put off a turn, every turn, with 12 000 gold in the treasury (t230f006 from t324)."""
+        from strategist.bot import StrategistBot
+        from strategist.broker import plan_purchases
+        discount = 0.93
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.strategy = GrandStrategy(Posture.CONQUER, 0)
+        rome = City("Rome", Position(20, 20), 8, T("Library"), 0, 5, shields_per_turn=1)
+        bot.belief = belief(world(cities=[rome], turn=300))
+        bot.purposes = {rome.position: Purpose.IMPROVEMENT}
+        bot.build_value = bot.build_done = {rome.position: 400.0}
+        for support, bought in ((1, True), (0, False)):       # with the shield left to it, the turn is waited as before
+            bot.support = {rome.position: support}
+            c = bot.purchase_candidate(rome, False)
+            assert c is not None
+            self.assertTrue(c.empty)
+            self.assertEqual(plan_purchases([c], 12_000, 300, discount), [c] if bought else [])
+        del bot.support[rome.position]                         # no support read: taken to fill
+        c = bot.purchase_candidate(rome, False)
+        assert c is not None
+        self.assertTrue(c.fills)
+
     def test_a_window_is_read_at_the_rates_it_was_read_under(self) -> None:
         """L163, b169 from t400 under Communism: the taxes went from 30 % to 80 % on windows read at 70 % science, the
         buildings read as making four times the science's trade, and a revolution to Democracy began the same turn."""

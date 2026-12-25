@@ -1964,6 +1964,7 @@ class PurchaseCandidate:
     turns: int                       # turns the city would take to finish it on its own
     price: int                       # the game's price, or `estimated_price` before it is asked
     empty: bool = False              # nothing in the box yet: the game asks twice what a turn's shields make it
+    fills: bool = True               # ... and a turn puts shields in it (not where the city's units take all it makes)
     change_from: Buildable | None = None   # what the city builds now, where `item` is a guard chosen in its place
     why: str = ""                    # ... and why that guard
     gain: float | None = None        # what buying now brings, in shield equivalents, where it is known outright (the
@@ -1995,8 +1996,10 @@ def purchase_gain(c: PurchaseCandidate, discount: float) -> float:
 
 def worth_waiting(c: PurchaseCandidate, discount: float) -> bool:
     """Whether a purchase is better made next turn: the box is empty, and the game asks twice for an empty one - the
-    build a turn sooner is worth less than the half of the price a turn's shields save. Never for a guard in danger."""
-    if not c.empty or c.urgency is not Urgency.NORMAL or c.turns <= 1:
+    build a turn sooner is worth less than the half of the price a turn's shields save. Never for a guard in danger, nor
+    where the city's units take every shield it makes: its box is as empty next turn (t230f006 t324-350, a democracy with
+    12 000 gold: New Viroconium's Colosseum, worth 400 for 400 gold, waited to the end for a shield that never came)."""
+    if not c.empty or not c.fills or c.urgency is not Urgency.NORMAL or c.turns <= 1:
         return False
     sooner = c.gain / c.turns * GOLD_PER_SHIELD if c.gain is not None \
         else c.value * (discount ** (c.turns - 1) - discount ** c.turns) * GOLD_PER_SHIELD

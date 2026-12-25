@@ -15658,7 +15658,8 @@ class StrategistBot(BotBase[Topic]):
                                  estimated_price(remaining, city.shields_stored,
                                                  item in self.knowledge.wonders or work_key(item) in space.COST,
                                                  isinstance(item, UnitType)),
-                                 empty=city.shields_stored <= 0, change_from=city.building, why=why, gain=gain)
+                                 empty=city.shields_stored <= 0, fills=self.turn_shields(city) != 0,
+                                 change_from=city.building, why=why, gain=gain)
 
     def buy_in_visit(self, world: World, at: Position, purchases: "PurchaseRound") -> int:
         """The city's purchase while its window is open for the visit: its build as the visit left it, bought where
