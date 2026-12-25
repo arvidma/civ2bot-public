@@ -19650,6 +19650,71 @@ class WorkKeyTest(unittest.TestCase):
         assert c is not None
         self.assertTrue(c.fills)
 
+    def test_a_guard_in_danger_waits_a_turn_for_its_box_where_that_saves_more_than_the_turns_danger(self) -> None:
+        """The game asks 120 gold for a Phalanx in an empty box, 47 with a turn's three shields in it. The wait is weighed
+        against the danger of the one turn, and never made with an attacker near, in the capital, in a yard of the ship's,
+        for a box that may stay empty, or two turns running."""
+        from unittest import mock
+        from civ2bot.rulebook import ImprovementKey
+        from strategist.bot import StrategistBot
+        rome = City("Rome", Position(20, 20), 3, T("Phalanx"), 0, 5, shields_per_turn=3)
+        greeks = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
+        at = rome.position
+
+        def ask(turn: int = 100, evidence: float = 0.2, city: City = rome, foe: Position | None = None,
+                waited: int | None = None, **more: object) -> tuple[StrategistBot, PurchaseCandidate | None]:
+            bot = StrategistBot(None)  # type: ignore[arg-type]
+            bot.knowledge = KNOWLEDGE
+            bot.strategy = GrandStrategy(Posture.CONQUER, 0)
+            foes = [SightedUnit(U("Legion"), foe, 2, False, 0)] if foe is not None else []
+            bot.belief = belief(world(cities=[city], sighted=foes, turn=turn, powers=[greeks]))
+            bot.standings = {at: defence.Standing("Rome", at, 0.0, 0.0, evidence, evidence, 270.0, 1.0, False)}
+            bot.purposes, bot.build_value = {at: Purpose.DEFEND}, {at: 30.0}
+            bot.log = mock.MagicMock()
+            if waited is not None:
+                bot.guard_waited = {at: waited}
+            for name, value in more.items():
+                setattr(bot, name, value)
+            return bot, bot.purchase_candidate(city, False)
+
+        bot, c = ask()
+        self.assertIsNone(c)
+        self.assertEqual(bot.guards_waiting, {at: estimated_price(17, 3, unit=True)})
+        said = [call for call in bot.log.info.call_args_list if "guard waits a turn" in call.args[1]]  # type: ignore[attr-defined]
+        self.assertEqual(len(said), 1)
+        self.assertGreater(said[0].kwargs["saved"], said[0].kwargs["danger"])
+        self.assertIsNone(bot.purchase_candidate(rome, False))             # asked again the same turn: the same answer ...
+        self.assertEqual(len([call for call in bot.log.info.call_args_list if "guard waits a turn" in call.args[1]]), 1)  # type: ignore[attr-defined]
+        filled = bot.purchase_candidate(replace(rome, shields_stored=3), False)      # ... and with shields in, bought
+        assert filled is not None
+        self.assertIs(filled.urgency, Urgency.EMERGENCY)
+        self.assertEqual(bot.guards_waiting, {})
+        for why, (_, asked) in {"the danger is worth more": ask(evidence=40.0),
+                                "an attacker two turns off": ask(foe=Position(24, 20)),
+                                "it waited last turn": ask(waited=99),
+                                "barbarians landing": ask(landings={at: 99}),
+                                "the capital": ask(capital_at=at),
+                                "a yard of the ship's": ask(space_plan={at: ImprovementKey.SS_STRUCTURAL}),
+                                "its units take it all": ask(support={at: 3})}.items():
+            self.assertIsNotNone(asked, why)
+        self.assertIsNone(ask(waited=98)[1])                              # a guard bought since: this one may wait too
+        self.assertIsNone(ask(foe=Position(40, 20))[1])                   # far off
+
+    def test_the_price_of_a_guard_that_waits_is_kept_from_the_other_purchases(self) -> None:
+        from unittest import mock
+        from strategist.bot import StrategistBot
+        rome = City("Rome", Position(20, 20), 3, T("Phalanx"), 0, 5, shields_per_turn=3)
+        bot = StrategistBot(mock.MagicMock())
+        bot.p.realm.inspect.return_value = mock.MagicMock(gold=60)  # type: ignore[attr-defined]
+        bot.knowledge, bot.strategy, bot.log = KNOWLEDGE, GrandStrategy(Posture.CONQUER, 0), mock.MagicMock()
+        w = world(cities=[rome], turn=100)
+        bot.belief = belief(w)
+        bot.standings = {rome.position: defence.Standing("Rome", rome.position, 0.0, 0.0, 0.2, 0.2, 270.0, 1.0, False)}
+        bot.purposes, bot.build_value = {rome.position: Purpose.DEFEND}, {rome.position: 30.0}
+        purchases = bot.purchase_round(w)
+        self.assertEqual(purchases.pending, {})
+        self.assertEqual(purchases.reserve, bot.purchase_reserve(60, 1) + estimated_price(17, 3, unit=True))
+
     def test_a_purchase_saves_the_turns_the_units_keep_makes_longer(self) -> None:
         """H232, on and off (as written: off): a city of six shields that keeps four units builds at two a turn."""
         from strategist.bot import StrategistBot
@@ -21144,7 +21209,7 @@ class WaryDefenceTest(unittest.TestCase):
         st = defence.Standing("Bergen", bergen, strength=0.0, support=8.0, pressure=40.0 / defence.COVER,
                               evidence=40.0 / defence.COVER, at_stake=500.0, ground=1.0, walls=False)
         bot.standings = {bergen: st, lisbon: replace(st, city="Lisbon", position=lisbon)}
-        bot.purposes = {}
+        bot.purposes, bot.guards_waiting = {}, {}
         log = mock.Mock()
         bot.log = log
         by_tile = {p: SimpleNamespace(name=n, building="Alpine Troops")

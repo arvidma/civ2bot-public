@@ -189,6 +189,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A beaker is no longer worth half as much again for a space race the realm cannot finish: where the advances a ship's parts want
   cannot be had in the turns left at three times its pace, the research, the rates and the choice of government leave the race
   out. A small realm at war gave up its monarchy for a democracy 29 turns before the end on that worth. (A correction.)
+- A guard in danger waits a turn where the box is empty and the wait saves more gold than the danger of that one turn costs: the
+  game asks twice for an empty box. Never with an attacker within two turns, in the capital or in a yard of the ship's. (A correction; no
+  gain claimed.)
 
 ### The API
 - `civilopedia`: whales give 2 food, 2 shields and 3 trade, as in the rules (they read 2, 1 and 2). (A correction.)

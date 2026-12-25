@@ -534,7 +534,10 @@ turn's net income makes that price up sooner than the city builds the guard, a l
 it only if its gain beats what the delay costs the one saved for: that guard's gain a turn, for the turns the income
 takes to make the lesser one's price up again (`saving_cost`). A build with nothing in
 its box yet costs double, so one that is not urgent waits a turn where that is worth it (`worth_waiting`),
-unless the city's units take every shield it makes and the box stays empty. The turns are counted at the city's production;
+unless the city's units take every shield it makes and the box stays empty. A guard in danger waits a turn too where what
+that saves is worth more than the danger it would take off in the one turn it comes later (`guard_waits`); its price is then kept from the
+other purchases. It never waits with an attacker no treaty binds within two turns of the city or a landing announced beside it, in the
+capital, in a yard of the ship's, or two turns running. The turns are counted at the city's production;
 the experiment `CIV2BOT_BUY_BY_NET` (H232, off unless set on) counts them at what its units' keep leaves the yard (`yard_pace`). The
 build review weighs the same purchase: an improvement is worth, besides its value, what buying it at once adds by that
 reckoning (`bought_now`: the box as the change leaves it, an empty one bought the turn after), against the gold the

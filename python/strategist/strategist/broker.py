@@ -1996,8 +1996,8 @@ def purchase_gain(c: PurchaseCandidate, discount: float) -> float:
 
 def worth_waiting(c: PurchaseCandidate, discount: float) -> bool:
     """Whether a purchase is better made next turn: the box is empty, and the game asks twice for an empty one - the
-    build a turn sooner is worth less than the half of the price a turn's shields save. Never for a guard in danger, nor
-    where the city's units take every shield it makes: its box is as empty next turn (t230f006 t324-350, a democracy with
+    build a turn sooner is worth less than the half of the price a turn's shields save. A guard in danger never waits
+    here: its wait is weighed against the city's danger before it comes to the plan (bot.guard_waits). Nor does one wait where the city's units take every shield it makes: its box is as empty next turn (t230f006 t324-350, a democracy with
     12 000 gold: New Viroconium's Colosseum, worth 400 for 400 gold, waited to the end for a shield that never came)."""
     if not c.empty or not c.fills or c.urgency is not Urgency.NORMAL or c.turns <= 1:
         return False

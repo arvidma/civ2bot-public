@@ -283,6 +283,7 @@ STEAL_SPY_LOST = 0.71                # 48 of 72) - and the Spy is lost in 51 of 
 STEAL_LACK_CHANCE = 0.3              # ... that a people with no more advances than ours still holds one we lack
 STEAL_LACK_SPAN = 5                  # ... counted only within this many advances short of ours
 YARD_MEMORY = 10                     # turns a city seen building a ship's part counts as one of its yards
+GUARD_COMES = 2                      # turns the others move before a guard bought next turn stands in its city
 EMERGENCY_GOLD_FLOOR = 0.2           # the least a gold counts for when an emergency guard is chosen by its price ...
 EMERGENCY_SWITCH = 0.2               # ... and how much better another guard must come out before the build is changed
 RELAY_TURNS = 2                      # turns after a neighbour's guard is bought for an empty city before another is: it
@@ -1085,7 +1086,7 @@ class StrategistBot(BotBase[Topic]):
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
     persona: Persona = personas.STANDARD            # the seat's priorities (persona.py; __init__ reads the settings)
     persona_unread: str | None = None               # ... why the settings' persona was not read, where it was not
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"resorts", "exposure_read", "experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"resorts", "exposure_read", "experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "guards_waiting", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "bound_away_said",
@@ -1432,6 +1433,8 @@ class StrategistBot(BotBase[Topic]):
         self.treasury = 0                                # gold at hand, as the turn's plan read it
         self.earmarked = 0                               # ... the unbought guards in danger would take (earmarked_gold)
         self.danger_gold = 0                             # ... H214: every unbought guard in danger, worth its price or not
+        self.guard_waited: dict[Position, int] = {}      # city → the turn its guard in danger last waited for its box
+        self.guards_waiting: dict[Position, int] = {}    # ... and those waiting this turn: what each will cost the next
         self.futile_said: dict[Position, int] = {}       # H215: city → the turn its futile guard was said
         self.break_ups_said = -1                         # the turn the guards given up were last said (say_break_ups)
         self.guards_refused: dict[Position, broker.GuardOffer] = {}   # city → the guard the turn's review of it did not
@@ -15480,7 +15483,9 @@ class StrategistBot(BotBase[Topic]):
         # defence before offence: no gold for a campaign while a city of ours stands at real risk (Catapults were bought
         # for Nanking while Kish and Nineveh stood near 50 %, and both fell)
         besieged = any(st.danger_seen() >= UNDER_ATTACK for st in self.standings.values())
+        self.guards_waiting = {}
         pending = {c.city: c for city in world.cities if (c := self.purchase_candidate(city, besieged)) is not None}
+        reserve += sum(self.guards_waiting.values())    # kept from all but the guards bought at once
         return PurchaseRound(gold, gold, reserve, besieged, pending, income=max(0, self.net_income))
 
     def purchase_reserve(self, gold: int, cities: int) -> int:
@@ -15558,6 +15563,49 @@ class StrategistBot(BotBase[Topic]):
                       guards=len(st.guards), attackers=round(st.front_attackers(), 2), front=st.front.said())
 
     def purchase_candidate(self, city: City, besieged: bool) -> PurchaseCandidate | None:
+        """The city's build as a purchase (`_purchase_wanted`), or None where it is not one to buy - or a guard in
+        danger better bought next turn (`guard_waits`)."""
+        c = self._purchase_wanted(city, besieged)
+        self.guards_waiting.pop(city.position, None)
+        return None if c is not None and self.guard_waits(city, c) else c
+
+    def guard_waits(self, city: City, c: PurchaseCandidate) -> bool:
+        """Whether a guard in danger waits a turn for its box. The game asks twice for an empty one; the wait saves that
+        and the shields the turn puts in, and costs the danger the guard would take off in the one turn it comes later
+        (Standing.wait_drop, at the city's stake). The gold saved counts for less in a treasury that lies idle
+        (`hurdle`). Over 12 900 guards the gold did not reach, 1.0 % of the cities fell in the turn waited, as many as
+        of the 3 000 bought at the double price.
+        Never where the box is not sure to get a shield; nor with an attacker of a people no treaty binds within
+        GUARD_COMES turns of the city or a landing announced beside it (a unit bought now stands there only after the
+        others have moved, one bought next turn a turn after that); nor for the capital, a yard of the ship's, or two
+        turns running."""
+        if self.belief is None or self.knowledge is None or c.urgency is not Urgency.EMERGENCY \
+                or c.purpose is not Purpose.DEFEND or not c.empty or c.relay_to is not None or not isinstance(c.item, UnitType):
+            return False
+        at, turn, st = city.position, self.belief.turn, self.standings.get(city.position)
+        fills = self.turn_shields_at_least(city)
+        if st is None or fills <= 0 or self.guard_waited.get(at) == turn - 1 or at == self.capital() \
+                or at in self.space_plan or at in self.landings \
+                or any(force > 0.0 for _, force in self.belief.threat_terms(at, GUARD_COMES, treaties=False)):
+            return False
+        later = estimated_price(max(0, self.knowledge.cost_of(c.item) - fills), fills, unit=True)
+        coin = min(1.0, broker.hurdle(self.treasury, self.purchase_reserve(self.treasury, len(self.belief.world.cities))))
+        saved = (c.price - later) * coin
+        strength = defence.strength_of(self.knowledge.unit(c.item), st.ground, st.walls, horse=st.horse)
+        danger = st.wait_drop(1, strength) * st.at_stake * broker.GOLD_PER_SHIELD
+        if saved <= danger:
+            return False
+        self.guards_waiting[at] = later
+        if self.guard_waited.get(at) != turn:
+            self.guard_waited[at] = turn
+            self.log.info(Topic.BUILD, f"guard waits a turn: {city.name} {c.item} {c.price} gold into an empty box, {later} "
+                                       f"next turn; saves {saved:.0f}, the turn's danger {danger:.0f} "
+                                       f"({st.danger_seen():.0%} seen, {len(st.guards)} guard(s))",
+                          city=city.name, at=at, item=c.item, price=c.price, later=later, saved=round(saved, 1),
+                          danger=round(danger, 1), seen=round(st.danger_seen(), 3), guards=len(st.guards))
+        return True
+
+    def _purchase_wanted(self, city: City, besieged: bool) -> PurchaseCandidate | None:
         """The city's build as a purchase, or None where it is not one to buy. A guard in an emergency is the one
         `cheapest_adequate` chooses - the build is changed to it when it is bought, in the same window."""
         if self.belief is None or self.knowledge is None:
@@ -15755,7 +15803,9 @@ class StrategistBot(BotBase[Topic]):
         bought_at = {c.city for c in purchases.bought}
         candidates = [c for city in world.cities if city.position not in bought_at
                       and (c := self.purchase_candidate(city, purchases.besieged)) is not None]
-        candidates += self.relay_candidates(world, bought_at | {c.city for c in candidates})
+        purchases.reserve = max(purchases.reserve, self.purchase_reserve(purchases.gold_before, len(world.cities))
+                                + sum(self.guards_waiting.values()))      # (a build a visit chose may wait too)
+        candidates += self.relay_candidates(world, bought_at | {c.city for c in candidates} | set(self.guards_waiting))
         plan = plan_purchases(candidates, purchases.gold, purchases.reserve, discount, purchases.income)
         by_tile = {c.position: c for c in world.cities}
         self._say_guards_unbought(candidates, plan, purchases, by_tile)
@@ -15770,8 +15820,9 @@ class StrategistBot(BotBase[Topic]):
         # what a gold is worth, from the whole turn's builds as the treasury stood before them: smoothed - the turn's
         # unbought builds vary, and the rates set by the price swung 80 % to 20 % taxes in ten turns
         everything, made = candidates + purchases.bought, plan + purchases.bought
-        self.earmarked = earmarked_gold(everything, made, discount)
-        self.danger_gold = danger_gold(everything, made)
+        waiting = sum(self.guards_waiting.values())        # the guards that wait for their box take their gold next turn
+        self.earmarked = earmarked_gold(everything, made, discount) + waiting
+        self.danger_gold = danger_gold(everything, made) + waiting
         self.earmark_worth = earmark_worth(everything, made, discount)
         self.gold_worth += GOLD_WORTH_SMOOTHING * (gold_worth(everything, made, purchases.gold_before,
                                                               purchases.reserve, discount) - self.gold_worth)
@@ -15812,7 +15863,7 @@ class StrategistBot(BotBase[Topic]):
         other cities' guards, and no line said why)."""
         discount = self.strategy.weights.discount if self.strategy is not None else 1.0
         left = [c for c in candidates if c.urgency is Urgency.EMERGENCY and c.purpose is Purpose.DEFEND and c not in plan]
-        weighed = {c.city for c in candidates} | {c.city for c in purchases.bought}
+        weighed = {c.city for c in candidates} | {c.city for c in purchases.bought} | set(self.guards_waiting)
         bare = [st for st in self.standings.values() if st.strength <= 0.0 and st.risk_seen() > 0.0
                 and st.position not in weighed and st.position in by_tile]
         if not left and not bare:
