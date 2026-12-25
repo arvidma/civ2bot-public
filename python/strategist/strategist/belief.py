@@ -874,9 +874,9 @@ class Belief:
     def zones_of_control(self) -> frozenset[Position]:
         """Tiles in a zone of control (zone_owners), and those a refused step showed us (felt_zones). Civ2 lets no land
         unit step from one such tile straight to another, unless into or out of a city or onto a tile a unit of ours
-        holds (GAME.TXT, @ZOC) - the zone of any power not allied with us, at peace too; air and sea units neither
-        cast a zone nor heed one, and some land units ignore them (the Civilopedia's "ignores zones of control": the
-        diplomat, the caravan, the explorer, partisans ...)."""
+        holds (GAME.TXT, @ZOC) - the zone of any power not allied with us, at peace too; a unit casts one
+        from land onto land alone, a plane as well; air and sea units heed none, and some land units ignore them (the
+        Civilopedia's "ignores zones of control": the diplomat, the caravan, the explorer, partisans ...)."""
         return frozenset(self.zone_owners) | self.felt_zones
 
     def zone_felt(self, unit: Unit, step_from: Position, step_to: Position) -> Position | None:

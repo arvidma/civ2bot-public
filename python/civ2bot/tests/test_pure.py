@@ -602,14 +602,20 @@ class MovementTest(unittest.TestCase):
 
     def test_the_zones_of_control(self):
         from civ2bot.world import KnownCity, SightedUnit
-        m = self.strip({})
+        m = self.strip({}, water=frozenset({4}))
         legion = SightedUnit(U("Legion"), Position(10, 10), 2, False, 0)
         trireme = SightedUnit(U("Trireme"), Position(4, 10), 2, False, 0)
+        aboard = SightedUnit(U("Legion"), Position(4, 10), 2, False, 0)
+        fighter = SightedUnit(U("Fighter"), Position(18, 10), 2, False, 0)
         friend = SightedUnit(U("Legion"), Position(16, 10), 3, False, 0)
         manned = KnownCity("Veii", Position(30, 10), 2, 4, occupied=True)
-        zones = civilopedia.zone_owners(m, (legion, trireme, friend), (manned,), lambda o: o != 3)
+        zones = civilopedia.zone_owners(m, (legion, trireme, aboard, friend, fighter), (manned,), lambda o: o != 3)
         self.assertEqual(zones[Position(8, 10)], frozenset({2}))
-        self.assertNotIn(Position(2, 10), zones)                            # a ship casts none
+        self.assertNotIn(Position(2, 10), zones)                            # a ship and its riders cast none
+        self.assertIn(Position(17, 9), zones)                               # a plane over land does
+        shore = civilopedia.zone_owners(m, (SightedUnit(U("Legion"), Position(6, 10), 2, False, 0),), (), lambda o: True)
+        self.assertIn(Position(8, 10), shore)
+        self.assertNotIn(Position(4, 10), shore)                            # no zone on water: a landing is not barred
         self.assertNotIn(Position(14, 10), zones)                           # an ally's
         self.assertIn(Position(28, 10), zones)                              # a manned city's
         z = set(zones)

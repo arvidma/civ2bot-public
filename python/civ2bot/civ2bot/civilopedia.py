@@ -797,24 +797,30 @@ def step_cost(world_map: WorldMap, a: Position, b: Position, cities: Collection[
 
 def heeds_zones(kind: UnitRules) -> bool:
     """Whether zones of control hold the unit: a land unit without "ignores zones of control" (GAME.TXT @ZOC; the
-    Diplomat, the Caravan, the Explorer, Partisans ... ignore them, and air and sea units neither cast nor heed one)."""
+    Diplomat, the Caravan, the Explorer, Partisans ... ignore them, and air and sea units heed none)."""
     return kind.domain is Domain.GROUND and Ability.IGNORES_ZOC not in kind.abilities
 
 
 def zone_owners(world_map: WorldMap, units: Iterable[Placed], cities: Iterable[KnownCity],
                 binds: Callable[[int], bool]) -> dict[Position, frozenset[int]]:
-    """Each tile in a zone of control, with the powers whose units cast it: the tiles next to a land unit of a power
-    whose zone binds us (`binds`: not ourselves, not an ally - at peace too) and next to a foreign city the map flags
-    as manned (`KnownCity.occupied`: the units inside are not drawn, but they cast their zone as any)."""
+    """Each land tile in a zone of control, with the powers whose units cast it: those next to a tile of land where a
+    unit stands of a power whose zone binds us (`binds`: not ourselves, not an ally - at peace too), and next to a
+    foreign city the map flags as manned (`KnownCity.occupied`: the units inside are not drawn, but they cast their
+    zone as any). The game asks what tile the unit stands on, not what kind it is (civ2.exe 0x5B4C63): an aircraft over
+    land casts a zone, a land unit aboard a ship none, and no zone lies on water - a landing is never barred by one."""
     zones: dict[Position, set[int]] = {}
+
+    def cast(at: Position, owner: int) -> None:
+        for q in world_map.adjacent(at):
+            if (t := world_map.get(q)) is None or t.terrain.is_land:
+                zones.setdefault(q, set()).add(owner)
+
     for u in units:
-        if binds(u.owner) and u.kind.domain is Domain.GROUND:
-            for q in world_map.adjacent(u.position):
-                zones.setdefault(q, set()).add(u.owner)
+        if binds(u.owner) and (t := world_map.get(u.position)) is not None and t.terrain.is_land:
+            cast(u.position, u.owner)
     for c in cities:
         if c.occupied and binds(c.owner):
-            for q in world_map.adjacent(c.position):
-                zones.setdefault(q, set()).add(c.owner)
+            cast(c.position, c.owner)
     return {q: frozenset(o) for q, o in zones.items()}
 
 

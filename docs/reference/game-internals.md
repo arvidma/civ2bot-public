@@ -1096,7 +1096,12 @@ standard rules, normal combat.
 - **A manned foreign city casts a zone of control.** The units inside are not drawn, but the map draws a small flag
   beside a city that holds any (bit `0x01`, "a unit here", of the city's tile in our own layer of last seen
   improvements, `0x6365C0` + 4 x civ); every step from one tile beside it to another is refused **without a word**,
-  at peace as at war (GAME.TXT @ZOC: a "rival" is any power not allied with us). An empty city casts none. The
+  at peace as at war (GAME.TXT @ZOC: a "rival" is any power not allied with us). An empty city casts none.
+  The function that asks whether a tile lies in a zone (`0x5B4C63`; `0x5B4D8C` answers no for a city's tile) looks at the eight
+  tiles beside it for a unit of a people not allied with us, of whatever kind - a plane over land too - on a tile that is land as
+  this one is: no zone lies across a coast. The move (`0x590ACF`) is refused when both tiles lie in one, the unit
+  is a land unit without "ignores zones of control", it does not stand on water (a landing is free) and no unit stands on
+  the tile it enters. Roads and railroads are not asked about. The
   game's Go To routes round such zones where it can and is refused ("no path") where every way crosses one.
 - **The end of the game.** At the last year the game announces a retirement (`DORETIRE`, "Retirement Announced! ...
   dynasty ends after glorious 6000 year reign!"), shows the score and the hall of fame as screens it builds in code
