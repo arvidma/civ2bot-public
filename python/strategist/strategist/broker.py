@@ -1367,7 +1367,10 @@ def switch_gain(current: BuildChoice, other: BuildChoice, city: City, discount: 
     A build's worth may count its own building already (`BuildChoice.waited`: an improvement's is discounted over the
     turns it takes from nothing, a unit's is as it comes out), so what is discounted here is the turn it stands less
     those turns. Discounted over them twice, a wonder of 400 shields at 11 a turn went before a Freight from an empty
-    box only at 33 times the Freight's worth, at 0.93, where 2.4 times is enough."""
+    box only at 33 times the Freight's worth, at 0.93, where 2.4 times is enough.
+    With both built the yard is behind by the shields the change lost, and all it builds after them is as much later:
+    charged a shield for a shield from the turn both stand. Left out, Settlers took the yard from a Harbour of 50 shields
+    in 60 at five a turn, two turns from done, for an order worth three shields more and 25 thrown away."""
     per_turn = max(1.0, float(city.shields_per_turn or 0))
     stored = max(0, city.shields_stored)
 
@@ -1379,8 +1382,10 @@ def switch_gain(current: BuildChoice, other: BuildChoice, city: City, discount: 
         return float(c.value * discount ** (stands - c.waited))
 
     first_current, first_other = takes(current, stored), takes(other, stored * (1.0 - SWITCH_LOSS))
+    both = first_other + takes(current, 0.0)
     kept = worth(current, first_current) + worth(other, first_current + takes(other, 0.0))
-    return worth(other, first_other) + worth(current, first_other + takes(current, 0.0)) - kept
+    behind = stored * SWITCH_LOSS * discount ** both
+    return float(worth(other, first_other) + worth(current, both) - behind - kept)
 
 
 ORDER_EXEMPT = frozenset({Purpose.DEFEND}) | frozenset({Purpose.ATTACK, Purpose.AIR_STRIKE, Purpose.CARRY,

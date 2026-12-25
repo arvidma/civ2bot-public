@@ -198,6 +198,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A guard in danger waits a turn where the box is empty and the wait saves more gold than the danger of that one turn costs: the
   game asks twice for an empty box. Never with an attacker within two turns, in the capital or in a yard of the ship's. (A correction; no
   gain claimed.)
+- When a yard's build is weighed against another as an order of the two, the shields the change throws away are charged: with both
+  built, all that comes after them is as much later. Left out, a unit worth hardly more than its wait took a half-built
+  work's yard. (A correction.)
 
 ### The API
 - `civilopedia`: whales give 2 food, 2 shields and 3 trade, as in the rules (they read 2, 1 and 2). (A correction.)

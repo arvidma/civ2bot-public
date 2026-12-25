@@ -507,6 +507,11 @@ it marches or assaults, so the attackers its strikes spend are replaced while th
 not come; the strike gains that price them are read without those attackers and without the spare's worth of the
 weakest. The last resort's force is sized by its own estimate and asks for neither.
 
+A build under way is given up for one of another kind only where the new one is worth more a shield with the half box
+counted lost, and, but for a guard or a campaign's unit, where taking it first beats taking it after the work under way
+(`broker.switch_gain`): the two weighed as an order of builds, each at the turn it stands, less the shields the change
+throws away, by which all the yard builds after them is later.
+
 When no candidate is worth its shields, the **fallback** holds: a city with nobody in it builds the guard with the
 most defence per shield; a city never builds what it cannot finish; a unit nobody needs is not built as a stopgap -
 an improvement keeps what the shields are worth, and before coinage a caravan. A unit's box given up for an

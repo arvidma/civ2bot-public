@@ -5171,6 +5171,27 @@ class WonderTest(unittest.TestCase):
         self.assertGreater(switch_gain(replace(temple, waited=0.0), settler, city, 0.93), 0.0)
         self.assertGreater(switch_gain(temple, replace(settler, value=80.0), city, 0.93), 0.0)
 
+    def test_the_order_of_two_builds_charges_the_shields_the_change_loses(self) -> None:
+        """With both built the yard is behind by the half box lost: a change that brings a settler sooner by less than those
+        shields are worth, from the turn both stand, does not pay, and one that loses nothing is charged nothing."""
+        from strategist.broker import BuildChoice, Purpose, switch_gain
+        temple = BuildChoice(T("Temple"), 20.0, 40, Purpose.IMPROVEMENT, waited=10.0)
+        settler = BuildChoice(T("Settlers"), 40.0, 40, Purpose.SETTLE)
+        d, half = 0.93, City("Rome", Position(20, 20), 3, T("Temple"), 20, 0, 4)
+
+        def order(first: float, second: float) -> float:
+            """The two builds' worth with the settler at `first` and the Temple at `second`."""
+            return 40.0 * d ** first + 20.0 * d ** (second - 10.0)
+        self.assertAlmostEqual(switch_gain(temple, settler, half, d),
+                               order(30 / 4, 70 / 4) - order(20 / 4 + 40 / 4, 20 / 4) - 10.0 * d ** (70 / 4), places=6)
+        empty = City("Rome", Position(20, 20), 3, T("Temple"), 0, 0, 4)
+        self.assertAlmostEqual(switch_gain(temple, settler, empty, d), order(10, 20) - order(20, 10), places=6)
+        # the worth at which the order alone would just turn the yard: the shields lost keep the Temple
+        sooner = d ** (30 / 4) - d ** (60 / 4)
+        even = 20.0 * (d ** (20 / 4 - 10.0) - d ** (70 / 4 - 10.0)) / sooner
+        self.assertLess(switch_gain(temple, replace(settler, value=even + 1.0), half, d), 0.0)
+        self.assertGreater(switch_gain(temple, replace(settler, value=even + 12.0 * d ** (70 / 4) / sooner), half, d), 0.0)
+
     def test_adam_smith_is_worth_the_bill_the_trade_advisor_reads(self) -> None:
         """The gold our buildings of one gold cost together, at what a gold is worth to the treasury: summed over the
         rules' kinds of building it read about 8 a turn whatever stood, for a realm of 47 cities that paid 131 (b110
