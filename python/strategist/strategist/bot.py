@@ -1439,6 +1439,7 @@ class StrategistBot(BotBase[Topic]):
         self.earmark_worth = 0.0                         # ... shields a gold of it is worth (broker.earmark_worth)
         self.promised = (0, 0)                           # (turn, gold) the turn's build reviews reckoned on buying with
         self.no_revolt: set[Position] = set()            # enemy cities whose revolt is not for sale, or not for us
+        self.price_off: dict[Position, float] = {}       # a city's revolt as last named over the game's formula for it
         self.space_yards: set[Position] = set()          # cities whose build list offers the parts
         self.space_plan: dict[Position, ImprovementKey] = {}        # city → the part the program gives it
         self.space_spares: frozenset[Position] = frozenset()        # ... a spare yard beside the part's own (space.spread):
@@ -11162,13 +11163,61 @@ class StrategistBot(BotBase[Topic]):
             if g is None or g.walls < SABOTAGE_WALLS_MIN:
                 return
 
-    def named_prices(self) -> "dict[Position, float] | None":
-        """H170 rev 3: the calm prices named for cities found too dear, for the buy list - on the arm only. H179 rev 2:
-        and the campaigns' targets whose price no agent has asked (siege_asks)."""
+    def named_prices(self) -> dict[Position, float]:
+        """The calm prices of revolts the buy list takes before its guess by the citizen: of a city whose price an agent
+        was named, and of one the budget holds by the guess and not by what the game asks (revolt_price), or the other
+        way round. No agent walks to a price it will decline, and a city found too dear is asked again when the
+        treasury, its owner's gold or its size has moved, where it was struck off for good. Where both are within the
+        budget the guess is left to the city's value (operations.buyable_cities).
+
+        H170 rev 3: the prices named for cities found too dear, on the arm only. H179 rev 2: and the campaigns' targets
+        whose price no agent has asked (siege_asks)."""
+        b, read = self.belief, {}
+        budget = operations.bribe_budget(self.treasury)
+        for k in b.world.known_cities if b is not None else ():
+            price = self.revolt_price(k)
+            if price is None or b is None:
+                continue
+            price *= self.price_off.get(k.position, 1.0)
+            within = budget if b.at_war_with(k.owner) else budget / 2       # at peace a city is bought at twice the price
+            if k.position in self.price_off \
+                    or (price <= within) != (self.revolt_per_size * max(1, k.size_when_seen) <= within):
+                read[k.position] = price
         if not self.keeps_dear():
+            return read
+        return read | self.siege_asks() | self.dear         # the price named outranks the guess asked about
+
+    def revolt_price(self, city: KnownCity) -> float | None:
+        """What the game asks a Diplomat for the city's revolt in quiet (defence.incite_price): its owner's gold as the
+        embassy shows it, the way from its capital, its size and the Courthouse where one was seen. None without an
+        embassy, with only the largest city to take for the capital, and for the capital itself.
+
+        The guess by the citizen takes no notice of the owner's treasury: against the prices named in the bulk it stood
+        at 0.65 of an AI people's in the median, and nearly half the agents that asked one were told a price beyond the
+        budget. This formula stood at 0.98; it would have kept 40 of 47 of those at home, and 4 of 66 that bought."""
+        b = self.belief
+        if b is None or city.owner in (b.my_civ, BARBARIANS_CIV):
             return None
-        asks = self.siege_asks()
-        return asks | self.dear if asks else self.dear      # the price named outranks the guess asked about
+        power = next((p for p in b.world.powers if p.civ == city.owner), None)
+        guess = berserk.capital_of(b, city.owner, self.named_capitals.get(city.owner), self.not_capitals)
+        if power is None or power.intelligence is None or guess is None or not guess[1].sure \
+                or guess[0].position == city.position:
+            return None
+        fact = b.facts.get(city.position)
+        return float(defence.incite_price(power.intelligence.gold,
+                                          defence.incite_distance(guess[0].position, city.position, b.wrap),
+                                          max(1, city.size_when_seen),
+                                          courthouse=fact is not None and I.COURTHOUSE in fact.buildings))
+
+    def unsold(self) -> frozenset[Position]:
+        """The foreign cities no agent is sent to buy: those refused, and every capital we are sure enough of
+        (CapitalBy.sure) - the game offers no revolt there, and two of three agents refused in the bulk stood at one."""
+        b = self.belief
+        if b is None:
+            return frozenset(self.no_revolt)
+        guesses = [berserk.capital_of(b, civ, self.named_capitals.get(civ), self.not_capitals)
+                   for civ in sorted({k.owner for k in b.world.known_cities} - {b.my_civ, BARBARIANS_CIV})]
+        return frozenset(self.no_revolt) | {g[0].position for g in guesses if g is not None and g[1].sure}
 
     def siege_asks(self) -> dict[Position, float]:
         """H179 rev 2: a campaign's target at war of RIOT_SIZE or more whose price no agent has asked (not in `dear`)
@@ -12827,7 +12876,7 @@ class StrategistBot(BotBase[Topic]):
         if b is None or self.treasury < SUBVERT_GOLD:
             return []
         overseas = frozenset(c for c in set(b.continents.values()) if c not in b.my_continents)
-        buyable = buyable_cities(b, self.treasury, frozenset(self.no_revolt), self.revolt_per_size, overseas,
+        buyable = buyable_cities(b, self.treasury, self.unsold(), self.revolt_per_size, overseas,
                                  riot_halves=self.keeps_dear(), named=self.named_prices())
         if not buyable:
             return []
@@ -14162,7 +14211,7 @@ class StrategistBot(BotBase[Topic]):
                                    campaign_in_slot or self.campaign, frozenset(legs), self.settlement, self.work, self.guard_posts,
                                    self.standings, self.unit_upkeep(), explore=not self.world_revealed,
                                    wonder_help=self.wonder_help(), treasury=self.treasury,
-                                   no_revolt=frozenset(self.no_revolt), routes=self.routes,
+                                   no_revolt=self.unsold(), routes=self.routes,
                                    revolt_per_size=self.revolt_per_size, prizes=self.prizes(),
                                    trade_outlook=TradeOutlook(
                                        sum(1 for a in (A.RAILROAD, A.FLIGHT) if self.knows(a)),
@@ -19926,8 +19975,8 @@ class StrategistBot(BotBase[Topic]):
             return {}
         if self.betrayal_read[0] == self.belief.turn:
             return self.betrayal_read[1]
-        owners = {k.owner for k, _ in buyable_cities(self.belief, self.treasury, frozenset(self.no_revolt),
-                                                     self.revolt_per_size)}
+        owners = {k.owner for k, _ in buyable_cities(self.belief, self.treasury, self.unsold(), self.revolt_per_size,
+                                                     named=self.named_prices())}
         out: dict[int, float] = {}
         for civ in sorted(owners):
             if self.betrayal_partner(civ) is None:
@@ -19976,8 +20025,8 @@ class StrategistBot(BotBase[Topic]):
 
     def _subvert(self, unit: Unit, task: Task) -> None:
         """The agent walks into the enemy city and the game names the price of its revolt. It is paid where the
-        treasury holds it with SUBVERT_SHARE to spare; otherwise, or where the game does not sell it (a capital, a
-        democracy), the city is struck off and the agent goes on to other work."""
+        treasury holds it with SUBVERT_SHARE to spare; otherwise the agent goes on to other work, and where the game
+        does not sell the city (a capital, a democracy) it is struck off."""
         assert task.target is not None
         self.answer_pending()
         name = self._label(task.target)
@@ -19995,6 +20044,9 @@ class StrategistBot(BotBase[Topic]):
             calm = 2 if target.in_disorder and self.experiments.plays(Experiment.H170) else 1
             each = price.gold * calm / max(1, target.size_when_seen)
             self.revolt_per_size += (each - self.revolt_per_size) * REVOLT_LEARN
+        formula = self.revolt_price(target) if target is not None else None
+        if price is not None and target is not None and formula:
+            self.price_off[task.target] = price.gold * (2 if target.in_disorder else 1) / formula
         # at peace the city is subverted - twice the price, no incident - rather than incited (an incident, and the
         # treaty with it); at war the plain revolt
         at_peace = target is not None and self.belief is not None and not self.belief.at_war_with(target.owner)
@@ -20053,7 +20105,10 @@ class StrategistBot(BotBase[Topic]):
                 # the arm the city stays on the buy list at that price (buyable_cities' `named`)
                 self.dear[task.target] = price.gold * (2 if target.in_disorder else 1)
                 self.dear_size[task.target] = max(1, target.size_when_seen)
-            if not (self.keeps_dear() and task.target in self.dear):
+            # beyond the budget alone, and the formula read: the price named keeps it off the list until something moves
+            # (named_prices); any other refusal, or a price nothing on the screen says more of, strikes it off
+            if not (self.keeps_dear() and task.target in self.dear) \
+                    and not (formula and cost > bribe_budget(self.treasury)):
                 self.no_revolt.add(task.target)
             try:
                 self.p.espionage.decline()

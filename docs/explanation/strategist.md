@@ -1701,7 +1701,11 @@ a transport built where there are none; ashore, it buys the city as any agent do
 
 A city may also be bought (`buyable_cities`): one of a people at war with us, and from `PEACE_BUY_GOLD` on one of a
 people at peace too, at twice the price ("Subvert city", no incident); never an ally's. The price is guessed at
-`revolt_per_size` a citizen, learnt from every price the game names (`REVOLT_LEARN`), and a city is worth more a gold
+`revolt_per_size` a citizen, learnt from every price the game names (`REVOLT_LEARN`). Where an embassy shows the owner's
+gold and its capital is known, what the game asks is reckoned too (`bot.revolt_price`, by `defence.incite_price`), and it
+decides whether the budget holds the city (`bot.named_prices`): no agent walks to a price it will decline, and a city found too
+dear is asked again when the treasury, its owner's gold or its size has moved. No agent is sent to buy a capital
+(`bot.unsold`): the game offers no revolt there. A city is worth more a gold
 what taking it is worth (`buy_worth`: `campaign.target_value`, the worth a campaign counts for the city) at its
 chance to hold (`bot.hold_chances`, as for a beachhead), less the bribe at the gold weight - so the cheap ones first,
 and gold cheap to a realm whose gold weighs little. A city counts as

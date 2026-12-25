@@ -42,6 +42,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   rates', which made the buildings look worth far more or far less and could call a revolution the same turn. (A correction.)
 - Near the game's end the choice of a government counts science only for what the next advance has time to yield, as the tax
   review does. A revolution for science was begun with as little as nine turns left, too late to pay for its anarchy. (A correction.)
+- An agent is no longer sent to buy a capital, which the game never sells, nor a city whose price, reckoned from its owner's gold
+  and its way from the capital, is beyond what the agent may pay; and a city once found too dear is asked again when it is within
+  the budget, where it was struck off for good. The price was guessed by the citizen alone, and nearly half the agents that
+  asked a price of an AI people came away with nothing. (A correction.)
 - The spaceship program no longer waits for a rival's ship that is still being built because a last resort against some
   other people would pay. It stood down on an estimate 10 to 20 years ahead, threw away half the shields in the parts' boxes and
   often went on a few turns later. (A correction.)

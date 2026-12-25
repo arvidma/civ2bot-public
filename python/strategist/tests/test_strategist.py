@@ -15760,6 +15760,63 @@ class SubvertTest(unittest.TestCase):
         self.assertIsNot(priced.assignments[2].task.kind, TaskKind.SUBVERT)
         self.assertEqual(priced.needs.buy, {})
 
+    def test_the_buy_list_asks_what_the_game_would(self) -> None:
+        """A city within the budget by the citizen's guess and beyond it by the owner's gold and capital, both on the
+        screen, sends no agent; one the other way round does; a capital never does. A price named too dear stands, and
+        the city comes back when the treasury holds it - it was struck off for good."""
+        from civ2bot.espionage import Payment, Price, PriceChoice
+        from civ2bot.world import Government, Intelligence, Town
+        from strategist.bot import StrategistBot
+        from strategist.operations import buyable_cities
+        rome = City("Rome", Position(20, 20), 4, T("Warriors"), 0, 0)
+        capital = KnownCity("Washington", Position(28, 20), 2, 1)
+        near = KnownCity("Boston", Position(32, 20), 2, 4)
+        americans = People(2, "Americans", "American", "")
+        guard, agent = unit(1, "Phalanx", 20, 20, UnitOrders.FORTIFIED), unit(2, "Diplomat", 20, 20)
+
+        def bot(gold: int, treasury: int) -> StrategistBot:
+            out = StrategistBot(None)  # type: ignore[arg-type]
+            out.log, out.treasury = mock.MagicMock(), treasury
+            known = Intelligence(Government.MONARCHY, gold, 20, None)
+            power = ForeignPower(2, americans, frozenset({Treaty.WAR}), known)
+            out.belief = belief(world(units=[guard, agent], cities=[rome], known=[capital, near], powers=[power]))
+            return out
+
+        def listed(b: StrategistBot) -> dict[Position, float]:
+            assert b.belief is not None
+            return {k.position: p for k, p in buyable_cities(b.belief, b.treasury, b.unsold(), b.revolt_per_size,
+                                                             named=b.named_prices())}
+        rich, poor = bot(5000, 800), bot(0, 400)
+        price = rich.revolt_price(near)
+        self.assertEqual(price, 6000 // (3 + 3) * 4)                        # three from Washington, a size of 4
+        self.assertIsNone(rich.revolt_price(capital))
+        self.assertEqual(listed(rich), {})                                  # guessed at 240 of a budget of 468
+        poor.revolt_per_size = 300.0                                        # 1200 guessed, 664 asked
+        self.assertEqual(listed(poor), {})
+        poor.treasury = 1500
+        self.assertEqual(listed(poor), {near.position: 664.0})
+        # both within the budget: the guess stands; the capital is off the list at any treasury
+        poor.revolt_per_size = 60.0
+        self.assertEqual(listed(poor), {near.position: 240.0})
+        # named 1000 where the formula says 664: too dear for 1500, asked again from 1700
+        poor.answer_pending = lambda: None                                  # type: ignore[method-assign]
+        named = Price(Town(near.name, near.position), None, None, 1000, (PriceChoice(Payment.INCITE, "Incite revolt"),))
+        poor.p = mock.MagicMock()
+        poor.p.espionage.price_of.return_value = named
+        poor._subvert(agent, Task(TaskKind.SUBVERT, near.position, near.position))
+        poor.p.espionage.accept.assert_not_called()
+        self.assertEqual((listed(poor), poor.no_revolt), ({}, set()))
+        poor.treasury = 1700
+        self.assertEqual(listed(poor), {near.position: 1000.0})
+        # with nothing on the screen to say when it falls, it is struck off
+        dark = bot(0, 1500)
+        assert dark.belief is not None
+        dark.belief = belief(world(units=[guard, agent], cities=[rome], known=[near],
+                                   powers=[ForeignPower(2, americans, frozenset({Treaty.WAR}), None)]))
+        dark.answer_pending, dark.p = (lambda: None), poor.p                # type: ignore[method-assign]
+        dark._subvert(agent, Task(TaskKind.SUBVERT, near.position, near.position))
+        self.assertEqual(dark.no_revolt, {near.position})
+
     def test_an_agent_to_buy_is_built_only_where_it_could_walk_to_the_city(self) -> None:
         """b649 s1 t331-371: 48 Diplomats bought "to buy a foreign city" in three cities of the home continent, the
         eight Viking cities in reach of the treasury all on another where the realm held one city; none was ever
@@ -18250,7 +18307,7 @@ class WarCostTest(unittest.TestCase):
         bot.treasury = 5000
         bot.belief = belief(replace(bot.belief.world, powers=[
             ForeignPower(3, VIKINGS, frozenset({Treaty.PEACE}), None)],
-            known_cities=(KnownCity("Trondheim", Position(26, 20), 3, 3),)))
+            known_cities=(KnownCity("Bergen", Position(26, 20), 3, 3),)))
         with mock.patch.object(bot, "provoked_cost", return_value=1000.0), \
                 mock.patch.object(bot, "_pause_terms", return_value=(1.0, 1.0, 400.0, 0.0, 0.0)):
             hostility = bot.belief.hostility(3)
