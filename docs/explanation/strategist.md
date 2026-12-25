@@ -628,9 +628,11 @@ game's own totals are better. A city of one building a settler instead puts its 
 soonest (`settler_tiles`, `settler_turns`): the box to fill to a second citizen and the shields to make, the slower
 of the two setting the time - plains over an ocean tile where both feed the same - and the broker counts a settler
 from a city of one as waiting the turns its growth takes beyond its shields (`broker.growth_wait`). Where the box would be full
-before the city has grown, the game would empty it (`broker.settler_box_lost`): the yard turns that turn to a unit dear enough to
-keep the shields until the second citizen comes (`broker.box_holder`) and back to the settler then, or, with none, to the best
-other build. A city the game reports **in disorder** is calmed the way a player does it: workers
+before the city has grown, the game would empty it (`broker.settler_box_lost`). A unit that comes out before the city grows is
+therefore built first (`broker.before_settler`: Warriors, or a better guard where there is time for it), and the settler is out when
+the second citizen comes instead of a whole box later. Where the box fills too soon all the same, the yard turns that turn to a
+unit dear enough to keep the shields until the city has grown (`broker.box_holder`) and back to the settler then, or, with none,
+to the best other build. A city the game reports **in disorder** is calmed the way a player does it: workers
 are taken off the least valuable tiles one at a time, becoming entertainers, until the Happy panel's reckoning
 (`CityDetail.happiness`) says the city is at peace - under a democracy with a citizen to spare, since the mood is
 reckoned again at the turn's end with the units out. Once it stays at peace without them they go back to work;

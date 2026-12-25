@@ -55,7 +55,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A city of one citizen no longer fills its box with Settlers it cannot pay for. The game then asks whether to disband the
   city, and the answer that keeps it empties the box: at least 3.7 % of all the shields made to turn 150 went that way, in nearly
   every match. The turn the box would be lost it is kept in a dearer unit until the city has grown, or goes into the best other
-  build. (A correction.)
+  build; and where it can be told as the settler is begun, a unit that comes out before the city grows is built first. (A correction.)
 - An experiment, off unless `CIV2BOT_BUY_BY_NET` is set on (H232): the turns a purchase saves are counted at the shields a
   city's units leave its yard, not at all it makes.
 - An experiment, off unless `CIV2BOT_FALL_ONCE` is set on (H234): the luxury rate is chosen with a democracy's fall charged once

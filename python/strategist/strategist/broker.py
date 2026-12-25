@@ -1500,6 +1500,46 @@ def box_holder(units: Iterable[UnitStats], city: City, coming: int, surplus: int
     return min((s for s in units if s.role is not Role.SETTLER and s.cost > held), key=lambda s: (s.cost, s.kind.id), default=None)
 
 
+def growth_passes(city: City, surplus: int) -> int | None:
+    """The passes of the game through our cities until the city has its next citizen: it grows once its food box would go
+    past full. None where it gains no food."""
+    return max(0, FOOD_ROW * (city.size + 1) - city.food_stored) // surplus + 1 if surplus > 0 else None
+
+
+def settler_out(city: City, stored: int, cost: int, coming: int, surplus: int) -> int | None:
+    """The passes until a settler of `cost` shields begun with `stored` in its box leaves a city of one: the box full and
+    the city grown, and a box that is full before that is lost and begun again (`settler_box_lost`). None where the city
+    makes no shield or does not grow."""
+    grown = growth_passes(city, surplus)
+    if grown is None or coming <= 0:
+        return None
+    out = max(1, math.ceil((cost - stored) / coming))
+    while out < grown:
+        out += math.ceil(cost / coming)
+    return out
+
+
+def before_settler(units: Iterable[UnitStats], city: City, cost: int, coming: int, surplus: int, full_home: bool) -> frozenset[UnitType]:
+    """The units that, built first, bring a city of one its settler soonest where the settler's box would be full before the
+    city has grown - none where it would not be, or where each puts the settler off past the box lost and begun again.
+    At a food and three shields a turn, 4 of 20 food in the box, the 40 shields are there at the fourteenth pass and the
+    citizen at the seventeenth: Settlers begun at once lose the box and leave at the twenty-eighth, Warriors first and they
+    leave at the eighteenth (285 boxes were lost so in 191 seats to turn 150). `full_home`: the city has no free support left,
+    one unit more takes a shield a turn from the box."""
+    if city.size >= CITIZEN_COST_SIZE:
+        return frozenset()
+    straight, grown = settler_out(city, city.shields_stored, cost, coming, surplus), growth_passes(city, surplus)
+    if straight is None or grown is None or math.ceil((cost - city.shields_stored) / coming) >= grown:
+        return frozenset()
+    after = coming - (1 if full_home else 0)
+    if after <= 0:
+        return frozenset()
+    out = {s.kind: max(grown, max(1, math.ceil((s.cost - city.shields_stored) / coming)) + math.ceil(cost / after))
+           for s in units if s.role is not Role.SETTLER}
+    soonest = min(out.values(), default=straight)
+    return frozenset(k for k, t in out.items() if t == soonest) if soonest <= straight else frozenset()
+
+
 SWITCH_KEEPS = 0.5                   # the share of the box the game keeps when a build changes between a unit and an
                                      # improvement (coinage included): half
 FALLBACK_WAIT_PRICE = 0.25           # what a stopgap improvement loses a shield of the caravan built before it: it is
