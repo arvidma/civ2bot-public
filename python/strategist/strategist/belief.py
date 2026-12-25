@@ -1061,6 +1061,16 @@ class Belief:
             return any(n in reach for n in self.world.map.adjacent(target))
         return False
 
+    def settler_way(self, start: Position, site: Position) -> bool:
+        """Whether a settler built in the city at `start` could walk to `site` on its land as it lies this turn: no foreign
+        units or cities across every way (walled_off), nor the zones of control (zone_reach) - as the allocator asks of
+        a settler that stands."""
+        began = time.perf_counter()
+        try:
+            return not self.walled_off(start, site) and site in self._reach_from(start, False)
+        finally:
+            ZONE_TIME[0] += time.perf_counter() - began
+
     # --- exploration --------------------------------------------------------------------------
     @cached_property
     def foreign_occupied(self) -> frozenset[Position]:

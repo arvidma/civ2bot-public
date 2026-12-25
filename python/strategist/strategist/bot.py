@@ -12275,8 +12275,9 @@ class StrategistBot(BotBase[Topic]):
             self.colonists_wanted = max(0, math.ceil(COLONISTS * short) - len(stranded))
         else:
             self.colonists_wanted = 0
-        if stranded and abroad:
-            out.append(("colony", stranded, self.colony_targets(abroad, len(stranded), origin=stranded[0].position)))
+        riders, sites = self._colony_party(stranded, abroad)
+        if riders and sites:
+            out.append(("colony", riders, self.colony_targets(sites, len(riders), origin=riders[0].position)))
         # Workers with nothing to do on their land, jobs across the sea: a colony's ferry goes only to the sites, and
         # with none left overseas 30 Settlers stood idle on b547's continent 3 with 47 jobs on others (H24)
         idle_hands = [u for u in free if b.role(u) is Role.SETTLER
@@ -12327,6 +12328,22 @@ class StrategistBot(BotBase[Topic]):
         if spare and (wanted := self.reinforce_targets(spare[:2])):
             out.append(("reinforce", spare[:2], wanted))
         return out
+
+    def _colony_party(self, settlers: "Sequence[Unit]", abroad: "Sequence[tuple[Position, float]]") \
+            -> tuple[list[Unit], list[tuple[Position, float]]]:
+        """The settlers a colony ferry may take and the sites it may take them to: those not on the land of the best site
+        some of them would have to sail to, and the sites on none of their own lands - as the ferry under way is valued
+        (colony_lands). An idle settler was offered the sites on the land it stood on: b174 s2's sat by one of them it did
+        not dare to found, its ferry was planned to that site every other turn in t401-t434 and given up the turn after.
+        57 of 72 colony ferries given up for a target worth nothing after t200 were such."""
+        b = self.belief
+        assert b is not None
+        for p, _ in abroad:                               # best first
+            riders = [u for u in settlers if b.continent(u.position) != b.continent(p)]
+            if riders:
+                lands = {b.continent(u.position) for u in riders}
+                return riders, [(q, v) for q, v in abroad if b.continent(q) not in lands]
+        return [], []
 
     def _colonists_free(self, workers: "Sequence[Unit]", abroad: "Sequence[tuple[Position, float]]") -> list[Unit]:
         """The workers on land with no site left that a colony may take: the idle (no task, or holding) and those whose

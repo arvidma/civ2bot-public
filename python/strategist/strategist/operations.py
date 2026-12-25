@@ -635,6 +635,7 @@ class SiteCount:
     outbid: int                       # worth less than a land job or the automation, the walk counted
     claimed: int                      # a settler's own, or too near one's or a better site
     open: int                         # left for a settler to be built (Needs.open_sites)
+    cut_off: int = 0                  # with no way from any city of ours: foreign units or their zones of control across them all
 
 
 @dataclass(frozen=True)
@@ -3787,12 +3788,20 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             left_from[home] = best
         return left_from[home]
 
-    free_sites = landless = outbid = 0
+    free_sites = landless = outbid = cut_off = 0
     open_sites: list[OpenSite] = []
     for p, v in sites:
         home = [c.position for c in belief.world.cities if belief.continent(c.position) == belief.continent(p)]
         if not home:
             landless += 1
+            continue
+        # ... nor a site no city of ours has a way to: the settler built for it would be refused it as those that stand are
+        # (`walled`, `boxed_out`). b198 s1 (Prince) had its best site behind a neighbour's zones of control from turn 100 to 200, twelve
+        # open sites planned and none in reach of its fifteen settlers, and set its yards to Settlers for it eight times. Of
+        # the sites so barred three in four are barred ten turns on
+        home = [c for c in home if belief.settler_way(c, p)]
+        if not home:
+            cut_off += 1
             continue
         nearest = min(home, key=lambda c: (belief.distance(c, p), c))
         walk = belief.distance(nearest, p)                    # settlers move one tile a turn
@@ -3807,8 +3816,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             free_sites += 1
             open_sites.append(OpenSite(p, founded))
     listed = (len(settlement.sites) + len(extra)) if settlement is not None else len(sites)
-    site_count = SiteCount(listed, listed - len(sites), landless, outbid, len(sites) - landless - outbid - free_sites,
-                           free_sites)
+    site_count = SiteCount(listed, listed - len(sites), landless, outbid,
+                           len(sites) - landless - outbid - cut_off - free_sites, free_sites, cut_off)
     cities = len(belief.world.cities)
     # the explorer need is met by a unit that explores for good: an Explorer, or one that has kept the task since an earlier turn. A
     # guard given the frontier for a turn and called back the next met the need for as long as two took turns

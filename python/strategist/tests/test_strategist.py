@@ -3225,6 +3225,23 @@ class FerryTest(unittest.TestCase):
         line = bot.log.info.call_args_list[-1]
         self.assertEqual((line.kwargs["idle"], line.kwargs["kept"], line.kwargs["founding"]), (1, 1, 60))
 
+    def test_a_colony_ferry_is_offered_no_site_on_its_riders_own_land(self) -> None:
+        """b174 s2 t401-t434: an idle settler was offered the site on its own land it did not dare to found, the ferry planned to
+        it every other turn and given up the turn after. The riders and sites agree with colony_lands, which values it then."""
+        from strategist.bot import StrategistBot
+        wmap = land(water_x=[*range(28, 34), 0, 1, 2, 3, 14, 15, 16])   # islands x 4..12, 18..26, 34..58
+        here, west, there = unit(2, "Settlers", 24, 20), unit(3, "Settlers", 8, 20), unit(4, "Settlers", 40, 20)
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.belief = belief(world(units=[here, west, there], wmap=wmap))
+        east, own = (Position(38, 20), 50.0), (Position(22, 20), 40.0)
+        self.assertEqual(bot._colony_party([there], [east]), ([], []))             # its own land's alone: no errand
+        self.assertEqual(bot._colony_party([here, there], [east]), ([here], [east]))
+        self.assertEqual(bot._colony_party([there], [east, own]), ([there], [own]))   # the best over the sea
+        riders, sites = bot._colony_party([here, west, there], [east, own])
+        self.assertEqual((riders, sites), ([here, west], [east]))
+        lands = bot.colony_lands(riders)
+        self.assertTrue(all(bot.belief.continent(p) in lands for p, _ in sites))
+
     def test_a_rider_resting_below_the_port_s_shown_top_is_not_chosen(self) -> None:
         """b157 s1 t327-429: Artillery and Cannon at no. 25-72 of a port's 31-79 units were chosen for its war ferries
         turn after turn and refused each time (155 warnings). One resting below the 18 a city shows is not chosen;
@@ -4195,6 +4212,24 @@ class NeedsTest(unittest.TestCase):
         self.assertEqual((count.open, count.listed), (1, count.barred + count.away + count.outbid + count.claimed + 1))
         self.assertAlmostEqual(priced.open_sites[0].worth, operations.city_value(22.0, w)
                                * operations.expansion_premium(len(towns)))
+
+    def test_no_settler_is_ordered_for_a_site_no_city_has_a_way_to(self) -> None:
+        """b198 s1 t100-t200: twelve sites planned behind a neighbour's zones of control, every settler that stood refused
+        them, and Settlers begun again and again for the best of them all the same."""
+        from strategist.settlement import SettlementPlan, Site
+        wmap = land(water_x=[0, 1, 58, 59])               # a wall of units at x 30, from sea to sea
+        rome = City("Rome", Position(16, 20), 3, T("Warriors"), 0, 0)
+        near, far = Position(20, 16), Position(40, 20)
+        plan = SettlementPlan((Site(near, 22.0), Site(far, 30.0)))
+        wall = [SightedUnit(U("Warriors"), Position(30, y), 3, False, 0) for y in range(0, HEIGHT, 2)]
+        powers = [ForeignPower(3, People(3, "Romans", "Roman", ""), frozenset({Treaty.PEACE}), None)]
+        for seen, sites, cut_off in (([], {near, far}, 0), (wall, {near}, 1)):
+            b = belief(world(cities=[rome], sighted=seen, powers=powers, turn=200, wmap=wmap))
+            self.assertEqual(b.settler_way(rome.position, far), not seen)
+            needs = allocate(b, GrandStrategy(Posture.EXPAND, 0), {}, settlement=plan).needs
+            assert needs.site_count is not None
+            self.assertEqual({s.position for s in needs.open_sites}, sites)
+            self.assertEqual(needs.site_count.cut_off, cut_off)
 
     def test_a_site_is_weighed_against_the_job_its_settler_would_else_take(self) -> None:
         """H225: a site is open to the yards where a settler built for it would go there - against the best job nobody has
