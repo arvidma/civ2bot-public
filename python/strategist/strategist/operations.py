@@ -3796,9 +3796,9 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             landless += 1
             continue
         # ... nor a site no city of ours has a way to: the settler built for it would be refused it as those that stand are
-        # (`walled`, `boxed_out`). b198 s1 (Prince) had its best site behind a neighbour's zones of control from turn 100 to 200, twelve
-        # open sites planned and none in reach of its fifteen settlers, and set its yards to Settlers for it eight times. Of
-        # the sites so barred three in four are barred ten turns on
+        # (`walled`, `boxed_out`). b198 s1 (Prince) planned (69,13) first from turn 100 to 200 and never founded it: at t200 a
+        # neighbour's zones of control barred its fifteen settlers from all eleven sites, and seven yards of 18 would
+        # have built Settlers for them. Of the sites so barred three in four are barred ten turns on
         home = [c for c in home if belief.settler_way(c, p)]
         if not home:
             cut_off += 1

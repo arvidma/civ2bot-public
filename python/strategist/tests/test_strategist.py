@@ -4214,8 +4214,8 @@ class NeedsTest(unittest.TestCase):
                                * operations.expansion_premium(len(towns)))
 
     def test_no_settler_is_ordered_for_a_site_no_city_has_a_way_to(self) -> None:
-        """b198 s1 t100-t200: twelve sites planned behind a neighbour's zones of control, every settler that stood refused
-        them, and Settlers begun again and again for the best of them all the same."""
+        """b198 s1 t200: eleven sites planned behind a neighbour's zones of control, every settler that stood refused them,
+        and seven yards that would have built Settlers for them all the same."""
         from strategist.settlement import SettlementPlan, Site
         wmap = land(water_x=[0, 1, 58, 59])               # a wall of units at x 30, from sea to sea
         rome = City("Rome", Position(16, 20), 3, T("Warriors"), 0, 0)
