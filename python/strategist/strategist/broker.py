@@ -1473,11 +1473,31 @@ SHORT_KEEP_TURNS = 2                 # under a short treasury, the turns of a wo
 def can_finish(item: Buildable, knowledge: Knowledge, size: int) -> bool:
     """Whether the city is big enough to pay for the build.
 
-    A settler or an engineer costs a citizen, so a city of one can never finish one: the shields pile up, the city
-    grows, the build completes the moment it does, and the city falls back to where it was. Left alone a city does
-    that for the rest of the game."""
+    A settler or an engineer costs a citizen, so a city of one can never finish one: its box full, the game asks
+    whether to disband the city, and the answer that keeps it empties the box (`settler_box_lost`)."""
     stats = knowledge.unit(item) if isinstance(item, UnitType) else None
     return not (stats is not None and stats.role is Role.SETTLER and size < CITIZEN_COST_SIZE)
+
+
+def settler_box_lost(city: City, cost: int, coming: int, surplus: int) -> bool:
+    """Whether a settler of `cost` shields in the yard loses its box as the game next goes through the cities: a city of
+    one full with the `coming` shields before its food box, at `surplus` a turn, gives it the second citizen (it grows
+    past a full food box, and before the build is delivered). The game then asks whether the settler may disband the
+    city, and "Delay Settler production" empties the box: b187 s4's Nineveh, a citizen at no surplus, made four times
+    forty shields so, t51 to t81, and no settler; 443 of 444 such boxes read in the logs."""
+    return city.size < CITIZEN_COST_SIZE and city.shields_stored + coming >= cost \
+        and city.food_stored + surplus <= FOOD_ROW * (city.size + 1)
+
+
+def box_holder(units: Iterable[UnitStats], city: City, coming: int, surplus: int) -> UnitStats | None:
+    """The unit whose yard keeps a settler's full box until the city of one has grown: the cheapest dearer than what the
+    box holds by then - a change between units loses no shield, and the settler is taken up again at two citizens.
+    None where no unit is dear enough, or the city does not grow."""
+    if surplus <= 0:
+        return None
+    passes = (FOOD_ROW * (city.size + 1) - city.food_stored) // surplus + 1
+    held = city.shields_stored + max(1, passes) * coming
+    return min((s for s in units if s.role is not Role.SETTLER and s.cost > held), key=lambda s: (s.cost, s.kind.id), default=None)
 
 
 SWITCH_KEEPS = 0.5                   # the share of the box the game keeps when a build changes between a unit and an

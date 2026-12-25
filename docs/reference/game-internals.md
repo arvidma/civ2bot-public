@@ -609,6 +609,10 @@ turns (tools/fixtures/history.sav is a turn before one).
   on every load). Behind City Walls the city keeps its size, and a ship's win never costs a citizen, walls or not
   (Frigates against the same cities). An attack lost costs nothing. A city of one that loses this citizen is
   destroyed, with the defenders still inside it.
+- **Settlers in a city of one: "Delay Settler production" empties the box.** With the box full the game asks (`GHOSTTOWN`)
+  whether the Settlers may disband the city; the answer that keeps the city also takes the shields, only what lay over
+  the cost is left (443 of 444 boxes read before and after in match logs). A city grows before its build is delivered, once its food box
+  would go past full: a city of one with 20 of 20 food and a surplus pays for the Settlers in that same pass.
 - A city of one taken by an enemy is razed: no CITYCAPTURE names it, only the Defense Minister's casualty report.
   The list of our cities is what shows it gone (`BotBase.on_cities_lost`).
 - **Go To to an arbitrary tile is a drag gesture:** hold the left button on the active unit, drag to the target, release.

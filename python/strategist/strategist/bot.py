@@ -15393,7 +15393,9 @@ class StrategistBot(BotBase[Topic]):
              and not still_needed(city.building, self.knowledge, left, at))
             or (guards > 0 and not self.belief_has_defender_build(city.building))))
         coming = self.coming_shields(city)
-        if due and self.knowledge is not None and box_full(city.shields_stored + coming,
+        too_soon = self.settler_too_soon(city, city.building)
+        due = due or too_soon
+        if due and not too_soon and self.knowledge is not None and box_full(city.shields_stored + coming,
                                                            self.knowledge.cost_of(city.building), before, city.building):
             # the box holds the whole build: the game delivers it as it goes through our cities, and a change before
             # that turns the delivery into something else (a network game's cities are governed while the players
@@ -15414,6 +15416,28 @@ class StrategistBot(BotBase[Topic]):
             # thirty turns over its first Settlers (bench early-a, turns 11-41)
             self.arrange(at, city.building)
         return False
+
+    def settler_too_soon(self, city: City, settler: Buildable) -> bool:
+        """Whether `settler` in the yard would lose its box as the game next goes through the cities: full before the city
+        of one has grown (broker.settler_box_lost)."""
+        if self.knowledge is None or city.size >= broker.CITIZEN_COST_SIZE or not isinstance(settler, UnitType):
+            return False
+        stats = self.knowledge.unit(settler)
+        coming = self.next_shields(city)
+        if stats is None or stats.role is not Role.SETTLER or city.shields_stored + coming < stats.cost:
+            return False
+        return broker.settler_box_lost(city, stats.cost, coming, self.food_surplus(city.position))
+
+    def next_shields(self, city: City) -> int:
+        """The shields the next pass of the game's adds to the city's box: turn_shields, or all it makes where no support
+        was read."""
+        turn = self.turn_shields(city)
+        return max(0, city.shields_per_turn) if turn is None else turn
+
+    def food_surplus(self, at: Position) -> int:
+        """The food the city's box gets a turn, as its window showed it; none where it was not read."""
+        totals = self._yields(at)
+        return (totals.food_surplus or 0) if totals is not None else 0
 
     def turn_shields(self, city: City) -> int | None:
         """The shields the city's box gets as the game next goes through our cities: its production less the support
@@ -16886,6 +16910,13 @@ class StrategistBot(BotBase[Topic]):
         city = replace(city, building=plan.production.building, shields_stored=plan.production.shields_stored)
         needs = remaining_needs(self.allocation.needs, self._purposes_elsewhere(at), self._guards_elsewhere(at),
                                 self._sites_elsewhere(at), self._sites_here(at))
+        # a settler the city of one could not pay when its box is full is not offered: the box goes into a unit dear
+        # enough to keep it until the city has grown, or else into the best of the other builds
+        too_soon = frozenset(n for n in available if self.settler_too_soon(city, n))
+        holder = broker.box_holder((s for n in available if isinstance(n, UnitType) and (s := self.knowledge.unit(n)) is not None),
+                                   city, self.next_shields(city), self.food_surplus(at)) \
+            if too_soon and isinstance(current, UnitType) else None
+        available -= too_soon
         # A city nobody guards (or is about to) builds its guard before anything else - a city founded this turn
         # too, which the plan of the turn did not know yet and would have given a settler to build.
         watched = guarded(self.belief, self.assignments, at, self.guard_reach(at))
@@ -16922,6 +16953,9 @@ class StrategistBot(BotBase[Topic]):
             cost = space.COST.get(key) or self.knowledge.cost_of(space_part) or 600
             choice = BuildChoice(space_part, space.PART_VALUE * cost, cost, Purpose.IMPROVEMENT,
                                  "spaceship plan" if key in space.COST else "spaceship plan: the part's store")
+        elif holder is not None and watched and not attacked:
+            choice = BuildChoice(holder.kind, self.build_value.get(at, 0.0), holder.cost, Purpose.SETTLE,
+                                 "its box kept until the city has grown")
         elif book is not None:
             choice = book
         else:
@@ -16986,6 +17020,7 @@ class StrategistBot(BotBase[Topic]):
                 # early-b, kept a settler "as nothing was worth more" and fed two of them at +1 food at size five)
                 on_offer = frozenset(n for n in on_offer if not (isinstance(n, UnitType)
                                                                  and n.key in (UnitKey.SETTLERS, UnitKey.ENGINEERS)))
+        held_box = holder is not None and choice is not None and choice.item == holder.kind and choice.purpose is Purpose.SETTLE
         item = choice.item if choice else fallback_build(on_offer, self.knowledge, plan.production.building,
                                                          self.strategy.posture, needs, at, city.size, watched,
                                                          quiet=quiet_start(self.belief) or (
@@ -17013,6 +17048,17 @@ class StrategistBot(BotBase[Topic]):
             self.site_for.pop(at, None)
         self.review_now.discard(at)
         self.unhappy.discard(at)
+        # the citizens work for the settler while its box is kept, and the city is looked at again next turn
+        works_for: Buildable | None = min(too_soon, key=lambda n: n.id) if held_box else item
+        if held_box:
+            self.review_now.add(at)
+        if too_soon:
+            self.log.info(Topic.BUILD, f"settler too soon: {name}, a city of one, has {city.shields_stored} shields and "
+                                       f"{self.next_shields(city)} to come before it grows ({city.food_stored} food and "
+                                       f"{self.food_surplus(at)} a turn); the box "
+                                       + (f"kept in {item}" if held_box else f"to {item}"),
+                          city=name, stored=city.shields_stored, food=city.food_stored, surplus=self.food_surplus(at),
+                          item=item, held=held_box)
         seen = broker.INDUSTRY_SEEN.pop(at, None)
         if seen is not None and choice is not None:
             self.log.debug(Topic.BUILD, f"{name}: industry weighed - a Factory {seen[0]:.2f} a shield against "
@@ -17030,7 +17076,7 @@ class StrategistBot(BotBase[Topic]):
                              max(self.allocation.needs.defenders.get(at, 0), 0 if watched else 1),
                              guarded(self.belief, self.assignments, at, self.guard_reach(at)), quiet_start(self.belief))
             self.log.debug(Topic.BUILD, f"{name}: keeps {plan.production.building} ({why})")
-            self.arrange(at, plan.production.building)
+            self.arrange(at, plan.production.building if works_for is None else works_for)
             return
         try:
             wanted = next((o.item for o in plan.production.options if o.item == item), None)
@@ -17084,7 +17130,7 @@ class StrategistBot(BotBase[Topic]):
             self.log.warning(Topic.BUILD, f"{name}: the build changed while it was being reviewed; left as it is")
         except (Civ2Error, PlanRejected) as e:
             self.log.warning(Topic.BUILD, f"{name}: could not change the build ({e})")
-        self.arrange(at, item)
+        self.arrange(at, works_for if works_for is not None else item)
 
     def guard_reach(self, at: Position) -> int:
         """How far off a guard given the city's garrison may stand and still count as its guard (operations.guarded,
@@ -23330,8 +23376,8 @@ class StrategistBot(BotBase[Topic]):
 
 def box_full(stored: int, cost: int, before: "tuple[Buildable, int] | None", building: "Buildable") -> bool:
     """Whether a city's box holds its whole build (`stored` of `cost` shields) and is delivered as the game next goes
-    through the cities - unless it was full for the same build at the last look too: then the game holds it (Settlers
-    in a city of one, a wonder built elsewhere) and the review may change it."""
+    through the cities - unless it was full for the same build at the last look too: then the game holds it (a wonder
+    built elsewhere) and the review may change it."""
     if cost <= 0 or stored < cost:
         return False
     return not (before is not None and before[0] == building and before[1] >= cost)

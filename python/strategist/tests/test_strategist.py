@@ -3766,6 +3766,52 @@ class CitizensTest(unittest.TestCase):
         self.assertEqual(growth_wait(slow, None, 30), GROWTH_WAIT_UNREAD)
         self.assertEqual(growth_wait(replace(slow, size=2), CityTotals(food_surplus=1), 30), 0)
 
+    def test_a_city_of_one_does_not_fill_a_box_with_settlers_it_cannot_pay(self):
+        """b187 s4 t51-t81: Nineveh, one citizen at no surplus, filled its box with Settlers four times over; the game
+        asked whether to disband the city, and the answer that keeps it empties the box."""
+        from strategist.broker import box_holder, settler_box_lost
+        nineveh = City("Nineveh", Position(20, 20), 1, T("Settlers"), 36, 0, shields_per_turn=4)
+        self.assertTrue(settler_box_lost(nineveh, 40, 4, 0))
+        self.assertFalse(settler_box_lost(replace(nineveh, shields_stored=35), 40, 4, 0))    # not full yet
+        self.assertFalse(settler_box_lost(replace(nineveh, size=2), 40, 4, 0))               # it can pay
+        self.assertTrue(settler_box_lost(replace(nineveh, food_stored=19), 40, 4, 1))        # 20 of 20: grown a turn later
+        self.assertFalse(settler_box_lost(replace(nineveh, food_stored=20), 40, 4, 1))       # grown before it is delivered
+        units = [KNOWLEDGE.units[T(n)] for n in ("Settlers", "Warriors", "Catapult")]
+        dear = replace(KNOWLEDGE.units[T("Catapult")], cost=50)
+        near = replace(nineveh, food_stored=19)
+        self.assertIsNone(box_holder(units, near, 4, 1))                                      # 44 shields by then: none dearer
+        self.assertEqual(box_holder([*units, dear], near, 4, 1), dear)
+        self.assertIsNone(box_holder([*units, dear], replace(near, food_stored=10), 4, 1))    # 80 by the time it has grown
+        self.assertIsNone(box_holder([*units, dear], nineveh, 4, 0))                          # it never grows
+
+    def test_the_review_turns_a_settlers_box_before_the_game_empties_it(self):
+        from civ2bot.production import BuildOption
+        from strategist.bot import StrategistBot
+        at = Position(20, 20)
+        for food, dearest, held in ((0, 40, False), (19, 40, False), (19, 60, True)):
+            with self.subTest(food=food, dearest=dearest):
+                city = City("Nineveh", at, 1, T("Settlers"), 36, food, shields_per_turn=4)
+                bot = StrategistBot(mock.MagicMock())
+                bot.log = mock.MagicMock()
+                bot.knowledge = replace(KNOWLEDGE, units={**KNOWLEDGE.units, T("Catapult"): replace(
+                    KNOWLEDGE.units[T("Catapult")], cost=dearest)})
+                bot.belief = update(None, world([unit(1, "Warriors", 20, 20)], [city]), bot.knowledge)
+                bot.strategy = GrandStrategy(Posture.EXPAND, 0)
+                bot.allocation = mock.Mock(needs=Needs({}, 1, 0, 0, 0), assignments={})
+                bot.yields[at] = (bot.belief.turn, CityTotals(food_surplus=1 if food else 0, production=4))
+                bot.support[at] = 0
+                options = tuple(BuildOption(T(n), None, "") for n in ("Settlers", "Warriors", "Phalanx", "Catapult", "Temple"))
+                bot.build_lists[at] = (0, options)
+                bot.p.production.commit.return_value = mock.Mock(complete=True, after=None)
+                self.assertTrue(bot.settler_too_soon(city, T("Settlers")))
+                with mock.patch.object(StrategistBot, "arrange") as arrange:
+                    self.assertTrue(bot.review_or_arrange(bot.belief.world, city))
+                item = bot.p.production.commit.call_args.args[0].steps[0].item
+                self.assertNotEqual(item, T("Settlers"))
+                self.assertEqual(item == T("Catapult"), held)
+                self.assertEqual(at in bot.review_now, held)                                  # looked at again next turn
+                self.assertEqual(arrange.call_args.args, (at, T("Settlers") if held else item))
+
     def test_a_small_promise_is_not_put_to_the_game(self):
         w = GrandStrategy(Posture.EXPAND, 0).weights
         city = self.city(2, {(1, 1), (-1, 1)})
