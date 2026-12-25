@@ -525,6 +525,15 @@ def delay_cost_of(worth: float, waiting: float, drift: float = DRIFT) -> float:
     return max(0.0, worth) * (1.0 - DISCOUNT * (1.0 - drift)) + waiting
 
 
+def lost_over(loss: float, worth: float, turns: int) -> float:
+    """What a force worth `worth` loses over `turns` of the enemy's turns, `loss` of it expected in the first: the same
+    share of what is left each turn, never more than the force. As `turns` x `loss` the same units died many times over
+    (b189 s1 t264: two units in the open and a strike in nine turns read a campaign worth 43 at -1661)."""
+    if worth <= 0.0:
+        return 0.0
+    return float(worth * (1.0 - (1.0 - min(1.0, max(0.0, loss) / worth)) ** turns))
+
+
 def field_loss(stack: Garrison, threats: Sequence[strike.Attacker], value: float) -> float:
     """What one tile of the force in the field is expected to lose in a turn of the enemy's at war: the enemy's
     attackers in reach (`threats`) go at our units there (`stack`, a Garrison of ours on its terrain) - in the open

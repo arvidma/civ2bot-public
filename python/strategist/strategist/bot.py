@@ -21361,7 +21361,8 @@ class StrategistBot(BotBase[Topic]):
         the loss expected where the force stands (side_loss: every tile of its attackers and escorts outside our
         cities, against the attackers seen within reach of the target's side - the target, our enemies, the target's
         allies at their chance of coming in, known and unseen (war_side) - and the target's garrison sallying beside
-        it), each unit worth its share of the strike (attack_shares) or its shields. h9o t411-413: the go-ahead
+        it), each unit worth its share of the strike (attack_shares) or its shields, and lost once
+        (operation.lost_over). h9o t411-413: the go-ahead
         reckoned the Indians and our enemies only, and the Spanish, the Indians' allies, killed 15 of the force."""
         self.exposure_read = (0, 0.0, 0.0)
         if self.belief is None or self.striking:
@@ -21373,7 +21374,7 @@ class StrategistBot(BotBase[Topic]):
                                      shares=self.attack_shares(c) or {})
         turns = max(1, t.when)
         self.exposure_read = (turns, loss, value)
-        return turns * loss
+        return operation.lost_over(loss, value, turns)
 
     def _force_closing(self, turn: int | None = None) -> bool:
         """Whether the last resort's force is still closing in on its own: within the last CLOSING_TURNS turns its

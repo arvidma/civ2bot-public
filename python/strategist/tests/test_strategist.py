@@ -18587,8 +18587,8 @@ class WarCostTest(unittest.TestCase):
         self.assertEqual(bot.exposure_read, (0, 0.0, 0.0))
 
     def test_the_break_s_exposure_says_its_parts(self):
-        """The log's go-ahead names the turns, a turn's loss and what the force in the field is worth: the exposure
-        multiplies the loss by the turns, past the whole of it (b189 s1 t264: two units, the strike in 9)."""
+        """The log's go-ahead names the turns, a turn's loss and what the force in the field is worth: over
+        several turns the exposure nears the whole of it, never past (b189 s1 t264: two units, the strike in 9)."""
         from strategist import operation
         from unittest import mock
         bot = self.bot(set())
@@ -18599,8 +18599,11 @@ class WarCostTest(unittest.TestCase):
         bot.war_side = lambda owner: {owner: 1.0}                          # type: ignore[method-assign]
         bot.attack_shares = lambda c: {}                                   # type: ignore[method-assign]
         bot.side_loss = lambda *a, **k: (60.0, 100.0)                      # type: ignore[method-assign]
-        self.assertEqual(bot.break_exposure(c, operation.Timing(9, 500.0, 0.0, 2, 0)), 540.0)
+        self.assertAlmostEqual(bot.break_exposure(c, operation.Timing(9, 500.0, 0.0, 2, 0)), 100.0 * (1.0 - 0.4 ** 9))
         self.assertEqual(bot.exposure_read, (9, 60.0, 100.0))
+        self.assertAlmostEqual(bot.break_exposure(c, operation.Timing(1, 500.0, 0.0, 2, 0)), 60.0)
+        self.assertEqual(operation.lost_over(120.0, 100.0, 3), 100.0)
+        self.assertEqual(operation.lost_over(0.0, 0.0, 3), 0.0)
 
     def test_a_stack_in_the_open_is_lost_whole_and_in_a_fortress_one_at_a_time(self):
         from strategist import operation, strike

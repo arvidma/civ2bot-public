@@ -36,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   purchase saves, and one made for want of anything better at its cost. (A correction.)
 - A building in a city whose units take every shield it makes is bought from its empty box, at the double price where it is worth
   that. The purchase was put off a turn for the box to fill, every turn, and it never did. (A correction.)
+- What a broken treaty exposes a force in the field to before its strike is at most the whole force. A turn's loss was
+  multiplied by the turns until the strike, so the same units were lost many times over. (A correction.)
 - A city's science and taxes are taken at the rates its window was read under. After a change of rates they were read as the new
   rates', which made the buildings look worth far more or far less and could call a revolution the same turn.
 - The spaceship program no longer waits for a rival's ship that is still being built because a last resort against some
