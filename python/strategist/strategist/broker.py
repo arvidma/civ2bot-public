@@ -665,8 +665,11 @@ def _unit_candidates(city: City, belief: Belief, strategy: GrandStrategy, needs:
                         key=lambda s: (s.cost, s.kind.name)) or \
             sorted(_may_guard(units.values()), key=lambda s: s.cost)
         if scouts:
-            out.append(BuildChoice(scouts[0].kind, 25.0 * w.expansion, scouts[0].cost, Purpose.EXPLORE))
+            out.append(BuildChoice(scouts[0].kind, GUARD_SCOUT_WORTH * w.expansion, scouts[0].cost, Purpose.EXPLORE))
     return out
+
+
+GUARD_SCOUT_WORTH = 25.0             # a guard built to explore, by the posture's expansion: the land's nearest edge, until it is called home
 
 
 def exposed_yard(at: Position, needs: Needs, standings: Mapping[Position, Standing]) -> bool:

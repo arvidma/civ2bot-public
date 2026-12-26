@@ -339,7 +339,9 @@ a war leaves) - two rules hold beside everything else: the builds go cheapest gu
 it goes scouting - then settlers, city after city (`opening_build`), settlers bought first as urgent; a young city
 grows before it builds (`OPENING_GROWTH`) unless it is under attack or building its settler with shields. In the
 first `SCOUT_TURNS` turns, while no foreign unit has been seen and no people met, the first military unit explores -
-one scout: a second guard stays in its city. An empty city's settler, under way or about to begin, comes before its
+one scout: a second guard stays in its city. When it has been called home to guard a new city and the realm asks for its
+land to be explored with nobody out, a guarded city builds the next one before its settler (`_scout_again`), where the scout
+is worth more than its turns put the settler off - a yard of three shields or more. An empty city's settler, under way or about to begin, comes before its
 guard only while what the city is expected to lose standing empty until the settler is out
 (`operations.bare_exposure`: the first guard's cut of the risk curve x the stake x the share of `BARE_RISK_TURNS` x
 the menace of the powers met and seen, the unknown's `QUIET_MENACE` where nobody is - barbarians from the huts the

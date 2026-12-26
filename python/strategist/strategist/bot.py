@@ -17019,7 +17019,7 @@ class StrategistBot(BotBase[Topic]):
         # A city nobody guards (or is about to) builds its guard before anything else - a city founded this turn
         # too, which the plan of the turn did not know yet and would have given a settler to build.
         watched = guarded(self.belief, self.assignments, at, self.guard_reach(at))
-        book = None if space_part is not None or attacked else self.opening_build(city, available)
+        book = None if space_part is not None or attacked else self.opening_build(city, available, needs)
         if book is not None:
             watched = True                                 # the opening's own order: no second guard in a quiet start
         # A city that cannot support one more unit builds improvements only - unless it is under attack: Uruk, at 65 %,
@@ -17322,10 +17322,11 @@ class StrategistBot(BotBase[Topic]):
             return False
         return self.settlement is None or bool(self.settlement.sites)
 
-    def opening_build(self, city: City, available: frozenset[Buildable]) -> BuildChoice | None:
+    def opening_build(self, city: City, available: frozenset[Buildable], needs: Needs | None = None) -> BuildChoice | None:
         """The opening's own order of builds (operations.opening): the cheapest guard first - it goes scouting - and
-        then settlers, city after city, while the start is quiet or the city has its guard. None: the ordinary
-        review decides (a threat, a site-less land, the opening over)."""
+        then settlers, city after city, while the start is quiet or the city has its guard, and a scout again when the
+        first is a guard at home (`_scout_again`, by `needs`: what the realm wants that no other yard builds). None: the
+        ordinary review decides (a threat, a site-less land, the opening over)."""
         assert self.belief is not None and self.knowledge is not None
         if not self.in_opening() or self.growing_great(city.position):
             return None
@@ -17362,8 +17363,31 @@ class StrategistBot(BotBase[Topic]):
             guard = self._cheapest_guard(available) if bare else None
             if guard is not None:
                 return BuildChoice(guard.kind, 40.0, guard.cost, Purpose.DEFEND, "opening: its guard before the settler")
+            if (scout := self._scout_again(city, needs, available)) is not None:
+                return scout
             return BuildChoice(settlers, 60.0, self.knowledge.cost_of(settlers), Purpose.SETTLE, "opening: settlers")
         return None
+
+    def _scout_again(self, city: City, needs: Needs | None, available: frozenset[Buildable]) -> BuildChoice | None:
+        """The opening's next scout, before a city's next settler: the realm wants its land explored and has nobody out
+        (`Needs.explorers`). The first scout is called home when a new city stands empty, and the opening's order knew
+        settlers alone after it: b197 s1 (King) saw six tiles more from t25 to t50. Not in a lone city (H184: its settler
+        first) nor an empty one, and only where the scout is worth more than its turns put the settler off
+        (SETTLER_DELAY_WORTH) - so the stronger yards build it. A guard just sent out is a scout, though the realm asks
+        until it has kept to it a turn."""
+        assert self.belief is not None
+        if needs is None or needs.explorers <= 0 or self.strategy is None or len(self.belief.world.cities) < 2 \
+                or any((a := self.assignments.get(u.id)) is not None and a.task.kind is TaskKind.EXPLORE
+                       and self.belief.role(u) is not Role.SHIP for u in self.belief.world.units) \
+                or not guarded(self.belief, self.assignments, city.position, self.guard_reach(city.position)):
+            return None
+        guard = self._cheapest_guard(available)
+        if guard is None:
+            return None
+        w = self.strategy.weights
+        left = max(0, guard.cost - city.shields_stored) / max(1, city.shields_per_turn)
+        worth, delay = broker.GUARD_SCOUT_WORTH * w.expansion, SETTLER_DELAY_WORTH * (1.0 - w.discount ** left)
+        return BuildChoice(guard.kind, worth, guard.cost, Purpose.EXPLORE, "opening: a scout again") if worth > delay else None
 
     def _settlers_before_scout(self, city: City, settlers: UnitType | None, sites: object) -> bool:
         """H184: whether the opening's scout waits for the first Settlers - a lone capital that makes H184_SCOUT_SHIELDS

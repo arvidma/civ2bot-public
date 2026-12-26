@@ -13824,6 +13824,39 @@ class OpeningTest(unittest.TestCase):
         self.assertEqual(build(H184_SCOUT_SHIELDS, "on", cities=2), scout)
         self.assertEqual(build(H184_SCOUT_SHIELDS, "on", units=(unit(5, "Settlers", 22, 20),)), scout)
 
+    def test_the_opening_sends_a_scout_again_when_the_first_is_a_guard_at_home(self) -> None:
+        """b197 s1 (King): the scout called home to guard its second city at t24, the realm asked for another to t67 and the
+        opening's order built Settlers alone. A guarded city of two or more whose yard is quick enough builds the next one;
+        with a guard on its way out, nobody asked for or a slow yard, the settler comes first as before."""
+        from strategist.bot import StrategistBot
+        from strategist.broker import Purpose
+        from strategist.settlement import SettlementPlan, Site
+        bot = StrategistBot(None)  # type: ignore[arg-type]
+        bot.knowledge = KNOWLEDGE
+        bot.strategy = GrandStrategy(Posture.EXPAND, 0)
+        bot.settlement = SettlementPlan((Site(Position(26, 20), 25.0),))
+        available = frozenset({T("Warriors"), T("Phalanx"), T("Settlers")})
+        second = City("Veii", Position(10, 20), 1, T("Warriors"), 0, 1)
+        guards = (unit(4, "Warriors", 20, 20, UnitOrders.FORTIFIED), unit(5, "Warriors", 10, 20, UnitOrders.FORTIFIED))
+
+        def build(shields: int, wanted: int, cities: int = 2, task: TaskKind = TaskKind.GARRISON,
+                  stored: int = 0, building: str = "Warriors") -> tuple[object, Purpose | None]:
+            city = replace(self.rome, size=2, building=T(building), shields_stored=stored, shields_per_turn=shields)
+            bot.belief = belief(world(cities=[city, second][:cities], units=guards, turn=30))
+            bot.assignments = {5: Assignment(5, guards[1].kind, Task(task, second.position), 1.0, 30, second.position)}
+            bot.standings = defence.standings(bot.belief, frozenset(), bot.strategy.weights)
+            choice = bot.opening_build(city, available, Needs({}, 0, wanted, 0))
+            return (choice.item, choice.purpose) if choice else (None, None)
+
+        settlers, scout = (T("Settlers"), Purpose.SETTLE), (T("Warriors"), Purpose.EXPLORE)
+        self.assertEqual(build(3, 1), scout)
+        self.assertEqual(build(3, 0), settlers)
+        self.assertEqual(build(3, 1, task=TaskKind.EXPLORE), settlers)
+        self.assertEqual(build(1, 1), settlers)
+        self.assertEqual(build(1, 1, stored=8), scout)                    # two turns of its box left
+        self.assertEqual(build(3, 1, cities=1), settlers)
+        self.assertEqual(build(3, 1, stored=6, building="Settlers"), settlers)
+
     def test_a_guarded_city_short_of_its_need_at_war_guards_before_its_settler_and_buys_none(self) -> None:
         """b599 s1: Cumae, the last city, held by Warriors at 57 % risk with the Greeks' blow three tiles off, built and
         bought Settlers (the opening book's flat 60, SETTLE purchases URGENT in the opening). The settler is weighed
