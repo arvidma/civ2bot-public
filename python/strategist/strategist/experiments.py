@@ -162,8 +162,6 @@ class Experiment(Enum):
                                          # no city gives up more fighters than it pays for (allocate's retire_paid)
     H232 = "CIV2BOT_BUY_BY_NET"          # the turns a purchase saves counted at the shields the city's units leave its
                                          # yard, not at all it makes (bot.yard_pace, SpareGold.box_a_turn)
-    H237 = "CIV2BOT_SEA_STAKE"           # a war ferry's riders and ship times the chance the crossing is lost taken off
-                                         # what the voyage is worth, and no voyage at or under nothing (bot.sea_stake)
     H215 = "CIV2BOT_FUTILE_GUARD"        # the front read in the attacker's own units (H195's, defence.standings
                                          # front_units) as the information, and a guard in danger that would not
                                          # change its city's fall on it (defence.Standing.futile) bought by its gain,
@@ -321,9 +319,6 @@ class Experiment(Enum):
 # turn in a large realm. The switch stays for labs
 # H232 (a purchase's turns by what the units' keep leaves the yard) is off: it moves a third of the gold a democracy
 # spends in its yards. The switch is for pairs
-# H237 (a war ferry's stake at sea taken off its worth) is off: two in three of the war ferries sunk were worth less than
-# their stake, but so were nearly half of those that landed, and whether a force kept in port finds a better way is for a
-# lab to show. The switch is for that lab
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on",
@@ -343,7 +338,6 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on",
                                      Experiment.H152: "off", Experiment.H219: "on",
                                      Experiment.H223: "on", Experiment.H232: "off",
-                                     Experiment.H237: "off",
                                      Experiment.H217: "on"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 

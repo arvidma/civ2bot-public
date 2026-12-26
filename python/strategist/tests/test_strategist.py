@@ -7933,57 +7933,6 @@ class UnitsAwayRemedyTest(unittest.TestCase):
         self.assertEqual(bot.ferries, {})
         self.assertTrue(bot.transport_wanted)
 
-    def test_a_war_voyage_worth_less_than_its_stake_at_sea_is_not_made_on_h237_s_arm(self) -> None:
-        """H237, off as written: a war ferry's riders and ship times the chance the crossing is lost come off its worth.
-        A voyage at or under nothing is not planned, and one that gathers ends though the campaign holds its ship; a
-        colony's, one at sea and the off arm are as before."""
-        from unittest import mock
-        from strategist.experiments import Experiment, arms
-        ship = replace(self.trireme, position=Position(28, 20))
-        rider = unit(5, "Catapult", 26, 20)
-        bot, target = self.bot, Position(42, 20)
-        bot.belief = b = belief(world(units=[ship, rider], cities=[self.hispalis], wmap=self.wmap))
-        bot.activation_failed, bot.unreachable, bot.campaign = set(), set(), None
-        bot.beachhead_agent_wanted, bot.colonists_wanted = False, 0
-        bot.strategy, bot.war_lifts = GrandStrategy(Posture.CONQUER, 0), (-1, {})
-        war = ferry.Ferry(1, frozenset({5}), self.hispalis.position, Position(28, 20), Position(38, 20),
-                          Position(40, 20), target, ferry.Stage.GATHER, 10, "war", value=60.0)
-        self.assertFalse(arms({}).plays(Experiment.H237))
-        with mock.patch.object(ferry, "sea_keep", return_value=0.5):
-            stake = ferry.crossing_stake(b, war, ship, bot.strategy.weights.shields)[1]
-            self.assertGreater(stake, 0.0)
-
-            def planned(said: str, purpose: str, value: float) -> bool:
-                bot.ferries, bot.experiments = {}, arms({Experiment.H237.value: said})
-                plan = replace(war, purpose=purpose, value=value)
-                with mock.patch.object(bot, "transport_missions", return_value=[(purpose, [rider], [(target, value)])]), \
-                        mock.patch.object(bot, "weariness", return_value={}), \
-                        mock.patch.object(bot, "rival_search", return_value=None), \
-                        mock.patch.object(bot, "sea_search", return_value=0.0), \
-                        mock.patch.object(bot, "conduct_convoys"), \
-                        mock.patch.object(ferry, "plan_to", return_value=plan):
-                    bot.conduct_ferry()
-                return 1 in bot.ferries
-
-            self.assertTrue(planned("off", "war", stake * 0.5))
-            self.assertFalse(planned("on", "war", stake * 0.5))
-            self.assertFalse(planned("on", "war", stake))
-            self.assertTrue(planned("on", "war", stake * 1.5))
-            self.assertTrue(planned("on", "colony", stake * 0.5))
-
-            def kept(said: str, value: float) -> bool:
-                bot.experiments = arms({Experiment.H237.value: said})
-                gathers = replace(war, value=value)
-                with mock.patch.object(bot, "ferry_targets", return_value=[(target, value)]), \
-                        mock.patch.object(bot, "war_ferry_committed", return_value=True), \
-                        mock.patch.object(ferry, "plan_to", return_value=gathers):
-                    return bot.reconsider_ferry(gathers) is not None
-
-            self.assertTrue(kept("off", stake * 0.5))
-            self.assertFalse(kept("on", stake * 0.5))
-            self.assertTrue(kept("on", stake * 1.5))
-            self.assertEqual(bot.sea_stake(replace(war, stage=ferry.Stage.SAIL), ship), 0.0)
-
     def test_a_war_ferry_s_port_counts_its_lift_for_an_sdi_once_strikes_are_heard_of(self) -> None:
         # h602d/h603c Cyrene: the SDI's worth was the loaded stack inside, gone as the lift sailed
         ship = replace(self.galleon, position=Position(28, 20))
