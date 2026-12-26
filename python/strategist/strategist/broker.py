@@ -10,6 +10,7 @@ improvement (which costs half the stored shields in the game) is charged for tha
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -26,7 +27,7 @@ from .knowledge import Knowledge, Role, UnitStats
 from . import air, defence, operation, space
 from . import intelligence, operations
 from .defence import REINFORCE_REACH, Standing
-from .operations import AGE_GUARD_WORTH, RETIRE_RISK, holds_city, keep_worth, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, settler_site, expansion_premium
+from .operations import AGE_GUARD_WORTH, FREE_ROLES, RETIRE_RISK, holds_city, keep_worth, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, settler_site, expansion_premium
 from .strategy import GrandStrategy, Posture
 from civ2bot.production import build_category
 from . import rapture, wonders
@@ -1542,38 +1543,55 @@ def growth_passes(city: City, surplus: int) -> int | None:
     return max(0, FOOD_ROW * (city.size + 1) - city.food_stored) // surplus + 1 if surplus > 0 else None
 
 
-def settler_out(city: City, stored: int, cost: int, coming: int, surplus: int) -> int | None:
-    """The passes until a settler of `cost` shields begun with `stored` in its box leaves a city of one: the box full and
-    the city grown, and a box that is full before that is lost and begun again (`settler_box_lost`). None where the city
-    makes no shield or does not grow."""
-    grown = growth_passes(city, surplus)
-    if grown is None or coming <= 0:
-        return None
+def settler_out(stored: int, cost: int, coming: int, grown: int) -> int:
+    """The passes until a settler of `cost` shields begun with `stored` in its box leaves a city of one that grows in
+    `grown`: the box full and the city grown, and a box that is full before that is lost and begun again (`settler_box_lost`)."""
     out = max(1, math.ceil((cost - stored) / coming))
     while out < grown:
         out += math.ceil(cost / coming)
     return out
 
 
-def before_settler(units: Iterable[UnitStats], city: City, cost: int, coming: int, surplus: int, full_home: bool) -> frozenset[UnitType]:
+def before_settler(units: Iterable[UnitStats], city: City, cost: int, coming: int, surplus: int,
+                   free_left: int | None = None) -> frozenset[UnitType]:
     """The units that, built first, bring a city of one its settler soonest where the settler's box would be full before the
     city has grown - none where it would not be, or where each puts the settler off past the box lost and begun again.
     At a food and three shields a turn, 4 of 20 food in the box, the 40 shields are there at the fourteenth pass and the
     citizen at the seventeenth: Settlers begun at once lose the box and leave at the twenty-eighth, Warriors first and they
-    leave at the eighteenth (285 boxes were lost so in 191 seats to turn 150). `full_home`: the city has no free support left,
-    one unit more takes a shield a turn from the box."""
-    if city.size >= CITIZEN_COST_SIZE:
+    leave at the eighteenth (285 boxes were lost so in 191 seats to turn 150). A settler begun after the unit loses its box
+    just the same where that is full before the growth: another unit is reckoned with then, or the box begun again. Of
+    units that bring the settler as soon, those that need the fewest more after them. `free_left`: how many units more the
+    city keeps for nothing - each beyond takes a shield a turn from the box; None where that is not known, and none is charged."""
+    grown = growth_passes(city, surplus)
+    if city.size >= CITIZEN_COST_SIZE or grown is None or coming <= 0 \
+            or math.ceil((cost - city.shields_stored) / coming) >= grown:
         return frozenset()
-    straight, grown = settler_out(city, city.shields_stored, cost, coming, surplus), growth_passes(city, surplus)
-    if straight is None or grown is None or math.ceil((cost - city.shields_stored) / coming) >= grown:
+    kinds = {s.kind: (s.cost, s.role not in FREE_ROLES) for s in units if s.role is not Role.SETTLER}
+
+    @functools.lru_cache(maxsize=None)
+    def soonest(pace: int, left: int, free: int) -> tuple[int, int]:
+        """The passes to the settler from an empty box, the growth `left` passes off, and the units built on the way."""
+        begun = settler_out(0, cost, pace, left), 0
+        if math.ceil(cost / pace) >= left:
+            return begun
+        return min([begun, *(o for unit, kept in set(kinds.values()) if (o := after(unit, kept, 0, pace, left, free)) is not None)])
+
+    def after(unit: int, kept: bool, stored: int, pace: int, left: int, free: int) -> tuple[int, int] | None:
+        """The same with a unit of `unit` shields built first; None where its keep takes all the city makes."""
+        slower = pace - (1 if kept and free <= 0 else 0)
+        if slower <= 0:
+            return None
+        there = max(1, math.ceil((unit - stored) / pace))
+        turns, more = soonest(slower, left - there, free - 1 if kept else free)
+        return there + turns, more + 1
+
+    free = grown if free_left is None else free_left                       # (never more units than passes)
+    firsts = {k: o for k, (unit, kept) in kinds.items()
+              if (o := after(unit, kept, city.shields_stored, coming, grown, free)) is not None}
+    best = min(firsts.values(), default=None)
+    if best is None or best[0] > settler_out(city.shields_stored, cost, coming, grown):
         return frozenset()
-    after = coming - (1 if full_home else 0)
-    if after <= 0:
-        return frozenset()
-    out = {s.kind: max(grown, max(1, math.ceil((s.cost - city.shields_stored) / coming)) + math.ceil(cost / after))
-           for s in units if s.role is not Role.SETTLER}
-    soonest = min(out.values(), default=straight)
-    return frozenset(k for k, t in out.items() if t == soonest) if soonest <= straight else frozenset()
+    return frozenset(k for k, o in firsts.items() if o == best)
 
 
 SWITCH_KEEPS = 0.5                   # the share of the box the game keeps when a build changes between a unit and an

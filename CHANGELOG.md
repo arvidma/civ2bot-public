@@ -55,7 +55,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A city of one citizen no longer fills its box with Settlers it cannot pay for. The game then asks whether to disband the
   city, and the answer that keeps it empties the box: at least 3.7 % of all the shields made to turn 150 went that way, in nearly
   every match. The turn the box would be lost it is kept in a dearer unit until the city has grown, or goes into the best other
-  build; and where it can be told as the settler is begun, a unit that comes out before the city grows is built first. (A correction.)
+  build; and where it can be told as the settler is begun, a unit that comes out before the city grows is built first,
+  if the settler still comes as soon with what the unit's keep and a second box filled too early cost it. (A correction.)
 - A city that could not feed a settler for a turn no longer builds or buys one. Under a republic a settler eats two food, and a city
   of two on plains with an empty food box lost it to the famine before it had walked: one in eight of the settlers built under a
   senate to turn 120. (A correction.)

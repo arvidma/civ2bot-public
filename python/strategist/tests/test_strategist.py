@@ -3894,14 +3894,27 @@ class CitizensTest(unittest.TestCase):
         antium = City("Antium", Position(20, 20), 1, T("Settlers"), 0, 4, shields_per_turn=3)
         units = [KNOWLEDGE.units[T(n)] for n in ("Settlers", "Warriors", "Phalanx")]
         self.assertEqual(growth_passes(antium, 1), 17)
-        self.assertEqual(settler_out(antium, 0, 40, 3, 1), 28)                                # the first box lost
-        self.assertEqual(before_settler(units, antium, 40, 3, 1, False), {T("Warriors")})     # out at 18, a Phalanx 21
-        late = replace(antium, food_stored=0)                                                 # grown at 21: both fit
-        self.assertEqual(before_settler(units, late, 40, 3, 1, False), {T("Warriors"), T("Phalanx")})
-        self.assertEqual(before_settler(units, replace(antium, food_stored=8), 40, 3, 1, False), frozenset())    # in time
-        self.assertEqual(before_settler(units, antium, 40, 3, 0, False), frozenset())         # no growth to be told
-        self.assertEqual(before_settler(units, replace(antium, size=2), 40, 3, 1, False), frozenset())
-        self.assertEqual(before_settler(units, antium, 40, 1, 1, True), frozenset())          # it could not keep the unit
+        self.assertEqual(settler_out(0, 40, 3, 17), 28)                                       # the first box lost
+        self.assertEqual(before_settler(units, antium, 40, 3, 1), {T("Warriors")})            # out at 18, a Phalanx 21
+        late = replace(antium, food_stored=0)                                                 # grown at 21: Warriors alone
+        self.assertEqual(before_settler(units, late, 40, 3, 1), {T("Phalanx")})               # leave the box full at 18, lost
+        self.assertEqual(before_settler(units, replace(antium, food_stored=8), 40, 3, 1), frozenset())           # in time
+        self.assertEqual(before_settler(units, antium, 40, 3, 0), frozenset())                # no growth to be told
+        self.assertEqual(before_settler(units, replace(antium, size=2), 40, 3, 1), frozenset())
+        self.assertEqual(before_settler(units, antium, 40, 1, 1, 0), frozenset())             # it could not keep the unit
+
+    def test_a_settler_begun_after_the_unit_may_lose_its_box_too(self):
+        """b197 s5's Hamburg (t29): four shields and a food a turn, grown in 18 passes. Settlers at once lose one box and
+        leave at the twentieth; with Warriors first (three a turn after, their keep) that box is full before the growth too."""
+        from strategist.broker import before_settler
+        hamburg = City("Hamburg", Position(20, 20), 1, T("Settlers"), 0, 3, shields_per_turn=4)
+        units = [KNOWLEDGE.units[T(n)] for n in ("Settlers", "Warriors")]
+        self.assertEqual(before_settler(units, hamburg, 40, 4, 1, 0), frozenset())
+        self.assertEqual(before_settler(units, hamburg, 40, 4, 1, 3), {T("Warriors")})        # two of them, kept for nothing
+        later = replace(hamburg, food_stored=5)                                               # grown in 16: 3 and 14 do
+        self.assertEqual(before_settler(units, later, 40, 4, 1, 0), {T("Warriors")})
+        agents = [*units, KNOWLEDGE.units[T("Diplomat")]]                                     # (an agent takes no keep)
+        self.assertEqual(before_settler(agents, hamburg, 40, 4, 1, 0), {T("Diplomat")})
 
     def test_the_review_builds_a_guard_first_and_then_the_settlers(self):
         from civ2bot.production import BuildOption

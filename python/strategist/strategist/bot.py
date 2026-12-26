@@ -15531,8 +15531,10 @@ class StrategistBot(BotBase[Topic]):
         if offered is None:
             offered = frozenset(o.item for o in self.build_lists[city.position][1]) if city.position in self.build_lists else frozenset()
         units = [s for n in offered if isinstance(n, UnitType) and (s := self.knowledge.unit(n)) is not None]
-        full_home = self.allocation is not None and city.position in self.allocation.needs.full_homes
-        return broker.before_settler(units, city, stats.cost, self.next_shields(city), self.food_surplus(city.position), full_home)
+        left = operations.support_left(self.belief.world.units, [city], self.belief.government, self.belief.role) \
+            if self.belief is not None else {}
+        return broker.before_settler(units, city, stats.cost, self.next_shields(city), self.food_surplus(city.position),
+                                     left.get(city.position))
 
     def next_shields(self, city: City) -> int:
         """The shields the next pass of the game's adds to the city's box: turn_shields, or all it makes where no support

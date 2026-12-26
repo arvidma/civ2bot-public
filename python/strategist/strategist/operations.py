@@ -356,10 +356,16 @@ def full_homes(units: Iterable[Unit], cities: Iterable[City], government: Govern
                role: Callable[[Unit], Role]) -> frozenset[Position]:
     """The cities of ours that would pay a shield a turn for one more unit: their free support under the government is
     taken up (`support_by_home` says what they pay for those they have)."""
+    return frozenset(at for at, left in support_left(units, cities, government, role).items() if left <= 0)
+
+
+def support_left(units: Iterable[Unit], cities: Iterable[City], government: Government | None,
+                 role: Callable[[Unit], Role]) -> dict[Position, int]:
+    """How many units more each city of ours keeps for nothing under the government: under nought where it pays for some."""
     if government is None:
-        return frozenset()
+        return {}
     kept = _kept_by_home(units, government, role)
-    return frozenset(c.position for c in cities if kept[c.position] >= free_support(government, c.size))
+    return {c.position: free_support(government, c.size) - kept[c.position] for c in cities}
 
 
 def keep_worth(per_turn: float, w: Weights, start_in: float = 0.0) -> float:
