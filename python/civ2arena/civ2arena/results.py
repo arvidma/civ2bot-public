@@ -115,11 +115,27 @@ PLACED_BY_SCORE = "score"
 SCORE_TOPIC = "SCORE"
 
 
+#: the parts of a civilization's score in the referee's reading; their sum is the total, but the game shows none under 0
+SCORE_PARTS = ("citizens", "wonders", "future_advances", "peace", "pollution", "barbarians", "conquest")
+
+
+def points_before_floor(score: Mapping[str, object]) -> int | None:
+    """A civilization's points in a score reading, below zero where its parts are: the world's pollution is charged
+    every civilization alike, and with enough of it all of them close on 0 (b206), however unlike they are. A reading
+    without the parts gives the total."""
+    total = score.get("total")
+    if not isinstance(total, int):
+        return None
+    parts = [v for name in SCORE_PARTS if isinstance(v := score.get(name), int)]
+    return total if total > 0 or not parts else min(0, sum(parts))
+
+
 def placement_by_score(readings: Sequence[Mapping[str, object]], seat: int, end: str, placed: Placement,
                        last_turn: int | None) -> Placement:
     """`placed` (by PLACED_BY) with the place taken from the last of the referee's score readings that names the
     seat's civilization alive, where it is fresh (within PLACEMENT_STALE turns of the seat's last turn): 1 + the
-    civilizations scoring more (a tie shares the place). A seat destroyed stays last."""
+    civilizations scoring more, those shown 0 apart by their parts (points_before_floor; a tie shares the place). A
+    seat destroyed stays last."""
     if end == End.DESTROYED:
         return placed
     read = score_reading(readings, seat, last_turn)
@@ -128,19 +144,20 @@ def placement_by_score(readings: Sequence[Mapping[str, object]], seat: int, end:
     turn, mine, others = read
     leader = max([mine, *others])
     return Placement(placed.civs, 1 + sum(t > mine for t in others), turn, placed.population_share,
-                     PLACED_BY_SCORE, round(mine / leader, 3) if leader > 0 else None)
+                     PLACED_BY_SCORE, round(max(mine, 0) / leader, 3) if leader > 0 else None)
 
 
 def score_reading(readings: Sequence[Mapping[str, object]], seat: int,
                   last_turn: int | None) -> tuple[int, int, list[int]] | None:
     """The last of the referee's score readings that names the seat's civilization alive, where it is fresh (within
-    PLACEMENT_STALE turns of the seat's last turn): (its turn, the seat's total, every other civilization's)."""
+    PLACEMENT_STALE turns of the seat's last turn): (its turn, the seat's points, every other civilization's), each
+    before the game's floor at 0 (points_before_floor)."""
     for d in reversed(readings):
         seats, scores, turn = d.get("seats"), d.get("scores"), d.get("turn")
         if not (isinstance(seats, list) and isinstance(scores, list) and isinstance(turn, int)) or seat > len(seats):
             continue
         civ = seats[seat - 1]
-        totals = {s.get("civ"): s.get("total") for s in scores if isinstance(s, Mapping)}
+        totals = {s.get("civ"): points_before_floor(s) for s in scores if isinstance(s, Mapping)}
         mine = totals.get(civ) if civ is not None else None
         if not isinstance(mine, int):
             continue
@@ -232,7 +249,7 @@ def from_records(match: str, seat: str, records: Iterable[Record], level: str | 
         # over without closing screens (b017 s1 / s4 / s5: told the game was over ten seconds before the other seats
         # were shown theirs; b174 s2 / s4: a rival's landing in a network game, shown none): the points the referee
         # read last, no closer to the end than PLACEMENT_STALE turns
-        score = refereed[1]
+        score = max(refereed[1], 0)
     return SeatResult(
         match=match, seat=seat, level=level, end=end, turn=last_turn,
         score=score if isinstance(score, int) else None, rating=rating if isinstance(rating, int) else None,

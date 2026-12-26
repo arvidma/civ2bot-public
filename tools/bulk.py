@@ -1085,7 +1085,7 @@ def placement(args: argparse.Namespace) -> int:
         if d.get("end") == results.End.UNSCORED and d.get("score") is None and (read := results.score_reading(
                 results.score_readings(d["match"]), int(d["seat"][4:]) if d["seat"][4:].isdigit() else 0,
                 d.get("turn"))) is not None:
-            d["score"] = read[1]                  # over without closing screens: the referee's points (from_records)
+            d["score"] = max(read[1], 0)          # over without closing screens: the referee's points (from_records)
             filled += 1
         out_lines.append(json.dumps(d, separators=(",", ":")))
         d["ranks"], d["techs_at"] = d.get("ranks") or {}, {int(k): v for k, v in (d.get("techs_at") or {}).items()}

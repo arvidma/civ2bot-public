@@ -350,7 +350,8 @@ the copies of the library it ran (`arena/bulk/code/deployed` names every copy th
 among the match's civilizations at the end. The game shows no player another people's score, so the place comes from
 the referee's record: every ten turns and at the game's end it reads every civilization's score as the game reckons
 it (`SCORE`, the bot server's for the referee's token alone; topic SCORE in the referee's log) - the place is 1 + the
-civilizations scoring more at the last reading within 20 turns of the end ("3/6s" in the report). Where there is no
+civilizations scoring more at the last reading within 20 turns of the end ("3/6s" in the report), those the game shows 0
+points told apart by the parts of their scores (the world's pollution is charged every civilization alike). Where there is no
 such reading (a match started before the bot server could reckon it), it is the Population rank at the last reading
 of the Demographics (every ten turns; every living civilization is ranked, met or not); a seat destroyed is last. `placement` sums it up for the seats not won
 - how often last, the median place, the share in the top third, our Population as a share of the leader's where an

@@ -302,6 +302,26 @@ class PlacementTest(unittest.TestCase):
         self.assertIn("place 3/6s", results.row(r))
         self.assertIn("1 by the score", results.placement_summary([r])[0])
 
+    def test_a_world_so_polluted_that_all_close_on_nothing_is_placed_by_the_parts(self) -> None:
+        """b206: 45 squares of pollution are charged all four alike; every total read 0 and the third was filed first."""
+        def civ(number: int, citizens: int, wonders: int) -> dict[str, object]:
+            points = citizens + wonders + 3 - 450
+            return {"civ": number, "total": max(0, points), "citizens": citizens, "wonders": wonders,
+                    "future_advances": 0, "peace": 3, "pollution": -450, "barbarians": 0, "conquest": 0}
+        records = [metrics(420, 29, 156, "fundamentalism"),
+                   rec(421, "GAME_OVER", score=0, rating=0, score_parts={"CITIZENS": 156, "POLLUTION": -450})]
+        poor = [civ(1, 156, 40), civ(2, 63, 80), civ(4, 72, 160), civ(7, 129, 220)]
+
+        def filed(scores: list[dict[str, object]], over: bool = True) -> results.SeatResult:
+            return results.from_records("b206", "seat1", records if over else records[:1], "King",
+                                        settings={"civs": 4}, finished=True,
+                                        scores=[{"turn": 420, "seats": [1], "scores": scores}])
+        r = filed(poor)
+        self.assertEqual((r.end, r.score, r.placement, r.score_share), (End.SURVIVED, 0, 3, None))
+        r = filed([*poor[:3], civ(7, 400, 220)])                         # one above the floor, ours still at it
+        self.assertEqual((r.placement, r.score_share), (3, 0.0))
+        self.assertEqual(filed(poor, over=False).score, 0)               # the referee's points, never under the game's 0
+
     def test_a_stale_or_missing_score_reading_leaves_the_population_place(self) -> None:
         records = [metrics(400, 20, 60, "democracy"), rec(398, "STANDING", ranks={"POPULATION": 2}),
                    rec(401, "GAME_OVER", score=300, rating=20, score_parts={"CITIZENS": 200})]
