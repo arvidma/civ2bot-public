@@ -233,6 +233,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   then settlers, so a young realm that asked for its land to be explored had nobody out for a third of the turns to 65. (A correction.)
 - A campaign's force closes on a city for the turn its own attackers can be there. It waited for the last attacker that added
   anything to the strike, which was told to wait too: eighteen stood a turn from a city for twenty-two turns. (A correction.)
+- Which attackers a strike on a city needs is reckoned over those its campaign has, where the strike over every attacker offered
+  counts on some with other work. Told that the others would do, the campaign's own waited a turn behind. (A correction.)
 - A force a turn from its strike no longer waits for a danger that waiting does not take away. It was held in its shelter or sent back
   whenever the night before the walls was risky, though it was mostly the city's own garrison that threatened it, the next night too. (A correction.)
 

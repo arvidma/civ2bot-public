@@ -7903,6 +7903,7 @@ class StrategistBot(BotBase[Topic]):
         timed: dict[Position, "operation.Timing"] = {}
         holds: dict[int, int | None] = {}                 # owner → the turns its pause is expected to hold (pause_hold)
         bounds: dict[Position, int] = {}                  # campaign's city → the turns its waiters are allowed
+        mixes: "dict[Position, tuple[operation.Arrival, ...] | None]" = {}   # ... → its strike's own force (force_mix)
         for uid, a in sorted(self.assignments.items()):
             t = a.task
             if t.kind is not TaskKind.ATTACK or t.voyage is not None or t.aim is None or t.target is None:
@@ -7931,7 +7932,9 @@ class StrategistBot(BotBase[Topic]):
             # only the strike's own force binds: one beyond its minimal mix (strike_mix) is wanted by the turn after,
             # a second wave should the strike fall short - b1206 s1 Trondheim t440: 163 of 231 advancing out at night
             # (76 expected lost), ~160 binding wakes a turn, for a strike of 15-16 (pass 658)
-            mix = self.strike_mix(t.aim, ops[t.aim].value) if not unstruck and hold is None else None
+            if t.aim not in mixes:
+                mixes[t.aim] = self.force_mix(ops[t.aim]) if not unstruck and hold is None else None
+            mix = mixes[t.aim]
             if mix:
                 # ... and on its own turn (shelter.own_turn), not the one the timing waits for an attacker beyond it
                 bounds[t.aim] = bound = shelter.own_turn((m.eta for m in mix), when)
@@ -8452,6 +8455,27 @@ class StrategistBot(BotBase[Topic]):
                                                   fielded=len(ready)))
         self.strike_mixes = {p: v for p, v in read.items() if v[0] == b.turn} | {target: (b.turn, mix)}
         return mix
+
+    def force_mix(self, c: Campaign) -> "tuple[operation.Arrival, ...] | None":
+        """The strike's own force among the attackers the campaign has: the strike's minimal mix (strike_mix), and where
+        that counts on attackers with other work, the mix of its own attackers its timing strikes with. The strike over
+        every attacker offered leaves the dearest and latest out for others that are not coming: t225p028b t145-148
+        Trondheim, "strike in 1 with 15" four turns running, two or three of the fifteen closing a turn."""
+        mix = self.strike_mix(c.target, c.value)
+        own = self.force_of(c.target)
+        if not mix or self.belief is None or all(m.uid in own for m in mix):
+            return mix
+        turn = self.belief.turn
+        timed, fielded = self.timings_read.get(c.target), getattr(self, "fielded_read", {}).get(c.target)
+        g, city = self.garrisons().get(c.target), self.belief.foreign_city_at(c.target)
+        if g is None or city is None or timed is None or timed[0] != turn or fielded is None or fielded[0] != turn:
+            return mix
+        when = timed[1].when
+        ready = [a for a in fielded[1] if a.eta <= when]
+        if not ready:
+            return mix
+        return operation.minimal_mix(g, ready, self.worth_of(city), when,
+                                     drift=0.0 if self.upgrading() else operation.DRIFT, fielded=len(ready))
 
     def strike_surplus(self, target: Position) -> frozenset[int]:
         """The attackers tagged to the campaign on `target` beyond its strike's own force (strike_mix), as last read

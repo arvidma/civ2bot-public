@@ -228,6 +228,30 @@ class CellBotTest(unittest.TestCase):
             self.assertEqual(turns[cannons[1].id], own + (len(mix) == 1))
         self.assertEqual([shelter.own_turn(e, 4) for e in ((0, 2), (0, 0), (6,), ())], [2, 1, 4, 4])
 
+    def test_a_mix_that_counts_on_others_attackers_leaves_none_of_the_force_a_turn_behind(self) -> None:
+        """t225p028b t145-148 Trondheim: "strike in 1 with 15" four turns running, two of the fifteen closing: the strike over
+        every attacker offered had its mix in Horsemen with other work, and the force's own were told they were not in it."""
+        from unittest import mock
+        from strategist import operation
+        bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
+        bot.timing_for(bot.campaign)
+        turn, (st, etas) = bot.belief.turn, (bot.belief.stats(cannons[0]), (1, 2))
+        own = tuple(operation.Arrival(c.id, st, e) for c, e in zip(cannons, etas))
+        elsewhere = tuple(operation.Arrival(900 + n, st, 1) for n in range(3))
+        bot.timings_read = {trondheim: (turn, operation.Timing(2, 1000.0, 0.0, 0, 2))}
+        bot.fielded_read = {trondheim: (turn, own)}
+        for mix, turns in ((elsewhere, [2, 2]),              # others with other work: the force's own mix, both of them
+                           ((own[0],), [1, 2])):             # its own attackers alone: one beyond it has a turn more
+            bot.strike_mix, bot.waiting_said = mock.MagicMock(return_value=mix), {}
+            with mock.patch.object(shelter, "place", wraps=shelter.place) as place, \
+                    mock.patch.object(operation, "minimal_mix", side_effect=lambda g, ready, *_, **__: tuple(ready)) as fewest:
+                bot.choose_waiting_stands()
+            when = {w.unit.id: w.when for w in place.call_args.args[1]}
+            self.assertEqual([when[c.id] for c in cannons[:2]], turns)
+            self.assertEqual(fewest.call_count, int(mix is elsewhere))       # read once, and only where it has to be
+        bot.strike_mix, bot.fielded_read = mock.MagicMock(return_value=elsewhere), {}
+        self.assertIs(bot.force_mix(bot.campaign), elsewhere)                # no reading of the force this turn: as offered
+
     def test_the_idle_units_are_counted(self) -> None:
         _, _, _, lines, _ = self.run_cell()
         self.assertEqual(lines["LM2 waiting for Trondheim"].kwargs["idle"], 2)   # beside it, strike in 5
