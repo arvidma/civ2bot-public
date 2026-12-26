@@ -1718,6 +1718,8 @@ class StrategistBot(BotBase[Topic]):
         self.revolt_per_size = REVOLT_PER_SIZE           # gold a citizen's revolt costs, learnt from the prices named
         self.changed_builds: dict[Position, Buildable] = {}
         self.activation_failed_turn: dict[int, int] = {}  # ... and the turn it last failed
+        self.left_unwoken: tuple[int, frozenset[int]] = (-1, frozenset())   # the units the last retask had no time
+                                                         # left to wake, and its turn: a task new that turn is still new
         # units whose moves this turn we saw run out (a move or an attack of ours after which the game put up
         # another unit): not clicked for a new task again this turn - each click on a spent unit waited out the
         # activation's timeout, 6-18 s (b379 37, b383 33 such refusals, most after counterstrikes)
@@ -19438,6 +19440,12 @@ class StrategistBot(BotBase[Topic]):
         passed_over = 0
         resting = 0                                    # waiting attackers left resting where their placement keeps them
         unwoken: dict[int, bool] = {}                  # units to be woken, left past the time → binding attacker
+        # those the last retask left past its time: a task is woken for on the turn it is given, and one left then on
+        # the Go To of its old task would walk that way to its end (b193 s1 #578, an attacker, two turns at least)
+        left_at, left = getattr(self, "left_unwoken", (-1, frozenset()))     # (a memory from before the field)
+        if world.clock.turn - left_at not in (0, 1):
+            left = frozenset()
+        resumed: list[int] = []                        # woken for that alone
         for u in queued:
             a = self.assignments.get(u.id)
             binding = a is not None and a.task.doing is TaskKind.ATTACK and worths.get(u.id, (False,))[0]
@@ -19495,8 +19503,9 @@ class StrategistBot(BotBase[Topic]):
             # from t254, fortified there to the end of its binding, and some twenty guards a turn counted retired
             # that were never broken up while their cities bought more
             retiring = retire_waits(a, u)
-            if a.since_turn != world.clock.turn and not assaulting and not inside and not astray and not retiring \
-                    and u.id not in self.activation_failed:
+            by_itself = a.since_turn == world.clock.turn or assaulting or inside or astray or retiring \
+                or u.id in self.activation_failed
+            if not by_itself and u.id not in left:
                 continue
             if self.spent.get(u.id) == world.clock.turn:
                 continue                                 # its moves ran out this turn: the new task waits for the next
@@ -19638,8 +19647,11 @@ class StrategistBot(BotBase[Topic]):
                     continue
             self.activation_failed.discard(u.id)
             done += 1
+            if not by_itself:
+                resumed.append(u.id)
             self.log.debug(Topic.UNITS, f"#{u.id} {u.kind}: activated for its new task {a.task}")
             self.on_unit(active)
+        self.left_unwoken = (world.clock.turn, frozenset(unwoken))
         if passed_over:
             self.log.warning(Topic.UNITS, f"{passed_over} more units not activated for their new tasks while the game "
                                           f"waits ({held}) - tried again later", units=passed_over)
@@ -19650,8 +19662,10 @@ class StrategistBot(BotBase[Topic]):
                                        f"predicted no-op(s) skipped, {len(buried)} below the stack's shown top not "
                                        f"woken, {resting} waiting attacker(s) left resting where "
                                        f"their placement keeps them, {len(unwoken)} unit(s) left unwoken past the time "
-                                       f"({bound_left} binding)",
+                                       f"({bound_left} binding)"
+                                       + (f"; {len(resumed)} woken that the turn before left" if resumed else ""),
                           woken=done, bound=bound, seconds=round(seconds, 1), noop=len(noop), resting=resting,
+                          resumed=len(resumed), resumed_units=resumed[:20],
                           unwoken=len(unwoken), unwoken_binding=bound_left, units=list(unwoken)[:20],
                           noop_units=noop[:20], unpickable=len(buried), unpickable_units=buried[:20])
 

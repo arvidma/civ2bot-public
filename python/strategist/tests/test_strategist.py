@@ -20473,6 +20473,33 @@ class RetaskValueOrderTest(unittest.TestCase):
         line = next(c for c in self.bot.log.info.call_args_list if c.args[1].startswith("RETASK"))
         self.assertEqual(line.kwargs["unwoken_binding"], 2)
 
+    def on_its_old_way(self, left_at: int) -> None:
+        """#90 under the Go To of its old task, its task of the turn before's; the retask of `left_at` had no time for it."""
+        turn = self.w.clock.turn
+        units = tuple(replace(u, orders=UnitOrders.GOING_TO) if u.id == 90 else u for u in self.w.units if u.id in (90, 91))
+        self.w = replace(self.w, units=units)
+        self.bot.assignments[90] = replace(self.bot.assignments[90], since_turn=turn - 1)
+        self.bot.left_unwoken = (left_at, frozenset({90}))
+
+    def test_one_left_on_its_old_way_is_woken_for_its_task_the_turn_after(self) -> None:
+        # b193 s1 t283: attacker #578, given a new target as the time ran out, walked on along the Go To of the old
+        self.on_its_old_way(self.w.clock.turn - 1)
+        self.run_for(60.0)
+        self.assertIn(90, self.woken())
+        line = next(c for c in self.bot.log.info.call_args_list if c.args[1].startswith("RETASK"))
+        self.assertEqual(line.kwargs["resumed_units"], [90])          # not #91, at rest away from its tile: woken anyhow
+        self.assertEqual(self.bot.left_unwoken, (self.w.clock.turn, frozenset()))
+
+    def test_one_not_left_the_turn_before_keeps_its_go_to(self) -> None:
+        self.on_its_old_way(self.w.clock.turn - 5)
+        self.run_for(60.0)
+        self.assertEqual(self.woken(), [91])
+
+    def test_those_left_are_kept_for_the_turn_after(self) -> None:
+        self.run_for(1.0)
+        turn, left = self.bot.left_unwoken
+        self.assertEqual((turn, len(left)), (self.w.clock.turn, 14))
+
     def test_turn_worth(self) -> None:
         from strategist import operation
         self.assertAlmostEqual(operation.turn_worth(operation.Timing(3, 1000.0, 0.0, 0, 5, waiting=7.0)),

@@ -237,6 +237,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   counts on some with other work. Told that the others would do, the campaign's own waited a turn behind. (A correction.)
 - A force a turn from its strike no longer waits for a danger that waiting does not take away. It was held in its shelter or sent back
   whenever the night before the walls was risky, though it was mostly the city's own garrison that threatened it, the next night too. (A correction.)
+- A unit given new work while it walks to its old, on a turn with no time left to wake it, is given its order the turn after.
+  It was not asked again and walked the old way to its end. (A correction.)
 
 ### The API
 - `civilopedia`: whales give 2 food, 2 shields and 3 trade, as in the rules (they read 2, 1 and 2). (A correction.)

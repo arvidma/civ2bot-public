@@ -321,7 +321,8 @@ unit, moves it at once. The switches the charge held back are said each turn (`S
 `Allocation.switches_held`: only units whose other offer beat what they kept before the charge and not after it). Value includes the risk along
 the path and at the target, so a caravan on its way to a city whose surroundings have become dangerous loses value
 along the way and is sent to a better target - or back to the nearest own city to wait. A unit whose assignment
-changes while it is on a Go To is activated explicitly (`units.activate`) and given its new order in the same turn. A unit that
+changes while it is on a Go To is activated explicitly (`units.activate`) and given its new order in the same turn, as long as
+the time set aside for waking units (`RETASK_SECONDS`) lasts; one it did not last for is activated the turn after. A unit that
 rests below the units the game shows of its stack cannot be activated; one of its kind on the tile that the game
 shows, whose task keeps it there, takes the task over (`stand_in`: to retire, to garrison, to stand guard). A unit is
 not woken where its order would be to rest again: one already on the post its task keeps it at (a garrison, a guard
