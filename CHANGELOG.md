@@ -244,6 +244,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The map no longer stays at the one zoom where the game centres the view anew on nearly every unit it brings up: a round
   world a little wider than the view (100 columns at tiles 24 px wide, 150 at 16). Picking a unit took 2 to 4 seconds there
   instead of 0.3, for the rest of the match. A far Go To takes the next zoom out instead. (A correction.)
+- The log's records of a turn's start carry that turn's number. Where the game turned while the bot's loop waited for it, they carried
+  the number before: up to one turn in five in a fast game. (A correction.)
 - `civilopedia`: whales give 2 food, 2 shields and 3 trade, as in the rules (they read 2, 1 and 2). (A correction.)
 - `parley_barter` and `parley_map_exchange` build a barter (advances, gold or a map each way) or a proposed map
   exchange to the page Transmit Offer sends; a long list in the window is read whole and scrolled to the row ticked;

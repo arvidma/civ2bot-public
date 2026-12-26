@@ -1615,6 +1615,19 @@ class BotBaseTest(unittest.TestCase):
         self.assertEqual(started, [1])
         self.assertEqual(bot.calls.count("end_turn"), 1)  # type: ignore[attr-defined]
 
+    def test_a_turn_begun_while_the_loop_waited_is_the_logs_too(self):
+        """The loop's round read turn 57 and waited; the game turned meanwhile, and all of turn 58's plan was logged as 57's."""
+        from civ2bot import logs
+        from civ2bot.turn import Attention
+        bot, _ = self.bot()
+        now = bot.p.world.clock().turn  # type: ignore[attr-defined]
+        said: list[int | None] = []
+        bot.on_turn_start = lambda: said.append(logs.turn())  # type: ignore[attr-defined]
+        with logs.captured():
+            logs.set_turn(now - 1)
+            bot.step(Attention.END_OF_TURN)  # type: ignore[attr-defined]
+        self.assertEqual(said, [now])
+
     def test_the_end_of_turn_is_reckoned_once_while_the_others_play(self):
         """A network game's End of Turn prompt stands until every player has ended: pressed again, but the turn's end
         (on_end_of_turn, the memory written) once - unless something was done meanwhile."""

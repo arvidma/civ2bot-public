@@ -1125,6 +1125,7 @@ class BotBase(Generic[T]):
         """The start of our turn. The turn counts as started before on_turn_start() runs, so that an error in the
         bot's plan does not hold up the turn; a Civ2Error (the game changed under the plan) lets it be tried again."""
         self.turn_started = self.p.world.clock().turn
+        logs.set_turn(self.turn_started)               # the game may have turned since the loop's round began (_observe)
         self.turns_begun += 1
         try:
             self.network_game = bin(self.p._raw.game().human_civs).count("1") > 1   # the players' list shows them

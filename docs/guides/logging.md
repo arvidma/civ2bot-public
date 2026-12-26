@@ -25,7 +25,7 @@ a list instead; a test that wants them uses `logs.captured()`.
 | `level` | how grave (`logs.Level`, below) |
 | `stream` | which flow (`logs.Stream`): `API` the library, `WIRE` each command to the game, `BOT` the bot (and the bot kit), `REFEREE`, `SUPERVISOR`, `LOGSERVER` |
 | `topic` | what it is about: a member of the stream's own enum, stored by its name |
-| `turn` | the turn it belongs to (the bot kit sets it each round of its loop: `logs.set_turn`) |
+| `turn` | the turn it belongs to (the bot kit sets it each round of its loop and as a turn of ours starts: `logs.set_turn`) |
 | `bot` | the bot's name (stream `BOT`) |
 | `text` | the line for a human |
 | `data` | the values behind it, as named fields: numbers, enums (by name), positions, rulebook objects (by name), lists and maps of them |
