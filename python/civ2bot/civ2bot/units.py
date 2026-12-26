@@ -1471,7 +1471,8 @@ class Commander:
                 dx = there.x - here.x
                 if wraps and width > 0:
                     dx = (dx + width // 2) % width - width // 2
-                fitting = fitting_tile_width(seen["view_w"], seen["view_h"], dx, there.y - here.y)
+                fitting = min(seen["w"], fitting_tile_width(seen["view_w"], seen["view_h"], dx, there.y - here.y))
+                fitting = self._p.calm_tile_width(seen, fitting)    # not where the game keeps centring the view
                 if fitting < seen["w"]:
                     zoomed_out = max(0, self._p.zoom_to(fitting, here.x, here.y))
             for _ in range(_DRAG_VIEW_TRIES):

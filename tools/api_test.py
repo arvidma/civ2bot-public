@@ -1493,6 +1493,27 @@ def t_overflow(m):
             f"income {trade.total_income}, upkeep {trade.total_cost}, {len(forces)} unit types")
 
 
+@check("a round world a little wider than the view: its zoom, where the game keeps centring the view, is left (modern.sav)")
+def t_calm_zoom(m):
+    from civ2bot.player import recentres
+    p = fixture(m, "modern.sav")
+    settle(p)
+    across, wraps = p.view.map_size()[0], not p.view.game().flat_world
+    at = next(u.position for u in p.world.survey(with_map=False).units)
+    view = p.client.map_xy(at.x, at.y)["view_w"]
+    worst = next((w for w in range(8, 128, 8) if recentres(w, view, across, wraps)), None)
+    if worst is None:
+        return f"no such zoom at a view {view} px wide"
+    end = time.time() + 10
+    while p.client.map_xy(at.x, at.y)["w"] != worst and time.time() < end:      # just loaded, the game may take no zoom yet
+        p.zoom_to(worst, at.x, at.y)
+    assert p.client.map_xy(at.x, at.y)["w"] == worst, (worst, p.client.map_xy(at.x, at.y))
+    p.center_on(at.x, at.y)
+    now = p.client.map_xy(at.x, at.y)
+    assert now["w"] == worst - 8 and now["visible"], (worst, now)
+    return f"{worst} px left for {now['w']}"
+
+
 @check("the modern age: an air unit's fuel, and a nuclear attack (nuclear.sav)")
 def t_nuclear(m):
     """The fixture nuclear.sav is senior.sav + every advance (Cheat: Edit Technologies) and modern units beside a
@@ -3083,7 +3104,7 @@ def t_referee_score(m):
 BASIC = (t_view, t_no_leak, t_world, t_specials, t_menu, t_dialog, t_dialog_under_report, t_trade, t_reference, t_proposal, t_windows, t_census, t_rates, t_tax_window, t_realm, t_log, t_science,
          t_city_plan, t_production, t_build, t_end_turn, t_unit_plan, t_goto_and_stacks, t_city_window_rest,
          t_center_on, t_disband, t_menu_rebuilt, t_step_when_up)   # build on each other, in one game from senior.sav
-OWN_FIXTURE = (t_terrain_change, t_overflow, t_nuclear, t_caravan, t_agents, t_missions, t_diplomat_bribe, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_spies, t_frontier, t_modern, t_wonders_pages, t_refusals, t_senate, t_stacked, t_eras, t_disorder_drawn, t_units_afield, t_disorder_bought, t_climate, t_space, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_stack_row_taken, t_historian,
+OWN_FIXTURE = (t_terrain_change, t_overflow, t_nuclear, t_calm_zoom, t_caravan, t_agents, t_missions, t_diplomat_bribe, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_spies, t_frontier, t_modern, t_wonders_pages, t_refusals, t_senate, t_stacked, t_eras, t_disorder_drawn, t_units_afield, t_disorder_bought, t_climate, t_space, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_stack_row_taken, t_historian,
                t_demographics_best_other, t_settings, t_scenario, t_lifecycle, t_game_start, t_idle, t_changes, t_trust_boundary, t_blank_tribe, t_trade_blank_tribe, t_referee_score)   # restart the game themselves
 LONGEST_FIRST = (t_frontier, t_terrain_change, t_spies, t_modern, t_refusals, t_idle, t_lifecycle, t_nuclear, t_overflow, t_settings, t_caravan,
                  t_scenario, t_game_start, t_agents, t_missions, t_diplomat_bribe, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_senate, t_stacked, t_eras, t_disorder_drawn, t_units_afield, t_disorder_bought, t_climate, t_space, t_trust_boundary, t_changes, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_stack_row_taken, t_historian, t_demographics_best_other, t_blank_tribe, t_referee_score)   # by the time each takes, for -j

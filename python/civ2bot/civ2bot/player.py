@@ -60,6 +60,7 @@ EDGE_PAUSE = 1.0                     # seconds the game is given after the click
 #: the map's scales: a tile 8 px wide zoomed all the way out, 128 all the way in, 8 px a step of Zoom In/Out (64 is the
 #: game's Standard Zoom, 40 its Medium Zoom Out); a tile is half as high as it is wide
 TILE_W_MIN, TILE_W_MAX, ZOOM_STEP_PX = 8, 128, 8
+RECENTRING_WORLD = 1.25              # a round world up to this many times as wide as the view: `recentres`
 WORLD_PANEL_ADDR = 0x63C800          # the World window's geometry (game-internals, "The map and units")
 WORLD_PANEL_MOVE = 0.6               # seconds a click on the World window is given to start the map's scroll
 MOVE_PIECES_WAIT = 1.5               # seconds Move Pieces is given to bring back a unit or the End of Turn prompt
@@ -438,6 +439,15 @@ class WorldPanel:
         if not (self.left <= px < self.right and self.top <= py < self.bottom):
             return None
         return px, py
+
+
+def recentres(tile_w: int, view_w: int, map_w: int, wraps: bool) -> bool:
+    """Whether the game centres the view anew on nearly every unit it brings up, at tiles `tile_w` px wide, though the
+    unit is in view: on a round world a little wider than the view (`map_w` half tiles across), for the units of about
+    half the world. Each centring scrolls the map, and a click made meanwhile is not heard: waking a unit took 2 to 4 s
+    instead of 0.3. Seen at 1,200 px of world in a view of 996 (60 columns at 40 px, 100 at 24, 150 at 16), not at 1,280,
+    not where the whole world is in view, and not on a flat world (game-internals, "The map's scales")."""
+    return wraps and view_w < tile_w * map_w / 2 <= RECENTRING_WORLD * view_w
 
 
 def fitting_tile_width(view_w: int, view_h: int, dx: int, dy: int) -> int:
@@ -965,8 +975,13 @@ class Player:
         closest to the target. A tile whose click did not move
         the map is not clicked again: the next closest one is tried instead. Zoomed out, the view does not scroll as
         far towards the map's edges - the rows by the bottom edge stay below the window (b013: from row 97 down with
-        tiles 48 px wide) - and a player zooms in: up to `zoom_in` times, each followed by another try."""
+        tiles 48 px wide) - and a player zooms in: up to `zoom_in` times, each followed by another try. A view left
+        at a zoom where the game keeps centring it (`recentres`) is taken further out first."""
         where = self.client.map_xy(x, y)
+        calm = self.calm_tile_width(where)
+        if calm != where["w"]:
+            self.zoom_to(calm, x, y)
+            where = self.client.map_xy(x, y)
         if _clickable(where):
             return
         if self._centre_by_world(x, y, where):
@@ -1029,6 +1044,9 @@ class Player:
             return
         if zoom_in > 0 and self.can(Line.ZOOM_IN):
             self._zoom(Line.ZOOM_IN, x, y)
+            now = self.client.map_xy(x, y)
+            if self.calm_tile_width(now) != now["w"]:
+                self._zoom(Line.ZOOM_IN, x, y)     # past the zoom that would be left again at once
             return self.center_on(x, y, max_clicks, zoom_in - 1)
         raise Civ2Error(f"could not bring tile ({x}, {y}) into view")
 
@@ -1085,6 +1103,17 @@ class Player:
                 time.sleep(EDGE_PAUSE)
                 return True
         return False
+
+    def calm_tile_width(self, where: "MapXY", tile_w: int | None = None) -> int:
+        """`tile_w` (else the view's own, read in `where`), or the next zoom step out at which the game leaves the view
+        alone (`recentres`)."""
+        w = where["w"] if tile_w is None else tile_w
+        if "view_w" not in where:
+            return w
+        across, wraps = self.view.map_size()[0], not self.view.game().flat_world
+        while w > TILE_W_MIN and recentres(w, where["view_w"], across, wraps):
+            w -= ZOOM_STEP_PX
+        return w
 
     def zoom_to(self, tile_w: int, x: int, y: int, timeout: float = 2.0) -> int:
         """View → Zoom Out (or In) as many times as take the map to tiles `tile_w` px wide (`ZOOM_STEP_PX` a step,

@@ -173,7 +173,7 @@ class GoToDragViewTest(unittest.TestCase):
         game = SimpleNamespace(flat_world=False)
         p = SimpleNamespace(client=SimpleNamespace(map_xy=map_xy, settled=lambda **k: True, idle_ms=lambda: 500, last_drag_how="", input_state=lambda: SimpleNamespace(map_gate=-1)),
                             _map_still=map_still, center_on=center_on, window=lambda name: None,
-                            drag_tile=drag_tile, can=lambda line: False, zoom_to=lambda *a: 0,
+                            drag_tile=drag_tile, can=lambda line: False, zoom_to=lambda *a: 0, calm_tile_width=lambda seen, w: w,
                             view=SimpleNamespace(map_size=lambda: (200, 100), game=lambda: game, my_units=lambda: [],
                                                  _raw=SimpleNamespace(game=lambda: SimpleNamespace(multi_type=0, active_unit=-1))))
         unit = replace(UnitPlanTest.unit, position=here)
@@ -217,7 +217,7 @@ class GoToDragViewTest(unittest.TestCase):
         p = SimpleNamespace(client=SimpleNamespace(map_xy=map_xy, settled=lambda **k: True, idle_ms=lambda: 500, last_drag_how="", input_state=lambda: SimpleNamespace(map_gate=-1)),
                             _map_still=lambda x, y: None, window=lambda name: None,
                             center_on=lambda *a, **k: None, drag_tile=lambda *xy: scale["w"] <= 48,
-                            can=lambda line: True, _zoom=lambda *a: self.fail("a step at a time"), zoom_to=zoom_to,
+                            can=lambda line: True, _zoom=lambda *a: self.fail("a step at a time"), zoom_to=zoom_to, calm_tile_width=lambda seen, w: w,
                             view=SimpleNamespace(map_size=lambda: (200, 100), game=lambda: game, my_units=lambda: [],
                                                  _raw=SimpleNamespace(game=lambda: SimpleNamespace(multi_type=0, active_unit=-1))))
         unit = replace(UnitPlanTest.unit, position=here)
@@ -255,7 +255,7 @@ class GoToDragViewTest(unittest.TestCase):
                                 if name == "status" and panel["viewing"] else None,
                                 drag_tile=lambda *xy: dragged.append(xy) or True,
                                 can=lambda line: line == units_module.Line.MOVE_PIECES and panel["viewing"],
-                                zoom_to=lambda *a: 0, turn=SimpleNamespace(resume_moving=resume),
+                                zoom_to=lambda *a: 0, calm_tile_width=lambda seen, w: w, turn=SimpleNamespace(resume_moving=resume),
                                 view=SimpleNamespace(map_size=lambda: (200, 100), game=lambda: game, my_units=lambda: [],
                                                      _raw=SimpleNamespace(game=lambda: raw)))
             with mock.patch.object(units_module, "VIEWING_WAIT", 0.05):
@@ -282,7 +282,7 @@ class GoToDragViewTest(unittest.TestCase):
             p = SimpleNamespace(client=client, _map_still=lambda x, y: None, center_on=lambda *a, **k: None,
                                 window=lambda name: None,
                                 drag_tile=lambda *xy: calls.append(("drag", xy)) or True, can=lambda line: False,
-                                zoom_to=lambda *a: 0,
+                                zoom_to=lambda *a: 0, calm_tile_width=lambda seen, w: w,
                                 view=SimpleNamespace(map_size=lambda: (200, 100), game=lambda: game, my_units=lambda: [],
                                                      _raw=SimpleNamespace(game=lambda: SimpleNamespace(multi_type=multi, active_unit=-1))))
             commander = Commander(p)
@@ -319,7 +319,7 @@ class GoToDragViewTest(unittest.TestCase):
             game = SimpleNamespace(flat_world=False)
             p = SimpleNamespace(client=client, _map_still=lambda x, y: None, center_on=lambda *a, **k: None,
                                 window=lambda name: None, drag_tile=lambda *xy: calls.append("drag") or True,
-                                can=lambda line: False, zoom_to=lambda *a: 0,
+                                can=lambda line: False, zoom_to=lambda *a: 0, calm_tile_width=lambda seen, w: w,
                                 dialog=lambda: object() if asks else None,
                                 view=SimpleNamespace(map_size=lambda: (200, 100), game=lambda: game, my_units=lambda: [],
                                                      _raw=SimpleNamespace(game=lambda: SimpleNamespace(multi_type=1, active_unit=-1))))
@@ -371,7 +371,7 @@ class GoToDragViewTest(unittest.TestCase):
             game = SimpleNamespace(flat_world=False)
             p = SimpleNamespace(client=client, _map_still=lambda x, y: None, center_on=lambda *a, **k: None,
                                 window=window, drag_tile=lambda *xy: calls.append("drag") or True,
-                                can=lambda line: False, zoom_to=lambda *a: 0,
+                                can=lambda line: False, zoom_to=lambda *a: 0, calm_tile_width=lambda seen, w: w,
                                 view=SimpleNamespace(map_size=lambda: (200, 100), game=lambda: game, my_units=lambda: [],
                                                      _raw=SimpleNamespace(game=lambda: SimpleNamespace(multi_type=1, active_unit=-1))))
             unit = replace(UnitPlanTest.unit, position=here)
@@ -407,7 +407,7 @@ class GoToDragViewTest(unittest.TestCase):
             p = SimpleNamespace(client=client, _map_still=lambda x, y: None, center_on=lambda *a, **k: None,
                                 window=lambda name: SimpleNamespace(texts=[{"text": "Moves: 1"}]),
                                 drag_tile=lambda *xy: calls.append("drag") or True,
-                                can=lambda line: False, zoom_to=lambda *a: 0,
+                                can=lambda line: False, zoom_to=lambda *a: 0, calm_tile_width=lambda seen, w: w,
                                 view=SimpleNamespace(map_size=lambda: (200, 100), game=lambda: game,
                                                      my_units=lambda: [record],
                                                      _raw=SimpleNamespace(game=lambda: SimpleNamespace(multi_type=1, active_unit=31))))

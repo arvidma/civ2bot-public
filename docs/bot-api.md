@@ -881,7 +881,7 @@ The domains are built on this layer. Use it for things that still lack a domain 
 | `actions()`, `can(label)`, `do(label)` | the menu bar as it looks right now (non-greyed choices). The Cheat and Editor menus are not exposed |
 | `dialog()`, `answer(option=, button=, text=, checkboxes=)` | dialogs in raw form (what `Decision` is built on). A dialog read while the game sets it up or tears it down - buttons that are no windows, text that is no text - is not returned |
 | `move(dir)`, `click_tile(x, y)`, `center_on(x, y)` | numpad move; click on a map tile; bring a tile into view (a click on the World window, then on the map where that leaves it short) |
-| `zoom_to(tile_w, x, y)`, `world_panel()` | Zoom In/Out pressed as often as take the map to tiles `tile_w` px wide (8-128, 8 a step); what the World window draws and where (`WorldPanel.point(x, y, ...)`) |
+| `zoom_to(tile_w, x, y)`, `calm_tile_width(where, tile_w)`, `world_panel()` | Zoom In/Out pressed as often as take the map to tiles `tile_w` px wide (8-128, 8 a step); that scale, or the next one out at which the game does not keep centring the view; what the World window draws and where (`WorldPanel.point(x, y, ...)`) |
 | `view` | `PlayerView`: the player's filtered view of the game's state |
 
 A window with no domain of its own is read as text – the same way `p.advisors` reads the reports it has no shape for:

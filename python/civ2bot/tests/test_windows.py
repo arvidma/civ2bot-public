@@ -331,6 +331,43 @@ class ZoomTest(unittest.TestCase):
         self.assertEqual(done, [Line.ZOOM_OUT])
         self.assertGreaterEqual(len(reads), 5)          # read until the scale changed, then until it stood still
 
+    def player_at(self, tile_w: int, map_w: int = 100, flat: bool = False) -> tuple[Player, list[int]]:
+        """A view 996 px wide over a world `map_w` half tiles across, at tiles `tile_w` px wide, every tile in view;
+        and the scales it is taken to."""
+        from types import SimpleNamespace
+        scale, taken = [tile_w], []
+
+        def map_xy(x: int, y: int) -> dict[str, Any]:
+            return {"hwnd": 1, "x": 400, "y": 400, "w": scale[0], "h": scale[0] // 2, "visible": True,
+                    "view_w": 996, "view_h": 868}
+
+        def zoom_to(w: int, x: int, y: int, timeout: float = 2.0) -> int:
+            steps, scale[0] = (scale[0] - w) // 8, w
+            taken.append(w)
+            return steps
+        p = Player(SimpleNamespace(map_xy=map_xy))      # type: ignore[arg-type]
+        p.view = SimpleNamespace(map_size=lambda: (map_w, 80), game=lambda: SimpleNamespace(flat_world=flat))  # type: ignore[assignment]
+        p.zoom_to = zoom_to                             # type: ignore[method-assign]
+        return p, taken
+
+    def test_a_view_the_game_keeps_centring_is_left(self) -> None:
+        """t225p033a from t162: a round world of 1,200 px in a view of 996, every unit past the middle of it centred
+        anew as it came up, 2.3 s a wake instead of 0.3."""
+        for tile_w, map_w, flat, taken_to in ((24, 100, False, [16]), (16, 150, False, [8]),    # measured
+                                              (40, 60, False, [32]),     # and modern.sav
+                                              (24, 100, True, []),       # a flat world: the view is left alone
+                                              (32, 100, False, []), (16, 100, False, []),       # much wider, all in view
+                                              (24, 80, False, []), (32, 80, False, []), (24, 150, False, [])):
+            with self.subTest(tile_w=tile_w, map_w=map_w, flat=flat):
+                p, taken = self.player_at(tile_w, map_w, flat)
+                p.center_on(50, 40)
+                self.assertEqual(taken, taken_to)
+
+    def test_a_calm_scale_is_chosen_for_a_far_go_to(self) -> None:
+        p, _ = self.player_at(64)
+        where = p.client.map_xy(50, 40)
+        self.assertEqual([p.calm_tile_width(where, w) for w in (64, 32, 24, 16, 8)], [64, 32, 16, 16, 8])
+
 
 class WalksOverTest(unittest.TestCase):
     """A click on the map right after a Go To is lost while the game walks its units (k014b's city windows that

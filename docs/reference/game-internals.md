@@ -583,6 +583,14 @@ turns (tools/fixtures/history.sav is a turn before one).
 - The map's scales: a tile 8 px wide (Max Zoom Out) to 128 (Max Zoom In), 8 px a step of Zoom In/Out; Standard
   Zoom is 64, Medium Zoom Out 40, and a tile is half as high as wide. The menu goes on offering Zoom In at 128 and
   Zoom Out at 8, where nothing happens. Several Zoom Out commands posted in a row are all taken.
+- **A round world a little wider than the view is centred anew on nearly every unit.** At the one zoom where the world
+  is 1,200 px wide in a view of 996 (60 columns at 40 px, 100 at 24, 150 at 16), the game centres the view on each unit it
+  brings up in about half the world, although the tile is in view, and leaves it alone for the other half (which half
+  goes by the view's first column). Each centring scrolls the map, the step's slide is played, and a click made
+  meanwhile is not heard: picking a unit takes 2 to 4 s against 0.3 at every other zoom. The save keeps the zoom (410
+  bytes from the end of a single-player save, a signed 16-bit step from Standard Zoom), so it lasts over a load. Not
+  seen on a flat world, at 1,280 px, or where the whole world is in view. The library does not stay at that zoom
+  (`player.recentres`, `Player.calm_tile_width`): it goes one step further out.
 - **The World window** (the panel above the status panel) draws the world small; a click there centres the map
   window on the tile clicked, however far away. Its geometry is at 0x63C800 (int32s): +0x00 pixels a tile across,
   +0x04 pixels a row down (4/2 on a world of 80x50, 2/1 on 60x70 and 200x100 - the largest whole scale at which the
