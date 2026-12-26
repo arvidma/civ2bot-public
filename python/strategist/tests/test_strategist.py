@@ -3887,58 +3887,6 @@ class CitizensTest(unittest.TestCase):
                 changed = [c.args[0].steps[0].item for c in bot.p.production.commit.call_args_list]
                 self.assertEqual(bool(changed) and T("Settlers") not in changed, starved)
 
-    def test_a_unit_comes_before_settlers_whose_box_would_be_full_too_soon(self):
-        """A city of one at a food and three shields a turn: the box of 40 full at the fourteenth pass, the second citizen at
-        the seventeenth (b195 s1's Antium t41-t53, one of 285 such boxes)."""
-        from strategist.broker import before_settler, growth_passes, settler_out
-        antium = City("Antium", Position(20, 20), 1, T("Settlers"), 0, 4, shields_per_turn=3)
-        units = [KNOWLEDGE.units[T(n)] for n in ("Settlers", "Warriors", "Phalanx")]
-        self.assertEqual(growth_passes(antium, 1), 17)
-        self.assertEqual(settler_out(0, 40, 3, 17), 28)                                       # the first box lost
-        self.assertEqual(before_settler(units, antium, 40, 3, 1), {T("Warriors")})            # out at 18, a Phalanx 21
-        late = replace(antium, food_stored=0)                                                 # grown at 21: Warriors alone
-        self.assertEqual(before_settler(units, late, 40, 3, 1), {T("Phalanx")})               # leave the box full at 18, lost
-        self.assertEqual(before_settler(units, replace(antium, food_stored=8), 40, 3, 1), frozenset())           # in time
-        self.assertEqual(before_settler(units, antium, 40, 3, 0), frozenset())                # no growth to be told
-        self.assertEqual(before_settler(units, replace(antium, size=2), 40, 3, 1), frozenset())
-        self.assertEqual(before_settler(units, antium, 40, 1, 1, 0), frozenset())             # it could not keep the unit
-
-    def test_a_settler_begun_after_the_unit_may_lose_its_box_too(self):
-        """b197 s5's Hamburg (t29): four shields and a food a turn, grown in 18 passes. Settlers at once lose one box and
-        leave at the twentieth; with Warriors first (three a turn after, their keep) that box is full before the growth too."""
-        from strategist.broker import before_settler
-        hamburg = City("Hamburg", Position(20, 20), 1, T("Settlers"), 0, 3, shields_per_turn=4)
-        units = [KNOWLEDGE.units[T(n)] for n in ("Settlers", "Warriors")]
-        self.assertEqual(before_settler(units, hamburg, 40, 4, 1, 0), frozenset())
-        self.assertEqual(before_settler(units, hamburg, 40, 4, 1, 3), {T("Warriors")})        # two of them, kept for nothing
-        later = replace(hamburg, food_stored=5)                                               # grown in 16: 3 and 14 do
-        self.assertEqual(before_settler(units, later, 40, 4, 1, 0), {T("Warriors")})
-        agents = [*units, KNOWLEDGE.units[T("Diplomat")]]                                     # (an agent takes no keep)
-        self.assertEqual(before_settler(agents, hamburg, 40, 4, 1, 0), {T("Diplomat")})
-
-    def test_the_review_builds_a_guard_first_and_then_the_settlers(self):
-        from civ2bot.production import BuildOption
-        from strategist.bot import StrategistBot
-        at = Position(20, 20)
-        for food, first in ((7, "Warriors"), (4, "Phalanx"), (12, None)):       # (Settlers cost 30 here)
-            with self.subTest(food=food):
-                city = City("Antium", at, 1, T("Settlers"), 0, food, shields_per_turn=3)
-                bot = StrategistBot(mock.MagicMock())
-                bot.log = mock.MagicMock()
-                bot.knowledge = KNOWLEDGE
-                bot.belief = update(None, world([unit(1, "Warriors", 20, 20)], [city]), KNOWLEDGE)
-                bot.strategy = GrandStrategy(Posture.EXPAND, 0)
-                bot.allocation = mock.Mock(needs=Needs({}, 1, 0, 0, 0), assignments={})
-                bot.yields[at] = (bot.belief.turn, CityTotals(food_surplus=1, production=3))
-                bot.support[at] = 0
-                bot.build_lists[at] = (0, tuple(BuildOption(T(n), None, "") for n in ("Settlers", "Warriors", "Phalanx")))
-                bot.p.production.commit.return_value = mock.Mock(complete=True, after=None)
-                self.assertEqual(bool(bot.before_settler(city, T("Settlers"), None)), first is not None)
-                with mock.patch.object(StrategistBot, "arrange"):
-                    bot.review_build(at)
-                changed = [c.args[0].steps[0].item for c in bot.p.production.commit.call_args_list]
-                self.assertEqual(changed, [T(first)] if first else [])
-
     def test_the_review_turns_a_settlers_box_before_the_game_empties_it(self):
         from civ2bot.production import BuildOption
         from strategist.bot import StrategistBot

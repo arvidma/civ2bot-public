@@ -15483,8 +15483,7 @@ class StrategistBot(BotBase[Topic]):
             or (guards > 0 and not self.belief_has_defender_build(city.building))))
         coming = self.coming_shields(city)
         too_soon = self.settler_too_soon(city, city.building)
-        # (a settler begun whose box will be full before the city has grown, as the window shows it since: something first)
-        due = due or too_soon or (not settled and bool(self.before_settler(city, city.building, None)))
+        due = due or too_soon
         if due and not too_soon and self.knowledge is not None and box_full(city.shields_stored + coming,
                                                            self.knowledge.cost_of(city.building), before, city.building):
             # the box holds the whole build: the game delivers it as it goes through our cities, and a change before
@@ -15533,23 +15532,6 @@ class StrategistBot(BotBase[Topic]):
         smaller = seen[1].food_surplus + (0 if mood is not None and mood.size < city.size
                                           else broker.CITIZEN_FOOD - broker.LEAST_FOOD)
         return broker.settler_starved(city.food_stored, smaller, operations.settler_food(self.government_now))
-
-    def before_settler(self, city: City, settler: Buildable, offered: frozenset[Buildable] | None) -> frozenset[UnitType]:
-        """The units to build before `settler` in a city of one that grows later than the settler's box fills
-        (broker.before_settler), of those `offered` - None: the list last read there."""
-        if self.knowledge is None or city.size >= broker.CITIZEN_COST_SIZE or not isinstance(settler, UnitType) \
-                or not isinstance(city.building, UnitType):
-            return frozenset()
-        stats = self.knowledge.unit(settler)
-        if stats is None or stats.role is not Role.SETTLER:
-            return frozenset()
-        if offered is None:
-            offered = frozenset(o.item for o in self.build_lists[city.position][1]) if city.position in self.build_lists else frozenset()
-        units = [s for n in offered if isinstance(n, UnitType) and (s := self.knowledge.unit(n)) is not None]
-        left = operations.support_left(self.belief.world.units, [city], self.belief.government, self.belief.role) \
-            if self.belief is not None else {}
-        return broker.before_settler(units, city, stats.cost, self.next_shields(city), self.food_surplus(city.position),
-                                     left.get(city.position))
 
     def next_shields(self, city: City) -> int:
         """The shields the next pass of the game's adds to the city's box: turn_shields, or all it makes where no support
@@ -17109,18 +17091,6 @@ class StrategistBot(BotBase[Topic]):
             if choice is not None and choice.bought_for > 0:
                 turn, promised = self.promised
                 self.promised = (self.belief.turn, (promised if turn == self.belief.turn else 0) + choice.bought_for)
-        settler = choice.item if choice is not None else min(too_soon, key=lambda n: n.id, default=None)
-        if settler is not None and watched and not attacked and calm_now is None and space_part is None \
-                and (first := self.before_settler(city, settler, available)):
-            # a settler whose box is full before the city of one has grown loses it: what fits before comes first - a
-            # build wanted here, or else the best guard of those that bring the settler as soon
-            choice = self.weighed_build(city, needs, frozenset(first), None) or self._filler(first) or choice
-            if choice is not None and choice.item in first:
-                self.log.info(Topic.BUILD, f"before the settler: {name}, a city of one, has {city.shields_stored} shields and "
-                                           f"{self.next_shields(city)} a turn, {city.food_stored} food and {self.food_surplus(at)} "
-                                           f"a turn: {settler}'s box would be full before it grows; {choice.item} first",
-                              city=name, stored=city.shields_stored, coming=self.next_shields(city), food=city.food_stored,
-                              surplus=self.food_surplus(at), item=choice.item, wanted=choice.value > 0)
         if choice is None:
             # A caravan is the stopgap only where it would carry goods for a route or help a wonder in reach: a city
             # whose goods are all in routes already loads food, which sets up no route - and a city growing in a burst
@@ -17270,13 +17240,6 @@ class StrategistBot(BotBase[Topic]):
                             turned_from=self.build_turn_back(at),
                             gate_growth=self.gate_growth() if self.experiments.plays(Experiment.H185)
                             else None)
-
-    def _filler(self, units: Iterable[UnitType]) -> BuildChoice | None:
-        """The best guard among `units`, for a yard with shields to spare before its settler: nobody asked for it."""
-        assert self.knowledge is not None
-        best = max((s for n in units if (s := self.knowledge.unit(n)) is not None and s.domain is Domain.GROUND and s.defense > 0
-                    and s.role in (Role.DEFENDER, Role.ATTACKER)), key=lambda s: (s.defense, -s.cost, -s.kind.id), default=None)
-        return BuildChoice(best.kind, 0.0, best.cost, Purpose.DEFEND, "before the settler: the city has yet to grow") if best else None
 
     def guard_reach(self, at: Position) -> int:
         """How far off a guard given the city's garrison may stand and still count as its guard (operations.guarded,
