@@ -16856,6 +16856,31 @@ class ConquestReadinessTest(unittest.TestCase):
         bot.side_operations = lambda: [mock.MagicMock()]                       # type: ignore[method-assign]
         self.assertTrue(on(turn + 2 + MIN_DURATION))                           # one beside the slot's counts as well
 
+    def test_a_campaign_whose_force_the_treaty_let_go_is_not_under_way(self) -> None:
+        """b202 s2, t140 to t188: three campaigns on the Romans, a treaty with them that the hold would not break, the
+        force released on each of 44 turns and no attacker ordered - and the realm at CONQUER for them."""
+        from strategist.bot import StrategistBot
+        bot = StrategistBot(mock.MagicMock())
+        at = Position(44, 20)
+        now = belief(world(wmap=land()))
+        turn = now.turn
+        bot.belief = now
+        bot.campaign = mock.MagicMock(target=at, owner=1)
+        self.assertTrue(bot.campaigning())                                     # its hold not read yet: it may set out
+        bot.campaign_turn = None
+        bot.h99_released = {at: (turn - 1, 67)}
+        with mock.patch.object(type(now), "at_war_with", return_value=False):
+            self.assertFalse(bot.campaigning())
+            bot.h99_kept_mix = {at: (turn - 1, frozenset({67}), 2)}
+            self.assertTrue(bot.campaigning())                                 # its minimal mix kept, and built up to
+            bot.campaign_turn, bot.h99_kept_mix = None, {}
+            bot.side_operations = lambda: [mock.MagicMock(target=Position(38, 14), owner=1)]    # type: ignore[method-assign]
+            self.assertTrue(bot.campaigning())                                 # another beside it that is not let go
+            bot.side_operations = lambda: []                                   # type: ignore[method-assign]
+            bot.campaign_turn = None
+        with mock.patch.object(type(now), "at_war_with", return_value=True):
+            self.assertTrue(bot.campaigning())                                 # they declared war: the campaign is on
+
 
 class ResearchBoostTest(unittest.TestCase):
     def test_a_boosted_goal_outweighs_the_plan_and_a_shared_path_a_lone_one(self) -> None:

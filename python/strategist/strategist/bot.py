@@ -7440,12 +7440,22 @@ class StrategistBot(BotBase[Topic]):
     def campaigning(self) -> bool:
         """Whether a campaign of ours is under way as the turn begins, or was within the turns a posture is kept
         (MIN_DURATION) - a war's campaigns follow one another with a turn or two between, and the realm is not to turn
-        from CONQUER and back for them. The posture of conquest is for a campaign that runs (strategy.scores)."""
+        from CONQUER and back for them. The posture of conquest is for a campaign that runs (strategy.scores).
+
+        A campaign at peace whose force the treaty's hold let go is not under way (`let_go`): b202 s2 stood at
+        CONQUER for 44 turns of three campaigns on the Romans, each released on every turn, no attacker ordered."""
         assert self.belief is not None
         turn = self.belief.turn
-        if self.campaign is not None or self.side_operations():
+        if any(not self.let_go(op) for op in [self.campaign, *self.side_operations()] if op is not None):
             self.campaign_turn = turn
         return self.campaign_turn is not None and turn - self.campaign_turn < MIN_DURATION
+
+    def let_go(self, op: Campaign) -> bool:
+        """Whether the campaign, on a people we are at peace with, had its whole force released by the treaty's hold
+        this turn or the last (h99_treaty_hold): nothing is built for it and its attackers are free for other work.
+        One that keeps its minimal mix is not (h99_kept_mix_cap)."""
+        return self.belief is not None and not self.belief.at_war_with(op.owner) \
+            and self.h99_released_now(op.target) and self.h99_kept_mix_cap(op.target) is None
 
     def side_operations(self) -> list[Campaign]:
         """S2's further campaigns beside the slot's: the operations of the conquest records the slot does not hold."""
