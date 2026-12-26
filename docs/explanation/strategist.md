@@ -2046,15 +2046,17 @@ or a fortress (`NIGHT_SHELTER`), else the fewest of ours on it (`WAIT_STACK`), i
 times the units of ours it would kill there. `shelter.night_risk` reads each tile's chance of losing its units (the
 strike's simulation with ours as the defenders, `operation.field_loss`), and the bot (`h99_night`) weighs the night
 against a turn's delay of the strike (`operation.delay_cost_of` on the city's worth): each unit's chance times its
-shields and its share of the best strike. Where the force departs from a shelter and the night costs more, it holds
-there that turn ("night X: ... -> hold"), at most `NIGHT_HOLD_MAX` turns running - the threat seen may move off
-or be struck, but it is not waited out for ever. A force
+shields and its share of the best strike. Only what a turn waited saves is set against that delay: the sorties the
+enemy's cities may make threaten the next night as they do this one (`night_risk`'s `lasting`), so they hold no force
+back, unless the strike is worth less than such a night. Where the force departs from a shelter and waiting saves more
+than the delay costs, it holds there that turn ("night X: ... -> hold"), at most `NIGHT_HOLD_MAX` turns running - the
+threat seen may move off or be struck, but it is not waited out for ever. A force
 past those holds is not sent out whatever the risk: it holds one turn more, the night's cost is charged to its
 campaign's keep the next turn (`campaign.reconsider`'s `night`, "a night out held enough" in the kept account), and
-it goes the turn after only if the campaign was kept with it ("night priced X"). A force already out in the open whose night costs more is placed
+it goes the turn after only if the campaign was kept with it ("night priced X"). A force already out in the open that a turn waited would save as much is placed
 again with a turn's delay allowed (`shelter.night_back`: `night_stand` over the tiles from which its way in arrives
 at most a turn later - further back, a shelter, more tiles to spread over), and spends the night there where that
-night's risk and the turn's delay together cost less ("-> back", counted with the holds). The night's cost is weighed at `NIGHT_SCALE` of what the risk model reads (its fit to the units lost after the nights read); the next turn "night after X" counts the night's units gone against the expected, the lines the scale is refitted from. A unit with slack walking to the muster or to the staging point
+night's risk and the turn's delay together cost less than what is saved ("-> back", counted with the holds). The night's cost is weighed at `NIGHT_SCALE` of what the risk model reads (its fit to the units lost after the nights read); the next turn "night after X" counts the night's units gone against the expected, the lines the scale is refitted from. A unit with slack walking to the muster or to the staging point
 (`shelter.walk_night`) whose walk would end the turn short of it, out of a shelter, on a tile where the night is lost
 with `WALK_NIGHT_RISK` or more (`night_risk`, with ours already there) spends the night instead on the tile
 `night_stand` picks among those it reaches this turn - its own included - from which it still arrives by the

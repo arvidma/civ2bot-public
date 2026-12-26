@@ -8105,8 +8105,9 @@ class StrategistBot(BotBase[Topic]):
         departs from a shelter (every unit the strike waits for in a city of ours or a fortress now) and that expected
         cost beats a turn's delay of the strike (operation.delay_cost_of, on the city's worth: rev 10's arithmetic),
         it holds there this turn, up to shelter.NIGHT_HOLD_MAX turns running (the threat seen may move off or be
-        struck; it is not waited out for ever). Line "H99 night" once a turn a campaign with a night out; rev 14: line
-        "H99 walk night" once a turn a campaign whose walkers to the muster or the staging point were kept from a
+        struck; it is not waited out for ever). Only what a turn waited saves counts: the sorties of the enemy's cities
+        threaten the next night as they do this one (shelter.night_risk's `lasting`). Line "H99 night" once a turn a
+        campaign with a night out; rev 14: line "H99 walk night" once a turn a campaign whose walkers to the muster or the staging point were kept from a
         night in the enemy's reach (Reason.WALK_NIGHT, shelter.walk_night); rev 16: the night line counts the occupied
         enemy cities whose sortie reaches its tiles (shelter.night_sorties); rev 17: a force already in the open (not
         departing) whose night out costs more than a turn's delay spends it a turn back, spread (shelter.night_back,
@@ -8150,11 +8151,22 @@ class StrategistBot(BotBase[Topic]):
             night = [w for w in got.values() if w.aim == aim and w.reason is shelter.Reason.NIGHT and w.unit in units]
             binding = [w for w in got.values() if w.aim == aim and w.reason in ADVANCING and w.unit in units]
             share = max(0.0, tm.best) / max(1, tm.ready_best)
-            cost = 0.0
+            # what the enemy's cities threaten the night with is there the next night as well: a turn waited saves only
+            # the rest (t225p072a t126-149 Uppsala: 10-14 attackers "in 1" for 24 turns, held or sent back on 14 of
+            # them for the city's own sortie) - but for a strike worth less than that night
+            stacks: dict[Position, list[Unit]] = {}
+            for w in night:
+                stacks.setdefault(w.tile, []).append(units[w.unit])
+            lasting = shelter.night_risk(b, stacks, lasting=True)
+            cost = stays = 0.0
             for w in night:
                 st = b.stats(units[w.unit])
-                cost += w.risk * ((st.cost if st is not None else 0) + share)
+                each = (st.cost if st is not None else 0) + share
+                cost += w.risk * each
+                stays += min(w.risk, lasting[w.tile]) * each
             cost *= shelter.NIGHT_SCALE                       # rev 18: the model's reading, calibrated
+            stays *= shelter.NIGHT_SCALE
+            saved = cost - stays if stays < max(0.0, tm.best) else cost
             lost = sum(w.risk for w in night)
             city = b.foreign_city_at(aim)
             worth = self.worth_of(city) if city is not None else op.value
@@ -8163,7 +8175,7 @@ class StrategistBot(BotBase[Topic]):
             last = book.get(aim)
             before = last[1] if last is not None and last[0] == turn else \
                 last[2] if last is not None and last[0] == turn - 1 else 0
-            risky = departing and cost > delay
+            risky = departing and saved > delay
             hold = risky and before < shelter.NIGHT_HOLD_MAX
             if hold:
                 for w in night:
@@ -8173,7 +8185,7 @@ class StrategistBot(BotBase[Topic]):
             back_cost: float | None = None
             back_lost = 0.0
             back = False
-            if not departing and cost > delay and ways is not None and before < shelter.NIGHT_HOLD_MAX:
+            if not departing and saved > delay and ways is not None and before < shelter.NIGHT_HOLD_MAX:
                 ids = {w.unit for w in night}
                 placed = shelter.night_back(b, [x for x in waiters if x.unit.id in ids and x.aim == aim],
                                             ways.get(aim), out, barred)
@@ -8184,10 +8196,10 @@ class StrategistBot(BotBase[Topic]):
                         back_cost += pw.risk * ((st.cost if st is not None else 0) + share)
                     back_cost *= shelter.NIGHT_SCALE
                     back_lost = sum(pw.risk for pw in placed.values())
-                    back = back_cost + delay < cost
+                    back = back_cost + delay < saved
                     if back:
                         out.update(placed)
-            capped = cost > delay and before >= shelter.NIGHT_HOLD_MAX and (departing or ways is not None)
+            capped = saved > delay and before >= shelter.NIGHT_HOLD_MAX and (departing or ways is not None)
             priced = False
             if capped:
                 # past the holds the night's cost is charged to the campaign's keep (campaign.reconsider's `night`)
@@ -8223,8 +8235,9 @@ class StrategistBot(BotBase[Topic]):
             self.log.info(Topic.OPERATION, f"H99 night {op.city}: {len(night)} of {len(binding)} advancing out for the "
                                            f"night on {len(tiles)} tile(s) (largest {max(tiles.values())}, {safe} "
                                            f"sheltered, {sorties} occupied enemy cit{'y' if sorties == 1 else 'ies'} "
-                                           f"in sortie reach), {lost:.1f} expected lost, risk {cost:.0f} against a turn's "
-                                           f"delay {delay:.0f}{' from a shelter' if departing else ''} -> {decision}"
+                                           f"in sortie reach), {lost:.1f} expected lost, risk {cost:.0f} (a turn "
+                                           f"waited saves {saved:.0f}) against a turn's delay {delay:.0f}"
+                                           f"{' from a shelter' if departing else ''} -> {decision}"
                                            # (a hold priced past the holds is no count of them: "(3 of 2)")
                                            f"{f' ({before + 1} of {shelter.NIGHT_HOLD_MAX})' if (hold or back) and not priced else ''}"
                                            + (f"; a turn back {back_lost:.1f} expected lost, risk {back_cost:.0f}"
@@ -8232,7 +8245,7 @@ class StrategistBot(BotBase[Topic]):
                           city=op.city, target=aim, reason=decision.split(" ")[0], capped=capped,
                           units=len(night), advancing=len(binding), tiles=len(tiles), largest=max(tiles.values()),
                           sheltered=safe, sorties=sorties, lost=round(lost, 2), night_risk=round(cost, 1),
-                          scale=shelter.NIGHT_SCALE,
+                          scale=shelter.NIGHT_SCALE, saved=round(saved, 1),
                           delay=round(delay, 1), back_risk=round(back_cost, 1) if back_cost is not None else None,
                           back_lost=round(back_lost, 2),
                           departing=departing, held=before + 1 if hold or back else before, when=tm.when,

@@ -1087,6 +1087,10 @@ class Rev13Test(unittest.TestCase):
         fresh = SightedUnit(U("Legion"), Position(26, 21), 2, False, 0)          # one seen beside: whole
         seen = belief(world(units=horse, known=[occupied], sighted=[fresh], powers=AT_WAR))
         self.assertGreater(shelter.night_risk(seen, {here: horse})[here], risk)
+        # what is there the next night as well: the city's sortie, not the one seen in the open
+        self.assertAlmostEqual(shelter.night_risk(b, {here: horse}, lasting=True)[here], risk)
+        self.assertLess(shelter.night_risk(seen, {here: horse}, lasting=True)[here],
+                        shelter.night_risk(seen, {here: horse})[here])
 
     def night(self, risk: float, at: Position = Position(20, 20), held: "tuple[int, int, int] | None" = None,
               way: bool = False):
@@ -1118,6 +1122,21 @@ class Rev13Test(unittest.TestCase):
         line = lines[0]
         self.assertEqual((line["reason"], line["held"], line["departing"], line["rev"]), ("hold", 1, True, shelter.H99_REV))
         self.assertGreater(line["night_risk"], line["delay"])
+
+    def test_a_night_the_citys_own_sortie_threatens_is_not_waited_out(self) -> None:
+        """t225p072a t126-149 Uppsala: 10-14 attackers a turn from the walls for 24 turns, held or sent back for the sortie
+        the city may make - which threatens the next night just the same. Only what a turn waited saves holds the force."""
+        from unittest import mock
+        there = Position(22, 20)
+        for at, way, held in ((Position(20, 20), False, "hold"), (Position(21, 19), True, "back")):
+            for lasting, word in ((0.9, "go"), (0.0, held)):
+                real = shelter.night_risk
+                with mock.patch.object(shelter, "night_risk", side_effect=lambda b, tiles, lasting=False, share=lasting: (
+                        {p: share for p in tiles} if lasting else real(b, tiles))):
+                    _, out, lines = self.night(0.9, at=at, way=way)
+                self.assertEqual(lines[0]["reason"], word)
+                self.assertEqual(all(w.reason is Reason.NIGHT and w.tile == there for w in out.values()), word == "go")
+                self.assertGreater(lines[0]["night_risk"], lines[0]["delay"])          # risky by itself, both times
 
     def test_a_safe_night_goes(self) -> None:
         _, out, lines = self.night(0.0)

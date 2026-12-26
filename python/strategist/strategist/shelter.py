@@ -795,14 +795,16 @@ def night_sorties(belief: Belief, tiles: "Iterable[Position]") -> int:
                and any(belief.distance(s.position, p) <= reach for p in ps))
 
 
-def night_risk(belief: Belief, tiles: Mapping[Position, "Iterable[Unit]"]) -> dict[Position, float]:
+def night_risk(belief: Belief, tiles: Mapping[Position, "Iterable[Unit]"],
+               lasting: bool = False) -> dict[Position, float]:
     """H99 proto (rev 13): the chance a unit of ours spending the night on each tile dies there - the enemy at war
     seen within NIGHT_SEEN turns whose ground attackers reach the tile in a turn of their moves strike the stack
     (operation.field_loss, the strike's simulation with our units as the defenders): in the open the whole stack
     dies with the defender that loses, in a city of ours or a fortress one at a time. Rev 15: the attackers seen
     earlier (night_threats' faded ones) add what they would add to the loss, at their mean weight; rev 16: so do the
-    sorties of the enemy's occupied cities in reach."""
-    seen = night_threats(belief)
+    sorties of the enemy's occupied cities in reach. `lasting`: only what stands in the enemy's cities - the part of the
+    risk that a night waited for does not take away (bot.h99_night)."""
+    seen = [e for e in night_threats(belief) if not lasting or belief.foreign_city_at(e[0].position) is not None]
     out: dict[Position, float] = {}
     for p, units in tiles.items():
         near = [(s, st, w) for s, st, w, reach in seen if belief.distance(s.position, p) <= reach]
