@@ -16825,6 +16825,37 @@ class ConquestReadinessTest(unittest.TestCase):
         endangered = replace(ready, danger=DANGER_ENTER)
         self.assertAlmostEqual(scores(endangered)[Posture.CONQUER], 3.0)       # halved while the cities are at risk, never nothing
 
+    def test_a_conquest_nobody_marches_on_is_no_posture(self) -> None:
+        """b209 s2 stood at CONQUER from t135 to t199 for Seville, worth 4048 with the force it would want, while no
+        campaign could be begun against it with the force that could come."""
+        from strategist.strategy import scores
+        prize = Situation(135, 31, 12, 0.0, 100, True, conquest=4048.0, can_attack=True, readiness=0.67)
+        idle = replace(prize, campaigning=False)
+        self.assertGreater(scores(prize)[Posture.CONQUER], scores(prize)[Posture.EXPAND])
+        self.assertEqual(scores(idle)[Posture.CONQUER], 0.0)
+        self.assertEqual({p: v for p, v in scores(idle).items() if p is not Posture.CONQUER},
+                         {p: v for p, v in scores(prize).items() if p is not Posture.CONQUER})
+        conquering = GrandStrategy(Posture.CONQUER, since_turn=100)
+        self.assertIs(reconsider(conquering, prize).posture, Posture.CONQUER)
+        self.assertIs(reconsider(conquering, idle).posture, Posture.EXPAND)
+
+    def test_the_realm_campaigns_while_one_runs_and_for_a_postures_turns_after(self) -> None:
+        from strategist.bot import StrategistBot
+        bot = StrategistBot(mock.MagicMock())
+        turn = 100
+
+        def on(t: int) -> bool:
+            bot.belief = belief(replace(world(wmap=land()), clock=replace(world(wmap=land()).clock, turn=t)))
+            return bot.campaigning()
+        self.assertFalse(on(turn))                                             # none yet
+        bot.campaign = mock.MagicMock()
+        self.assertTrue(on(turn + 1))
+        bot.campaign = None                                                    # over: the next may follow in a turn or two
+        self.assertTrue(on(turn + MIN_DURATION))
+        self.assertFalse(on(turn + 1 + MIN_DURATION))
+        bot.side_operations = lambda: [mock.MagicMock()]                       # type: ignore[method-assign]
+        self.assertTrue(on(turn + 2 + MIN_DURATION))                           # one beside the slot's counts as well
+
 
 class ResearchBoostTest(unittest.TestCase):
     def test_a_boosted_goal_outweighs_the_plan_and_a_shared_path_a_lone_one(self) -> None:

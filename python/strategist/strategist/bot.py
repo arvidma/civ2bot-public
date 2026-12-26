@@ -91,7 +91,7 @@ from .moves import own_way_reason
 from .mood import MARGIN_AT_PEACE, RIOT_COST, STEP_LUXURIES, CalmPrices, CalmRemedy, CityMood, Peace, calm_empties, \
     luxury_step_cost, plan_peace, programme_relief, unseen_at_cut, work_relief
 from .rapture import Rapture
-from .strategy import (GOLD_GLUT, anarchy_ends_next_turn, DANGER_ENTER, DANGER_LEAVE, defend_fade, FIRST_GOVERNMENT, GOOD_SITE, MAX_CITIES, RESEARCH_PLAN, planning_government, GrandStrategy, Posture, Situation, assess, choose_research, goals_by_weight, reconsider, SPACE_BOOST, SPACE_CLOCK_LEFT, SPACE_CLOCK_TURNS, SPACE_GOALS, SPACE_ONLY, ancestors, space_last, MILITARY_BOOST, RIOT_WINDOW)
+from .strategy import (GOLD_GLUT, anarchy_ends_next_turn, DANGER_ENTER, DANGER_LEAVE, defend_fade, FIRST_GOVERNMENT, GOOD_SITE, MAX_CITIES, MIN_DURATION, RESEARCH_PLAN, planning_government, GrandStrategy, Posture, Situation, assess, choose_research, goals_by_weight, reconsider, SPACE_BOOST, SPACE_CLOCK_LEFT, SPACE_CLOCK_TURNS, SPACE_GOALS, SPACE_ONLY, ancestors, space_last, MILITARY_BOOST, RIOT_WINDOW)
 from . import approach, berserk, broker, campaigns, image, ledger, operations, shelter, space, wonders
 from . import garrison as garrisons
 from .garrison import Fought
@@ -1255,6 +1255,7 @@ class StrategistBot(BotBase[Topic]):
                                                          # specialists their panel left after the improvements (calms_here)
         self.dear_looks: dict[Position, float] = {}      # H170 rev 4: a Spy's look at a too-dear city, by its worth
         self.danger_high_turn: int | None = None         # H177: the last turn the danger stood at DANGER_ENTER
+        self.campaign_turn: int | None = None            # the last turn that began with a campaign under way (campaigning)
         self.units_alone: set[Position] = set()          # H174: ... those whose panel left nobody unhappy after the
                                                          # improvements, specialists or not (retire_for_calm)
         self.away_at_review: Counter[Position] = Counter()  # home city → its units out of our cities when governed
@@ -3058,7 +3059,7 @@ class StrategistBot(BotBase[Topic]):
                            len(self.settlement.sites) if self.settlement is not None else None, self.standings,
                            weakness=self.weakness, breach=self.breach(), prizes=self.prizes(), favour=self.favour(),
                            fleet=self.fleet(), means=self.enemy_means(), arms=self.arms(),
-                           war=self.victory_war(self.war_costs()))
+                           war=self.victory_war(self.war_costs()), campaigning=self.campaigning())
         # the posture from the evidence alone (H37): the threat's scale multiplied into the danger kept H27's realms in
         # DEFEND a third of their turns (a quarter off), the spells longer, the leave threshold out of reach at scale 3
         if self.took_from_us or self.lost_turns:
@@ -7435,6 +7436,16 @@ class StrategistBot(BotBase[Topic]):
         - shields turned and walks made, no city of ours lost (victory_weight prices a city lost): h253a t384-386
         held Wounded Knee, vetted at 132-864 with the force its yards would build, against 186 x the weight 26.5."""
         return campaign.drop_waste(op.force, self._attacker_price())
+
+    def campaigning(self) -> bool:
+        """Whether a campaign of ours is under way as the turn begins, or was within the turns a posture is kept
+        (MIN_DURATION) - a war's campaigns follow one another with a turn or two between, and the realm is not to turn
+        from CONQUER and back for them. The posture of conquest is for a campaign that runs (strategy.scores)."""
+        assert self.belief is not None
+        turn = self.belief.turn
+        if self.campaign is not None or self.side_operations():
+            self.campaign_turn = turn
+        return self.campaign_turn is not None and turn - self.campaign_turn < MIN_DURATION
 
     def side_operations(self) -> list[Campaign]:
         """S2's further campaigns beside the slot's: the operations of the conquest records the slot does not hold."""

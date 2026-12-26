@@ -110,6 +110,7 @@ class Situation:
                                   # realm behind it (b152, b154)
     overseas_sites: float = 0.0   # the sites overseas, each the fraction of a site at home a ferry leaves of it (H45,
                                   # theatre.overseas_sites)
+    campaigning: bool = True      # a campaign of ours is under way, or ended within MIN_DURATION turns (assess)
 
 
 MAX_CITIES = 100                     # a bound, not a goal: the game sets none, and the sites' worth decides long before
@@ -169,12 +170,15 @@ def assess(belief: Belief, strategy: GrandStrategy | None, buildable: "frozenset
            prizes: "Mapping[Position, float] | None" = None,
            favour: "Mapping[int, float] | None" = None, fleet: int = 0,
            means: "defence.Means | None" = None, arms: "campaign.Arms | None" = None,
-           war: "Mapping[int, float] | None" = None, threat: float = 1.0, overseas_sites: float = 0.0) -> Situation:
+           war: "Mapping[int, float] | None" = None, threat: float = 1.0, overseas_sites: float = 0.0,
+           campaigning: bool = True) -> Situation:
     """`planned_sites`: the sites of the realm's settlement plan (settlement.py), which knows that cities share their
     tiles; without a plan, the sites that look good on their own. `war`: what beginning a war with each people costs
     (campaign.candidates). `threat`: the realm's threat (defence.threat_scale, H27), multiplying the evidence of the
     wars on us: the posture stood at "expand" while three peoples declared war and the units about rose from 32 to 53.
-    `overseas_sites` (H45): the sites across the sea at what a ferry leaves of them (theatre.overseas_sites)."""
+    `overseas_sites` (H45): the sites across the sea at what a ferry leaves of them (theatre.overseas_sites).
+    `campaigning`: whether a campaign is under way or was lately (bot.campaigning): `conquest` prices the best city by the
+    force it would want, the campaign's own beginning by the force that can come, which refuses most of them."""
     weights = (strategy or GrandStrategy(Posture.EXPAND, belief.turn)).weights
     good_sites = planned_sites if planned_sites is not None else \
         len(belief.candidate_sites(weights, belief.my_continents, GOOD_SITE))
@@ -200,7 +204,7 @@ def assess(belief: Belief, strategy: GrandStrategy | None, buildable: "frozenset
         readiness = min(1.0, attackers / max(1, wanted))
     hidden_sites = int(belief.hidden_land(belief.my_continents) / HIDDEN_LAND_PER_SITE) if unexplored else 0
     return Situation(belief.turn, len(belief.world.cities), good_sites, danger, max_cities, unexplored, conquest,
-                     can_attack, hidden_sites, readiness, overseas_sites)
+                     can_attack, hidden_sites, readiness, overseas_sites, campaigning)
 
 
 def scores(s: Situation, persona: Persona = STANDARD) -> dict[Posture, float]:
@@ -217,10 +221,12 @@ def scores(s: Situation, persona: Persona = STANDARD) -> dict[Posture, float]:
         # the prize, by how ready we are for it and by how safe the realm is to leave: a campaign is paid for with
         # the garrisons' units, so the score falls with the guards missing and with the danger at home - halved at
         # DANGER_ENTER, never to nothing: under bloodlust the danger never falls, and the realm that stayed on the
-        # defensive bled while the one that took the neighbour's cities ended the threat (bench bloodlust)
+        # defensive bled while the one that took the neighbour's cities ended the threat (bench bloodlust). Only with a
+        # campaign under way: a campaign begins under any posture, and until one does the prize is nobody's - b209 s2
+        # stood at CONQUER for 65 turns for a city no campaign could be begun against
         Posture.CONQUER: min(6.0, s.conquest / 30.0) * (READINESS_FLOOR + (1.0 - READINESS_FLOOR) * s.readiness)
         / (1.0 + s.danger / DANGER_ENTER)
-        if s.can_attack and (s.cities >= CONQUER_FROM_CITIES or not room) else 0.0,
+        if s.campaigning and s.can_attack and (s.cities >= CONQUER_FROM_CITIES or not room) else 0.0,
     }
 
 

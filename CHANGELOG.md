@@ -239,6 +239,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   whenever the night before the walls was risky, though it was mostly the city's own garrison that threatened it, the next night too. (A correction.)
 - A unit given new work while it walks to its old, on a turn with no time left to wake it, is given its order the turn after.
   It was not asked again and walked the old way to its end. (A correction.)
+- The posture of conquest is for a campaign that runs, or ended a few turns ago. The realm took it for the best foreign city
+  in reach, priced by the force that city would want, while a campaign's own beginning, priced by the force that can come,
+  was refused turn after turn: at Prince a fifth of the turns from 100 to 199 stood so, its yards on a conqueror's prices and
+  no campaign under way. A campaign is still begun under any posture. (A correction.)
 
 ### The API
 - The map no longer stays at the one zoom where the game centres the view anew on nearly every unit it brings up: a round

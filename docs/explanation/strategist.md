@@ -130,7 +130,8 @@ class GrandStrategy:
 
 The posture is chosen from a `Situation` - a few numbers taken from the belief - by a score per posture
 (`scores`): free sites or unexplored land (EXPAND), the share of the realm's value that stands to be lost (DEFEND,
-from the defence model, counting only the enemies we have seen), a valuable foreign city within reach when the realm can build a real attacker and has `CONQUER_FROM_CITIES` cities or
+from the defence model, counting only the enemies we have seen), a campaign under way - or ended less than `MIN_DURATION`
+turns ago (`bot.campaigning`) - with a valuable foreign city within reach when the realm can build a real attacker and has `CONQUER_FROM_CITIES` cities or
 no room left to expand, scaled by how far the attackers at hand cover the force that city wants (`readiness`, never
 below `READINESS_FLOOR`) (CONQUER), otherwise BUILD_UP. The posture weighs the allocator's offers and the builds; it
 does not gate a campaign's start (below). The current posture keeps its place for a minimum
