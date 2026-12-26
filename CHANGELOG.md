@@ -73,7 +73,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   given up the turn another tile of the same land came to be worth a little more. (A correction.)
 - No second scout is shipped to a land where one has just stepped ashore, and the line of a ferry given up says whether its
   target is worth nothing now or no way there is left. (A correction.)
-- No Settlers are ordered for a site that no city of ours has a way to, foreign units or their zones of control across them all.
+- No Settlers are ordered for a site, or for land still unseen, that no city of ours has a way to, foreign units or their zones of control across them all.
   The settlers that stood were refused such a site, but the yards went on building more for it. (A correction.)
 - A colony's ferry is no longer planned for an idle settler to a site on the land it stands on. The turn after, that site was
   worth nothing to the ferry, which was given up and planned anew: most of the colony ferries so ended after turn 200. (A

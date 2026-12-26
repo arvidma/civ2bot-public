@@ -1206,12 +1206,17 @@ class Belief:
                     count += 1
         return count
 
-    def hidden_land(self, continents: Iterable[int]) -> float:
-        """Expected land beyond the explored edge of the given continents (the unexplored tiles next to it)."""
+    def hidden_land(self, continents: Iterable[int], towns: Iterable[Position] | None = None) -> float:
+        """Expected land beyond the explored edge of the given continents (the unexplored tiles next to it); with `towns`,
+        beyond the edges a settler built in one of them could walk to (settler_way)."""
         seen: set[Position] = set()
         total = 0.0
+        starts = None if towns is None else tuple(towns)
         for c in continents:
+            near = None if starts is None else [t for t in starts if self.continent(t) == c]
             for edge in self.frontier(c):
+                if near is not None and not any(self.settler_way(t, edge) for t in near):
+                    continue
                 for q in self.world.map.adjacent(edge):
                     if q not in seen and self.tile(q) is None:
                         seen.add(q)

@@ -3846,10 +3846,12 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     pump = max(2, cities * 2 // 3) if strategy.posture is Posture.EXPAND else max(1, cities // 2)
     settlers = min(free_sites, pump) if room else 0
     # sites still hidden in the unexplored land next to our cities' continents (the terrain model's expectation: the
-    # unknown beyond a coast is mostly sea and hides none)
+    # unknown beyond a coast is mostly sea and hides none) - as the named sites, only where some city of ours has a way
+    # to the edge: b199 s1 (Prince), its best sites behind a neighbour's zones of control, went on ordering
+    # settlers for the unknown behind them, twelve sites' worth of land of which it could walk to two
     if room and cities > 0:
         home_continents = frozenset(n for town in belief.world.cities if (n := belief.continent(town.position)) is not None)
-        hidden_sites = int(belief.hidden_land(home_continents) / TILES_PER_SITE)
+        hidden_sites = int(belief.hidden_land(home_continents, [c.position for c in belief.world.cities]) / TILES_PER_SITE)
         settlers = max(settlers, min(hidden_sites, pump if strategy.posture is Posture.EXPAND else 1))
     # (a settler standing idle is one at hand: what its site wants is the way there, not another settler. b547 t430: 30
     # Settlers on hold with no job or site in reach, Ur and Uruk still building and buying them)

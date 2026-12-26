@@ -88,7 +88,7 @@ The sum runs no further than the turns the game has left (`annuity`'s `left`, `W
 a city, a building or a road ten turns from the end is worth ten turns of what it brings.
 
 A settler is worth the future yield of the site it would be sent to: the best open site on its city's land that no
-other city builds a settler for (`Needs.open_sites`, each at the allocator's own offer to a settler standing there; none that foreign units or their zones of control cut off from every city of ours, `Belief.settler_way`),
+other city builds a settler for (`Needs.open_sites`, each at the allocator's own offer to a settler standing there; none that foreign units or their zones of control cut off from every city of ours, `Belief.settler_way`; the land still hidden counts by the same rule, only beyond the edges some city has a way to),
 after the walk from that city (`operations.settler_site`) and the growth the city waits for - the build's reason
 names the site; where no site is known on the city's land (the land still hidden, or across the sea), a young
 city's flat yield after `SETTLER_WAIT` and `SETTLER_TRIP` -, less the citizen its city gives for it

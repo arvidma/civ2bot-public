@@ -4231,6 +4231,24 @@ class NeedsTest(unittest.TestCase):
             self.assertEqual({s.position for s in needs.open_sites}, sites)
             self.assertEqual(needs.site_count.cut_off, cut_off)
 
+    def test_no_settler_is_ordered_for_hidden_land_no_city_has_a_way_to(self) -> None:
+        """b199 s1 t190-t340: its named sites cut off were kept from the yards, and the unknown behind the same zones of
+        control asked for seven to eleven settlers a turn in their place."""
+        from strategist import operations
+        from strategist.settlement import SettlementPlan
+        whole = land(water_x=[0, 1, 58, 59])
+        wmap = WorldMap(WIDTH, HEIGHT, {p: t for p, t in whole.tiles.items() if not 41 <= p.x <= 57})
+        rome = City("Rome", Position(16, 20), 3, T("Warriors"), 0, 0)
+        wall = [SightedUnit(U("Warriors"), Position(30, y), 3, False, 0) for y in range(0, HEIGHT, 2)]
+        powers = [ForeignPower(3, People(3, "Romans", "Roman", ""), frozenset({Treaty.PEACE}), None)]
+        for seen in ([], wall):
+            b = belief(world(cities=[rome], sighted=seen, powers=powers, turn=200, wmap=wmap))
+            ours = b.my_continents
+            self.assertGreater(b.hidden_land(ours), operations.TILES_PER_SITE)      # what there is to explore stays the same
+            self.assertEqual(b.hidden_land(ours, [rome.position]), 0.0 if seen else b.hidden_land(ours))
+            needs = allocate(b, GrandStrategy(Posture.EXPAND, 0), {}, settlement=SettlementPlan(())).needs
+            self.assertEqual(needs.settlers > 0, not seen)
+
     def test_a_site_is_weighed_against_the_job_its_settler_would_else_take(self) -> None:
         """H225: a site is open to the yards where a settler built for it would go there - against the best job nobody has
         taken, its keep that ends as it founds counted - not where it beats the one best job of the whole continent."""
