@@ -205,6 +205,29 @@ class CellBotTest(unittest.TestCase):
             bot.choose_waiting_stands()
         self.assertIs(bot.waiting_task(cannons[0], bot.assignments[5]), bot.assignments[5])
 
+    def test_the_mix_closes_on_its_own_turn_when_the_strike_waits_for_one_beyond_it(self) -> None:
+        """t225p022b t159-181 Paris: the strike "in 2" timed by the one attacker the minimal mix leaves out, that one
+        given the second wave's turn more: nobody closed for 22 turns, 18 attackers a turn from the walls."""
+        from unittest import mock
+        from strategist import operation
+        bot, cannons, trondheim, siege = WaitingStandsTest.force(Treaty.WAR)
+        st = bot.belief.stats(cannons[0])
+        ways = bot._ways_in(bot.campaign, 40.0)[0]
+        etas = {u.id: operation.arrival_eta(bot.belief.walk_in(ways, u.position), st.moves) for u in cannons}
+        when = max(1, *etas.values()) + 1
+        bot.timings_read = {trondheim: (bot.belief.turn, operation.Timing(when, 1000.0, 0.0, 0, 3))}
+        first = operation.Arrival(cannons[0].id, st, etas[cannons[0].id])
+        for mix, own in (((first, operation.Arrival(cannons[1].id, st, when)), when),      # the mix waits for its own last
+                         ((first,), max(1, first.eta))):                                   # ... not for one beyond it
+            bot.strike_mix = mock.MagicMock(return_value=mix)
+            with mock.patch.object(shelter, "place", wraps=shelter.place) as place:
+                bot.waiting_said = {}
+                bot.choose_waiting_stands()
+            turns = {w.unit.id: w.when for w in place.call_args.args[1]}
+            self.assertEqual(turns[cannons[0].id], own)
+            self.assertEqual(turns[cannons[1].id], own + (len(mix) == 1))
+        self.assertEqual([shelter.own_turn(e, 4) for e in ((0, 2), (0, 0), (6,), ())], [2, 1, 4, 4])
+
     def test_the_idle_units_are_counted(self) -> None:
         _, _, _, lines, _ = self.run_cell()
         self.assertEqual(lines["LM2 waiting for Trondheim"].kwargs["idle"], 2)   # beside it, strike in 5

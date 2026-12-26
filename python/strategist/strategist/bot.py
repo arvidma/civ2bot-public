@@ -7932,8 +7932,11 @@ class StrategistBot(BotBase[Topic]):
             # a second wave should the strike fall short - b1206 s1 Trondheim t440: 163 of 231 advancing out at night
             # (76 expected lost), ~160 binding wakes a turn, for a strike of 15-16 (pass 658)
             mix = self.strike_mix(t.aim, ops[t.aim].value) if not unstruck and hold is None else None
-            if mix is not None and all(m.uid != uid for m in mix):
-                bound += 1
+            if mix:
+                # ... and on its own turn (shelter.own_turn), not the one the timing waits for an attacker beyond it
+                bounds[t.aim] = bound = shelter.own_turn((m.eta for m in mix), when)
+                if all(m.uid != uid for m in mix):
+                    bound += 1
             waiters.append(shelter.Waiter(u, t.target, t.aim, stats.moves if stats is not None else 1, bound))
         barred: dict[int, set[Position]] = {}
         for uid, p in self.unreachable:

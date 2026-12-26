@@ -2019,7 +2019,9 @@ turns allowed.
 
 Where a waiting force ends its turn is set by `shelter.place` (revision `shelter.H99_REV`), which reckons every walk by the timing's own costed way (`_ways_in`, `Belief.walk_in`: terrain, roads,
 the zones fought through) instead of tiles a turn, so the attacker whose own arrival is the strike's turn is
-*binding* and closes, and the strike's turn is never read back from a shelter that waits for it. An attacker with
+*binding* and closes, and the strike's turn is never read back from a shelter that waits for it. The strike's own
+force (its minimal mix, below) closes for the turn its own last attacker can stand there (`shelter.own_turn`), not for
+one beyond it that the timing would wait for; that one is wanted by the turn after. An attacker with
 slack (its arrival before the strike's turn) and more than `SHELTER_REACH` off walks on (*muster*); within it, it
 goes to the campaign's staging point where it still leaves it in time (a turn at least getting there, then the walk
 in, no later than the strike's turn), else to the shelter nearest the city by the costed way that it does. The

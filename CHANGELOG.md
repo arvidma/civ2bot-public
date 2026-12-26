@@ -231,6 +231,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   done made way for a Diplomat, or a Caravan for a Phalanx, as if the change were free. (A correction.)
 - The opening builds a scout again when the first has been called home to guard a new city. Its order was one scout and
   then settlers, so a young realm that asked for its land to be explored had nobody out for a third of the turns to 65. (A correction.)
+- A campaign's force closes on a city for the turn its own attackers can be there. It waited for the last attacker that added
+  anything to the strike, which was told to wait too: eighteen stood a turn from a city for twenty-two turns. (A correction.)
 
 ### The API
 - `civilopedia`: whales give 2 food, 2 shields and 3 trade, as in the rules (they read 2, 1 and 2). (A correction.)

@@ -307,6 +307,15 @@ def enough_margin(stuck: int) -> float:
     return min(ENOUGH_MAX, ENOUGH_MARGIN + ENOUGH_STUCK * max(0, stuck))
 
 
+def own_turn(etas: Iterable[int], when: int) -> int:
+    """The turn a strike's own force (its minimal mix, operation.minimal_mix) can stand beside the city: its last
+    arrival's (`etas`), at least the next turn, no later than the strike is timed (`when`). The timing goes by the last
+    attacker that adds anything, and the mix leaves out the dearest and latest first: with that one's turn as every
+    attacker's, nobody's walk was the strike's. t225p022b t159-181 Paris: 18 attackers, a mix of 17, "strike in 2" for
+    22 turns, each a turn from the walls or beside them but one, and that one given a turn more."""
+    return min(when, max(1, max(etas, default=when)))
+
+
 def turns_for(moves: float, pace: int) -> int:
     """Turns a unit of `pace` moves a turn takes over `moves` (operation.arrival_eta's arithmetic, without the
     horizon); infinite moves: a large number."""
