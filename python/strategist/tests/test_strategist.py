@@ -15937,6 +15937,29 @@ class TradeWorthTest(unittest.TestCase):
         small = trade.Route(20, home_trade=2.0, partner_size=1, foreign=False, demanded=0.0)
         self.assertLess(trade.trade_per_turn(small), 0.1)
 
+    def test_h238_a_route_as_the_game_pays_it(self) -> None:
+        """Whole arrows, the beakers beside the gold and the caravans' own pace: two small cities of ours leave no arrow, a
+        foreign city of the same size one; and the order alone is changed, the best offered at what the best was."""
+        from strategist import trade
+        from strategist.value import GOLD_IN_SHIELDS, Weights, annuity
+        w = Weights()
+        own = trade.Route(12, home_trade=4.6, partner_size=4, foreign=False, demanded=0.0)
+        shown = trade.as_shown(own, 3, 4)
+        self.assertEqual((shown.home_trade, shown.partner_trade, shown.both), (3.0, 4.0, 7.0))
+        self.assertAlmostEqual(trade.payment(shown), 22 * 7 / 24 / 2)
+        self.assertAlmostEqual(trade.as_paid(shown, w, 0.0), trade.payment(shown) * (GOLD_IN_SHIELDS + w.science))
+        abroad = trade.as_shown(replace(own, foreign=True), 3, 4)
+        self.assertIsNone(abroad.partner_trade)                             # a foreign city's window is not ours to read
+        self.assertEqual(int(abroad.both + 4) // 8, 1)
+        self.assertAlmostEqual(trade.as_paid(abroad, w, 10.0),
+                               trade.payment(abroad) * (GOLD_IN_SHIELDS + w.science) * w.discount ** (10 * trade.ABROAD_PACE)
+                               + annuity(w.trade, w.discount, start_in=10 * trade.ABROAD_PACE, horizon=trade.ROUTE_HORIZON))
+        self.assertEqual(trade.as_shown(own, None, None), own)
+        here, there = Position(4, 4), Position(8, 8)
+        self.assertEqual(trade.reordered([(9.0, here), (4.0, there)], {here: 5.0, there: 20.0}), [(2.25, here), (9.0, there)])
+        self.assertEqual(trade.reordered([(9.0, here)], {here: 0.0}), [(9.0, here)])
+        self.assertEqual(trade.reordered([], {}), [])
+
     def test_what_the_other_city_wants(self) -> None:
         from strategist import trade
         self.assertEqual(trade.demand_chance(None, frozenset({"Salt"})), trade.DEMAND_CHANCE)
@@ -16312,6 +16335,29 @@ class TradeRouteTest(unittest.TestCase):
         b = update(None, world(units=[unit(1, "Caravan", 20, 20)], cities=[rome, far, near]), knowledge)
         a = allocate(b, GrandStrategy(Posture.BUILD_UP, 0), {}).assignments[1]
         self.assertEqual((a.task.kind, a.task.leg, a.task.city), (TaskKind.DELIVER, TRADE, far.position))
+
+    def test_h238_a_caravan_goes_where_the_game_pays_more(self) -> None:
+        """Off (as written) a small city of ours twelve steps off, on a foreign city's fifteen steps off; the best is offered at
+        the same worth either way, and what the yards are told a caravan would bring is the same."""
+        from strategist.experiments import Experiment, arms
+        from strategist.trade import TradeOutlook
+        caravan = UnitStats(T("Caravan"), Domain.GROUND, 0, 1, 1, 1, 1, 50, A["Bronze Working"])
+        knowledge = replace(KNOWLEDGE, units={**KNOWLEDGE.units, T("Caravan"): caravan})
+        rome = City("Rome", Position(20, 20), 4, T("Temple"), 0, 0)
+        ours = City("Ravenna", Position(44, 20), 7, T("Temple"), 0, 0)
+        delhi = KnownCity("Delhi", Position(50, 20), 2, 6, False, False)
+        indians = ForeignPower(2, People(2, "Indians", "Indian", ""), frozenset({Treaty.PEACE}), None)
+        b = update(None, world(units=[unit(1, "Caravan", 20, 20)], cities=[rome, ours], powers=[indians], known=[delhi]), knowledge)
+        shown = {rome.position: 3, ours.position: 5}
+        strategy = GrandStrategy(Posture.BUILD_UP, 0)
+        off = allocate(b, strategy, {}, trade_outlook=TradeOutlook())
+        on = allocate(b, strategy, {}, trade_outlook=TradeOutlook(trades=shown, as_paid=True))
+        self.assertEqual(off.assignments[1].task.city, ours.position)
+        self.assertEqual(on.assignments[1].task.city, delhi.position)
+        self.assertAlmostEqual(on.assignments[1].value, off.assignments[1].value)
+        self.assertEqual(on.needs.trade_routes, off.needs.trade_routes)
+        self.assertFalse(arms({}).plays(Experiment.H238))
+        self.assertTrue(arms({Experiment.H238.value: "on"}).plays(Experiment.H238))
 
     def test_a_caravan_keeps_its_trade_city_unless_another_is_worth_twice_as_much(self) -> None:
         """The city a caravan walks to is weighed again every turn, with a heavy hand on the scale: one a little

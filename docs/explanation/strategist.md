@@ -769,6 +769,9 @@ cities' trade, another continent, a demanded good, Railroad and Flight). A carav
 the cities whose demands we have read ask for (`choose_goods`: our own from the Info panels, foreign ones from
 `CityDemands`); every city with room for another route weighs a caravan for its best route against its other
 builds, and a caravan with no wonder to carry to is offered the routes worth most from its home city.
+The experiment `CIV2BOT_ROUTES_AS_PAID` (H238, off unless set on) orders those cities by what the game pays (`trade.as_paid`:
+the payment in gold and as many beakers, our cities' trade as their windows show it, the whole arrows the rounding leaves, the pace
+caravans keep on the roads); what the cities build caravans for, and a caravan's choice between a city and a wonder, stay as they are.
 
 ### The ferry (`ferry.py`)
 

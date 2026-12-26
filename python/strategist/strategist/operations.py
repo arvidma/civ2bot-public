@@ -3298,6 +3298,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             # measured from where the caravan stood, the farthest city changed as it walked (b009). The city it walks
             # to already is offered too, so that it keeps it unless another is worth far more (CARAVAN_MARGIN).
             valued: list[tuple[float, Position]] = []
+            by_pay: dict[Position, float] = {}              # H238: ... and by what the game pays
             for spot, spot_size, abroad in partners:
                 if belief.distance(u.home_city or u.position, spot) >= TRADE_DISTANCE and _reachable(belief, u, spot):
                     delivers = True
@@ -3306,6 +3307,11 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
                     walk = _eta(belief, u, spot) * (FOREIGN_WALK if abroad else 1.0)
                     r = route(belief, u.home_city or u.position, spot, spot_size, abroad, outlook, u.kind.key is UnitKey.FREIGHT)
                     valued.append((trade.worth(r, w, walk), spot))
+                    if outlook.as_paid:
+                        by_pay[spot] = trade.as_paid(trade.as_shown(r, outlook.trades.get(u.home_city or u.position), outlook.trades.get(spot)),
+                                                     w, _eta(belief, u, spot))
+            if outlook.as_paid:
+                valued = trade.reordered(valued, by_pay)
             prev = previous.get(u.id)
             going = prev.task.target if prev is not None and prev.task.kind is TaskKind.DELIVER \
                 and prev.task.leg == TRADE else None

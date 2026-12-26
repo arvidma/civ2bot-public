@@ -14360,7 +14360,9 @@ class StrategistBot(BotBase[Topic]):
                                    revolt_per_size=self.revolt_per_size, prizes=self.prizes(),
                                    trade_outlook=TradeOutlook(
                                        sum(1 for a in (A.RAILROAD, A.FLIGHT) if self.knows(a)),
-                                       self.can_build(UnitKey.FREIGHT), self.supplies, self.demands),
+                                       self.can_build(UnitKey.FREIGHT), self.supplies, self.demands,
+                                       self.trades_shown() if self.experiments.plays(Experiment.H238) else {},
+                                       self.experiments.plays(Experiment.H238)),
                                    martial=self.martial_law(), weariness=self.weariness(),
                                    weariness_out=self.weariness(out_now=True),
                                    embassies=self.embassies_wanted(),
@@ -16856,6 +16858,10 @@ class StrategistBot(BotBase[Topic]):
             self.yields_under[at] = self.government_now
             if self.rates_told:
                 self.yields_rates[at] = (self.science_share, self.luxury / 100)
+
+    def trades_shown(self) -> dict[Position, int]:
+        """H238: our cities' trade arrows as their windows last showed them."""
+        return {at: totals.trade for at, (_, totals) in self.yields.items() if totals.trade is not None}
 
     def rates_shown(self, science: int, luxury: int) -> None:
         """The rates in force as the tax window tells them: the windows read before it was first opened were read under

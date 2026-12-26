@@ -20,8 +20,8 @@ city window lists (`Commerce.routes`).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Mapping
+from dataclasses import dataclass, field, replace
+from typing import Mapping, Sequence
 
 from civ2bot.world import AnyGood, Good, Position
 from .value import GOLD_IN_SHIELDS, Weights, annuity
@@ -36,6 +36,8 @@ ROUNDED_OFF = 7 / 16                 # what dropping the fraction of a sum of wh
 ROUNDED_OFF_OWN = 15 / 32            # ... and of half that, dropped again, at each end between two cities of one people
 FREIGHT_BONUS = 1.5
 AGE_CUT = 2 / 3                      # after Railroad, and again after Flight
+HOME_PACE, ABROAD_PACE = 0.53, 0.82  # turns a step our caravans take to a city of ours and to a foreign one, over what roads there are:
+                                     # the middle of 463 and 68 deliveries at turns 100 to 199 (H238)
 
 
 def estimated_trade(size: int, coastal: bool = False) -> float:
@@ -54,11 +56,17 @@ class Route:
     other_continent: bool = False
     freight: bool = False
     ages: int = 0                    # of Railroad and Flight, how many we know
+    partner_trade: float | None = None   # the other city's trade arrows, where its window shows them: one of ours
+
+    @property
+    def both(self) -> float:
+        """The trade of the two cities together."""
+        return self.home_trade + (self.partner_trade if self.partner_trade is not None else estimated_trade(self.partner_size))
 
 
 def payment(r: Route) -> float:
     """The gold the game pays when the route is set up."""
-    gold = (r.distance + 10) * (r.home_trade + estimated_trade(r.partner_size)) / 24
+    gold = (r.distance + 10) * r.both / 24
     if r.other_continent:
         gold *= 2
     if not r.foreign:
@@ -73,7 +81,7 @@ def trade_per_turn(r: Route) -> float:
     """The trade arrows the route brings us each turn: halved between two cities of ours, but then both are ours. The
     game drops the fractions at each step - nothing at all until two cities of ours make twelve arrows together - and
     the cities' trade is a guess here, so what the rounding takes on the average is taken off (ROUNDED_OFF)."""
-    whole = (r.home_trade + estimated_trade(r.partner_size) + 4) / 8
+    whole = (r.both + 4) / 8
     arrows = max(0.0, whole - ROUNDED_OFF) if r.foreign else 2 * max(0.0, whole / 2 - ROUNDED_OFF_OWN)
     return arrows * (1 + r.demanded * (DEMAND_ROUTE_BONUS - 1))
 
@@ -82,6 +90,34 @@ def worth(r: Route, w: Weights, arrive_in: float) -> float:
     """The route in shield equivalents now: the payment's gold on arrival and its trade for ROUTE_HORIZON turns after."""
     now: float = payment(r) * GOLD_IN_SHIELDS * w.gold * w.discount ** max(0.0, arrive_in)
     return now + annuity(trade_per_turn(r) * w.trade, w.discount, start_in=arrive_in, horizon=ROUTE_HORIZON)
+
+
+def as_paid(r: Route, w: Weights, steps: float) -> float:
+    """H238: the route in shield equivalents by what the game pays for it: the payment in gold and as many beakers, and the
+    whole arrows its rounding leaves (none between two cities of ours that make under twelve together), after a walk of `steps`
+    at the pace caravans keep."""
+    arrive_in = steps * (ABROAD_PACE if r.foreign else HOME_PACE)
+    now: float = payment(r) * (GOLD_IN_SHIELDS * w.gold + w.science) * w.discount ** max(0.0, arrive_in)
+    whole = int(r.both + 4) // 8
+    arrows = whole if r.foreign else whole // 2 * 2
+    return now + annuity(arrows * w.trade, w.discount, start_in=arrive_in, horizon=ROUTE_HORIZON)
+
+
+def as_shown(r: Route, home: int | None, partner: int | None) -> Route:
+    """H238: the route with the trade our cities' windows last showed in place of the guess from their size; None: no window
+    read, or not a city of ours."""
+    return replace(r, home_trade=r.home_trade if home is None else float(home),
+                   partner_trade=None if partner is None or r.foreign else float(partner))
+
+
+def reordered(offers: "Sequence[tuple[float, Position]]", paid: "Mapping[Position, float]") -> list[tuple[float, Position]]:
+    """H238: a caravan's trade cities in the order of what they pay (as_paid), the best of them offered at what the best was
+    offered at before and the others in proportion: where a caravan goes with its goods is changed, not whether it takes them
+    to a city rather than to a wonder."""
+    top, best = max((v for v, _ in offers), default=0.0), max((paid[p] for _, p in offers), default=0.0)
+    if best <= 0.0:
+        return list(offers)
+    return [(top * paid[p] / best, p) for _, p in offers]
 
 
 def demand_chance(supplies: "frozenset[AnyGood] | None", demands: "frozenset[AnyGood] | None") -> float:
@@ -99,6 +135,8 @@ class TradeOutlook:
     freight: bool = False            # our cities build Freight rather than Caravans
     supplies: Mapping[Position, frozenset[AnyGood]] = field(default_factory=dict)   # our city → the goods it supplies,
     demands: Mapping[Position, frozenset[AnyGood]] = field(default_factory=dict)    # ... and those it demands (Info panel)
+    trades: Mapping[Position, int] = field(default_factory=dict)     # H238: our city → the trade its window last showed
+    as_paid: bool = False            # H238: a caravan's trade cities ordered by what the game pays (trade.reordered)
 
 
 def choose_goods(offered: tuple[AnyGood, ...], demands: Mapping[Position, frozenset[AnyGood]]) -> AnyGood:
