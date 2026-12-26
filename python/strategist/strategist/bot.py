@@ -12099,7 +12099,11 @@ class StrategistBot(BotBase[Topic]):
                                      barred=frozenset(self.unreachable), seats=self._colony_seats(purpose))
                 if plan is not None:
                     plan = self.war_lift(plan)            # a war ship at its part in the campaign (decision 18)
-                    net = plan.value - ferry.weary_cost(b, ship, plan, weary)
+                    stake = self.sea_stake(plan, ship)
+                    net = plan.value - ferry.weary_cost(b, ship, plan, weary) - stake
+                    if stake > 0.0 and net <= 0.0:
+                        self.say_too_dear(plan, stake)
+                        continue
                     if ship.id in exploring:
                         net -= search
                         if net <= 0.0:
@@ -12127,7 +12131,11 @@ class StrategistBot(BotBase[Topic]):
                 if again is None:
                     continue
                 again = self.war_lift(again)
-                value, plan = again.value, again
+                stake = self.sea_stake(again, next(u for u in ships if u.id == plan.ship))
+                if stake > 0.0 and again.value <= stake:
+                    self.say_too_dear(again, stake)
+                    continue
+                value, plan = again.value - stake, again
             current = self.ferries.get(plan.ship)
             if current is not None:
                 # another purpose only: a better target of its own kind is reconsider_ferry's (b200 reassigned one ship
@@ -12928,6 +12936,23 @@ class StrategistBot(BotBase[Topic]):
         self.war_lifts[1][plan.ship] = lift
         return replace(plan, value=plan.value * lift.factor)
 
+    def sea_stake(self, f: Ferry, ship: Unit) -> float:
+        """H237: what a war ferry still gathering stands to lose at sea - its riders and its ship at what they cost,
+        times the chance the voyage is lost (ferry.crossing_stake) - taken off what the voyage is worth. The danger as a
+        share of the gain alone lets every voyage worth anything sail. Nothing off the arm, for another purpose (seven of
+        175 such voyages were worth less than their stake) and for a ship already at sea, past its choice."""
+        if self.belief is None or self.strategy is None or f.purpose != "war" or f.stage is not ferry.Stage.GATHER \
+                or not self.experiments.plays(Experiment.H237):
+            return 0.0
+        return ferry.crossing_stake(self.belief, f, ship, self.strategy.weights.shields)[1]
+
+    def say_too_dear(self, f: Ferry, stake: float) -> None:
+        """The line for a war voyage not made for what it stakes at sea (sea_stake)."""
+        self.log.info(Topic.FERRY, f"H237 voyage refused: #{f.ship} to {f.site} with {len(f.passengers)} - worth "
+                                   f"{f.value:.0f}, stakes {stake:.0f} at sea",
+                      ship=f.ship, port=f.port, target=f.site, riders=len(f.passengers), value=round(f.value),
+                      stake=round(stake))
+
     def reconsider_ferry(self, f: Ferry) -> Ferry | None:
         """The ferry valued again this turn, as everything else is: what its target is worth now and the way left -
         and turned to another target of its kind where that is worth FERRY_MARGIN more, gathering or at sea (a ferry
@@ -12967,6 +12992,12 @@ class StrategistBot(BotBase[Topic]):
         now = self.war_lift(now) if now is not None else None
         now_lift = self.war_lifts[1].get(f.ship) if now is not None and now.purpose == "war" else None
         best = self.war_lift(best) if best is not None else None
+        too_dear = False
+        if now is not None and now.value <= (stake := self.sea_stake(now, ship)) and stake > 0.0:
+            self.say_too_dear(now, stake)
+            now, too_dear, over = None, True, "it stakes more at sea than it brings"
+        if best is not None and best.value <= (stake := self.sea_stake(best, ship)) and stake > 0.0:
+            best = None
         if best is not None and (now is None or (best.site != f.site and best.value > now.value * (1 + ferry.FERRY_MARGIN))):
             # ... and planned anew for the same site where its own plan no longer holds (b569 t131, b599 t189: ended,
             # then the same site planned again the same turn)
@@ -12990,7 +13021,7 @@ class StrategistBot(BotBase[Topic]):
                               "lift": now_lift.lift} if now_lift is not None else {}))
             # the same site planned anew keeps its stall count: a plan made again each turn does not stall forever
             return replace(best, stalled=f.stalled) if best.site == f.site else best
-        if now is None and worth > 0 and self.war_ferry_committed(f):
+        if now is None and worth > 0 and not too_dear and self.war_ferry_committed(f):
             # program F6: the campaign's ship keeps waiting at its port while the plan fails for a turn (its riders
             # not yet beside the port, a way shut) - the stall guard (ferry.advance) ends one that never fills
             self.log.info(Topic.FERRY, f"FERRY kept for the campaign: {f}", ship=f.ship)

@@ -785,7 +785,9 @@ gives each side's parts), and
 every free ship given the best it can serve; several ferries
 run at once. A ship gathering with nobody aboard yet is taken for another mission worth `FERRY_MARGIN` more - except a
 war ferry gathering at an overseas campaign's staging port for its target (`war_ferry_committed`): that ship waits
-for its force, is not offered to other missions, and is kept while its plan fails for a turn. A ferry
+for its force, is not offered to other missions, and is kept while its plan fails for a turn. The experiment
+`CIV2BOT_SEA_STAKE` (H237, off unless set on) takes off a war ferry's worth what it stands to lose at sea (`sea_stake`:
+its riders and ship at their cost, times the chance the crossing is lost), and makes no voyage that is then worth nothing. A ferry
 runs in stages: GATHER (the ship waits beside a port, the passengers on its land walk there and board - not one
 that cannot fight and has foreign units or cities across every way there, `Belief.walled_off`, nor one refused a way
 there lately; the ship at its pickup skips its turn rather than sleeps, so the game brings it up each turn, waits
