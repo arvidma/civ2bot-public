@@ -1071,6 +1071,11 @@ class Belief:
         finally:
             ZONE_TIME[0] += time.perf_counter() - began
 
+    def cut_off(self, site: Position) -> bool:
+        """Whether cities of ours stand on the site's land and a settler built in none of them could walk to it (settler_way)."""
+        towns = [c.position for c in self.world.cities if self.continent(c.position) == self.continent(site)]
+        return bool(towns) and not any(self.settler_way(t, site) for t in towns)
+
     # --- exploration --------------------------------------------------------------------------
     @cached_property
     def foreign_occupied(self) -> frozenset[Position]:

@@ -811,7 +811,9 @@ below `SEA_SITES` and good sites lie overseas, the cities build settlers for a c
 of them as the land at home falls short, and a ship with a hold if there is none) for the continents its riders
 cannot walk to (`colony_lands`: a land where a unit of ours stands is still overseas to them), each ferry to a site
 no nearer than `SITE_SPACING` to another colony ferry's target; a war or a spaceship does not stop
-it. A worker on land with no site left is a colonist only when idle or at a task worth less than founding the best
+it. For the settlers that stand, and for Map
+Making's weight in the research, a site no city of ours has a way to - foreign units or their zones of control across them all - is none
+(`sites_at_home`): they are not kept at home for it. A worker on land with no such site left is a colonist only when idle or at a task worth less than founding the best
 site abroad (`_colonists_free`, a "COLONISTS" line where any is kept at home), and a colony ferry takes no more riders
 than the sites its target counts (`plan_to`'s `seats`, `_colony_seats`).
 

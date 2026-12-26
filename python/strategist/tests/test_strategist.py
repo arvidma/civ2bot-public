@@ -4244,6 +4244,32 @@ class NeedsTest(unittest.TestCase):
             self.assertEqual({s.position for s in needs.open_sites}, sites)
             self.assertEqual(needs.site_count.cut_off, cut_off)
 
+    def test_sites_cut_off_from_every_city_keep_no_idle_settler_from_the_ships(self) -> None:
+        """b195 s1 t242: ten sites planned, eight behind a neighbour's zones of control, and none of twelve idle settlers offered to
+        the ships, for the land had sites. Those no city has a way to are none for the yards, nor here. No settler more is
+        ordered for them: while one site is open at home it would go to work there."""
+        from strategist.bot import SEA_SITES, StrategistBot
+        from strategist.settlement import SettlementPlan, Site
+        wmap = land(water_x=[0, 1, *range(38, 42), 58, 59])          # home x 2..37 with a wall of units at x 20; an island east of it
+        rome = City("Rome", Position(8, 20), 3, T("Warriors"), 0, 0)
+        idle, bound = unit(2, "Settlers", 10, 20), unit(3, "Settlers", 12, 20)
+        beyond = tuple(Site(Position(28, y), 22.0) for y in range(4, 4 + 4 * SEA_SITES, 4))
+        wall = [SightedUnit(U("Warriors"), Position(20, y), 3, False, 0) for y in range(0, HEIGHT, 2)]
+        powers = [ForeignPower(3, People(3, "Romans", "Roman", ""), frozenset({Treaty.PEACE}), None)]
+        for seen, at_home in (([], SEA_SITES), (wall, 0)):
+            with self.subTest(wall=bool(seen)):
+                b = belief(world(units=[idle, bound], cities=[rome], sighted=seen, powers=powers, turn=100, wmap=wmap))
+                bot = StrategistBot(mock.MagicMock())
+                bot.log = mock.MagicMock()
+                bot.belief, bot.strategy, bot.settlement = b, GrandStrategy(Posture.EXPAND, 0), SettlementPlan(beyond)
+                bot.assignments = {3: Assignment(3, bound.kind, Task(TaskKind.SETTLE, Position(28, 20)), 100.0, 90, bound.position)}
+                self.assertEqual(bot.sites_at_home(), at_home)
+                home, isle = tuple((s.position, 50.0) for s in beyond), ((Position(50, 20), 50.0),)
+                with mock.patch.object(type(b), "candidate_sites", lambda _, w, lands, least: home if b.continent(rome.position) in lands else isle):
+                    colony = [m for m in bot.transport_missions(set()) if m[0] == "colony"]
+                self.assertEqual([[u.id for u in m[1]] for m in colony], [[2]] if seen else [])      # (not the one on its way to a site)
+                self.assertEqual(bot.colonists_wanted, 0)
+
     def test_no_settler_is_ordered_for_hidden_land_no_city_has_a_way_to(self) -> None:
         """b199 s1 t190-t340: its named sites cut off were kept from the yards, and the unknown behind the same zones of
         control asked for seven to eleven settlers a turn in their place."""

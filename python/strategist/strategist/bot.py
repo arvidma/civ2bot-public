@@ -6675,7 +6675,7 @@ class StrategistBot(BotBase[Topic]):
         # the plan's Map Making came in its order (b226: twenty cities on a small archipelago, a hundred turns to them)
         sea = self.knowledge.advance(A.MAP_MAKING)
         if sea is not None and sea not in (self.known or ()) and self.settlement is not None:
-            boost = sea_boost(cities, len(self.settlement.sites), self.belief.hidden_land(self.belief.my_continents))
+            boost = sea_boost(cities, self.sites_at_home(), self.belief.hidden_land(self.belief.my_continents))
             if boost > 0.0:
                 boosts[sea] = max(boosts.get(sea, 0.0), boost)
         if self.government_now is Government.FUNDAMENTALISM and self.treasury > GOLD_GLUT * max(1, cities) \
@@ -12231,6 +12231,14 @@ class StrategistBot(BotBase[Topic]):
         reckoning = reckoned[1].get(f.site)
         return f if reckoning is None else replace(f, counted=frozenset(reckoning.others))
 
+    def sites_at_home(self) -> int:
+        """The settlement plan's sites but those cut off from every city of ours (Belief.cut_off), which the yards build no settler
+        for either: what the land at home has left for the settlers that stand idle and for Map Making's weight. b195 s1 at
+        t242 had ten sites planned, eight of them cut off, twelve settlers idle, and offered the ships none of them."""
+        if self.settlement is None or self.belief is None:
+            return SEA_SITES
+        return sum(1 for s in self.settlement.sites if not self.belief.cut_off(s.position))
+
     def transport_missions(self, carried: "set[int]") -> list[tuple[str, list[Unit], list[tuple[Position, float]]]]:
         """What the ships could carry now, each worth what it brings, in shield equivalents: (purpose, the units to
         carry, the targets with their worth). The war's force gathered at its port; settlers with no site at home, for
@@ -12265,22 +12273,29 @@ class StrategistBot(BotBase[Topic]):
         out += self._stranded_lifts(free, sent)
         # Colonies: with no site left at home, settlers go overseas. A realm of 75 cities packed two tiles apart on one
         # continent, its cities starving, left five empty continents alone for 560 turns.
-        with_sites = frozenset(c for p, _ in b.candidate_sites(w, b.my_continents, GOOD_SITE)
-                               if (c := b.continent(p)) is not None)
-        workers = [u for u in ferry.stranded_settlers(b, with_sites) if u.id not in carried]
+        lands: dict[int, list[Position]] = {}
+        for p, _ in b.candidate_sites(w, b.my_continents, GOOD_SITE):
+            if (c := b.continent(p)) is not None:
+                lands.setdefault(c, []).append(p)
+        # (land whose every site is cut off from our cities has none left - but for a settler on its way to one there)
+        with_sites = frozenset(c for c, sites in lands.items() if not all(b.cut_off(p) for p in sites))
+        workers = [u for u in ferry.stranded_settlers(b, with_sites) if u.id not in carried
+                   and not (b.continent(u.position) in lands and (a := self.assignments.get(u.id)) is not None
+                            and a.task.kind is TaskKind.SETTLE)]
         abroad = b.candidate_sites(w, self.colony_lands(workers), GOOD_SITE)
         stranded = self._colonists_free(workers, abroad)
         # the sea as the home land runs short, not once it is gone: colonists wanted by how far the sites left at home
         # fall below SEA_SITES (b226, a small archipelago: Map Making at turn 64, its first colony ferried at 163,
         # once the last site at home was taken)
-        short = max(0.0, 1.0 - len(self.settlement.sites) / SEA_SITES) if self.settlement is not None else 0.0
-        if short > 0.0 and abroad and self.berserk_people is None:
+        planned = len(self.settlement.sites) if self.settlement is not None else SEA_SITES
+        self.colonists_wanted = 0
+        if abroad and self.berserk_people is None and self.sites_at_home() < SEA_SITES:
             idle = [u for u in free if b.role(u) is Role.SETTLER
                     and ((a := self.assignments.get(u.id)) is None or a.task.kind is TaskKind.HOLD)]
             stranded = list({u.id: u for u in stranded + idle}.values())
-            self.colonists_wanted = max(0, math.ceil(COLONISTS * short) - len(stranded))
-        else:
-            self.colonists_wanted = 0
+            # (ordered by all the plan's sites, those cut off too: while one site is open at home a settler more goes to work
+            # there and not aboard - b199 s1 at t363 had 29 settlers standing, twelve sites planned, ten cut off and none for the ships)
+            self.colonists_wanted = max(0, math.ceil(COLONISTS * max(0.0, 1.0 - planned / SEA_SITES)) - len(stranded))
         riders, sites = self._colony_party(stranded, abroad)
         if riders and sites:
             out.append(("colony", riders, self.colony_targets(sites, len(riders), origin=riders[0].position)))
