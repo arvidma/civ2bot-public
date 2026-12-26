@@ -3887,6 +3887,68 @@ class CitizensTest(unittest.TestCase):
                 changed = [c.args[0].steps[0].item for c in bot.p.production.commit.call_args_list]
                 self.assertEqual(bool(changed) and T("Settlers") not in changed, starved)
 
+    def test_one_unit_comes_before_settlers_whose_box_would_be_full_too_soon(self):
+        """A city of one at a food and three shields a turn: the box of 40 full at the fourteenth pass, the citizen at the
+        eighteenth (b198 s2's Hindana, t91)."""
+        from strategist.broker import growth_passes, settler_out, unit_first
+        hindana = City("Hindana", Position(20, 20), 1, T("Settlers"), 0, 3, shields_per_turn=3)
+        units = [KNOWLEDGE.units[T(n)] for n in ("Settlers", "Warriors", "Phalanx")]
+        self.assertEqual(growth_passes(hindana, 1), 18)
+        self.assertEqual(settler_out(0, 40, 3, 18), 28)                                         # the first box lost
+        self.assertEqual(unit_first(units, hindana, 40, 3, 1, 1), {T("Warriors")})              # out at 18, a Phalanx 21
+        late = replace(hindana, food_stored=0)                                                  # grown at 21: Warriors alone
+        self.assertEqual(unit_first(units, late, 40, 3, 1, 1), {T("Phalanx")})                  # leave the box full at 18, lost
+        self.assertEqual(unit_first(units[:2], late, 40, 3, 1, 1), frozenset())                 # (one is not enough: none)
+        self.assertEqual(unit_first(units, replace(hindana, food_stored=8), 40, 3, 1, 1), frozenset())      # in time
+        self.assertEqual(unit_first(units, hindana, 40, 3, 0, 1), frozenset())                  # no growth to be told
+        self.assertEqual(unit_first(units, replace(hindana, size=2), 40, 3, 1, 1), frozenset())
+        self.assertEqual(unit_first(units, hindana, 40, 3, 1, 0), frozenset())                  # its keep would come out of the box
+        agents = [*units, KNOWLEDGE.units[T("Diplomat")]]                                       # (an agent takes none)
+        self.assertEqual(unit_first(agents, hindana, 40, 3, 1, 0), {T("Diplomat")})
+
+    def test_the_review_builds_one_unit_before_the_settlers_and_never_two(self):
+        from civ2bot.production import BuildOption
+        from strategist.bot import StrategistBot, UnitFirst
+        at = Position(20, 20)
+        for food, mark, first in ((7, None, "Warriors"), (4, None, "Phalanx"), (12, None, None),       # (Settlers cost 30 here)
+                                  (7, UnitFirst(T("Warriors"), 0, 3, over=True), None)):
+            with self.subTest(food=food, mark=mark):
+                city = City("Antium", at, 1, T("Settlers"), 0, food, shields_per_turn=3)
+                bot = StrategistBot(mock.MagicMock())
+                bot.log = mock.MagicMock()
+                bot.knowledge = KNOWLEDGE
+                bot.belief = update(None, world([unit(1, "Warriors", 20, 20)], [city]), KNOWLEDGE)
+                bot.government_now = Government.MONARCHY
+                bot.strategy = GrandStrategy(Posture.EXPAND, 0)
+                bot.allocation = mock.Mock(needs=Needs({}, 1, 0, 0, 0), assignments={})
+                bot.yields[at] = (bot.belief.turn, CityTotals(food_surplus=1, production=3))
+                bot.support[at] = 0
+                bot.build_lists[at] = (0, tuple(BuildOption(T(n), None, "") for n in ("Settlers", "Warriors", "Phalanx")))
+                bot.p.production.commit.return_value = mock.Mock(complete=True, after=None)
+                if mark is not None:
+                    bot.units_first[at] = mark
+                self.assertEqual(bool(bot.unit_first(city, T("Settlers"), None)), first is not None)
+                with mock.patch.object(StrategistBot, "arrange"):
+                    bot.review_build(at)
+                changed = [c.args[0].steps[0].item for c in bot.p.production.commit.call_args_list]
+                self.assertEqual(changed, [T(first)] if first else [])
+                self.assertEqual(at in bot.units_first, first is not None or mark is not None)
+
+    def test_the_unit_before_the_settlers_is_followed_until_the_city_has_grown(self):
+        from strategist.bot import StrategistBot, UnitFirst
+        at = Position(20, 20)
+        bot = StrategistBot(mock.MagicMock())
+        given = UnitFirst(T("Warriors"), 5, 0)
+        seen = City("Antium", at, 1, T("Warriors"), 3, 5, shields_per_turn=3)
+        for turn, city, then in ((5, replace(seen, shields_stored=0), given), (6, seen, UnitFirst(T("Warriors"), 6, 3)),
+                                 (6, replace(seen, shields_stored=0), UnitFirst(T("Warriors"), 6, 0, over=True)),     # out, begun again
+                                 (6, replace(seen, building=T("Settlers")), UnitFirst(T("Warriors"), 6, 3, over=True)),
+                                 (6, replace(seen, size=2), None)):
+            with self.subTest(turn=turn, city=city):
+                bot.units_first = {at: given}
+                bot._follow_unit_first(city, turn)
+                self.assertEqual(bot.units_first.get(at), then)
+
     def test_the_review_turns_a_settlers_box_before_the_game_empties_it(self):
         from civ2bot.production import BuildOption
         from strategist.bot import StrategistBot

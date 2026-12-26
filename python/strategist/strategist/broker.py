@@ -26,7 +26,7 @@ from .knowledge import Knowledge, Role, UnitStats
 from . import air, defence, operation, space
 from . import intelligence, operations
 from .defence import REINFORCE_REACH, Standing
-from .operations import AGE_GUARD_WORTH, RETIRE_RISK, holds_city, keep_worth, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, settler_site, expansion_premium
+from .operations import AGE_GUARD_WORTH, FREE_ROLES, RETIRE_RISK, holds_city, keep_worth, CARAVAN_SHIELDS, CONTEMPORARY_SHARE, DISBAND_SHARE, HELP_SHARE, CampaignNeed, Needs, StrikeDue, WonderHelp, settler_food, settler_site, expansion_premium
 from .strategy import GrandStrategy, Posture
 from civ2bot.production import build_category
 from . import rapture, wonders
@@ -1534,6 +1534,41 @@ def box_holder(units: Iterable[UnitStats], city: City, coming: int, surplus: int
     passes = (FOOD_ROW * (city.size + 1) - city.food_stored) // surplus + 1
     held = city.shields_stored + max(1, passes) * coming
     return min((s for s in units if s.role is not Role.SETTLER and s.cost > held), key=lambda s: (s.cost, s.kind.id), default=None)
+
+
+def growth_passes(city: City, surplus: int) -> int | None:
+    """The passes of the game through our cities until the city has its next citizen: it grows once its food box would go
+    past full. None where it gains no food."""
+    return max(0, FOOD_ROW * (city.size + 1) - city.food_stored) // surplus + 1 if surplus > 0 else None
+
+
+def settler_out(stored: int, cost: int, coming: int, grown: int) -> int:
+    """The passes until a settler of `cost` shields begun with `stored` in its box leaves a city of one that grows in
+    `grown`: the box full and the city grown, and a box that is full before that is lost and begun again (`settler_box_lost`)."""
+    out = max(1, math.ceil((cost - stored) / coming))
+    while out < grown:
+        out += math.ceil(cost / coming)
+    return out
+
+
+def unit_first(units: Iterable[UnitStats], city: City, cost: int, coming: int, surplus: int, free_left: int) -> frozenset[UnitType]:
+    """The units one of which, built before a settler of `cost` shields, brings it sooner out of a city of one that grows
+    later than the settler's box fills: the time to the growth makes the unit, and the settler begun after it fills its box no
+    sooner than the city has grown. Of those that do, the ones with the settler soonest. At a food and three shields a turn, 3 of
+    20 food in the box, the 40 shields are there at the fourteenth pass and the citizen at the eighteenth: Settlers begun at
+    once lose the box and leave at the twenty-eighth, with Warriors first they leave at the eighteenth.
+    None where one unit is not enough and the settler's box would be lost all the same, and none the city does not keep for
+    nothing (`free_left`: how many more it does): a shield a turn of three is dearer than the wait."""
+    grown = growth_passes(city, surplus)
+    if city.size >= CITIZEN_COST_SIZE or grown is None or coming <= 0 or math.ceil((cost - city.shields_stored) / coming) >= grown:
+        return frozenset()
+    after = math.ceil(cost / coming)
+    outs = {s.kind: there + after for s in units if s.role is not Role.SETTLER and (s.role in FREE_ROLES or free_left > 0)
+            and (there := max(1, math.ceil((s.cost - city.shields_stored) / coming))) + after >= grown}
+    best = min(outs.values(), default=None)
+    if best is None or best >= settler_out(city.shields_stored, cost, coming, grown):
+        return frozenset()
+    return frozenset(k for k, out in outs.items() if out == best)
 
 
 SWITCH_KEEPS = 0.5                   # the share of the box the game keeps when a build changes between a unit and an
