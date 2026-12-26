@@ -75,6 +75,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   target is worth nothing now or no way there is left. (A correction.)
 - No Settlers are ordered for a site, or for land still unseen, that no city of ours has a way to, foreign units or their zones of control across them all.
   The settlers that stood were refused such a site, but the yards went on building more for it. (A correction.)
+- A new player met in a network game is greeted the same turn: the turn's notice stood in the way of the chat, and the greeting
+  was refused every turn until the list of players was read again. (A correction.)
 - A colony's ferry is no longer planned for an idle settler to a site on the land it stands on. The turn after, that site was
   worth nothing to the ferry, which was given up and planned anew: most of the colony ferries so ended after turn 200. (A
   correction.)

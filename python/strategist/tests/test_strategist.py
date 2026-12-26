@@ -18645,6 +18645,7 @@ class WarCostTest(unittest.TestCase):
         bot = self.bot(set())
         bot.players = frozenset({VIKINGS})
         bot.p.chat = mock.Mock()
+        bot.answer_pending = bot.settle_for_menus = mock.Mock()
         bot.p.chat.send.side_effect = [Civ2Error("the game is waiting on dialog (OURTURNTOMOVE)"), None]
         bot.greet_players()
         self.assertNotIn(VIKINGS, bot.reputations.greeted)
@@ -18653,6 +18654,23 @@ class WarCostTest(unittest.TestCase):
         self.assertEqual(bot.p.chat.send.call_count, 2)
         bot.greet_players()                                                 # once said, never again
         self.assertEqual(bot.p.chat.send.call_count, 2)
+
+    def test_the_turn_s_notices_are_answered_before_a_greeting(self):
+        """b202 s2 t81-t100: OURTURNTOMOVE stood at every turn's start, and nobody answered it before the chat was asked for."""
+        from civ2bot.client import Civ2Error
+        bot = self.bot(set())
+        bot.players = frozenset({VIKINGS})
+        bot.p.chat = mock.Mock()
+        up = [True]
+        bot.answer_pending = mock.Mock(side_effect=up.clear)
+        bot.settle_for_menus = mock.Mock()
+        bot.p.chat.send.side_effect = lambda *a, **k: (_ for _ in ()).throw(Civ2Error("the game is waiting on dialog")) if up else None
+        bot.greet_players()
+        self.assertIn(VIKINGS, bot.reputations.greeted)
+        bot.reputations.greeted.clear()
+        bot.answer_pending.side_effect = Civ2Error("no answer")                 # the turn goes on, the greeting waits
+        bot.greet_players()
+        self.assertNotIn(VIKINGS, bot.reputations.greeted)
 
     def test_a_sneak_attack_after_a_pause_we_signed_is_a_breach(self):
         """b945's Egyptians: a cease-fire and a peace signed at our turn's start (the snapshot still at war), a sneak

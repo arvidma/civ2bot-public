@@ -4920,13 +4920,19 @@ class StrategistBot(BotBase[Topic]):
 
     def greet_players(self) -> None:
         """Tell each new player once how we deal: an image is built by saying it and then living up to it. A greeting
-        the game would not take (b174 t41: the turn's OURTURNTOMOVE notice up as it was said) is said again on the
-        next look, not counted as said."""
+        the game would not take is said again on the next look, not counted as said. The turn's notices are answered
+        first (after_pending): OURTURNTOMOVE stands at the turn's start in a network game, and b202 s2's greeting was
+        refused twenty turns running, until the chat's list of players was read again and the notice answered for that."""
         new = sorted((p for p in self.players if p not in self.reputations.greeted), key=lambda p: p.id)
         if not new:
             return
-        if self.speak("Greetings. We keep our treaties for as long as they are kept with us - and we answer a broken one.",
-                      to=new):
+        line = "Greetings. We keep our treaties for as long as they are kept with us - and we answer a broken one."
+        try:
+            said = self.after_pending(lambda: self.speak(line, to=new))
+        except (Civ2Error, PlanRejected) as e:
+            self.log.warning(Topic.DIPLOMACY, f"chat: the greeting waits, a question of the game's not answered ({e})")
+            return
+        if said:
             self.reputations.greeted.update(new)
 
     def note_deed(self, people: People | None, deed: Deed, victim: People | None = None, note: str = "",
