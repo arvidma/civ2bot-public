@@ -2,6 +2,7 @@
 import time
 import dataclasses
 import unittest
+from unittest import mock
 
 from civ2arena import results
 from civ2arena.results import End
@@ -201,6 +202,22 @@ class SeatResultTest(unittest.TestCase):
                          ["20261021-164345-64dfa98", "20261022-084230-e028c8f"])
         self.assertEqual(results.copies_during(deployed, at("20261021-200000"), at("20261022-000000")),
                          ["20261021-164345-64dfa98"])
+
+    def test_a_seat_ran_the_copies_its_runner_named(self) -> None:
+        """b202: three copies deployed while it played, two of them for new matches only, and it ran the first."""
+        def began(at: int, copy: str | None) -> Record:
+            return Record(float(at), Level.INFO, Stream.API, "RUNNER", "bot strategist", None, "strategist",
+                          {} if copy is None else {"library": copy})
+        first, second = "20261226-024724-16e96dd", "20261226-053847-7ca8aa5"
+        self.assertEqual(results.copies_run([began(9, second), began(1, first), began(2, None), began(5, first)]), [first, second])
+        self.assertEqual(results.copies_run([metrics(1, 1, 0, "despotism")]), [])
+        books = {"started": time.mktime(time.strptime("20261226-030000", results.COPY_TIME)), "finished": time.time()}
+        for said, ran in ((first, [first]), (None, [first, second])):
+            with mock.patch.object(results.logstore, "sources", return_value=["seat1"]), \
+                    mock.patch.object(results.logstore, "scan", return_value=[began(1, said), metrics(2, 1, 0, "despotism")]), \
+                    mock.patch.object(results, "score_readings", return_value=[]):
+                row, = results.seat_results("b202", books, [first, second])
+            self.assertEqual(row.versions, ran)
 
     def test_the_summary_counts_each_level_apart(self) -> None:
         def ended(level: str, score: int, cities: int) -> results.SeatResult:

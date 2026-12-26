@@ -3,7 +3,7 @@ for every match it archives (arena/bulk/results.jsonl).
 
 A row is read from the seat's own log - the Strategist's metrics record of every turn (topic METRICS), its standings
 (`standing`) and the closing score (GAME_OVER), the bot kit's errors (LOOP at ERROR) - and from the campaign's books:
-the settings it was started with and the copies of the library deployed while it ran (arena/bulk/code/<time>-<commit>).
+the settings it was started with. The copies of the library it ran (<time>-<commit>) are its runner's own word (RUNNER).
 `from_records` is the reading itself, without files, for the tests."""
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from civ2bot import civilopedia
 from civ2bot.advisors import Measure, ScoreItem, score_of
 from civ2bot.botkit import KitTopic
 from civ2bot.lobby import Difficulty
-from civ2bot.logs import Level, Record, Stream
+from civ2bot.logs import ApiTopic, Level, Record, Stream
 from . import logstore, standing
 
 
@@ -274,7 +274,7 @@ def closed_early(over: Sequence[Mapping[str, object]]) -> bool:
 def copies_during(deployed: Iterable[str], started: float, finished: float | None) -> list[str]:
     """The copies of the library a match ran, of those the campaign was given (named <time>-<commit>): the one
     deployed last before it started, and every one after, up to its end (a deploy points the running matches at the
-    new copy)."""
+    new copy) - read only for a log whose runner names none."""
     stamped: list[tuple[float, str]] = []
     for name in deployed:
         try:
@@ -286,6 +286,14 @@ def copies_during(deployed: Iterable[str], started: float, finished: float | Non
     return first + [name for t, name in stamped if started < t <= (finished or time.time())]
 
 
+def copies_run(records: Iterable[Record]) -> list[str]:
+    """The copies of the library a seat ran, each once in the order it began on them: its runner names its own at every
+    start. A deploy to new matches only reaches no running seat, so the campaign's list of copies does not say it (b202
+    was filed as played on three copies and ran the first throughout)."""
+    said = (r.data.get("library") for r in sorted(records, key=lambda r: r.time) if r.about(ApiTopic.RUNNER))
+    return list(dict.fromkeys(copy for copy in said if isinstance(copy, str) and copy))
+
+
 def seat_results(match: str, books: Mapping[str, object], deployed: Sequence[str]) -> list[SeatResult]:
     """Every Strategist seat's row of a match, from its log and its entry in the campaign's books."""
     settings = books.get("settings") if isinstance(books.get("settings"), Mapping) else {}
@@ -294,7 +302,8 @@ def seat_results(match: str, books: Mapping[str, object], deployed: Sequence[str
     started, finished = books.get("started"), books.get("finished")
     versions = copies_during(deployed, float(started), float(finished) if isinstance(finished, (int, float)) else None) \
         if isinstance(started, (int, float)) else []
-    topics = (Shared.METRICS.name, Shared.STANDING.name, KitTopic.GAME_OVER.name, KitTopic.LOOP.name, Shared.SPACE.name)
+    topics = (Shared.METRICS.name, Shared.STANDING.name, KitTopic.GAME_OVER.name, KitTopic.LOOP.name, Shared.SPACE.name,
+              ApiTopic.RUNNER.name)
     scores = score_readings(match)
     out = []
     landed: set[str] = set()                      # the peoples whose ships the seats were told arrived
@@ -308,8 +317,8 @@ def seat_results(match: str, books: Mapping[str, object], deployed: Sequence[str
         if people is not None:
             peoples[seat] = people
         if any(r.about(Shared.METRICS) for r in records):           # a Strategist's seat
-            out.append(from_records(match, seat, records, level if isinstance(level, str) else None, versions,
-                                    settings, isinstance(finished, (int, float)), scores))
+            out.append(from_records(match, seat, records, level if isinstance(level, str) else None,
+                                    copies_run(records) or versions, settings, isinstance(finished, (int, float)), scores))
     return [stopped_as_asked(won_by_landing(r, peoples.get(r.seat), landed), settings.get("stopped_at")) for r in out]
 
 
