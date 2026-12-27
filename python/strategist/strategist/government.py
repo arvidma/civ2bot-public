@@ -676,6 +676,19 @@ def gain(g: Government, worth: Mapping[Government, float], p: Polity) -> float:
     return both * max(1.0, abs(worth[g]), abs(worth[p.now]))
 
 
+def offered(worth: Mapping[Government, float], now: Government) -> tuple[Government, ...]:
+    """The governments a realm under `now` chooses from: all of them, but no despotism where another than the one held is
+    worth more as read now. Only a government held before has its gain drawn down by what was read under it (`gain`); a
+    despotism is hardly ever read against, so it came out above a monarchy worth more than it. No revolution is begun for
+    a despotism (bot.consider_revolution), so the realm then changed to nothing: b213 s1 (King), a republic whose war its
+    senate forbade, wanted one from t156 at monarchy 245, despotism 193, republic 0, the monarchy's gain drawn to 158."""
+    despotism = Government.DESPOTISM
+    if now is despotism or despotism not in worth \
+            or not any(v > worth[despotism] for g, v in worth.items() if g not in (now, despotism)):
+        return tuple(worth)
+    return tuple(g for g in worth if g is not despotism)
+
+
 def choose(known: Iterable[Government], p: Polity, w: Weights,
            aim: Government | None = None) -> tuple[Government, Mapping[Government, float]]:
     """The government to have: the one worth most a turn, where it is worth the revolution over HORIZON turns (fewer
@@ -685,7 +698,8 @@ def choose(known: Iterable[Government], p: Polity, w: Weights,
     wanted Monarchy and Democracy by turns. A realm in anarchy is choosing already: the best, the revolution paid.
     A government taken within SETTLE_TURNS is kept while no danger presses (SETTLE_DANGER): its measures - the
     luxuries its peace takes, the windows read under the last - settle over its first turns, and b241 took a
-    democracy at turn 407 and wanted its republic back at 415, b242 a monarchy at 415 and a democracy at 416."""
+    democracy at turn 407 and wanted its republic back at 415, b242 a monarchy at 415 and a democracy at 416.
+    A despotism is no choice from another government where a third is worth more than it (`offered`)."""
     worth = values(known, p, w)
     if p.now in worth and p.now is not Government.ANARCHY and p.since_revolution < SETTLE_TURNS \
             and p.danger < SETTLE_DANGER:
@@ -693,14 +707,15 @@ def choose(known: Iterable[Government], p: Polity, w: Weights,
     # (a tie goes to the government whose cities make the more trade - the science)
     # ... each weighed by what it adds over the government there is, as read from both sides (`gain`)
     held = p.now in worth and p.now is not Government.ANARCHY
-    best = max(worth, key=lambda g: (round(gain(g, worth, p) if held else worth[g], 6),
-                                     _trade_factor(g, p.cities, p.trade_bonus), g.value))
+    choices = offered(worth, p.now) if held else tuple(worth)
+    best = max(choices, key=lambda g: (round(gain(g, worth, p) if held else worth[g], 6),
+                                       _trade_factor(g, p.cities, p.trade_bonus), g.value))
     # ... with no margin over it beyond the readings' noise (H42): the turns from turn to turn are the patience's to
     # sit out (a change wanted for `patience` turns), a swing back is the churn's cost (CHURN); a margin of 12 % a turn
     # over HORIZON was a bar above the revolution's cost that no measure asked for (b593's monarchy at t242 against a
     # democracy worth 19 % more a turn) - SWITCH_MARGIN is the noise alone
     # ... nor a change for a gain within the readings' noise (SWITCH_MARGIN), unless the government held is failing
-    if aim is not None and aim in worth and aim is not best and aim is not p.now \
+    if aim is not None and aim in choices and aim is not best and aim is not p.now \
             and worth[best] - worth[aim] <= switch_margin(worth[best], worth[aim]):
         best = aim                                         # the change wanted before, while the other is not plainly more
     if p.now in worth and p.now is not best \

@@ -7122,6 +7122,37 @@ class GovernmentChoiceTest(unittest.TestCase):
         self.assertGreater(government.gain(F, {R: 1193.0, F: 3000.0}, p) * government.HORIZON, 2117.0)
         self.assertEqual(government.gain(R, worth, p), 0.0)
 
+    def test_a_despotism_is_not_wanted_over_a_government_worth_more_than_it(self) -> None:
+        """b213 s1 (King), a republic whose war its senate forbade: from t156 "despotism wanted: monarchy 245, despotism 193,
+        republic 0", the monarchy's gain drawn to 158 by what was read under it 45 turns before, and no revolution begun."""
+        from strategist import government
+        P, Des = government.Polity, Government.DESPOTISM
+        known = {self.M, self.R}
+
+        def wants(now: Government, worth: "dict[Government, float]", aim: "Government | None" = None,
+                  **polity: object) -> Government:
+            p = P(now, 26, 240, 55, 46, revolutions=1, **polity)       # type: ignore[arg-type]
+            with mock.patch.object(government, "values", return_value=worth):
+                return government.choose(known, p, Weights(), aim)[0]
+
+        worth = {Des: 193.0, self.M: 245.0, self.R: 0.0}
+        view = {self.M: (-0.005, 45)}
+        self.assertAlmostEqual(government.gain(self.M, worth, P(self.R, 26, 240, 55, 46, held_view=view)), 158.5, delta=0.5)
+        self.assertGreater(government.gain(Des, worth, P(self.R, 26, 240, 55, 46, held_view=view)), 158.5)
+        self.assertIs(wants(self.R, worth, held_view=view, war=309.0, breaking=True), self.M)
+        self.assertIs(wants(self.R, worth, Des, held_view=view, war=309.0, breaking=True), self.M)   # nor kept as the aim
+        # what was read of the third still says whether it pays for its revolution: where it does not, nothing is wanted
+        near = {Des: 193.0, self.M: 245.0, self.R: 150.0}
+        self.assertIs(wants(self.R, near, held_view={self.M: (0.4, 5)}, war=95.0, breaking=True), self.R)
+        # a despotism is still what is left where nothing else is worth more than it, and held it is weighed as ever
+        self.assertIs(wants(self.R, {Des: 193.0, self.M: 120.0, self.R: 0.0}), Des)
+        self.assertIs(wants(Des, {Des: 193.0, self.M: 190.0, self.R: 0.0}), Des)
+        # in anarchy nothing is held: the best
+        self.assertIs(wants(Government.ANARCHY, worth), self.M)
+        # ... and no way back and forth: the monarchy taken at t160, its republic, free of its war again, was read against it
+        # under the republic to the last (0.22, the four turns of the war on top of -0.19 before), and is not wanted at t180
+        self.assertIs(wants(self.M, {Des: 205.0, self.M: 260.0, self.R: 302.0}, held_view={self.R: (0.22, 21)}), self.M)
+
     def test_a_realm_in_danger_keeps_its_war_government(self):
         # b206: Fundamentalism given up for a democracy with the Indians taking a city every other turn
         known = {self.M, self.R, self.D, self.F}

@@ -248,6 +248,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - In a world of 255 cities, the most the game holds, no more cities are planned. The order to found one does nothing there and says
   nothing, and the bot went on giving it every turn and building Settlers for it. It learns it from foundings that give no city
   and tries again after thirty turns. (A correction.)
+- A despotism is no longer wanted while another government than the one held is worth more as read now. Only governments held
+  before are drawn down by what was read under them, so a despotism could come out above a better monarchy, and as no
+  revolution is begun for one the realm stood still, up to 44 turns in eight seats. (A correction.)
 
 ### The API
 - The map no longer stays at the one zoom where the game centres the view anew on nearly every unit it brings up: a round
