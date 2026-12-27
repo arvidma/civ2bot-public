@@ -9141,9 +9141,11 @@ class StrategistBot(BotBase[Topic]):
             return False
         self._seed_full(op)                               # H58 item 1: the floor its trial is offered, as next turn
         # ... and on the resources it would really get
+        self.not_given_why = ""
         given = self._would_be_given(op, False)
         if given is None:
-            self.say_side_quiet(f"{k.name}: its trial not reckoned", city=k.name)
+            self.say_side_quiet(f"{k.name}: its trial not reckoned"
+                                + (f" - {self.not_given_why}" if self.not_given_why else ""), city=k.name)
             return False
         vet: list[str] = []
         vetted = campaign.reconsider(op, belief, frozenset(), {}, {}, self.favour(), {}, self.prizes(),

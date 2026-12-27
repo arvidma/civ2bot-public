@@ -3471,6 +3471,34 @@ class ProgramB1113Pass593Test(unittest.TestCase):
         self.assertTrue(rec.operation.overseas)
         self.assertEqual(rec.operation.target, izumo.position)
 
+    def test_a_side_whose_trial_finds_nothing_is_told_with_its_account(self) -> None:
+        """b215 s1 t197-232: "Caesarea: its trial not reckoned" for 35 turns, a barbarians' city for two attackers, and
+        no word of what the trial read. An account left by another city's trial is not told for this one."""
+        for account in ("strike 0 (none on the way) - war 0", ""):
+            bot = self.bot()
+            transport = KNOWLEDGE.unit(U("Caravel"))
+            assert transport is not None
+            izumo = KnownCity("Boston", Position(20, 26), 4, 6)
+            rome = replace(bot.belief.world.cities[0], shields_per_turn=60)
+            bot.belief = replace(bot.belief, world=replace(bot.belief.world, cities=(rome,)))
+            bot.belief.__dict__["city_lands"] = frozenset()
+            bot.not_given_why = "of another city's trial"
+
+            def tried(op: Campaign, slot: bool) -> None:
+                if account:
+                    bot.not_given_why = account
+
+            with mock.patch.object(campaign, "candidates", return_value=[(izumo, Position(20, 20), 300.0)]), \
+                    mock.patch.object(campaign, "force_wanted", return_value=2), \
+                    mock.patch.object(bot, "fleet", return_value=8), \
+                    mock.patch.object(bot, "best_transport", return_value=transport), \
+                    mock.patch.object(bot, "war_costs", return_value={}), \
+                    mock.patch.object(bot, "_would_be_given", side_effect=tried), \
+                    mock.patch.object(bot, "prospect", return_value=None), \
+                    mock.patch.object(bot, "sized_at_arrival", return_value=None), \
+                    mock.patch.object(bot, "say_side_quiet") as said:
+                self.assertFalse(bot.admit_side())
+            self.assertEqual(said.call_args.args[0], "Boston: its trial not reckoned" + (f" - {account}" if account else ""))
 
     def test_a_side_across_the_sea_is_tried_across_it(self) -> None:
         """Pass 594: h597c read "Hakodate: its trial not reckoned" three times - the trial (`_given`) reckoned a side's
