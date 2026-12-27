@@ -254,6 +254,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - An experiment, off unless `CIV2BOT_EARLY_SENATE` is set on (H236): the better senate known is taken as soon as no danger
   presses and no war of ours is under way, whatever its valuation says, and held to turn 200 unless two cities are taken,
   danger presses, or it cannot be kept calm or paid for; a campaign its treaty's hold has let go is charged to no senate.
+- A wonder the Science Advisor has told us is over is worth nothing from then on: ours, or in another player's city. The bot
+  went by our own advances alone, while any people's ends it. The game tells it of the players' wonders only. (A correction.)
 
 ### The API
 - The map no longer stays at the one zoom where the game centres the view anew on nearly every unit it brings up: a round

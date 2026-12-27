@@ -679,7 +679,10 @@ city.
 **Wonders** (`wonders.py`) are valued by what each does according to the Civilopedia, in the common currency, plus
 the score a wonder brings, from the turn the city's own production would finish it. What Adam Smith's Trading Co.
 saves is the bill for our buildings of one gold, read from the trade advisor every `UPKEEP_EVERY` turns. "Expires with" is read from the
-rules, and what matters is the turns until we are likely to hold that advance. An effect in every city is worth more
+rules, and what matters is the turns until we are likely to hold that advance. Another people's advance ends a wonder
+as well: the Science Advisor's word that one is over (`WonderExpired`) is kept (`wonders_ended`, over a restart too),
+and from then on it is worth nothing, in our yards and in a foreign city. The game says it of the wonders its players
+hold, not of an AI people's; there the bot goes by our own advances. An effect in every city is worth more
 to a realm that is still growing: growth enters as a smaller discount, measured from the realm's own totals and
 capped. A wonder with shields in it is kept, and when another people is nearly done with the same wonder
 (`WonderProgress`) the city switches to another wonder, where the shields keep their worth. **Caravans** add their
@@ -1689,8 +1692,8 @@ What taking a city is worth (`target_value`) counts what it yields us and as muc
 of it (`RIVAL_LOSS`): conquest and expansion in one move. A hostile city near ours is worth the pressure it takes off
 them (`RELIEF_WORTH`, at war in full, short of war by its people's hostility), and a city with wonders is worth what
 each wonder's effect is worth to our realm as it is - Adam Smith's by the upkeep of our buildings, Leonardo's by our
-army - and a share more for its owner's loss (`prizes`, `WONDER_RIVAL`; the Wonders of the World read every
-`WONDERS_EVERY` turns).
+army, one told ended at nothing - and a share more for its owner's loss (`prizes`, `WONDER_RIVAL`; the Wonders of
+the World read every `WONDERS_EVERY` turns).
 
 An agent is worth something every turn, not only on the turn it acts (`watch_worth`): standing in one of our cities
 it stops the espionage of the foreign agents seen about and of the hostile cities in reach (`WATCH_REACH`,

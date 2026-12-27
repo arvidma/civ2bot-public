@@ -33,7 +33,7 @@ from civ2bot.events import (AdvanceDiscovered, PlayerRetired, AudienceEnded, Dis
                        GiftReceived, EmissaryGreeting, NuclearWeaponsUsed, SpaceshipDestroyed, SpaceshipLaunched, WorldRevealed,
                        GovernmentChanged, GovernmentFell, OrderRestored, RuleSubject, RuleExplained, Overruled, ProductionUpgraded,
                        TreatyChange, TreatyChanged, AmphibiousAssault, ShipsCaughtInPort, WonderCaptured,
-                       BarracksSold, BribeUnaffordable, ReputationWarned, UnitsUpgraded,
+                       WonderExpired, BarracksSold, BribeUnaffordable, ReputationWarned, UnitsUpgraded,
                        WonderProgress, WonderStage, HistoryWritten,
                        AdvanceStolen, CityInvestigated, ProductionSabotaged, UnitBribed, OurTurn, CivilWar)
 from civ2bot.plans import CityGone, DecisionPending, NoMovesLeft, NotActivated, NotBeside, NotPickable, PlanRejected, StaleSnapshot
@@ -1721,6 +1721,7 @@ class StrategistBot(BotBase[Topic]):
         self.site_for: dict[Position, Position] = {}     # city → the site the settler it builds is for
         self.rival_wonders: set[ImprovementType] = set()             # wonders another people is about to complete
         self.wonders_gone: set[ImprovementType] = set()              # wonders completed, by anyone, as the notices told
+        self.wonders_ended: set[ImprovementType] = set()             # ... and those whose effect an advance, anyone's, ended
         self.bargained: Advance | None = None            # the advance an exchange we just accepted was for
         self.unbuildable: dict[Position, Buildable] = {}       # city → the build the game said it cannot finish (BADBUILD)
         self.worked_by: dict[Position, frozenset[tuple[int, int]]] = {}   # city → the map tiles its citizens work, as last seen
@@ -1930,6 +1931,7 @@ class StrategistBot(BotBase[Topic]):
         self.taken_by_us = set()
         self.defence_works, self.boxes, self.unbuildable, self.arranged, self.harbours = {}, {}, {}, {}, set()
         self.buildable, self.rival_wonders, self.wonders_gone = set(), set(), set()
+        self.wonders_ended = set()
         self.players, self.players_read, self.known_stale = frozenset(), -PLAYERS_EVERY, True
         self.turn_started = -1
         self.shape = TYPED_SHAPE
@@ -4864,10 +4866,11 @@ class StrategistBot(BotBase[Topic]):
         return frozenset(c for c, w in self.defence_works.items() if I.CITY_WALLS in w)
 
     def upgrading(self) -> bool:
-        """Whether our Leonardo's Workshop is in force: ours, and the advance that ends it not yet ours. Then a force
-        kept waiting is brought up to date as it waits (operation.decide's drift 0)."""
+        """Whether our Leonardo's Workshop is in force: ours, the advance that ends it not yet ours, and no word that
+        another people's ended it. Then a force kept waiting is brought up to date as it waits (operation.decide's
+        drift 0)."""
         leo = next((w for w in self.wonders_ours if w.key is ImprovementKey.LEONARDOS_WORKSHOP), None)
-        if leo is None or self.knowledge is None:
+        if leo is None or self.knowledge is None or leo in self.wonders_ended:
             return False
         ends = self.knowledge.expires_with.get(leo)
         return ends is None or ends not in (self.known or frozenset())
@@ -4875,8 +4878,9 @@ class StrategistBot(BotBase[Topic]):
     def prizes(self) -> dict[Position, float]:
         """What a foreign city is worth besides itself: its wonders, each at what its effect is worth to our realm as
         it is (wonders.worth: Adam Smith's by the upkeep of our buildings, Leonardo's by our army of old units, a
-        wonder near its end by the turns it has left) - not what it cost to build - and a share more for its owner's
-        loss of it (WONDER_RIVAL); under bloodlust, its share of the victory (H34, campaign.victory_shares)."""
+        wonder near its end by the turns it has left, one told ended at nothing) - not what it cost to build - and a
+        share more for its owner's loss of it (WONDER_RIVAL); under bloodlust, its share of the victory (H34,
+        campaign.victory_shares)."""
         if self.knowledge is None or self.strategy is None or self.belief is None:
             return {}
         realm = self.realm_summary()
@@ -6362,7 +6366,7 @@ class StrategistBot(BotBase[Topic]):
                              float(self.small_upkeep), 0.5, at_war, self.research_turns, self.growth(),
                              self.space_urgency(), walls_worth=self.walls_worth(),
                              industry=self.industry(),
-                             gold_price=self.gold_worth)
+                             gold_price=self.gold_worth, ended=frozenset(self.wonders_ended))
 
     def industry(self) -> float:
         """The shields a turn our cities with a Factory make (factory_split): what Hoover Dam multiplies. Kept for the
@@ -23654,6 +23658,17 @@ class StrategistBot(BotBase[Topic]):
             self.build_lists.clear()
             self.log.info(Topic.EVENTS, f"wonder {'lost' if e.lost else 'captured'}: {e.wonder}",
                           wonder=str(e.wonder), lost=e.lost)
+        elif isinstance(e, WonderExpired):
+            # "Electricity cancels the effect of Great Library." (ENDWONDER): told once, whoever learnt the advance, of
+            # a wonder a player holds (961 of 1026 such ends were told in the matches played, 3 of 795 of an AI
+            # people's). Believed only of the advance the rules end that wonder by, so no notice misread ends another
+            if e.wonder.expires_with == e.advance:
+                self.wonders_ended.add(e.wonder)
+                self.log.info(Topic.EVENTS, f"wonder over: {e.wonder} ({e.advance} is known)", wonder=str(e.wonder),
+                              advance=str(e.advance), ours=e.wonder in self.wonders_ours)
+            else:
+                self.log.warning(Topic.EVENTS, f"{e.wonder} told ended by {e.advance}, which does not end it: not believed",
+                                 wonder=str(e.wonder), advance=str(e.advance))
         elif isinstance(e, BarracksSold):
             # "Antiquated Barracks sold for 40 gold." (BARRACKS): every Barracks of ours gone with the advance - the
             # build lists (the Barracks of the new age is offered) and the treasury are read anew

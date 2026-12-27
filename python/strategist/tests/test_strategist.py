@@ -11993,6 +11993,85 @@ class WonderRaceTest(unittest.TestCase):
         self.assertEqual(bot.rival_wonders, set())
 
 
+class WonderEndedTest(unittest.TestCase):
+    """A wonder ends with an advance, anyone's; the Science Advisor says so once (ENDWONDER)."""
+
+    ENDS = {"Great Library": "Electricity", "Leonardo's Workshop": "Automobile"}
+
+    def bot(self) -> "StrategistBot":
+        from strategist.bot import StrategistBot
+        bot = StrategistBot(mock.MagicMock())
+        rome = City("Rome", Position(20, 20), 8, T("Temple"), 0, 0, 12)
+        self.paris, self.lyons = Position(40, 20), Position(44, 20)
+        w = world(cities=[rome], turn=200)
+        bot.belief = belief(replace(w, known_cities=(KnownCity("Paris", self.paris, 5, 6), KnownCity("Lyons", self.lyons, 5, 6))))
+        bot.knowledge = replace(KNOWLEDGE, expires_with={T(w): A[a] for w, a in self.ENDS.items()},
+                                prerequisites={**KNOWLEDGE.prerequisites, A["Electricity"]: (), A["Automobile"]: ()})
+        bot.strategy = GrandStrategy(Posture.BUILD_UP, 0)
+        bot.known = frozenset()
+        bot.wonders_seen = {self.paris: (T("Great Library"),), self.lyons: (T("Great Library"), T("Michelangelo's Chapel"))}
+        bot.wonders_ours = frozenset({T("Leonardo's Workshop")})
+        bot.victory_shares = lambda: {}  # type: ignore[method-assign]
+        return bot
+
+    def told(self, bot: "StrategistBot", wonder: str, advance: str) -> None:
+        from types import SimpleNamespace
+        from civ2bot.events import WonderExpired
+        it = replace(T(wonder), expires_with=A[self.ENDS[wonder]] if wonder in self.ENDS else None)
+        bot._note(SimpleNamespace(topic="ENDWONDER", event=WonderExpired("ENDWONDER", A[advance], it)))  # type: ignore[arg-type]
+
+    def test_a_wonder_told_ended_is_worth_nothing_though_the_advance_is_not_ours(self) -> None:
+        bot = self.bot()
+        self.assertTrue(bot.upgrading())
+        before = bot.prizes()
+        self.assertGreater(before[self.paris], 0.0)
+        self.assertGreater(before[self.lyons], before[self.paris])
+        self.told(bot, "Great Library", "Electricity")
+        self.assertNotIn(self.paris, bot.prizes())                       # nothing else stands there
+        self.assertAlmostEqual(bot.prizes()[self.lyons], before[self.lyons] - before[self.paris])
+        realm = bot.realm_summary()
+        assert realm is not None and bot.knowledge is not None
+        self.assertEqual(wonders.lifetime(T("Great Library"), bot.knowledge, frozenset(), 15.0, realm.ended), 0)
+        self.assertEqual(wonders.worth(T("Great Library"), City("Rome", Position(20, 20), 8, T("Temple"), 0, 0, 12), realm,
+                                       Weights(), bot.knowledge, frozenset()), 0.0)
+        self.assertTrue(bot.upgrading())                                 # another wonder's end is not Leonardo's
+        self.told(bot, "Leonardo's Workshop", "Automobile")
+        self.assertFalse(bot.upgrading())
+
+    def test_a_notice_whose_advance_does_not_end_the_wonder_ends_none(self) -> None:
+        bot = self.bot()
+        before = bot.prizes()
+        self.told(bot, "Great Library", "Automobile")                    # Leonardo's end, not the Library's
+        self.told(bot, "Michelangelo's Chapel", "Electricity")           # a wonder nothing ends
+        self.assertEqual(bot.wonders_ended, set())
+        self.assertEqual(bot.prizes(), before)
+
+    def test_the_wonders_told_ended_outlive_a_restart_and_an_older_memory_loads(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from civ2bot.botkit import BotMemory
+        from strategist.bot import StrategistBot
+        self.assertNotIn("wonders_ended", StrategistBot.NOT_REMEMBERED)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "memory.pickle"
+            bot = StrategistBot(None)  # type: ignore[arg-type]
+            self.told(bot, "Great Library", "Electricity")
+            bot.memory = BotMemory(path)
+            bot.remember()
+            again = StrategistBot(None)  # type: ignore[arg-type]
+            again.memory = BotMemory(path)
+            again.recall()
+            self.assertEqual(again.wonders_ended, {T("Great Library")})
+            state = BotMemory(path).recall()
+            assert isinstance(state, dict)
+            del state["wonders_ended"]                                   # a memory from before the field
+            BotMemory(path).remember(state)
+            old = StrategistBot(None)  # type: ignore[arg-type]
+            old.memory = BotMemory(path)
+            old.recall()
+            self.assertEqual(old.wonders_ended, set())
+
+
 class ReviewTest(unittest.TestCase):
     def test_routine_reviews_are_spread_over_the_turns(self):
         """Fifteen cities reviewed together made plans of 80-110 s every eighth turn."""

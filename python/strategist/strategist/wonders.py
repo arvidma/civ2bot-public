@@ -13,6 +13,9 @@ the rest of the bot never has to ask.
   rules rather than carrying a table of its own. What matters is not the advance but the turns until we are likely
   to have it, which follows from how many advances are still missing on the way to it and how fast we research.
   A wonder that will expire in fifteen turns is worth a fraction of one that will not expire at all.
+  Another people's advance ends it as well as ours. Where the wonder is a player's, ours or another's, the Science
+  Advisor says so ("Electricity cancels the effect of Great Library"), and a wonder told ended (`Realm.ended`) is
+  worth nothing, whatever we know ourselves; of an AI people's wonder the game says nothing, and nothing is assumed.
 
   **How much bigger the realm will be.** A wonder that gives a content citizen in every city is worth more to a
   realm that is growing than to one that has stopped, and the bot can measure which it is. Growth enters as a
@@ -73,6 +76,7 @@ class Realm:
     industry: float = 0.0            # the shields of our cities that have a Factory: what a plant's power multiplies
     gold_price: float = 1.0          # shields a gold is worth to the treasury as it is (bot.gold_worth), the price the
                                      # cities' works weigh their upkeep at
+    ended: frozenset[ImprovementType] = frozenset()  # the wonders the game has told us are over (bot.wonders_ended)
 
 
 def trade_potential(belief: Belief, city: City) -> float:
@@ -169,11 +173,15 @@ def advances_to(advance: Advance, knowledge: Knowledge, known: frozenset[Advance
     return walk(advance)
 
 
-def lifetime(wonder: ImprovementType, knowledge: Knowledge, known: frozenset[Advance], turns_per_advance: float) -> int:
-    """Turns the wonder will go on working: until the advance that ends it is likely ours, or the full horizon.
+def lifetime(wonder: ImprovementType, knowledge: Knowledge, known: frozenset[Advance], turns_per_advance: float,
+             ended: frozenset[ImprovementType] = frozenset()) -> int:
+    """Turns the wonder will go on working: until the advance that ends it is likely ours, or the full horizon; none
+    where the game has told us it is over (`ended`).
 
     The game says which advance ends it (the Civilopedia's "Expires with"); what the bot works out is when that
     advance is likely to arrive, from how many are still missing on the way and how fast we research."""
+    if wonder in ended:
+        return 0                                            # another people's advance ended it
     ends = knowledge.expires_with.get(wonder)
     if ends is None:
         return HORIZON
@@ -190,7 +198,7 @@ def worth(wonder: ImprovementType, city: City, realm: Realm, w: Weights, knowled
     Growth enters as a smaller discount: a benefit that grows at g per turn is worth what a fixed one would be at a
     discount of `gamma * (1 + g)`. The projection will not believe more than MAX_GROWTH, which keeps a realm that
     has just doubled from being valued as though it would double again for ever."""
-    span = lifetime(wonder, knowledge, known, realm.turns_per_advance)
+    span = lifetime(wonder, knowledge, known, realm.turns_per_advance, realm.ended)
     if span <= 0:
         return 0.0
     per_turn, once = effect(wonder, city, realm, w, own_trade, size_ahead)
