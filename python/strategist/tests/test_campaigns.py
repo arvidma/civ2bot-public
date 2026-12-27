@@ -1152,6 +1152,32 @@ class BuildsUnderWayTest(unittest.TestCase):
         self.assertGreater(t.best, 0.0)
         self.assertEqual(set(operation.shares(t, force)), {1})
 
+    def test_a_timing_tells_the_best_assault_with_an_attacker_in_it(self) -> None:
+        """b220 s1 Persepolis: "strike 0 (no force on its way ...)" with 42 reckoned - a strike now with nobody is worth 0,
+        the best where every later one is worth less, and hid by how much. Nothing the timing decides by changes."""
+        from strategist import strike
+        from tests.test_strategist import _stats
+        warriors = _stats("Warriors", 1, 1, cost=10, moves=1)
+        g = strike.Garrison((strike.Defender(_stats("Musketeers", 3, 3, hp=2, cost=30)),) * 3)
+        t = operation.decide(g, [operation.Arrival(i, warriors, 3) for i in range(3)], 1000.0)
+        self.assertEqual((t.when, t.best, t.now, t.ready_best, t.taken), (0, 0.0, 0.0, 0, 0.0))
+        assert t.manned is not None
+        self.assertEqual((t.manned.when, t.manned.ready), (3, 3))
+        self.assertLess(t.manned.worth, 0.0)
+        self.assertLess(t.manned.taken, 0.5)
+        self.assertEqual(str(operation.Assault(3, -45.4, 3, 0.04)), "-45 with 3 in 3, taken 4%")
+        self.assertIsNone(operation.decide(g, (), 1000.0).manned)
+        # where the best assault has attackers in it, it is the one told; and what is told takes no part in a comparison
+        cannon = _stats("Howitzer", 12, 2, hp=3, cost=70, moves=2)
+        won = operation.decide(g, [operation.Arrival(i, cannon, 1) for i in range(6)], 5000.0)
+        assert won.manned is not None
+        self.assertEqual((won.manned.when, won.manned.worth, won.manned.ready, won.manned.taken),
+                         (won.when, won.best, won.ready_best, won.taken))
+        self.assertEqual(replace(won, manned=None), won)
+        self.assertEqual(operation.better(None, won.manned), won.manned)
+        self.assertEqual(operation.better(t.manned, won.manned), won.manned)
+        self.assertEqual(operation.better(t.manned, None), t.manned)
+
     def test_the_broker_builds_no_attacker_the_timing_would_not_count(self) -> None:
         from strategist import broker
         p, q = Position(20, 20), Position(30, 20)
@@ -2411,6 +2437,21 @@ class BloodlustWarTest(unittest.TestCase):
             bot.entry_read = (-1, None)
             self.assertEqual(bot._given(planned, True), frozenset({7}))
 
+    def test_a_refusal_by_the_trial_is_told_with_the_best_assault_that_has_attackers(self) -> None:
+        bot = self.bot()
+        planned = self.plan(bot)
+        assert planned is not None
+        nobody = operation.Timing(0, 0.0, 0.0, 0, 0)
+        for near, told in ((None, "strike 0 (no force on its way) - war 0"),
+                           (operation.Assault(6, -45.0, 3, 0.04), "strike 0 (no force on its way; the best assault with any "
+                                                                  "in it -45 with 3 in 6, taken 4%) - war 0")):
+            with mock.patch.object(bot, "prospect", return_value=replace(nobody, manned=near)), \
+                    mock.patch.object(campaign, "war_charged", return_value=0.0), \
+                    mock.patch.object(bot, "_trial_force", return_value=frozenset({7})) as trial:
+                self.assertIsNone(bot._given(planned, True))
+            trial.assert_not_called()
+            self.assertEqual(bot.not_given_why, told)
+
     def test_b1158_no_campaign_where_no_attacker_would_go_and_none_can_be_built(self) -> None:
         """b1158 s1 t22/t45: sneaks on Madrid begun on "0 attackers would go to it" with no attacker buildable - the
         prospect unreckoned, the worth kept whole - and dropped for stalling 17-21 turns later."""
@@ -3388,6 +3429,20 @@ class ProgramB1113Pass590Test(unittest.TestCase):
             self.assertIsNotNone(got)
             assert got is not None
             self.assertEqual(got.best, best)
+        # nobody goes with either: the timing stays the capped force's, told with the nearer assault of the two
+        def none_go(_g, force, *_a, **_k):  # type: ignore[no-untyped-def]
+            return operation.Timing(0, 0.0, 0.0, 0, 0, waiting=float(len(force)),
+                                    manned=operation.Assault(3, -80.0 if len(force) == 4 else -30.0, len(force), 0.1))
+        with mock.patch.object(bot, "garrisons", return_value={self.BOSTON: mock.Mock()}), \
+                mock.patch.object(bot, "_prospect_force", return_value=(f, mock.Mock(drift=0.0), 1000.0)), \
+                mock.patch.object(bot, "stake_capacity", return_value=(0.25, 15)), \
+                mock.patch.object(bot, "war_menace", return_value=0.0), \
+                mock.patch.object(operation, "wanted_at_arrival", return_value=4), \
+                mock.patch.object(operation, "toward", side_effect=lambda a, w: tuple(a[:w])), \
+                mock.patch.object(operation, "decide", side_effect=none_go):
+            got = bot._prospect(boston, frozenset())
+        assert got is not None and got.manned is not None
+        self.assertEqual((got.best, got.waiting, got.manned.ready, got.manned.worth), (0.0, 4.0, 6, -30.0))
 
 
 class ProgramB1113Pass593Test(unittest.TestCase):

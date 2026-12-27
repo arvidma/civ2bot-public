@@ -9290,6 +9290,7 @@ class StrategistBot(BotBase[Topic]):
                                      sea=f.at_sea)
             if max(whole.now, whole.best) > max(t.now, t.best):
                 return whole
+            t = replace(t, manned=operation.better(t.manned, whole.manned))      # (what `_given` tells of a refusal)
         return t
 
     def _say_crossing(self, city: KnownCity, f: "berserk.Force") -> None:
@@ -9525,7 +9526,10 @@ class StrategistBot(BotBase[Topic]):
             # (... and the force the strike was reckoned with: none on the way, or one too weak to be worth it)
             read = self.prospect_read
             of = f"; {read[1]}" if read is not None and read[0] == city.position else ""
-            self.not_given_why = f"strike {max(most.now, most.best):.0f} ({most}{of}) - war {war:.0f}"
+            # (... and the best assault with an attacker in it: where each is worth less than nothing the strike read is
+            # one with nobody, worth 0, and says nothing of how near the refusal was)
+            near = f"; the best assault with any in it {most.manned}" if most.manned is not None else ""
+            self.not_given_why = f"strike {max(most.now, most.best):.0f} ({most}{of}{near}) - war {war:.0f}"
             return None
         r = self._reckon(op, everyone=True)
         if r is None:

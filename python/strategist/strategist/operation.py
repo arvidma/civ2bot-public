@@ -23,7 +23,7 @@ what the campaign is worth in the field (campaign.reconsider).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from functools import lru_cache
 from typing import Callable, Iterable, Mapping, Sequence
@@ -120,6 +120,23 @@ class Arrival:
 
 
 @dataclass(frozen=True)
+class Assault:
+    """One assault a timing weighed: its turn, what it is worth, the attackers in it and the chance it takes the city."""
+    when: int
+    worth: float
+    ready: int
+    taken: float
+
+    def __str__(self) -> str:
+        return f"{self.worth:.0f} with {self.ready} in {self.when}, taken {self.taken:.0%}"
+
+
+def better(a: Assault | None, b: Assault | None) -> Assault | None:
+    """The assault of the two worth more, `a` where they are alike."""
+    return a if b is None or (a is not None and a.worth >= b.worth) else b
+
+
+@dataclass(frozen=True)
 class Timing:
     """The verdict: `when` the best assault is (0 now), its value `best`, the value of striking `now`, and the
     attackers in each (`ready_now`, `ready_best`)."""
@@ -135,6 +152,8 @@ class Timing:
     attrition: float = 0.0           # the share of the force in the field the enemy's side kills a turn before the strike
     margin: float = WAIT_MARGIN      # how much better the later assault must be before the force waits (H99 proto:
                                      # wider - a strike with enough on hand goes, shelter.enough_margin)
+    manned: Assault | None = field(default=None, compare=False)      # the best assault with an attacker in it: `best` is a strike
+                                     # with nobody, worth 0, where every such one is worth less (for the log alone)
 
     @property
     def strike_now(self) -> bool:
@@ -255,7 +274,9 @@ def decide(g: Garrison, force: Sequence[Arrival], worth: float, deadline: int | 
     out = best[3]
     return Timing(best[1], best[0], now[0], now[2], best[2], waiting=UPKEEP * len(force) + menace,
                   taken=out.taken if out is not None else 0.0, lost=out.lost if out is not None else 0.0,
-                  survival=survival(best[1], deadline, early), attrition=attrition)
+                  survival=survival(best[1], deadline, early), attrition=attrition,
+                  manned=max((Assault(at, v, ready, o.taken) for v, at, ready, o in values if o is not None),
+                             key=lambda a: (a.worth, -a.when), default=None))
 
 
 MIX_MARGIN = 0.1                     # H99 rev 5 (a reading): the share of the best strike's worth a cheaper mix may give
