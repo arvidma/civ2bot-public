@@ -259,6 +259,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - Darwin's Voyage is priced as two advances at what one is worth in a trade, which grows with those known, and as nothing to who
   takes the city it stands in, for its builder has had them. It stood at a flat price, a sixth of the trade's when Railroad
   comes. (A correction.)
+- No city begins a settler for a site another was refused the way to in the last five turns, as no settler that stands is
+  sent there. (A correction.)
 
 ### The API
 - The map no longer stays at the one zoom where the game centres the view anew on nearly every unit it brings up: a round

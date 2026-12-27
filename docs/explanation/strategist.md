@@ -88,7 +88,7 @@ The sum runs no further than the turns the game has left (`annuity`'s `left`, `W
 a city, a building or a road ten turns from the end is worth ten turns of what it brings.
 
 A settler is worth the future yield of the site it would be sent to: the best open site on its city's land that no
-other city builds a settler for (`Needs.open_sites`, each at the allocator's own offer to a settler standing there; none that foreign units or their zones of control cut off from every city of ours, `Belief.settler_way`; the land still hidden counts by the same rule, only beyond the edges some city has a way to),
+other city builds a settler for (`Needs.open_sites`, each at the allocator's own offer to a settler standing there; none that foreign units or their zones of control cut off from every city of ours, `Belief.settler_way`, and none a unit of ours was refused the way to in the last five turns; the land still hidden counts by the same rule, only beyond the edges some city has a way to),
 after the walk from that city (`operations.settler_site`) and the growth the city waits for - the build's reason
 names the site; where no site is known on the city's land (the land still hidden, or across the sea), a young
 city's flat yield after `SETTLER_WAIT` and `SETTLER_TRIP` -, less the citizen its city gives for it
@@ -2188,7 +2188,8 @@ guard post (`fortify`), with the loans, the treaty-hold
 choices, the raids and posts, and the idle unit-turns of waiting lines whose strike a pause holds (`pause_held`).
 
 The escorts go to the attackers round the city that stand without a defender. A trireme goes one step at a time along a route through
-coastal water, a ferry's as any other, and begins a strait only with the moves left to reach the far coast. When the game refuses an action the task's target counts as out of reach for that unit for a while,
+coastal water, a ferry's as any other, and begins a strait only with the moves left to reach the far coast. When the game refuses an action the task's target counts as out of reach for that unit for a while
+(a site for a city, for every settler that walks and for the yards; a ferry may still land there),
 and the unit loses the task at once; a second refusal in the same turn says the unit is held where it stands and it
 skips the turn. A task the game cannot carry out where the unit stands strikes off the site or the job for everyone.
 
@@ -2298,7 +2299,7 @@ The Strategist writes its records with `self.log` (stream BOT, `civ2bot.logs`), 
 | RESEARCH | the research goal, the advances chosen |
 | GOVERNMENT | the government wanted, revolutions |
 | EVENTS | the game's notices that called for no decision |
-| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn; `explored`: the share of the map known, `met`: the peoples met, `agents_out` and `explorers_out`: the agents and Explorers that came out, `land_exploring`: the land units exploring, `explorers_wanted`: the explorer need; `sites_listed`, `sites_barred`, `sites_away`, `sites_outbid`, `sites_claimed`, `sites_open`, `sites_cut_off`: what became of the settlement plan's sites in the allocation (`operations.SiteCount`); `delivery`: the share of the senate's war price charged, 1 off H209's arm) |
+| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn; `explored`: the share of the map known, `met`: the peoples met, `agents_out` and `explorers_out`: the agents and Explorers that came out, `land_exploring`: the land units exploring, `explorers_wanted`: the explorer need; `sites_listed`, `sites_barred`, `sites_away`, `sites_outbid`, `sites_claimed`, `sites_open`, `sites_cut_off`, `sites_refused`: what became of the settlement plan's sites in the allocation (`operations.SiteCount`); `delivery`: the share of the senate's war price charged, 1 off H209's arm) |
 | STANDING | how we stand as the World menu shows it, every `STANDING_EVERY` (10) turns and at the first: `difficulty`, `civs` (the peoples known), `score`, `score_parts` (by `ScoreItem`), `ranks` and `values` (by `Measure`), `top_cities` and `wonders` (by people), `top_cities_ours`, `wonders_ours`, `cities_seen` (the cities of each people met we know of, by people) and `cities_ours`, `seconds`; and each historian's list (`historian`, `ranking`, `order`, our `place` and `of`). `tools/logs.py standing` follows them |
 | ADVISORS | the other advisors' reports (city status, defence, trade goods), every `ADVISORS_EVERY` (25) turns, read so that each is exercised |
 | TURN | the turn's end, its time, the moves tally, reads that failed |

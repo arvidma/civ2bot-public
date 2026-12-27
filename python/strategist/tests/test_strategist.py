@@ -4254,6 +4254,47 @@ class NeedsTest(unittest.TestCase):
             self.assertEqual({s.position for s in needs.open_sites}, sites)
             self.assertEqual(needs.site_count.cut_off, cut_off)
 
+    def test_a_site_refused_to_one_settler_is_closed_to_the_next_and_to_the_yards(self) -> None:
+        """b220 s1 t105: the way to (9,11) refused to one settler, and two yards set to Settlers for it at t106 and t108. While the
+        refusal is remembered no settler walks there and no yard builds one for it; a landing is the ferry's own; then it opens."""
+        from strategist.bot import UNREACHABLE_TURNS
+        from strategist.recent import Recent
+        from strategist.settlement import SettlementPlan, Site
+        rome = City("Rome", Position(16, 20), 3, T("Warriors"), 0, 0)
+        near, far = Position(20, 16), Position(24, 26)
+        plan = SettlementPlan((Site(near, 30.0), Site(far, 22.0)))
+        refusals: Recent[tuple[int, Position]] = Recent(UNREACHABLE_TURNS)
+        refusals.note((9, near), 105)                    # (#9 was refused it, no unit asked below)
+        for turn, closed in ((105, True), (106, True), (105 + UNREACHABLE_TURNS - 1, True), (105 + UNREACHABLE_TURNS, False)):
+            with self.subTest(turn=turn):
+                held = frozenset(refusals.holding(turn))
+                strategy = GrandStrategy(Posture.EXPAND, 0)
+                yards = allocate(belief(world(cities=[rome], turn=turn, wmap=land())), strategy, {}, held, settlement=plan).needs
+                self.assertEqual({s.position for s in yards.open_sites}, {far} if closed else {near, far})
+                count = yards.site_count
+                assert count is not None
+                self.assertEqual((count.refused, count.open), (1, 1) if closed else (0, 2))
+                self.assertEqual(count.listed, count.barred + count.away + count.outbid + count.claimed + count.open + count.cut_off + count.refused)
+                walker = unit(2, "Settlers", 18, 18)
+                b = belief(world(units=[walker], cities=[rome], turn=turn, wmap=land()))
+                self.assertEqual(allocate(b, strategy, {}, held, settlement=plan).assignments[2].task, Task(TaskKind.SETTLE, far if closed else near))
+
+    def test_a_ferry_lands_on_a_site_a_walker_was_refused(self) -> None:
+        """No zone of control bars a landing: a refusal to one that walked keeps no ferry from the site, nor its rider from the shore."""
+        wmap = land(water_x=[*range(28, 34), 0, 1, 2, 3])
+        port = City("Rome", Position(26, 20), 3, T("Warriors"), 0, 0)
+        ship, settler = unit(1, "Trireme", 26, 20), unit(2, "Settlers", 26, 20)
+        b, w = belief(world(units=[ship, settler], cities=[port], wmap=wmap)), GrandStrategy(Posture.EXPAND, 0).weights
+        site = Position(36, 20)
+        f = ferry.plan_to(b, w, ship, [settler], [(site, 1000.0)], "colony", barred=frozenset({(9, site)}))
+        assert f is not None, ferry.WHY_NOT
+        self.assertEqual(f.site, site)
+        sailing = replace(f, stage=ferry.Stage.SAIL)
+        legs = ferry.tasks(sailing, b)
+        self.assertEqual(on_leg(legs[2])[0], Leg.LAND.value)
+        got = allocate(b, GrandStrategy(Posture.EXPAND, 0), {}, frozenset({(9, site)}), reserved=frozenset(legs), ferried=legs)
+        self.assertNotIn(2, got.assignments)             # its task is the ferry's: nothing here takes it back
+
     def test_sites_cut_off_from_every_city_keep_no_idle_settler_from_the_ships(self) -> None:
         """b195 s1 t242: ten sites planned, eight behind a neighbour's zones of control, and none of twelve idle settlers offered to
         the ships, for the land had sites. Those no city has a way to are none for the yards, nor here. No settler more is

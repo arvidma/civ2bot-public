@@ -642,6 +642,7 @@ class SiteCount:
     claimed: int                      # a settler's own, or too near one's or a better site
     open: int                         # left for a settler to be built (Needs.open_sites)
     cut_off: int = 0                  # with no way from any city of ours: foreign units or their zones of control across them all
+    refused: int = 0                  # a unit of ours was refused the way there a moment ago: closed to every settler that walks
 
 
 @dataclass(frozen=True)
@@ -2271,7 +2272,8 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
     withheld: dict[Position, dict[str, set[int]]] = {}   # a campaign's target -> attackers withheld its attack, by why
 
     # A site one settler was refused next to is blocked for any (a foreign unit on it or beside it): two settlers
-    # handed it back and forth, each finding it out of reach in turn.
+    # handed it back and forth, each finding it out of reach in turn. The yards count no such site either while the
+    # refusal is remembered; a settler aboard a ferry is not asked, its landing is the ferry's.
     blocked = frozenset(p for _, p in unreachable)
 
     buyable = buyable_cities(belief, treasury, no_revolt, revolt_per_size, riot_halves=riot_halves, named=named_prices)
@@ -3800,12 +3802,17 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             left_from[home] = best
         return left_from[home]
 
-    free_sites = landless = outbid = cut_off = 0
+    free_sites = landless = outbid = cut_off = refused = 0
     open_sites: list[OpenSite] = []
     for p, v in sites:
         home = [c.position for c in belief.world.cities if belief.continent(c.position) == belief.continent(p)]
         if not home:
             landless += 1
+            continue
+        # ... nor a site a walker was refused a moment ago, which no settler that stands is offered either (`blocked`): b220 s1
+        # (Prince) was refused the way to (9,11) at t105 and set two yards to Settlers for it at t106 and t108
+        if p in blocked:
+            refused += 1
             continue
         # ... nor a site no city of ours has a way to: the settler built for it would be refused it as those that stand are
         # (`walled`, `boxed_out`). b198 s1 (Prince) planned (69,13) first from turn 100 to 200 and never founded it: at t200 a
@@ -3829,7 +3836,7 @@ def allocate(belief: Belief, strategy: GrandStrategy, previous: Mapping[int, Ass
             open_sites.append(OpenSite(p, founded))
     listed = (len(settlement.sites) + len(extra)) if settlement is not None else len(sites)
     site_count = SiteCount(listed, listed - len(sites), landless, outbid,
-                           len(sites) - landless - outbid - cut_off - free_sites, free_sites, cut_off)
+                           len(sites) - landless - outbid - cut_off - refused - free_sites, free_sites, cut_off, refused)
     cities = len(belief.world.cities)
     # the explorer need is met by a unit that explores for good: an Explorer, or one that has kept the task since an earlier turn. A
     # guard given the frontier for a turn and called back the next met the need for as long as two took turns
