@@ -5510,6 +5510,56 @@ class WonderTest(unittest.TestCase):
         self.assertEqual(self.worth(T("Hoover Dam"), industry=0.0), 0.0)
         self.assertAlmostEqual(self.worth(T("Hoover Dam"), industry=80.0), 2 * self.worth(T("Hoover Dam"), industry=40.0))
 
+    def test_darwins_voyage_is_two_advances_at_the_price_of_one_in_a_trade(self) -> None:
+        """The same advance priced alike whether a people offers it or a wonder gives it: 120 shields for each ten
+        known, 120 at the least, times the weight of science; the flat 90 stands where the realm's price is not read."""
+        from strategist.bot import StrategistBot
+        bot = StrategistBot(mock.MagicMock())
+        bot.belief, bot.knowledge = belief(world(cities=[self.city], turn=300)), KNOWLEDGE
+        flat = wonders.effect(T("Darwin's Voyage"), self.city, self.realm, Weights())[1]
+        for known, grown in ((3, 120), (10, 120), (50, 600)):
+            with mock.patch.object(bot, "research_left", return_value=1.0):
+                bot.known = frozenset(list(A.values())[:known]) if isinstance(A, dict) else frozenset(RULES.advances[:known])
+                realm = bot.realm_summary()
+            assert realm is not None
+            self.assertEqual(realm.advance, bot._advance_research())
+            once = wonders.effect(T("Darwin's Voyage"), self.city, realm, Weights())[1]
+            self.assertAlmostEqual(once / flat, grown / 90)
+            self.assertAlmostEqual(wonders.effect(T("Darwin's Voyage"), self.city, realm, Weights(science=0.5))[1], once / 2)
+        # nothing much with only Future Technology left to research, and nothing to who takes the city it stands in
+        with mock.patch.object(bot, "research_left", return_value=0.1):
+            late = bot.realm_summary()
+        assert late is not None
+        self.assertAlmostEqual(late.advance, 0.1 * bot._advance_research())
+        price = lambda built: wonders.worth(T("Darwin's Voyage"), self.city, realm, Weights(), self.knowledge,  # noqa: E731
+                                            frozenset(), built=built)
+        self.assertGreater(price(False), 0.0)
+        self.assertEqual(price(True), 0.0)
+
+    def test_a_yard_with_little_else_builds_darwins_voyage_but_not_before_its_guard(self) -> None:
+        """At 50 advances known a yard of 20 shields finds more than 0.3 a shield in it; at the flat 90 it did not. A
+        city with nobody in it builds its guard first all the same, also with every advance but the last known."""
+        darwin, at = T("Darwin's Voyage"), self.city.position
+        knowledge = replace(KNOWLEDGE, wonders=frozenset({darwin}), improvement_cost={**KNOWLEDGE.improvement_cost, darwin: 400})
+        yard = replace(self.city, shields_per_turn=20)
+        strategy = GrandStrategy(Posture.BUILD_UP, 0)
+
+        def build(advance: float, guarded: bool) -> BuildChoice:
+            units = [unit(1, "Phalanx", 20, 20, UnitOrders.FORTIFIED)] if guarded else []
+            b = replace(belief(world(units=units, cities=[yard], turn=300)), knowledge=knowledge)
+            needs = Needs({} if guarded else {at: 1}, 0, 0, 0, best_guard=KNOWLEDGE.unit(T("Phalanx")).defense_value)
+            pick = choose_build(yard, b, strategy, needs, frozenset({darwin, T("Phalanx")}),
+                                standings=defence.standings(b, frozenset(), strategy.weights),
+                                realm=replace(self.realm, advance=advance))
+            assert pick is not None
+            return pick
+        grown, flat = build(600.0, True), build(90.0, True)
+        self.assertEqual((grown.item, flat.item), (darwin, darwin))
+        self.assertGreater(grown.value / grown.cost, 0.3)
+        self.assertLess(flat.value / flat.cost, 0.3)
+        for advance in (600.0, 1100.0):
+            self.assertEqual(build(advance, False).item, T("Phalanx"))
+
     def test_an_effect_the_bot_cannot_price_is_priced_low(self) -> None:
         """Nuclear weapons for everyone is not a benefit the bot can weigh, so it is not weighed generously."""
         self.assertLess(self.worth(T("Manhattan Project")), self.worth(T("Hanging Gardens")) / 10)

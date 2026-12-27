@@ -4878,9 +4878,9 @@ class StrategistBot(BotBase[Topic]):
     def prizes(self) -> dict[Position, float]:
         """What a foreign city is worth besides itself: its wonders, each at what its effect is worth to our realm as
         it is (wonders.worth: Adam Smith's by the upkeep of our buildings, Leonardo's by our army of old units, a
-        wonder near its end by the turns it has left, one told ended at nothing) - not what it cost to build - and a
-        share more for its owner's loss of it (WONDER_RIVAL); under bloodlust, its share of the victory (H34,
-        campaign.victory_shares)."""
+        wonder near its end by the turns it has left, one told ended at nothing, what one gave its builder once
+        left out) - not what it cost to build - and a share more for its owner's loss of it (WONDER_RIVAL); under
+        bloodlust, its share of the victory (H34, campaign.victory_shares)."""
         if self.knowledge is None or self.strategy is None or self.belief is None:
             return {}
         realm = self.realm_summary()
@@ -4894,7 +4894,8 @@ class StrategistBot(BotBase[Topic]):
             if k is None:
                 continue
             here = City(k.name, at, k.size_when_seen, ws[0], 0, 0)   # (its build unknown: only its size counts)
-            v = sum(wonders.worth(wd, here, realm, w, self.knowledge, known) for wd in ws) * (1.0 + WONDER_RIVAL)
+            v = sum(wonders.worth(wd, here, realm, w, self.knowledge, known, built=True) for wd in ws) \
+                * (1.0 + WONDER_RIVAL)
             if v > 0:
                 out[at] = v
         # under bloodlust, each rival city's share of the victory (H34)
@@ -6366,7 +6367,9 @@ class StrategistBot(BotBase[Topic]):
                              float(self.small_upkeep), 0.5, at_war, self.research_turns, self.growth(),
                              self.space_urgency(), walls_worth=self.walls_worth(),
                              industry=self.industry(),
-                             gold_price=self.gold_worth, ended=frozenset(self.wonders_ended))
+                             gold_price=self.gold_worth,
+                             advance=self._advance_research() * self.research_left(),
+                             ended=frozenset(self.wonders_ended))
 
     def industry(self) -> float:
         """The shields a turn our cities with a Factory make (factory_split): what Hoover Dam multiplies. Kept for the

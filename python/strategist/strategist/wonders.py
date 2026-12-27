@@ -36,7 +36,8 @@ from .knowledge import Knowledge
 from .value import Weights, annuity
 
 CONTENT = 0.6                        # a citizen kept content: about a worked tile that would otherwise be lost
-ADVANCE = 90.0                       # what one civilization advance is worth in shields
+ADVANCE = 90.0                       # what one civilization advance is worth in shields to the Great Library, and
+                                     # where the realm's own price of one is not read (`Realm.advance`)
 GRANARY = 0.2                        # what a Granary in a city brings, per turn: it grows sooner to the size its land
                                      # feeds, and no larger (a model of 64 realms' own land over a hundred turns: 0.1 to
                                      # 0.3 shields and trade a city)
@@ -76,6 +77,8 @@ class Realm:
     industry: float = 0.0            # the shields of our cities that have a Factory: what a plant's power multiplies
     gold_price: float = 1.0          # shields a gold is worth to the treasury as it is (bot.gold_worth), the price the
                                      # cities' works weigh their upkeep at
+    advance: float = ADVANCE         # shields an advance given at once is worth: the research it saves, as one offered in
+                                     # a trade is priced (bot._advance_research), by what research is left
     ended: frozenset[ImprovementType] = frozenset()  # the wonders the game has told us are over (bot.wonders_ended)
 
 
@@ -135,9 +138,13 @@ def effect(wonder: ImprovementType, city: City, realm: Realm, w: Weights, own_tr
         W.COPERNICUS_OBSERVATORY: (city_trade * realm.science_share * 0.5 * w.science, 0.0),
         W.ISAAC_NEWTONS_COLLEGE: (city_trade * realm.science_share * 1.0 * w.science, 0.0),
         W.SETI_PROGRAM: (realm.trade * realm.science_share * 0.5 * w.science, 0.0),
-        # an advance now and then, from whatever two others already hold: about half our own rate
+        # an advance now and then, from whatever two others already hold: about half our own rate (a guess, never
+        # measured) - each at the flat price: at a trade's no yard of 1037 before turn 200 chose otherwise, while a
+        # foreign city that holds the wonder was worth up to 680 shields more to take, some of them with it over
         W.GREAT_LIBRARY: (0.5 * per_advance / max(1.0, realm.turns_per_advance), 0.0),
-        W.DARWINS_VOYAGE: (0.0, 2 * per_advance),
+        # two advances at once, each at a trade's price for one: it grows with those known, as the research does (a
+        # flat 90 shields was a sixth of that price at the 48 advances known when Railroad comes)
+        W.DARWINS_VOYAGE: (0.0, 2 * realm.advance * w.science),
         # --- war ----------------------------------------------------------------------------------------------
         # City Walls in every city: what walls would be worth in each of ours that has none - the same reckoning
         # that prices a City Walls build there (a present value, taken a turn at a time at the discount, so the
@@ -192,8 +199,10 @@ def lifetime(wonder: ImprovementType, knowledge: Knowledge, known: frozenset[Adv
 
 
 def worth(wonder: ImprovementType, city: City, realm: Realm, w: Weights, knowledge: Knowledge, known: frozenset[Advance],
-          build_turns: float = 0.0, own_trade: float | None = None, size_ahead: float | None = None) -> float:
-    """What the wonder is worth to this city now, in shields.
+          build_turns: float = 0.0, own_trade: float | None = None, size_ahead: float | None = None,
+          built: bool = False) -> float:
+    """What the wonder is worth to this city now, in shields. `built`: it stands already, in a city that could be
+    taken - what it gave at once (Darwin's Voyage's two advances) went to the people that completed it.
 
     Growth enters as a smaller discount: a benefit that grows at g per turn is worth what a fixed one would be at a
     discount of `gamma * (1 + g)`. The projection will not believe more than MAX_GROWTH, which keeps a realm that
@@ -202,5 +211,7 @@ def worth(wonder: ImprovementType, city: City, realm: Realm, w: Weights, knowled
     if span <= 0:
         return 0.0
     per_turn, once = effect(wonder, city, realm, w, own_trade, size_ahead)
+    if built:
+        once = 0.0
     growing = min(w.discount * (1.0 + max(0.0, min(MAX_GROWTH, realm.growth))), 0.999)
     return float(once * w.discount ** build_turns + annuity(per_turn, growing, start_in=build_turns, horizon=span))
