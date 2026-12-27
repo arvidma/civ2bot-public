@@ -251,6 +251,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A despotism is no longer wanted while another government than the one held is worth more as read now. Only governments held
   before are drawn down by what was read under them, so a despotism could come out above a better monarchy, and as no
   revolution is begun for one the realm stood still, up to 44 turns in eight seats. (A correction.)
+- An experiment, off unless `CIV2BOT_EARLY_SENATE` is set on (H236): the better senate known is taken as soon as no danger
+  presses and no war of ours is under way, whatever its valuation says, and held to turn 200 unless two cities are taken,
+  danger presses, or it cannot be kept calm or paid for; a campaign its treaty's hold has let go is charged to no senate.
 
 ### The API
 - The map no longer stays at the one zoom where the game centres the view anew on nearly every unit it brings up: a round

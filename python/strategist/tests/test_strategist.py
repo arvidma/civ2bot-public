@@ -12,7 +12,7 @@ from unittest import mock
 
 from civ2bot.dev.rules_fixture import A, N, RULES, T, U
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from civ2bot.space import Spaceship
@@ -7619,6 +7619,191 @@ class CitiesToComeTest(unittest.TestCase):
         self.assertEqual(at(240), 0)
         bot.city_since = {Position(2 * k, 40): 100 + k for k in range(20)}
         self.assertEqual(at(120), 12)                                    # never more than the plan has sites
+
+
+class EarlySenateTest(unittest.TestCase):
+    """H236: a senate taken on trial as soon as no danger presses and no war of ours is under way, and held to TRIAL_UNTIL,
+    with a way out where it cannot be held."""
+    M, R, D, A = Government.MONARCHY, Government.REPUBLIC, Government.DEMOCRACY, Government.ANARCHY
+    WORTH = {Government.MONARCHY: 170.0, Government.REPUBLIC: 100.0, Government.DEMOCRACY: 60.0}
+
+    def look(self, trial: object, turn: int, chosen: "Government | None" = None, revolting: bool = False,
+             war: bool = False, **polity: object) -> "tuple[object, Government]":
+        from strategist import government
+        p = government.Polity(**{**dict(now=self.M, cities=25, trade=100.0, shields=120.0, units=70,   # type: ignore[arg-type]
+                                        net_income=10.0, idle=1.0, reserve=80.0), **polity})
+        out = government.senate_trial(trial, p, turn, chosen or self.M, self.WORTH, revolting, war)   # type: ignore[arg-type]
+        self.assertEqual(government.senate_trial(out[0], p, turn, chosen or self.M, self.WORTH, revolting, war), out)
+        return out
+
+    def held(self) -> object:
+        """A trial opened at turn 125 whose republic began at 128."""
+        trial, wanted = self.look(None, 125)
+        self.assertIs(wanted, self.R)                                    # the better of the senates, worth less or not
+        trial, wanted = self.look(trial, 127, now=self.A, revolting=True)
+        self.assertIs(wanted, self.R)
+        trial, wanted = self.look(trial, 128, now=self.R)
+        self.assertIs(wanted, self.R)                                    # the valuation wants its monarchy back
+        return trial
+
+    def test_it_is_held_to_its_turn_and_the_choice_is_the_valuations_again(self) -> None:
+        from strategist import government
+        trial, wanted = self.look(self.held(), government.TRIAL_UNTIL - 1, now=self.R)
+        self.assertIs(wanted, self.R)
+        trial, wanted = self.look(trial, government.TRIAL_UNTIL, now=self.R)
+        self.assertIs(trial.end, government.TrialEnd.HELD)               # type: ignore[attr-defined]
+        self.assertIs(wanted, self.M)
+        self.assertEqual(self.look(trial, 300), (trial, self.M))         # one trial a game
+
+    def test_the_valuations_own_senate_is_taken_under_the_trial(self) -> None:
+        self.assertIs(self.look(None, 125, self.D)[1], self.D)
+        self.assertIs(self.look(self.held(), 150, self.D, now=self.R)[1], self.D)
+        self.assertEqual(self.look(None, 125, self.R, now=self.R), (None, self.R))    # one it took by itself: no trial
+
+    def test_it_does_not_open_at_war_in_danger_without_a_senate_or_too_late(self) -> None:
+        from strategist import government
+        from strategist.government import SETTLE_TURNS, TRIAL_UNTIL, TrialEnd
+        for polity in (dict(war=200.0, breaking=True), dict(danger=0.3), dict(loss_rate=0.01)):
+            self.assertEqual(self.look(None, 125, **polity), (None, self.M))
+        self.assertEqual(self.look(None, 125, war=True), (None, self.M))
+        self.assertIsNotNone(self.look(None, 125, now=Government.DESPOTISM)[0])
+        p = government.Polity(self.M, 25, 100.0, 120.0, 70)
+        self.assertEqual(government.senate_trial(None, p, 125, self.M, {self.M: 170.0}, False), (None, self.M))
+        last = TRIAL_UNTIL - SETTLE_TURNS
+        self.assertIsNotNone(self.look(None, last)[0])
+        self.assertEqual(self.look(None, last + 1), (None, self.M))
+        opened = self.look(None, last)[0]
+        trial, wanted = self.look(opened, last + 1, war=True)            # opened and never begun: closed, and said so
+        self.assertIs(trial.end, TrialEnd.NEVER_BEGUN)                   # type: ignore[attr-defined]
+        self.assertIs(wanted, self.M)
+        self.assertIs(self.look(opened, last + 2, now=self.A, revolting=True)[1], self.R)   # its anarchy under way: on
+
+    def test_a_senate_that_cannot_be_held_is_let_go(self) -> None:
+        from strategist.government import LOSS_RATE_TURNS, TrialEnd
+        taken = 2 / LOSS_RATE_TURNS / 25
+        deficit = dict(net_income=-30.0, idle=1.0, reserve=80.0)
+        for turn, polity, end in ((130, dict(loss_rate=taken), TrialEnd.CITIES_TAKEN),
+                                  (130, dict(loss_rate=taken / 2), None),            # one city is no war lost
+                                  (130, dict(danger=0.25), TrialEnd.DANGER),
+                                  (130, dict(fragility=0.5), None),                  # the first turns settle
+                                  (145, dict(fragility=0.5), TrialEnd.DISORDER),
+                                  (130, deficit, None),
+                                  (145, deficit, TrialEnd.DEFICIT),
+                                  (145, {**deficit, "idle": 5.0}, None),             # the treasury carries it
+                                  (145, dict(war=300.0, breaking=True), None),       # a campaign it overrules: held on
+                                  (145, dict(now=self.A), TrialEnd.FELL),
+                                  (145, dict(now=self.M), TrialEnd.LEFT)):
+            with self.subTest(turn=turn, **polity):
+                trial, wanted = self.look(self.held(), turn, **{"now": self.R, **polity})
+                self.assertIs(trial.end, end)                            # type: ignore[attr-defined]
+                self.assertIs(wanted, self.R if end is None else self.M)
+
+    def bot(self, on: bool, turn: int = 125) -> "Any":
+        from strategist.bot import StrategistBot
+        bot = StrategistBot(mock.MagicMock())
+        bot.experiments = experiments.arms({experiments.Experiment.H236.value: "on"} if on else {})
+        base = world(wmap=land())
+        bot.belief = belief(replace(base, clock=replace(base.clock, turn=turn)))
+        bot.log = mock.MagicMock()
+        return bot
+
+    def test_it_is_off_unless_set_and_kept_over_a_restart(self) -> None:
+        import pickle
+        from strategist import government
+        from strategist.bot import StrategistBot
+        from strategist.experiments import SALT_ENV, Experiment
+        self.assertFalse(any(experiments.arm_of(Experiment.H236, {SALT_ENV: str(m)}) for m in range(64)))
+        self.assertNotIn("senate_trial", StrategistBot.NOT_REMEMBERED)
+        self.assertIsNone(StrategistBot.senate_trial)                    # what a memory from before the switch leaves
+        bot = self.bot(True)
+        self.assertNotIn("senate_trial", vars(bot))
+        polity = government.Polity(self.M, 25, 100.0, 120.0, 70)
+        for _ in range(2):
+            self.assertIs(bot.on_trial(self.M, polity, self.WORTH), self.R)
+        self.assertEqual(vars(bot)["senate_trial"], government.SenateTrial(125))
+        self.assertEqual(bot.log.important.call_count, 1)                # said once
+        self.assertEqual(pickle.loads(pickle.dumps(bot.senate_trial)), bot.senate_trial)
+
+    def wanted(self, bot: "Any", polity: object) -> Government:
+        bot.known = {A["Monarchy"], A["The Republic"]}
+        bot.p.rulebook.enabled_by.side_effect = lambda a: mock.Mock(
+            government={A["Monarchy"]: self.M, A["The Republic"]: self.R}[a])
+        bot.strategy = mock.MagicMock(weights=Weights())
+        with mock.patch.object(type(bot), "polity", return_value=polity):
+            return bot.wanted_government()                               # type: ignore[no-any-return]
+
+    def test_off_the_choice_is_the_valuations_and_no_trial_is_kept(self) -> None:
+        """Switched off, neither the government wanted nor what the bot remembers knows of the trial."""
+        from strategist import government
+        # units enough that a republic is worth less: the monarchy is the valuation's own choice
+        polity = government.Polity(self.M, 25, 60.0, 120.0, 90, worth=((9.0, False),) * 90)
+        self.assertIs(government.choose({self.M, self.R}, polity, Weights())[0], self.M)
+        off, on = self.bot(False), self.bot(True)
+        with mock.patch.object(government, "senate_trial", side_effect=AssertionError("asked while off")):
+            self.assertIs(self.wanted(off, polity), self.M)
+        self.assertIsNone(off.senate_trial)
+        self.assertNotIn("senate_trial", vars(off))
+        self.assertIs(self.wanted(on, polity), self.R)
+        self.assertEqual(on.senate_trial, government.SenateTrial(125))
+
+    def test_one_city_lost_does_not_end_it_by_the_danger_it_stands_for(self) -> None:
+        """b110 at t112 (Prince, the lab): one city gone, the realm's danger set to 0.24 for it, and the trial over on its eighth turn."""
+        from strategist import government
+        lost_one = government.Polity(self.R, 20, 100.0, 60.0, 35, danger=0.24, loss_rate=1 / 10 / 20)
+        for by_threat, end in ((0.02, None), (0.25, government.TrialEnd.DANGER), (None, government.TrialEnd.DANGER)):
+            bot = self.bot(True, 112)
+            bot.senate_trial = government.SenateTrial(100, 104)
+            bot.danger_by_threat = by_threat
+            wanted = bot.on_trial(self.M, lost_one, self.WORTH)
+            self.assertIs(bot.senate_trial.end, end)
+            self.assertIs(wanted, self.R if end is None else self.M)
+        two = self.bot(True, 112)
+        two.senate_trial, two.danger_by_threat = government.SenateTrial(100, 104), 0.02
+        two.on_trial(self.M, replace(lost_one, cities=19, loss_rate=2 / 10 / 19), self.WORTH)
+        self.assertIs(two.senate_trial.end, government.TrialEnd.CITIES_TAKEN)
+
+    def test_a_campaign_its_treaty_let_go_is_no_war_a_senate_is_charged_for(self) -> None:
+        """b202 s2 (Prince): a republic turned down for campaigns whose force the treaty's hold released turn after turn."""
+        at = Position(44, 20)
+
+        def war(on: bool, let_go: bool = True, bloodlust: bool = False, at_war: bool = False,
+                priced: bool = False) -> "tuple[float, bool]":
+            bot = self.bot(on)
+            bot.strategy = mock.MagicMock(weights=Weights(), danger=0.0)
+            bot.campaign = mock.MagicMock(target=at, owner=1, value=3000.0)
+            bot.p.view.game.return_value = mock.Mock(bloodlust=bloodlust)
+            if let_go:
+                bot.h99_released = {at: (bot.belief.turn, 67)}
+            bot.guess_out_covered, bot.guess_out_cost, bot.guess_fresh = 0, {}, set()    # (what luxury_guesses leaves)
+            kind = type(bot)
+            seen: "list[Any]" = []
+            with mock.patch.object(type(bot.belief), "at_war_with", return_value=at_war), \
+                    mock.patch.object(type(bot.belief), "senate_holds", return_value=not at_war), \
+                    mock.patch.object(kind, "conquest_priced", return_value=priced), \
+                    mock.patch.object(kind, "victory_shares", return_value={}), \
+                    mock.patch.object(kind, "victory_weight", return_value=1.0), \
+                    mock.patch.object(kind, "senate_forecloses", return_value=False), \
+                    mock.patch("strategist.government.Polity", side_effect=lambda *a, **k: seen.append(k)), \
+                    mock.patch.multiple(kind, units_out_now=mock.Mock(return_value=0), trade_bonus=mock.Mock(return_value=1.5),
+                                        trade_multipliers=mock.Mock(return_value=(1.0, 1.0)),
+                                        unit_homes=mock.Mock(return_value=((), (), (), ())), units_afield=mock.Mock(return_value={}),
+                                        luxury_needed=mock.Mock(return_value=0.0), luxury_guesses=mock.Mock(return_value={}),
+                                        idle_guards=mock.Mock(return_value=0), unit_worths=mock.Mock(return_value=()),
+                                        science_urgency=mock.Mock(return_value=0.0), research_lasts=mock.Mock(return_value=1.0),
+                                        tithes_by_city=mock.Mock(return_value={}), calming_upkeep=mock.Mock(return_value=0.0),
+                                        purchase_reserve=mock.Mock(return_value=50)):
+                bot.polity()
+            return seen[0]["war"], seen[0]["breaking"]
+
+        from strategist.bot import CAMPAIGN_TURNS
+        whole = (3000.0 / CAMPAIGN_TURNS, True)
+        for priced in (False, True):
+            with self.subTest(priced=priced):
+                self.assertEqual(war(False, priced=priced), whole)       # off: charged as before
+                self.assertEqual(war(True, priced=priced), (0.0, False))
+                self.assertEqual(war(True, let_go=False, priced=priced), whole)    # its force stands: a war to overrule
+                self.assertEqual(war(True, bloodlust=True, priced=priced), whole)
+        self.assertEqual(war(True, at_war=True), (3000.0 / CAMPAIGN_TURNS, False))     # they declared war: the campaign is on
 
 
 class OedoTest(unittest.TestCase):
