@@ -15471,6 +15471,45 @@ class OpeningTest(unittest.TestCase):
                 self.assertIs(c.urgency, Urgency.EMERGENCY)
                 self.assertEqual(c.change_from, T("Catapult"))
 
+    def test_no_guard_is_bought_in_a_city_that_starves_away_before_it_stands_there(self) -> None:
+        """b219 s1 t381 Lisbon: a new city of one, calmed at -1 food from an empty box, bought Riflemen for 154 gold and was gone
+        the turn after. Where the box holds the turn's want, or the famine is not sure, the guard is bought as before."""
+        from strategist.bot import StrategistBot
+        from strategist.broker import Purpose
+        city = replace(self.rome, size=1, food_stored=0, building=T("Phalanx"), shields_stored=4, shields_per_turn=2)
+        settlers = replace(unit(9, "Settlers", 24, 20), home_city=city.position)
+        greeks = ForeignPower(2, N("Greeks"), frozenset({Treaty.WAR}), None)
+        guard = defence.strength_of(KNOWLEDGE.unit(T("Phalanx")), 1.0, False)
+        endangered = defence.Standing("Rome", city.position, guard, 0.0, guard, guard, 300.0, 1.0, False, danger=guard)
+        for name, now, surplus, read, shrinks, own, bought in (
+                ("gone", city, -1, 150, True, (), False),
+                ("gone, the famine read this turn", city, -1, 150, False, (), False),
+                ("gone, its box seen to shrink since the read", city, -1, 149, True, (), False),
+                ("a food more in its box", replace(city, food_stored=1), -1, 150, True, (), True),
+                ("two short of the one in its box", replace(city, food_stored=1), -2, 150, True, (), False),
+                ("a city of two", replace(city, size=2), -1, 150, True, (), True),
+                ("no famine", city, 0, 150, True, (), True),
+                ("an old read alone", city, -1, 149, False, (), True),
+                ("no window read", city, None, 150, True, (), True),
+                ("the famine takes its Settlers first", city, -1, 150, True, (settlers,), True)):
+            bot = StrategistBot(None)  # type: ignore[arg-type]
+            bot.knowledge = KNOWLEDGE
+            bot.strategy = GrandStrategy(Posture.DEFEND, 0)
+            bot.belief = belief(world(cities=[now], units=list(own), turn=150, powers=[greeks]))
+            bot.standings = {city.position: endangered}
+            bot.purposes = {city.position: Purpose.DEFEND}
+            bot.build_value = {city.position: 30.0}
+            bot.went_hungry = {city.position}
+            bot.starving_now = frozenset({city.position} if shrinks else ())
+            bot.yields = {city.position: (read, mock.Mock(food_surplus=surplus))}
+            with mock.patch.object(bot, "guard_waits", return_value=False), \
+                    mock.patch.object(bot, "cheapest_adequate", return_value=(city.building, "")):
+                c = bot.purchase_candidate(now, False)
+                self.assertIs(c is not None, bought, name)
+                # another build there is no guard: this rule leaves it to its own
+                with mock.patch.object(bot, "_purchase_wanted", return_value=mock.Mock(purpose=Purpose.IMPROVEMENT)):
+                    self.assertIsNotNone(bot.purchase_candidate(now, False), name)
+
     def test_h215_a_futile_guard_is_bought_by_its_gain_not_in_an_emergency(self) -> None:
         """H215: a held city the front dooms whatever guards it buys (veteran Howitzers in number) asks its guard as a
         build bought by its gain - out of the emergency, so out of H214's danger gold too; off the arm, as before."""

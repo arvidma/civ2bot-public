@@ -1100,7 +1100,7 @@ class StrategistBot(BotBase[Topic]):
     persona_unread: str | None = None               # ... why the settings' persona was not read, where it was not
     senate_trial: government.SenateTrial | None = None   # H236: the senate held on trial, remembered over a restart
     danger_by_threat: float | None = None           # ... and the danger as the enemies in reach make it, a city lost of late left out
-    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"resorts", "exposure_read", "experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "guards_waiting", "futile_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
+    NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"resorts", "exposure_read", "experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "guards_waiting", "futile_said", "gone_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
                                                "h155_said", "h158_said", "h158_era", "turn_claims", "h167_said", "bound_away_said",
@@ -1451,6 +1451,7 @@ class StrategistBot(BotBase[Topic]):
         self.guard_waited: dict[Position, int] = {}      # city → the turn its guard in danger last waited for its box
         self.guards_waiting: dict[Position, int] = {}    # ... and those waiting this turn: what each will cost the next
         self.futile_said: dict[Position, int] = {}       # H215: city → the turn its futile guard was said
+        self.gone_said: dict[Position, int] = {}         # city → the turn its guard was said not bought (gone_before_guard)
         self.break_ups_said = -1                         # the turn the guards given up were last said (say_break_ups)
         self.guards_refused: dict[Position, broker.GuardOffer] = {}   # city → the guard the turn's review of it did not
                                                          # build for its keep (broker.guard_refused)
@@ -15861,10 +15862,31 @@ class StrategistBot(BotBase[Topic]):
 
     def purchase_candidate(self, city: City, besieged: bool) -> PurchaseCandidate | None:
         """The city's build as a purchase (`_purchase_wanted`), or None where it is not one to buy - or a guard in
-        danger better bought next turn (`guard_waits`)."""
+        danger better bought next turn (`guard_waits`), or one that would never stand there (`gone_before_guard`)."""
         c = self._purchase_wanted(city, besieged)
         self.guards_waiting.pop(city.position, None)
+        if c is not None and c.purpose is Purpose.DEFEND and self.gone_before_guard(city):
+            turn = self.belief.turn if self.belief is not None else 0
+            if self.gone_said.get(city.position) != turn:
+                self.gone_said[city.position] = turn
+                self.log.info(Topic.BUILD, f"{city.name}: no {c.item} bought for {c.price} gold - the city starves away before "
+                                           f"it stands there ({city.food_stored} food in the box)",
+                              city=city.name, at=city.position, item=c.item, price=c.price, box=city.food_stored)
+            return None
         return None if c is not None and self.guard_waits(city, c) else c
+
+    def gone_before_guard(self, city: City) -> bool:
+        """Whether the city starves away as the game next goes through it, before anything bought in it now stands there: what is
+        bought comes out after the others have moved, and the famine empties the city before its box is delivered. b219 s1 (Deity,
+        a democracy) bought four Riflemen so in new cities whose calm had left them short of food; none came out. By defence's own
+        rule for a city starved away, and only where that is sure: the famine read this turn, or its food box seen to shrink, and no
+        Settlers of its own, which the game takes in the citizen's place (FAMINE0)."""
+        b, at = self.belief, city.position
+        seen = self.yields.get(at)
+        if b is None or seen is None or b.turn - seen[0] > STARVED_FRESH or (seen[0] != b.turn and at not in self.starving_now):
+            return False
+        return defence.starved_away(city.size, city.food_stored, seen[1].food_surplus, at in self.went_hungry) \
+            and not any(u.home_city == at and b.role(u) is Role.SETTLER for u in b.world.units)
 
     def guard_waits(self, city: City, c: PurchaseCandidate) -> bool:
         """Whether a guard in danger waits a turn for its box. The game asks twice for an empty one; the wait saves that
