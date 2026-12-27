@@ -388,6 +388,11 @@ other cities (fields `marginal`, `unique`, `shared`).
 The floor a site must clear is `MIN_GAIN`; with no city at all it is `FIRST_CITY_GAIN`, and the settler is not kept
 waiting for a better site: a capital on tundra beats none.
 
+The game holds 255 cities. In a world of as many "Build New City" stays on the menu, does nothing and says nothing, so the
+bot learns it from its own orders: `NO_ROOM_AFTER` foundings that gave no city, with none between them that did, and no
+site is planned for `NO_ROOM_TURNS` turns (`bot.note_founding`, `Belief.no_room`). The settlers take up the land's work.
+Then one more is tried, for a city razed makes room.
+
 A city works no more tiles than its food feeds, so a site among forests and ocean is worth the few tiles it can feed,
 not eight tiles of shields. Before the first city a site counts `CAPITAL_NEAR` less per move from the settler, so
 the capital is founded where it stands unless a clearly better place is a move or two off.

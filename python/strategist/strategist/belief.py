@@ -202,6 +202,8 @@ class Belief:
     # tiles a step refused this turn showed to lie in a zone of control though no unit we see casts one there: a unit
     # beyond our sight stands beside them (a Phalanx sees one tile round; the zone reaches one tile past that)
     felt_zones: frozenset[Position] = field(repr=False, default=frozenset())
+    # the world has no room for another city, whatever the land: foundings of ours gave nothing (bot.no_room)
+    no_room: bool = False
     # power → (the last turn it took a city of ours, that city's tile): the blow itself as evidence of where its army
     # is when none of its cities is in reach (defence.war_pressure; bot.blows, from the notices and the map, no arm)
     blows: Mapping[int, tuple[int, Position]] = field(repr=False, default_factory=dict)
@@ -843,6 +845,8 @@ class Belief:
                 for dx, dy in _offsets(reach) if 0 <= position.y + dy < height]
 
     def can_found_city(self, position: Position, min_distance: int = MIN_CITY_DISTANCE) -> bool:
+        if self.no_room:
+            return False
         t = self.tile(position)
         # (the cities within reach looked up round the tile, not every city measured: profiled, a third of a second a
         # plan on a world of a hundred tiles a side)
@@ -1213,7 +1217,10 @@ class Belief:
 
     def hidden_land(self, continents: Iterable[int], towns: Iterable[Position] | None = None) -> float:
         """Expected land beyond the explored edge of the given continents (the unexplored tiles next to it); with `towns`,
-        beyond the edges a settler built in one of them could walk to (settler_way)."""
+        beyond the edges a settler built in one of them could walk to (settler_way). None where no city can be founded
+        any more (no_room)."""
+        if self.no_room:
+            return 0.0
         seen: set[Position] = set()
         total = 0.0
         starts = None if towns is None else tuple(towns)
@@ -1715,7 +1722,8 @@ def update(previous: Belief | None, world: World, knowledge: Knowledge,
     veterans = remember_arsenal(getattr(previous, "veterans", {}) if previous is not None else {},
                                 (s for s in sightings if s.veteran), turn)
     return Belief(turn, world.my_civ, world, knowledge, sightings, continents, seas, facts, drawn_defence, seen,
-                  truces=truces, felt_zones=felt, arsenal=arsenal, veterans=veterans, assault_shrinks=assault_shrinks)
+                  truces=truces, felt_zones=felt,
+                  no_room=getattr(previous, "no_room", False), arsenal=arsenal, veterans=veterans, assault_shrinks=assault_shrinks)
 
 
 def remember_arsenal(previous: "Mapping[int, Mapping[UnitType, int]]", sightings: Iterable[Sighting],

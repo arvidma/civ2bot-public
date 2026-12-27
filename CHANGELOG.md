@@ -245,6 +245,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   no campaign under way. A campaign is still begun under any posture. (A correction.)
 - A campaign against a treaty partner is no reason for the posture of conquest while the treaty's own price has let its force
   go: nothing is built for it and nothing marches. (A correction.)
+- In a world of 255 cities, the most the game holds, no more cities are planned. The order to found one does nothing there and says
+  nothing, and the bot went on giving it every turn and building Settlers for it. It learns it from foundings that give no city
+  and tries again after thirty turns. (A correction.)
 
 ### The API
 - The map no longer stays at the one zoom where the game centres the view anew on nearly every unit it brings up: a round

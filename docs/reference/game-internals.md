@@ -560,6 +560,8 @@ turns (tools/fixtures/history.sav is a turn before one).
 
 ## The map and units
 
+- The world holds at most 255 cities, all peoples' together. With as many standing, "Build New City" is still offered to a
+  settler on a good site; the order brings no city, no dialog and no word, and the settler keeps its moves.
 - The custom rules are the word at `TGame` +0 (0x655AE8): 0x80 Bloodlust, 0x100 Don't Restart Eliminated Players,
   0x8000 Flat World, and 0x10 set for *normal* combat - clear for Simplified Combat (the rules dialog sets the word to
   0x2F and adds 0x10 when the first box is not ticked; the combat code multiplies by hit points and firepower when it is

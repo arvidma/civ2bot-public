@@ -13718,6 +13718,67 @@ class StraitTest(unittest.TestCase):
         self.assertIsInstance(first, Failed)
 
 
+class WorldFullTest(unittest.TestCase):
+    """b201 t200-326: 255 cities in the world, the most the game holds. "Build New City" stayed on the menu and did nothing,
+    and five realms went on ordering it every turn and building Settlers for it."""
+
+    ROME = City("Rome", Position(20, 20), 4, T("Warriors"), 0, 0)
+    SITE, OTHER = Position(26, 20), Position(30, 24)
+
+    def _bot(self) -> "Any":
+        from strategist.bot import StrategistBot
+        bot = StrategistBot.__new__(StrategistBot)
+        bot.founding_at, bot.foundings_empty, bot.no_room_since = {}, 0, None
+        bot.log = mock.MagicMock()
+        return bot
+
+    def test_foundings_that_give_nothing_tell_that_the_world_is_full(self) -> None:
+        from strategist.bot import NO_ROOM_TURNS
+        bot = self._bot()
+        w = lambda turn, *more: world(cities=[self.ROME, *more], turn=turn)     # noqa: E731
+        a, b = unit(1, "Settlers", self.SITE.x, self.SITE.y), unit(2, "Settlers", self.OTHER.x, self.OTHER.y)
+        bot.note_founding(a, 200)
+        bot.note_founding(b, 200)
+        bot.note_founding(a, 200)                      # the same turn's second ask says nothing
+        bot.note_founding(a, 201)
+        bot.note_founding(b, 201)
+        bot.note_founded(w(202))
+        self.assertFalse(bot.no_room(w(202)))          # twice: an order is now and then lost
+        bot.note_founding(a, 202)
+        self.assertTrue(bot.no_room(w(202)))
+        self.assertFalse(bot.no_room(world(turn=202)))                # a realm without a city goes on trying
+        self.assertTrue(bot.no_room(w(202 + NO_ROOM_TURNS - 1)))
+        # one more is tried then, and a single one that gives nothing is enough
+        t = 202 + NO_ROOM_TURNS
+        self.assertFalse(bot.no_room(w(t)))
+        bot.note_founding(b, t)
+        self.assertTrue(bot.no_room(w(t)))
+
+    def test_a_city_founded_tells_that_there_is_room(self) -> None:
+        bot = self._bot()
+        a, b = unit(1, "Settlers", self.SITE.x, self.SITE.y), unit(2, "Settlers", self.OTHER.x, self.OTHER.y)
+        for turn in (200, 201, 202):
+            bot.note_founding(a, turn)
+        bot.note_founding(b, 202)
+        veii = City("Veii", self.OTHER, 1, T("Warriors"), 0, 0)
+        bot.note_founded(world(cities=[self.ROME, veii], turn=203))
+        bot.note_founding(a, 203)
+        self.assertFalse(bot.no_room(world(cities=[self.ROME, veii], turn=203)))
+
+    def test_no_city_is_planned_in_a_full_world(self) -> None:
+        settler, guard = unit(7, "Settlers", 20, 20), unit(8, "Phalanx", 20, 20)
+        w = world(units=[settler, guard], cities=[self.ROME])
+        strategy = GrandStrategy(Posture.EXPAND, 0)
+        for full in (False, True):
+            b = replace(belief(w), no_room=full)
+            plan = settlement.plan(b, strategy.weights)
+            got = allocate(b, strategy, {}, settlement=plan)
+            self.assertEqual(bool(plan.sites), not full)
+            self.assertEqual(got.assignments[7].task.kind is TaskKind.SETTLE, not full)
+            self.assertEqual(got.needs.settlers > 0, not full)
+        self.assertTrue(belief(w, b).no_room)          # the map read again keeps it
+
+
 class SettlementRoomTest(unittest.TestCase):
     """The settlement plan packs cities as close as the game allows, and the settlers go where it says."""
 

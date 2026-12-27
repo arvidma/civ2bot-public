@@ -656,6 +656,8 @@ GATE_NEAR = 2                        # ... counting the cities this many citizen
 SEARCH_HULL_BOOST = 3.0              # what the advance opening a hull the rival search can sail weighs at most (search_hull_research)
 LAND_SEARCH_LEFT = 4.0               # the land expected beyond our continents' explored edge (tiles, Belief.hidden_land)
                                      # from which the search still goes by land and the hull's research is not boosted (LA)
+NO_ROOM_AFTER = 3                    # foundings of ours that gave nothing, none that gave a city between, after which the world is full
+NO_ROOM_TURNS = 30                   # ... and how long none is planned before one more is tried (a city razed makes room)
 EMPTY_RISK = 0.01                    # the least risk seen at which a city left empty is told (LD's read)
 EMPTY_NEAR = 2                       # tiles round a city left empty within which our units are named (LD's read)
 PALACE_BOOST = 3.0                   # what the Palace's advance weighs, a realm without a Palace, by the share of its trade
@@ -1469,6 +1471,9 @@ class StrategistBot(BotBase[Topic]):
         self.science_share = 0.6                         # the science rate, as the tax window last showed it
         self.luxury_base = 0.0                           # the luxuries the peace takes without martial law (luxury_needed)
         self.founding: dict[int, int] = {}               # settlers ordered to found a city, and the turn
+        self.founding_at: dict[int, tuple[int, Position]] = {}   # settler → the turn and tile of its last order to found a city
+        self.foundings_empty = 0                         # foundings that gave nothing since the last that gave a city
+        self.no_room_since: int | None = None            # the turn they told that the world holds no more cities
         self.refused_tiles: dict[Position, tuple[int, frozenset[TileOffset]]] = {}   # a city's tiles the game refused
         self.break_for: Campaign | None = None           # the campaign attack_worth last valued a broken treaty by
         self.peace_rate = 0                              # the luxury rate the peace alone needs (review_mood)
@@ -2969,6 +2974,8 @@ class StrategistBot(BotBase[Topic]):
         self.belief = update(self.belief, world, self.knowledge, self.reports,
                              drawn_defence=self.experiments.plays(Experiment.H158),
                              assault_shrinks=self.experiments.plays(Experiment.H165))
+        self.note_founded(world)
+        self.belief = replace(self.belief, no_room=self.no_room(world))
         self.say_left_empty(self.belief)                   # last turn's standings and tasks, this read's units
         self.note_held_by(self.belief)
         self.read_captors()
@@ -15130,6 +15137,40 @@ class StrategistBot(BotBase[Topic]):
                 self.unreachable.note((unit, target), turn)
         self.assignments.pop(unit, None)
 
+    def note_founding(self, settler: Unit, turn: int) -> None:
+        """A settler about to found a city. Where it was ordered to on an earlier turn and still stands, that order gave
+        nothing. The game holds 255 cities: with as many in the world "Build New City" stays on the menu, does nothing
+        and says nothing (b201: from t200 to the end at t326, five realms' settlers ordered on their sites every turn and new
+        ones built for them). As a person at the screen, the bot learns it from the orders that come to nothing: one is
+        now and then lost by itself, NO_ROOM_AFTER with no city founded between them are not."""
+        last = self.founding_at.get(settler.id)
+        self.founding_at[settler.id] = (turn, settler.position)
+        if last is None or last[1] != settler.position or last[0] >= turn:
+            return
+        self.foundings_empty += 1
+        if self.foundings_empty < NO_ROOM_AFTER or (self.no_room_since is not None and turn - self.no_room_since < NO_ROOM_TURNS):
+            return
+        self.no_room_since = turn
+        self.log.info(Topic.SETTLE, f"no room in the world for another city: {self.foundings_empty} foundings gave nothing, the last "
+                                    f"at {settler.position}; none planned for {NO_ROOM_TURNS} turns",
+                      foundings=self.foundings_empty, where=settler.position, turns=NO_ROOM_TURNS)
+
+    def note_founded(self, world: World) -> None:
+        """The foundings that gave a city are done with, and tell that the world has room."""
+        ours = {c.position for c in world.cities}
+        done = [u for u, (_, where) in self.founding_at.items() if where in ours]
+        for u in done:
+            del self.founding_at[u]
+        if done:
+            self.foundings_empty = 0
+            self.no_room_since = None
+
+    def no_room(self, world: World) -> bool:
+        """No city is planned: the world was found full (note_founding) under NO_ROOM_TURNS ago. A realm without a city
+        goes on trying."""
+        return self.no_room_since is not None and bool(world.cities) \
+            and world.clock.turn - self.no_room_since < NO_ROOM_TURNS
+
     def _refresh(self) -> Belief:
         """Reads the world again during the turn (a tenth of a second): units that moved have revealed new tiles."""
         assert self.belief is not None and self.knowledge is not None
@@ -15138,7 +15179,7 @@ class StrategistBot(BotBase[Topic]):
                               attitudes=self.warmth(self.belief.turn),
                               garrisons=self.garrison_cache[1] if self.garrison_cache is not None else {},
                               fought_through=self.fought_through(), treaty_shown=self.treaty_shown(),
-                              blows=self.blows(),
+                              blows=self.blows(), no_room=self.no_room(self.belief.world),
                               nuclear_used=dict(self.nuclear_used), nuclear_armed=dict(self.nuclear_armed), senate_bound=frozenset(self.senate_overruled),
                               sunk=self.sunk_priced(), convoyed=self.convoyed(),
                               players=self.player_civs(self.belief.world),
@@ -20591,6 +20632,7 @@ class StrategistBot(BotBase[Topic]):
             if self.founding.get(u.id) == turn:
                 return True
             self.founding[u.id] = turn
+            self.note_founding(u, turn)
             site = next((s for s in self.settlement.sites if s.position == u.position), None) \
                 if self.settlement is not None else None
             if site is not None:
