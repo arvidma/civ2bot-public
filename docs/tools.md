@@ -9,7 +9,7 @@ All commands are run from the repo root. `ENGINE=docker` switches the container 
 |---|---|---|
 | `tools/unit.py` | The unit tests without the game: the suites of the three projects (civ2bot, civ2arena, strategist) each in a process of its own, mypy in each where installed, and the checks that keep the projects apart (imports, a clean import of every module, the shared version); `-k TEXT` a subset | ~2 min |
 | `tools/quick.py` | Inner development loop: build DLL → restart the game → load save file → summary | ~5 s warm, ~10 s cold |
-| `tools/api_test.py` | 63 checks of the bot API against `senior.sav` and the fixtures | ~6 min, ~2 min with `-j 3` |
+| `tools/api_test.py` | 72 checks of the bot API against `senior.sav` and the fixtures | ~6 min, ~2 min with `-j 3` |
 | `tools/lan_test.py` | Host + client into the same LAN game; verifies via the API: the chat, saving, a seat lost and joined again, a seat retiring | ~1 min |
 | `tools/parley_test.py` | Negotiation between two human players: trades of knowledge and maps (`parley.sav`); treaties and gifts (requires `MULTIPLAYER.NET`, otherwise skipped) | ~1-2 min |
 | `tools/space_test.py` | A ship of our own to Alpha Centauri in a single-player game (`landing.sav`): parts bought, the launch, the landing, the closing screens | ~6 min |

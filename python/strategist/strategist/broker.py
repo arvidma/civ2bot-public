@@ -57,7 +57,9 @@ UPKEEP_PRESS = 2.0
 #: upkeep - it pays the keep and as much again, no more. At 1x the arm is inert while the luxury is not priced as
 #: science (H41 off: `freed` 0), the share then never lifting a work above its upkeep
 PROGRAMME_UPKEEP_CAP = 2.0
-WONDER_SCORE = 1.5                   # shield equivalents per turn for the score a wonder brings
+WONDER_SCORE = 0.1                   # shield equivalents per turn for the score a wonder brings: the score is a measure and
+                                     # hardly a target, so it parts two builds alike and orders nothing by itself (at most
+                                     # some 3 shields for a wonder of 200, a third of MIN_RATIO)
 BARRACKS_SHARE = 0.5                 # barracks help only the guards built after them
 UNDER_ATTACK = 0.4                   # risk of loss on the evidence at which a city builds for its own defence only
 CARAVAN_REACH = 12                   # tiles a city sends a caravan to a wonder over
@@ -1261,6 +1263,11 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     # comparison below charges that - b566 s1 gave up City Walls of value 2 for a Caravan of value 4 at 22 of 44
     # shields, the walls struck off before the loss was weighed - except a unit worth less than its break-up: built,
     # the allocator would disband it the turn it came out, b591 s1's "Mech. Inf. (defender for Veii, value 0)")
+    # A wonder that has ended is finished for its points where nothing else is worth building, and only there: five shields
+    # from done it would else go before useful work for the little it lacks.
+    idle = idle_wonder(city, available, knowledge, known, realm.ended if realm is not None else frozenset())
+    if idle:
+        candidates = [c for c in candidates if c.item != city.building] or candidates
     # A city at real risk on the evidence, short of what it needs, builds for its own defence and nothing else: Kish
     # kept its Temple at 52 % and Nineveh turned to Settlers at 49 %, and both fell to the Chinese within the turn.
     st = standings.get(city.position)
@@ -1292,7 +1299,7 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
         # what is still to pay (re-weighed whole each turn, a half-built SDI Defense lost to every Mech. Inf.: program F5)
         # - and what is left of the box beyond the new build's cost is thrown away as it comes out (change_loss)
         switching = city.building is not None and build_category(c.item) != build_category(city.building)
-        loss = change_loss(c.item, c.cost, city)
+        loss = 0.0 if idle else change_loss(c.item, c.cost, city)
         if switching and turned_from is not None and build_category(c.item) == build_category(turned_from[0]):
             loss += turned_from[1]                  # H164: back to the kind turned from - the first change's loss too
         worth = c.value + buying[i][0]
@@ -1322,12 +1329,22 @@ def choose_build(city: City, belief: Belief, strategy: GrandStrategy, needs: Nee
     under_way = next((c for c in candidates if c.item == city.building), None)
     if under_way is not None and best.item != city.building and buying[i][1] <= 0 \
             and (best.purpose not in ORDER_EXEMPT or sdi_under_way(under_way, city) or sdi_worth_having(best)) \
-            and change_loss(best.item, best.cost, city) > 0.0 \
+            and not idle and change_loss(best.item, best.cost, city) > 0.0 \
             and switch_gain(under_way, best, city, strategy.weights.discount) <= 0.0:
         return under_way
     if buying[i][1] <= 0:
         return best
     return replace(best, bought_for=buying[i][1], detail=f"{best.detail}, bought now".lstrip(", "))
+
+
+def idle_wonder(city: City, available: frozenset[Buildable], knowledge: "Knowledge", known: frozenset[Advance],
+                ended: frozenset[ImprovementType]) -> bool:
+    """Whether the city's box stands in a wonder that will bring it nothing: one that has ended (wonders.over), or one no
+    longer to be had (completed elsewhere, or about to be). What a change takes of such a box is no loss: left where it is
+    all of it goes for nothing."""
+    now = city.building
+    return isinstance(now, ImprovementType) and now.is_wonder \
+        and (now not in available or wonders.over(now, knowledge, known, ended))
 
 
 def build_turn_back_cost(turned: "tuple[int, Buildable, int] | None", turn: int) -> "tuple[Buildable, float] | None":
@@ -1616,7 +1633,7 @@ ARMS_EVERYONE = frozenset({I.MANHATTAN_PROJECT})   # wonders whose effect arms e
 def fallback_build(available: frozenset[Buildable], knowledge: Knowledge, current: Buildable, posture: Posture,
                    needs: Needs, city: Position, size: int, guarded: bool = True, quiet: bool = False,
                    stored: int = 0, short: bool = False, land_jobs: bool = True,
-                   science_idle: bool = False) -> Buildable | None:
+                   science_idle: bool = False, ended: frozenset[ImprovementType] = frozenset()) -> Buildable | None:
     """Something sensible when no candidate is worth it.
 
     Three rules hold whatever else happens. A city with nobody in it builds a guard first (the cheapest the list
@@ -1646,9 +1663,12 @@ def fallback_build(available: frozenset[Buildable], knowledge: Knowledge, curren
     realm's, and a worker built on land with nothing to do stands there eating (b839 s1 t350-360: 41-49 Settlers on
     hold "no job on its land", joined back into their cities at t356 for 30 shields each, Rome beginning another).
     Nor, short and with the science rate at nothing (`science_idle`), a work that multiplies science: its upkeep
-    buys nothing at all (b839 s1 t357-377, science 0 %: four Universities and six Libraries begun as stopgaps)."""
+    buys nothing at all (b839 s1 t357-377, science 0 %: four Universities and six Libraries begun as stopgaps).
+
+    A wonder that has ended (`ended`) is a stopgap like another for a yard already on it, for the points it brings;
+    a box looking for a wonder goes to one that still works before it goes to such a one."""
     pick = _fallback_build(available, knowledge, current, posture, needs, city, size, guarded, quiet, short, stored,
-                           land_jobs, science_idle)
+                           land_jobs, science_idle, ended)
     caravan = _unit_of(available, UnitKey.FREIGHT, UnitKey.CARAVAN)
     if pick is not None and caravan is not None and isinstance(current, UnitType):
         stats = knowledge.unit(caravan)
@@ -1661,7 +1681,7 @@ def fallback_build(available: frozenset[Buildable], knowledge: Knowledge, curren
 def _fallback_build(available: frozenset[Buildable], knowledge: Knowledge, current: Buildable, posture: Posture,
                     needs: Needs, city: Position, size: int, guarded: bool, quiet: bool,
                     short: bool = False, stored: int = 0, land_jobs: bool = True,
-                    science_idle: bool = False) -> Buildable | None:
+                    science_idle: bool = False, ended: frozenset[ImprovementType] = frozenset()) -> Buildable | None:
     """`fallback_build`'s choice before the box is weighed."""
     if not guarded:
         # the most defence per shield, and of two alike the stronger: a Phalanx rather than two turns' less of
@@ -1703,7 +1723,7 @@ def _fallback_build(available: frozenset[Buildable], knowledge: Knowledge, curre
         others = [n for n in available if n != current and build_category(n) == "wonder"
                   and not (isinstance(n, ImprovementType) and n.key in ARMS_EVERYONE)]
         if others:
-            return min(others, key=lambda n: (max(0, knowledge.cost_of(n) - stored), str(n)))
+            return min(others, key=lambda n: (n in ended, max(0, knowledge.cost_of(n) - stored), str(n)))
     coinage = as_built(COINAGE, available)
     settler = _unit_of(available, UnitKey.SETTLERS, UnitKey.ENGINEERS)
     if short:

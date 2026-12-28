@@ -17148,6 +17148,11 @@ class StrategistBot(BotBase[Topic]):
                     return
             self.build_lists[at] = (known, plan.production.options)
         available = frozenset(o.item for o in plan.production.options)
+        for o in plan.production.options:
+            if o.ended and isinstance(o.item, ImprovementType) and o.item not in self.wonders_ended:
+                self.wonders_ended.add(o.item)             # the star on the list: over, by whoever's advance
+                self.log.info(Topic.EVENTS, f"wonder over: {o.item} (so marked on {name}'s build list)",
+                              wonder=str(o.item), ours=False)
         self.buildable |= available
         if I.PALACE in works(self.buildable) and I.PALACE not in works(available):
             self.capital_at = at                           # the one city that cannot build a Palace has it
@@ -17190,9 +17195,15 @@ class StrategistBot(BotBase[Topic]):
             self.log.debug(Topic.BUILD, f"{name}: keeps {current} (a city in disorder: calm first)")
             self.arrange(at, current)
             return
-        if current in self.knowledge.wonders and current in self.rival_wonders:
-            # the race is lost: the shields go into another wonder, where they keep their full worth
-            available = frozenset(n for n in available if n in self.knowledge.wonders)
+        ended = frozenset(w for w in self.knowledge.wonders
+                          if wonders.over(w, self.knowledge, self.known or frozenset(), frozenset(self.wonders_ended)))
+        working: frozenset[Buildable] = frozenset()        # the wonders a box without a wonder may go whole into
+        if current in self.knowledge.wonders and (current in self.rival_wonders or current in ended):
+            # the race is lost, or the wonder has stopped working: the shields go into another wonder, where they keep
+            # their full worth, if one worth building is on the list. With none the yard is reviewed like any other
+            # (b153's Eridu, its race lost and no other wonder to be had, filled the box of one that could not come out
+            # from turn 312 to the end, 587 shields)
+            working = frozenset(n for n in available if n in self.knowledge.wonders and n not in ended)
         elif current in self.knowledge.wonders and current in available and plan.production.shields_stored > 0 \
                 and guarded(self.belief, self.assignments, at, self.guard_reach(at)) and space_part is None \
                 and not (at in self.unhappy and any(as_built(w, available) for w in CALMING_WORKS)):
@@ -17258,7 +17269,9 @@ class StrategistBot(BotBase[Topic]):
             choice = book
         else:
             held = self.held_attacker(at, city)
-            choice = self.weighed_build(city, needs, available, held) if watched else None
+            choice = self.weighed_build(city, needs, working, None) if watched and working and not attacked else None
+            if choice is None and watched:
+                choice = self.weighed_build(city, needs, available, held)
             if watched and (refused := broker.guard_refused(broker.guard_offers(
                     city, self.belief, self.strategy.weights, needs, {n: s for n, s in self.knowledge.units.items()
                                                                       if n in available}, self.standings))) is not None:
@@ -17320,7 +17333,7 @@ class StrategistBot(BotBase[Topic]):
                                                              self.in_opening() and (st is None or st.evidence <= 0)),
                                                          stored=plan.production.shields_stored,
                                                          short=self.deficit() > 0.0, land_jobs=self.land_has_jobs(at),
-                                                         science_idle=self.science_share <= 0.0)
+                                                         science_idle=self.science_share <= 0.0, ended=ended)
         self.reviewed[at] = self.belief.turn
         self.kept.pop(at, None)
         self.build_value[at] = choice.value if choice else 0.0
@@ -23500,6 +23513,13 @@ class StrategistBot(BotBase[Topic]):
             self.build_lists.clear()                       # a wonder built, by anyone, leaves every list
             if isinstance(e.item, ImprovementType):
                 self.wonders_gone.add(e.item)
+                self.rival_wonders.discard(e.item)
+        elif isinstance(e, AdvanceDiscovered) and self.knowledge is not None:
+            # an advance, anyone's, may have ended a wonder nobody has built: the lists mark it now, and are read again
+            ends = {w for w, a in self.knowledge.expires_with.items() if a == e.advance} - self.wonders_ended
+            if any(o.item in ends for _, options in self.build_lists.values() for o in options):
+                self.build_lists.clear()
+                self.review_now |= {c.position for c in self.belief.world.cities if c.building in ends} if self.belief else set()
         elif isinstance(e, CityCaptured):
             self.heard_cities.setdefault(e.captor, set()).add(e.city)
         # The game's messages name a city only by its name; ours are unique (BotBase renames a second one)

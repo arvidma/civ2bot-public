@@ -670,17 +670,23 @@ outside a democracy a city left so does not count among the riots that raise the
 whole treasury, and the city turned to its calming work under any government; a log line names each such
 city.
 
-**Wonders** (`wonders.py`) are valued by what each does according to the Civilopedia, in the common currency, plus
-the score a wonder brings, from the turn the city's own production would finish it. What Adam Smith's Trading Co.
+**Wonders** (`wonders.py`) are valued by what each does according to the Civilopedia, in the common currency, from the
+turn the city's own production would finish it. The score a wonder brings weighs next to nothing (`broker.WONDER_SCORE`): it
+parts two builds worth the same and orders no wonder by itself. What Adam Smith's Trading Co.
 saves is the bill for our buildings of one gold, read from the trade advisor every `UPKEEP_EVERY` turns. Darwin's
 Voyage is two advances at the price one has in a trade (`_advance_research`), which grows with those known. "Expires
 with" is read from the rules, and what matters is the turns until we are likely to hold that advance. Another people's advance ends a wonder
 as well: the Science Advisor's word that one is over (`WonderExpired`) is kept (`wonders_ended`, over a restart too),
 and from then on it is worth nothing, in our yards and in a foreign city. The game says it of the wonders its players
-hold, not of an AI people's; there the bot goes by our own advances. An effect in every city is worth more
+hold, not of an AI people's; there the bot goes by our own advances. A wonder nobody has built is marked with a star on the build
+list once it is over (`BuildOption.ended`), and the lists are read again when a people is reported to have learnt an advance
+that ends one. A yard on such a wonder turns to one worth building that still works, or to useful work - what the change takes from the
+box is not counted as a loss, for nothing would come of it where it is (`broker.idle_wonder`) - and only a yard with nothing
+worth building finishes it, for the points. An effect in every city is worth more
 to a realm that is still growing: growth enters as a smaller discount, measured from the realm's own totals and
 capped. A wonder with shields in it is kept, and when another people is nearly done with the same wonder
-(`WonderProgress`) the city switches to another wonder, where the shields keep their worth. **Caravans** add their
+(`WonderProgress`) the city switches to another wonder that works, where the shields keep their worth, or to other work where
+there is none. **Caravans** add their
 shields to a wonder (`p.units.deliver`); a city on the same continent builds one when that shield, less the walk,
 is worth more than its own best build.
 

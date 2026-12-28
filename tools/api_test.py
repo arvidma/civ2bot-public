@@ -2388,6 +2388,31 @@ def t_wonders_pages(m):
     return f"{len(ws)} wonders, the last {names[-1]}"
 
 
+@check("build: a wonder whose effect has ended stands on the list with a star, and can be ordered (missions.sav)")
+def t_ended_wonder(m):
+    """The game writes "*Oracle |(9 Turns)" once some people knows the advance that ends a wonder nobody has built. The
+    row is read as the wonder it is, marked, and a change between it and another wonder keeps the box whole."""
+    fixture(m, "missions.sav")
+    p = m.players()[0]
+    settle(p)
+    city = max(p.view.my_cities(), key=lambda c: c.build_progress).name
+    prod = p.production.inspect(city)
+    wonders = [o for o in prod.options if getattr(o.item, "is_wonder", False)]
+    ended = [o.item for o in wonders if o.ended]
+    assert ended and all(w.expires_with is not None for w in ended), wonders
+    assert not any(o.ended for o in prod.options if o not in wonders), prod.options
+    working = next(o.item for o in wonders if not o.ended)
+    first = p.production.commit(p.production.plan(city).change(working))
+    box = first.after.shields_stored
+    assert box > 0, first
+    r = p.production.commit(p.production.plan(city).change(ended[0]))
+    assert r.complete and r.after.building == ended[0] and r.after.shields_stored == box, (first, r)
+    back = p.production.commit(p.production.plan(city).change(working))
+    assert back.complete and back.after.building == working and back.after.shields_stored == box, back
+    p.turn.close_city()
+    return f"{city}: {len(ended)} ended of {len(wonders)} wonders on the list; {box} shields kept from {working} to {ended[0]} and back"
+
+
 @check("refusals: why the game greys an order, in its own words, for every unit that comes up (modern.sav)")
 def t_refusals(m):
     """The menu only greys an order; its key brings up the rule that forbids it, which the units domain reads and
@@ -3104,7 +3129,7 @@ def t_referee_score(m):
 BASIC = (t_view, t_no_leak, t_world, t_specials, t_menu, t_dialog, t_dialog_under_report, t_trade, t_reference, t_proposal, t_windows, t_census, t_rates, t_tax_window, t_realm, t_log, t_science,
          t_city_plan, t_production, t_build, t_end_turn, t_unit_plan, t_goto_and_stacks, t_city_window_rest,
          t_center_on, t_disband, t_menu_rebuilt, t_step_when_up)   # build on each other, in one game from senior.sav
-OWN_FIXTURE = (t_terrain_change, t_overflow, t_nuclear, t_calm_zoom, t_caravan, t_agents, t_missions, t_diplomat_bribe, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_spies, t_frontier, t_modern, t_wonders_pages, t_refusals, t_senate, t_stacked, t_eras, t_disorder_drawn, t_units_afield, t_disorder_bought, t_climate, t_space, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_stack_row_taken, t_historian,
+OWN_FIXTURE = (t_terrain_change, t_overflow, t_nuclear, t_calm_zoom, t_caravan, t_agents, t_missions, t_diplomat_bribe, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_spies, t_frontier, t_modern, t_wonders_pages, t_ended_wonder, t_refusals, t_senate, t_stacked, t_eras, t_disorder_drawn, t_units_afield, t_disorder_bought, t_climate, t_space, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_stack_row_taken, t_historian,
                t_demographics_best_other, t_settings, t_scenario, t_lifecycle, t_game_start, t_idle, t_changes, t_trust_boundary, t_blank_tribe, t_trade_blank_tribe, t_referee_score)   # restart the game themselves
 LONGEST_FIRST = (t_frontier, t_terrain_change, t_spies, t_modern, t_refusals, t_idle, t_lifecycle, t_nuclear, t_overflow, t_settings, t_caravan,
                  t_scenario, t_game_start, t_agents, t_missions, t_diplomat_bribe, t_incite, t_planted_nuke, t_diplomacy, t_air, t_air_defence, t_senate, t_stacked, t_eras, t_disorder_drawn, t_units_afield, t_disorder_bought, t_climate, t_space, t_trust_boundary, t_changes, t_preferences, t_game_words, t_pick_beside, t_no_moves_left, t_stack_row_taken, t_historian, t_demographics_best_other, t_blank_tribe, t_referee_score)   # by the time each takes, for -j

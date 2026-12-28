@@ -1069,6 +1069,17 @@ class CivilopediaTest(unittest.TestCase):
         self.assertTrue(civilopedia.whole_stack_dies(False, False))
         self.assertFalse(civilopedia.whole_stack_dies(True, False) or civilopedia.whole_stack_dies(False, True))
 
+    def test_a_wonder_that_has_ended_is_read_off_the_build_list_by_its_star(self) -> None:
+        """The game writes "*King Richard's Crusade |(259 Turns)" once some people knows the advance that ends it: it can be
+        built all the same. Read as a name nobody knows, the row was left out."""
+        from civ2bot.dev.rules_fixture import RULES
+        from civ2bot.production import _option
+        ended, plain = _option("*Great Library |(259 Turns)", RULES), _option("Great Library|(30 Turns)", RULES)
+        assert ended is not None and plain is not None
+        self.assertEqual((ended.item, ended.turns, ended.ended), (RULES.improvement_type("Great Library"), 259, True))
+        self.assertEqual((plain.item, plain.turns, plain.ended), (ended.item, 30, False))
+        self.assertIsNone(_option("*Nothing of the kind|(3 Turns)", RULES))
+
     def test_the_rules_tables(self):
         from civ2bot.production import estimated_price, unit_price
         self.assertEqual(estimated_price(56, 24), 112)                         # a Library, as the game asked

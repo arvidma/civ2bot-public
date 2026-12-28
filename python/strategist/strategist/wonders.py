@@ -14,8 +14,10 @@ the rest of the bot never has to ask.
   to have it, which follows from how many advances are still missing on the way to it and how fast we research.
   A wonder that will expire in fifteen turns is worth a fraction of one that will not expire at all.
   Another people's advance ends it as well as ours. Where the wonder is a player's, ours or another's, the Science
-  Advisor says so ("Electricity cancels the effect of Great Library"), and a wonder told ended (`Realm.ended`) is
-  worth nothing, whatever we know ourselves; of an AI people's wonder the game says nothing, and nothing is assumed.
+  Advisor says so ("Electricity cancels the effect of Great Library"), and one nobody has built stands with a star on
+  the cities' build lists; a wonder told ended (`Realm.ended`) is worth nothing, whatever we know ourselves. Of a
+  wonder that stands with an AI people the game says nothing, and nothing is assumed. An ended wonder can still be
+  built, and counts in the score: that is all it brings (`broker.WONDER_SCORE`).
 
   **How much bigger the realm will be.** A wonder that gives a content citizen in every city is worth more to a
   realm that is growing than to one that has stopped, and the bot can measure which it is. Growth enters as a
@@ -180,6 +182,13 @@ def advances_to(advance: Advance, knowledge: Knowledge, known: frozenset[Advance
     return walk(advance)
 
 
+def over(wonder: ImprovementType, knowledge: Knowledge, known: frozenset[Advance],
+         ended: frozenset[ImprovementType] = frozenset()) -> bool:
+    """Whether the wonder has stopped working, or would never begin to: the game has told us so (`ended`), or we know the
+    advance that ends it ourselves."""
+    return wonder in ended or knowledge.expires_with.get(wonder) in known
+
+
 def lifetime(wonder: ImprovementType, knowledge: Knowledge, known: frozenset[Advance], turns_per_advance: float,
              ended: frozenset[ImprovementType] = frozenset()) -> int:
     """Turns the wonder will go on working: until the advance that ends it is likely ours, or the full horizon; none
@@ -187,13 +196,11 @@ def lifetime(wonder: ImprovementType, knowledge: Knowledge, known: frozenset[Adv
 
     The game says which advance ends it (the Civilopedia's "Expires with"); what the bot works out is when that
     advance is likely to arrive, from how many are still missing on the way and how fast we research."""
-    if wonder in ended:
-        return 0                                            # another people's advance ended it
+    if over(wonder, knowledge, known, ended):
+        return 0
     ends = knowledge.expires_with.get(wonder)
     if ends is None:
         return HORIZON
-    if ends in known:
-        return 0                                            # it would be born obsolete
     missing = advances_to(ends, knowledge, known)
     return min(HORIZON, max(0, round(missing * max(1.0, turns_per_advance))))
 

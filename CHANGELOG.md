@@ -259,8 +259,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   comes. (A correction.)
 - No city begins a settler for a site another was refused the way to in the last five turns, as no settler that stands is
   sent there. (A correction.)
+- The points a wonder brings weigh next to nothing, where they stood at 1.5 shields a turn and could order a cheap wonder worth
+  little else. (A correction.)
+- A yard on a wonder that has ended, or that another people has completed, turns to a wonder worth building or to useful
+  work, and no longer counts the half of its box the change takes as a loss; with nothing worth building it finishes the ended
+  one. A yard whose race was lost with no other wonder to turn to stood on it to the end of the match. (Corrections.)
 
 ### The API
+- A wonder whose effect has ended is on `Production.options`, as on the game's build list, with `BuildOption.ended`. The game writes
+  a star before its name, and the row was left out as one nobody knew. (A correction.)
 - The map no longer stays at the one zoom where the game centres the view anew on nearly every unit it brings up: a round
   world a little wider than the view (100 columns at tiles 24 px wide, 150 at 16). Picking a unit took 2 to 4 seconds there
   instead of 0.3, for the rest of the match. A far Go To takes the next zoom out instead. (A correction.)

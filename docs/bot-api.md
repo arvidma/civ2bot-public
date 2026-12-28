@@ -848,7 +848,8 @@ our own cities.
 ```python
 prod = p.production.inspect("Madrid")       # Production(city: Town, position, building: Buildable, shields_stored, options)
 library = rules.improvement_of(ImprovementKey.LIBRARY)
-prod.option(library).turns                  # BuildOption(item, turns, detail): the game's estimate
+prod.option(library).turns                  # BuildOption(item, turns, detail, ended): the game's estimate; `ended`:
+                                            #   a wonder the list marks with a star, its effect ended by somebody's advance
 p.production.price("Madrid")                # PurchaseOffer(item, cost, treasury) – asks without buying
 p.production.commit(p.production.plan("Madrid").change(library).buy(at_most=150))   # → Progress; why: PriceAboveLimit ...
 p.production.sale_offer(city, building)     # what a building yields, without selling; sell(city, building, at_least=...)

@@ -55,6 +55,8 @@ class BuildOption:
     item: Buildable
     turns: int | None                            # the game's estimate, if shown
     detail: str                                  # the whole line, e.g. "(8 Turns)" or "(2 Turns, ADM: 3/2/1 HP: 1/1)"
+    ended: bool = False                          # a wonder the list marks with a star: an advance somebody knows has ended
+                                                 # its effect. It can be built all the same, and counts in the score
 
 
 @dataclass(frozen=True)
@@ -128,17 +130,21 @@ class ProductionPlan:
         return f"ProductionPlan({self.production.city}: {', '.join(map(str, self.steps)) or 'no steps'})"
 
 
+ENDED_MARK = "*"                     # what the build list writes before a wonder whose effect has ended
+
+
 def _label(line: str) -> str:
-    """The name in a build list's row ("Library|(8 Turns)")."""
-    return line.partition("|")[0].strip()
+    """The name in a build list's row ("Library|(8 Turns)"), without the star of a wonder that has ended ("*Oracle |(9 Turns)")."""
+    return line.partition("|")[0].strip().removeprefix(ENDED_MARK).strip()
 
 
 def _option(line: str, rules: Rulebook) -> BuildOption | None:
     """A build list's row; None for a name the rules do not hold."""
     name, _, detail = line.partition("|")
-    item = rules.buildable_named(name)
+    item = rules.buildable_named(_label(line))
     m = re.search(r"(\d+) Turns?", detail)
-    return BuildOption(item, int(m.group(1)) if m else None, detail.strip()) if item is not None else None
+    return BuildOption(item, int(m.group(1)) if m else None, detail.strip(), name.strip().startswith(ENDED_MARK)) \
+        if item is not None else None
 
 
 WARNING_WAIT = 2.0                   # seconds a warning after a change of build may take to appear

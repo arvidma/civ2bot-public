@@ -1153,6 +1153,11 @@ standard rules, normal combat.
   a part for another part (7 of 7) nothing - and a wonder for a part or a part for a wonder nothing (83 of 83 in
   b5xx-b8xx, boxes up to 922 shields: SETI Program, Hoover Dam, Adam Smith's Trading Co. and others into modules
   and components). A wonder's box is so a store a yard can fill before a part's advance is known.
+- **A wonder whose effect has ended can still be ordered, finished and counted.** Once any people knows the advance that ends
+  a wonder nobody has built, the build list writes a star before its name ("*King Richard's Crusade |(259 Turns)", the
+  test `0x453DA0`); what a people may build asks only for the wonder's own advance and that nobody has it (`0x4C02D8`),
+  and so does a full box (`0x4ED7B6`). Seen in the game: a change between it and another wonder costs nothing either way,
+  "Tarentum completes King Richard's Crusade." comes as for any other, and the civilization score counts its 20 points.
 
 ## The Demographics
 

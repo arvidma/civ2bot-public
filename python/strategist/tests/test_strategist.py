@@ -11990,6 +11990,139 @@ class WonderEndedTest(unittest.TestCase):
             old.recall()
             self.assertEqual(old.wonders_ended, set())
 
+    def test_an_advance_that_ends_a_wonder_nobody_has_built_has_the_lists_read_again(self) -> None:
+        from types import SimpleNamespace
+        from civ2bot.events import AdvanceDiscovered
+        from civ2bot.production import BuildOption
+        bot = self.bot()
+        rome = City("Rome", Position(20, 20), 8, T("Great Library"), 90, 0, 12)
+        bot.belief = belief(world(cities=[rome], turn=200))
+        kept = (0, (BuildOption(T("Great Library"), None, ""), BuildOption(T("Temple"), None, "")))
+        for advance, read_again in (("Automobile", False), ("Electricity", True)):
+            bot.build_lists, bot.review_now = {rome.position: kept}, set()
+            bot._note(SimpleNamespace(topic="?", event=AdvanceDiscovered("?", EGYPTIANS, A[advance])))  # type: ignore[arg-type]
+            self.assertEqual((not bot.build_lists, rome.position in bot.review_now), (read_again, read_again), advance)
+
+    def yard(self, bot: "StrategistBot", building: str, stored: int, listed: "dict[str, bool]") -> list[str]:
+        """What the yard of Rome is turned to by its review, `listed`: the build list, and whether it stars the row."""
+        from types import SimpleNamespace
+        from civ2bot.production import BuildOption, Production, ProductionPlan
+        from civ2bot.world import Town
+        at, turned = Position(20, 20), []
+        rome = City("Rome", at, 8, T(building), stored, 0, 12)
+        assert bot.belief is not None and bot.knowledge is not None
+        bot.belief = replace(belief(world(cities=[rome], units=[unit(1, "Legion", 20, 20)], turn=200)), knowledge=bot.knowledge)
+        bot.allocation = mock.Mock(needs=Needs({}, 0, 0, 0, 0), assignments={})
+        bot.support[at] = 0
+        options = tuple(BuildOption(T(n), None, "", star) for n, star in listed.items())
+
+        def change(plan: ProductionPlan) -> SimpleNamespace:
+            turned.append(str(plan.steps[0].item))  # type: ignore[union-attr]
+            return SimpleNamespace(complete=True, reason=None, after=None, why=None)
+        bot.p.production = SimpleNamespace(commit=change, plan=lambda _: ProductionPlan(  # type: ignore[assignment]
+            Production(Town("Rome", at, 1), at, T(building), stored, options, 200)))
+        bot.build_lists = {}
+        bot.review_build(at)
+        return turned
+
+    def reviewed(self, fall: str) -> "StrategistBot":
+        """A bot whose review finds `fall` worth building, where the list has it, by a choice made here."""
+        bot = self.bot()
+        costs = {T("Great Library"): 300, T("Leonardo's Workshop"): 400, T("Michelangelo's Chapel"): 400, T("Temple"): 40}
+        assert bot.knowledge is not None
+        bot.knowledge = replace(bot.knowledge, wonders=frozenset(costs) - {T("Temple")},
+                                improvement_cost={**bot.knowledge.improvement_cost, **costs})
+        bot.weighed_build = lambda city, needs, available, held: next(  # type: ignore[method-assign]
+            (BuildChoice(n, 50.0, 40, Purpose.IMPROVEMENT) for n in available if n == T(fall)), None)
+        bot.arrange = lambda at, item: None  # type: ignore[method-assign,assignment]
+        bot.guard_reach = lambda at: 0  # type: ignore[method-assign]
+        return bot
+
+    def test_the_star_on_the_build_list_tells_that_a_wonder_is_over(self) -> None:
+        bot = self.reviewed("Temple")
+        self.yard(bot, "Temple", 5, {"Temple": False, "Great Library": True, "Leonardo's Workshop": False})
+        self.assertEqual(bot.wonders_ended, {T("Great Library")})
+
+    def test_a_yard_on_a_wonder_that_has_ended_turns_to_one_that_works_or_to_useful_work(self) -> None:
+        bot = self.reviewed("Temple")
+        self.assertEqual(self.yard(bot, "Great Library", 200, {"Great Library": True, "Temple": False}), ["Temple"])
+        bot = self.reviewed("Michelangelo's Chapel")
+        self.assertEqual(self.yard(bot, "Great Library", 200, {"Great Library": True, "Temple": False, "Michelangelo's Chapel": False}),
+                         ["Michelangelo's Chapel"])
+        # ... but not into one that works and is worth nothing here, past work of worth
+        bot = self.reviewed("Temple")
+        self.assertEqual(self.yard(bot, "Great Library", 200, {"Great Library": True, "Temple": False, "Michelangelo's Chapel": False}),
+                         ["Temple"])
+
+    def test_a_yard_with_nothing_worth_building_finishes_the_wonder_that_has_ended(self) -> None:
+        bot = self.reviewed("Bank")                                      # (not on the list: no choice)
+        self.assertEqual(self.yard(bot, "Great Library", 200, {"Great Library": True, "Temple": False}), [])
+        self.assertEqual(bot.build_value[Position(20, 20)], 0.0)         # no caravan and no gold for it
+        self.assertEqual(bot.wonder_help(), {})
+
+    def test_a_yard_whose_wonder_another_people_has_built_is_not_left_on_it(self) -> None:
+        """b153's Eridu, some 160 shields into Marco Polo's Embassy as the Persians completed it and no other wonder to turn to,
+        stood on it from turn 312 to the end, 747 shields in its box."""
+        from types import SimpleNamespace
+        from civ2bot.events import CityBuilt, WonderProgress, WonderStage
+        from civ2bot.world import Town
+        bot = self.reviewed("Temple")
+        bot._note(SimpleNamespace(topic="ALMOSTWONDER", event=WonderProgress(  # type: ignore[arg-type]
+            "ALMOSTWONDER", EGYPTIANS, T("Great Library"), WonderStage.NEARLY_COMPLETE)))
+        self.assertEqual(self.yard(bot, "Great Library", 187, {"Great Library": False, "Temple": False}), ["Temple"])
+        bot._note(SimpleNamespace(topic="BUILT2", event=CityBuilt(  # type: ignore[arg-type]
+            "BUILT2", Town("Thebes", None, None), T("Great Library"), EGYPTIANS)))
+        self.assertEqual(bot.rival_wonders, set())
+        self.assertEqual(self.yard(bot, "Great Library", 187, {"Temple": False}), ["Temple"])
+
+
+class WonderPointsTest(unittest.TestCase):
+    """The score is a measure and hardly a target: a wonder's points part two builds alike and order nothing by themselves."""
+
+    WONDERS = ("Great Library", "Colossus", "Pyramids")
+    knowledge = replace(KNOWLEDGE, wonders=frozenset(T(n) for n in WONDERS), expires_with={T("Great Library"): A["Electricity"]},
+                        improvement_cost={**KNOWLEDGE.improvement_cost, **{T(n): 200 for n in WONDERS}})
+    quiet = GrandStrategy(Posture.BUILD_UP, 0)
+
+    def choice(self, building: str, stored: int, *offered: str, ended: tuple[str, ...] = (), trade: int = 0) -> "BuildChoice | None":
+        rome = City("Rome", Position(20, 20), 8, T(building), stored, 0, 12)
+        realm = wonders.Realm(cities=1, trade=trade, shields=12, land_units=1, ships=0, coastal=0, unhappy_cities=0, small_upkeep=0,
+                              science_share=0.5, at_war=False, ended=frozenset(T(n) for n in ended))
+        b = replace(belief(world(wmap=land(Terrain.GRASSLAND), cities=[rome], units=[unit(1, "Legion", 20, 20)])),
+                    knowledge=self.knowledge)
+        return choose_build(rome, b, self.quiet, Needs({}, settlers=0, explorers=0, workers=0), frozenset(T(n) for n in offered),
+                            realm=realm)
+
+    def test_the_points_alone_order_no_wonder(self) -> None:
+        from strategist.broker import MIN_RATIO, WONDER_SCORE
+        self.assertGreater(WONDER_SCORE, 0.0)
+        for discount in (0.9, 0.95, 0.97):
+            self.assertLess(annuity(WONDER_SCORE, discount, horizon=wonders.HORIZON) / 200, MIN_RATIO / 2)
+        self.assertIsNone(self.choice("Warriors", 0, "Great Library", ended=("Great Library",)))
+
+    def test_what_a_change_takes_from_a_wonder_that_has_ended_is_no_loss(self) -> None:
+        kept = self.choice("Great Library", 150, "Great Library", "Library", trade=30)
+        assert kept is not None
+        self.assertEqual(kept.item, T("Great Library"))                  # it works still: finished
+        left = self.choice("Great Library", 150, "Great Library", "Library", ended=("Great Library",), trade=30)
+        assert left is not None
+        self.assertEqual(left.item, T("Library"))
+        nearly = self.choice("Great Library", 195, "Great Library", "Library", ended=("Great Library",), trade=30)
+        assert nearly is not None
+        self.assertEqual(nearly.item, T("Library"))                      # five shields from done: the points still wait
+        gone = self.choice("Great Library", 150, "Library", trade=30)    # another people's: off the list
+        assert gone is not None
+        self.assertEqual(gone.item, T("Library"))
+
+    def test_a_box_looking_for_a_wonder_goes_to_one_that_works_first(self) -> None:
+        none, offered = Needs({}, settlers=0, explorers=0, workers=0), frozenset({T("Great Library"), T("Pyramids"), T("Temple")})
+        k = replace(self.knowledge, improvement_cost={**self.knowledge.improvement_cost, T("Pyramids"): 300})
+
+        def pick(ended: frozenset[ImprovementType]) -> Buildable | None:
+            return fallback_build(offered, k, T("Colossus"), Posture.BUILD_UP, none, Position(20, 20), 8, stored=120, ended=ended)
+        self.assertEqual(pick(frozenset()), T("Great Library"))          # the cheapest to finish
+        self.assertEqual(pick(frozenset({T("Great Library")})), T("Pyramids"))
+
 
 class ReviewTest(unittest.TestCase):
     def test_routine_reviews_are_spread_over_the_turns(self):
