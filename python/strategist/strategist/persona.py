@@ -80,6 +80,7 @@ class Persona:
 
 
 STANDARD = Persona()
+FOUNDS_MORE_EXPANSION = 1.41         # the `expansion` of a standard seat that founds more (H239, bot.priorities): one level up
 
 
 def parse(text: str) -> Persona:

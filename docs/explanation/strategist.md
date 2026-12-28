@@ -397,6 +397,11 @@ A city works no more tiles than its food feeds, so a site among forests and ocea
 not eight tiles of shields. Before the first city a site counts `CAPITAL_NEAR` less per move from the settler, so
 the capital is founded where it stands unless a clearly better place is a move or two off.
 
+The plan lists `MAX_SITES` sites at the most, those settlers walk to among them. The experiment `CIV2BOT_FOUND_MORE`
+(H239, off unless set on) lists `FOUNDS_MORE_SITES` in a seat that plays the standard persona and values a new city, founded
+or taken, `FOUNDS_MORE_EXPANSION` times as high, the EXPAND posture's score with it (`bot.founds_more`, `bot.priorities`): with
+land to spare every open site on the shorter list has its yard already.
+
 **A city founded where raiders are about.** A settler's offer for a site is cut by the threat on its way and at
 the site (`safety`). The site is also priced for the
 new city's first turns: an empty city is taken by the first raider to come, so the site keeps what is left after
@@ -2293,7 +2298,7 @@ The Strategist writes its records with `self.log` (stream BOT, `civ2bot.logs`), 
 | RESEARCH | the research goal, the advances chosen |
 | GOVERNMENT | the government wanted, revolutions |
 | EVENTS | the game's notices that called for no decision |
-| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn; `explored`: the share of the map known, `met`: the peoples met, `agents_out` and `explorers_out`: the agents and Explorers that came out, `land_exploring`: the land units exploring, `explorers_wanted`: the explorer need; `sites_listed`, `sites_barred`, `sites_away`, `sites_outbid`, `sites_claimed`, `sites_open`, `sites_cut_off`, `sites_refused`: what became of the settlement plan's sites in the allocation (`operations.SiteCount`); `delivery`: the share of the senate's war price charged, 1 off H209's arm) |
+| METRICS | the turn's figures (`turn`, `cities`, `citizens`, `units`, `techs`, `gold`, `income`, `lost`, `government`; `settlers_out` and `traders_out`: the settlers and caravans that came out of the cities since the last turn; `explored`: the share of the map known, `met`: the peoples met, `agents_out` and `explorers_out`: the agents and Explorers that came out, `land_exploring`: the land units exploring, `explorers_wanted`: the explorer need; `sites_listed`, `sites_barred`, `sites_away`, `sites_outbid`, `sites_claimed`, `sites_open`, `sites_cut_off`, `sites_refused`: what became of the settlement plan's sites in the allocation (`operations.SiteCount`); `sites_yards`: the sites a city of ours builds a settler for; `delivery`: the share of the senate's war price charged, 1 off H209's arm) |
 | STANDING | how we stand as the World menu shows it, every `STANDING_EVERY` (10) turns and at the first: `difficulty`, `civs` (the peoples known), `score`, `score_parts` (by `ScoreItem`), `ranks` and `values` (by `Measure`), `top_cities` and `wonders` (by people), `top_cities_ours`, `wonders_ours`, `cities_seen` (the cities of each people met we know of, by people) and `cities_ours`, `seconds`; and each historian's list (`historian`, `ranking`, `order`, our `place` and `of`). `tools/logs.py standing` follows them |
 | ADVISORS | the other advisors' reports (city status, defence, trade goods), every `ADVISORS_EVERY` (25) turns, read so that each is exercised |
 | TURN | the turn's end, its time, the moves tally, reads that failed |
