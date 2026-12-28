@@ -1098,8 +1098,6 @@ class StrategistBot(BotBase[Topic]):
     # another length and stopped every turn of b005 / x005a at its unpacking after a deploy
     persona: Persona = personas.STANDARD            # the seat's priorities (persona.py; __init__ reads the settings)
     persona_unread: str | None = None               # ... why the settings' persona was not read, where it was not
-    senate_trial: government.SenateTrial | None = None   # H236: the senate held on trial, remembered over a restart
-    danger_by_threat: float | None = None           # ... and the danger as the enemies in reach make it, a city lost of late left out
     NOT_REMEMBERED = BotBase.NOT_REMEMBERED | {"resorts", "exposure_read", "experiments", "persona", "persona_unread", "ship_tried", "danger_gold", "guards_waiting", "futile_said", "gone_said", "starving_out_said", "weary_plan", "weary_plan_said", "war_held_said", "war_held_read", "war_held_turn", "experiments_said", "treaties_said", "peace_inputs", "guess_plans", "guess_rates", "civil_wars",
                                                "betrayal_read", "broken_word_read", "h144_home", "h144_known",
                                                "espionage_read", "h153_read", "h153_said", "h149_said",
@@ -3074,8 +3072,6 @@ class StrategistBot(BotBase[Topic]):
                            war=self.victory_war(self.war_costs()), campaigning=self.campaigning())
         # the posture from the evidence alone (H37): the threat's scale multiplied into the danger kept H27's realms in
         # DEFEND a third of their turns (a quarter off), the spells longer, the leave threshold out of reach at scale 3
-        if self.experiments.plays(Experiment.H236):
-            self.danger_by_threat = situation.danger
         if self.took_from_us or self.lost_turns:
             # A war that takes a city a turn is danger whatever the realm's sum says: the Romans stayed in conquer while
             # the Carthaginians took Antium, Pisae, Rome, Cumae and Neapolis in eight turns (danger 0.16 of 12 cities).
@@ -7475,13 +7471,6 @@ class StrategistBot(BotBase[Topic]):
         One that keeps its minimal mix is not (h99_kept_mix_cap)."""
         return self.belief is not None and not self.belief.at_war_with(op.owner) \
             and self.h99_released_now(op.target) and self.h99_kept_mix_cap(op.target) is None
-
-    def spared_a_senate(self, op: Campaign | None) -> bool:
-        """H236: whether a senate is charged nothing for the campaign: one its treaty's own hold let go (`let_go`) breaks no
-        treaty while it is held so, and there is no war for a senate to overrule. Charged its whole worth, two republics
-        of six were turned down for such campaigns at Prince (t100-199). Not under bloodlust, where a senate does foreclose
-        the only win but one."""
-        return op is not None and self.experiments.plays(Experiment.H236) and self.let_go(op) and not self._bloodlust()
 
     def side_operations(self) -> list[Campaign]:
         """S2's further campaigns beside the slot's: the operations of the conquest records the slot does not hold."""
@@ -13977,7 +13966,7 @@ class StrategistBot(BotBase[Topic]):
         partner overruled."""
         if self.belief is None or not self.conquest_priced():
             return war, breaking
-        operations = [o for o in [self.campaign, *self.side_operations()] if o is not None and not self.spared_a_senate(o)]
+        operations = [o for o in [self.campaign, *self.side_operations()] if o is not None]
         war = max(war, campaign.senate_forgoes(self.victory_shares(), [o.target for o in operations], CAMPAIGN_TURNS)
                   * self.senate_delivery())
         # (e): the governments' worth (the realm's scale) against a conquest on the victory's - the war brought to
@@ -13986,8 +13975,7 @@ class StrategistBot(BotBase[Topic]):
         # undivided): h253a revolted to a republic with its sneak three turns off the strike at "war 19" (t399)
         broken = campaigns.senate_breaks(
             [rec.reckoning for rec in self.campaigns.values()
-             if rec.operation is not None and rec.reckoning is not None and rec.phase is not campaigns.Phase.DONE
-             and not self.spared_a_senate(rec.operation)],
+             if rec.operation is not None and rec.reckoning is not None and rec.phase is not campaigns.Phase.DONE],
             CAMPAIGN_TURNS)
         return max(broken, war / self.victory_weight()), breaking or self.senate_overrules(operations)
 
@@ -14018,8 +14006,7 @@ class StrategistBot(BotBase[Topic]):
         assert self.belief is not None
         b = self.belief
         owners = {o.owner for o in running} | {rec.operation.owner for rec in self.campaigns.values()
-                                               if rec.operation is not None and rec.phase is not campaigns.Phase.DONE
-                                               and not self.spared_a_senate(rec.operation)}
+                                               if rec.operation is not None and rec.phase is not campaigns.Phase.DONE}
         return any(b.senate_holds(civ) for civ in owners if civ != BARBARIANS_CIV)
 
     def victory_shares(self) -> dict[Position, float]:
@@ -18826,8 +18813,6 @@ class StrategistBot(BotBase[Topic]):
         aim = before.wanted if before is not None and before.held is polity.now and before.wanted is not polity.now \
             else None
         chosen, worth = government.choose(governments, polity, gw, aim)
-        if self.experiments.plays(Experiment.H236):
-            chosen = self.on_trial(chosen, polity, worth)
         self.government_worth = (polity, dict(worth))
         self.read_views(polity.now, worth)
         # (logged when another is wanted, and every GOVERNMENT_LOG_EVERY turns besides: b212 kept a monarchy from
@@ -18891,30 +18876,6 @@ class StrategistBot(BotBase[Topic]):
                                 if g is not Government.ANARCHY},
                           units=len(polity.worth))
         return chosen
-
-    def on_trial(self, chosen: Government, polity: government.Polity,
-                 worth: Mapping[Government, float]) -> Government:
-        """H236: the government to have with a senate on trial (government.senate_trial), each step of the trial said
-        once with what the valuation chose. The danger that ends it is what the enemies in reach make: `polity.danger` stands at
-        twice DANGER_ENTER from the turn a single city is lost (_read_turn), and the trial counts the cities lost by itself
-        (TRIAL_LOSSES). By the realm's danger one city ended five of H222's eighteen trials, and the count none."""
-        assert self.belief is not None
-        if self.danger_by_threat is not None:
-            polity = replace(polity, danger=self.danger_by_threat)
-        before = self.senate_trial
-        self.senate_trial, wanted = government.senate_trial(before, polity, self.belief.turn, chosen, worth,
-                                                            self.revolution_for is not None,
-                                                            self.war_under_way() is not None)
-        t = self.senate_trial
-        if t is not None and t != before:
-            step = f"over: {t.end.value}" if t.end is not None \
-                else f"begun under {polity.now.value}" if t.began is not None else f"opened: {wanted.value} wanted"
-            self.log.important(Topic.GOVERNMENT, f"H236 senate trial {step} (the valuation's choice {chosen.value})",
-                               opened=t.opened, began=t.began, ended=t.ended,
-                               end=t.end.value if t.end is not None else None, chosen=chosen.value, wanted=wanted.value,
-                               danger=round(polity.danger, 3), loss_rate=round(polity.loss_rate, 4),
-                               fragility=round(polity.fragility, 3), net=polity.net_income)
-        return wanted
 
     def read_views(self, now: Government, worth: Mapping[Government, float]) -> None:
         """What each other government is worth over the one there is, as read under it - once a turn, past its
@@ -19192,9 +19153,9 @@ class StrategistBot(BotBase[Topic]):
                       else 1.0 + c.size * 0.8 for c in b.world.cities)
         out = self.units_out_now()          # the units in the field (`units_out_now`)
         # the war: what the campaign under way is expected to bring a turn, over the turns a campaign takes
-        slot = self.campaign if not self.spared_a_senate(self.campaign) else None
-        war = max(0.0, slot.value) / CAMPAIGN_TURNS * self.senate_delivery() if slot is not None else 0.0
-        breaking = slot is not None and b.senate_holds(slot.owner)
+        war = max(0.0, self.campaign.value) / CAMPAIGN_TURNS * self.senate_delivery() \
+            if self.campaign is not None else 0.0
+        breaking = self.campaign is not None and b.senate_holds(self.campaign.owner)
         war, breaking = self.senate_war(war, breaking)
         # (half the glut keeps a communism once taken: the treasury running down under it is no reason to go back)
         glut = self.treasury > GOLD_GLUT * max(1, cities) * (0.5 if self.government_now is Government.COMMUNISM else 1.0)
@@ -19361,8 +19322,6 @@ class StrategistBot(BotBase[Topic]):
                 patience = government.patience(government.gain(wanted, worth, polity),
                                                government.revolution_cost(polity, self.government_weights()),
                                                REVOLUTION_PATIENCE)
-        if self.senate_trial is not None and self.senate_trial.waiting and wanted in government.SENATE:
-            patience = 1                                   # H236: no gain is claimed for it, so none sets its patience
         if self.belief.turn - self.revolution_turn < REVOLUTION_INTERVAL \
                 or (realm.government is not Government.DESPOTISM and self.berserk_people is None
                     and not government.patience_met(self.belief.turn - since, patience)):
