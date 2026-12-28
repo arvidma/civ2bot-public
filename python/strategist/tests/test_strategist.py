@@ -409,45 +409,7 @@ class SettlementTest(unittest.TestCase):
         spots = [s.position for s in plan.sites] + [self.rome.position]
         self.assertTrue(all(distance(a, c, WIDTH) >= settlement.MIN_DISTANCE for a in spots for c in spots if a != c))
 
-    def test_h239_the_longer_list_is_the_shorter_one_and_the_next_best(self):
-        b = belief(world(cities=[self.rome, City("Ostia", Position(44, 20), 3, T("Warriors"), 0, 0)]))
-        usual = settlement.plan(b, self.w)
-        more = settlement.plan(b, self.w, most=settlement.FOUNDS_MORE_SITES)
-        self.assertEqual(len(usual.sites), settlement.MAX_SITES)
-        self.assertGreater(len(more.sites), settlement.MAX_SITES)
-        self.assertLessEqual(len(more.sites), settlement.FOUNDS_MORE_SITES)
-        self.assertLessEqual(set(usual.sites), set(more.sites))              # the same sites at the same gains, and others after
-        self.assertEqual(settlement.plan(b, self.w, most=settlement.MAX_SITES), usual)
-
-    def test_h239_a_standard_seat_founds_more_and_stays_a_standard_seat(self):
-        """Off unless set on. On, the posture's weights hold a new city a step higher and nothing else; the seat's persona, by which a
-        reader tells it, is the standard. A seat with a persona of its own plays that."""
-        from strategist import persona as personas
-        from strategist.bot import StrategistBot
-        from strategist.experiments import SALT_ENV, Experiment
-        from strategist.strategy import scores
-
-        def seat(**env: str) -> StrategistBot:
-            with mock.patch.dict(os.environ, {SALT_ENV: "9", **env}):
-                return StrategistBot(None)  # type: ignore[arg-type]
-        switch = Experiment.H239.value
-        for usual in (seat(), seat(**{switch: "off"})):
-            self.assertFalse(usual.founds_more)
-            self.assertIs(usual.priorities(), usual.persona)
-        on = seat(**{switch: "on"})
-        self.assertTrue(on.founds_more)
-        self.assertEqual(on.persona, personas.STANDARD)
-        self.assertEqual(on.priorities(), personas.Persona(expansion=1.41))
-        for posture in Posture:
-            was, now = (GrandStrategy(posture, 0, persona=p).weights for p in (usual.priorities(), on.priorities()))
-            self.assertEqual(now, replace(was, expansion=was.expansion * 1.41))
-        s = Situation(120, 20, 24, 0.0, 100, False)
-        self.assertEqual(scores(s, on.priorities())[Posture.EXPAND], scores(s)[Posture.EXPAND] * 1.41)
-        own = seat(**{switch: "on", personas.PERSONA_ENV: "peace=0.71"})
-        self.assertFalse(own.founds_more)
-        self.assertEqual(own.priorities(), personas.Persona(peace=0.71))
-
-    def test_h239_the_figures_tell_the_sites_a_yard_builds_a_settler_for(self):
+    def test_the_figures_tell_the_sites_a_yard_builds_a_settler_for(self):
         from strategist.bot import StrategistBot
         from strategist.broker import Purpose
         bot = StrategistBot(None)  # type: ignore[arg-type]

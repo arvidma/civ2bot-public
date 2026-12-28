@@ -397,11 +397,6 @@ A city works no more tiles than its food feeds, so a site among forests and ocea
 not eight tiles of shields. Before the first city a site counts `CAPITAL_NEAR` less per move from the settler, so
 the capital is founded where it stands unless a clearly better place is a move or two off.
 
-The plan lists `MAX_SITES` sites at the most, those settlers walk to among them. The experiment `CIV2BOT_FOUND_MORE`
-(H239, off unless set on) lists `FOUNDS_MORE_SITES` in a seat that plays the standard persona and values a new city, founded
-or taken, `FOUNDS_MORE_EXPANSION` times as high, the EXPAND posture's score with it (`bot.founds_more`, `bot.priorities`): with
-land to spare every open site on the shorter list has its yard already.
-
 **A city founded where raiders are about.** A settler's offer for a site is cut by the threat on its way and at
 the site (`safety`). The site is also priced for the
 new city's first turns: an empty city is taken by the first raider to come, so the site keeps what is left after

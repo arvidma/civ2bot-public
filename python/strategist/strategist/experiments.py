@@ -164,8 +164,6 @@ class Experiment(Enum):
                                          # yard, not at all it makes (bot.yard_pace, SpareGold.box_a_turn)
     H238 = "CIV2BOT_ROUTES_AS_PAID"      # a caravan's trade cities ordered by what the game pays: the payment's beakers too,
                                          # our cities' trade as shown, whole arrows, the pace caravans keep (trade.as_paid)
-    H239 = "CIV2BOT_FOUND_MORE"          # a standard seat lists twenty-four sites on its settlement plan, not twelve, and weighs
-                                         # a new city, founded or taken, a step up (bot.founds_more, bot.priorities)
     H215 = "CIV2BOT_FUTILE_GUARD"        # the front read in the attacker's own units (H195's, defence.standings
                                          # front_units) as the information, and a guard in danger that would not
                                          # change its city's fall on it (defence.Standing.futile) bought by its gain,
@@ -325,8 +323,6 @@ class Experiment(Enum):
 # spends in its yards. The switch is for pairs
 # H238 (a caravan's trade cities ordered by what the game pays) is off: it moves where the goods of a tenth or more of a
 # realm's shields go. What the yards build caravans for is priced as before. The switch is for pairs
-# H239 (more sites on the plan, a new city worth more) is off: it turns yards from caravans, Temples and Diplomats to
-# Settlers. The switch is for pairs from saves at turn 100 at Prince
 UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "off", Experiment.H144: "off", Experiment.H145: "on",
                                      Experiment.H146: "on", Experiment.H148: "off",
                                      Experiment.H149: "on", Experiment.H151: "on",
@@ -346,7 +342,7 @@ UNDRAWN: Mapping[Experiment, str] = {Experiment.H136: "off", Experiment.H170: "o
                                      Experiment.H215: "on", Experiment.H213: "off", Experiment.H214: "on",
                                      Experiment.H152: "off", Experiment.H219: "on",
                                      Experiment.H223: "on", Experiment.H232: "off",
-                                     Experiment.H238: "off", Experiment.H239: "off",
+                                     Experiment.H238: "off",
                                      Experiment.H217: "on"}
 WRITTEN = frozenset(e for e in Experiment if UNDRAWN.get(e, "on") == "on")   # what plays without a salt or a setting
 

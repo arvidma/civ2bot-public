@@ -46,8 +46,6 @@ PLAN_SPACING = 3                     # ... and the plan puts its sites no nearer
 MAX_REACH = 14                       # moves from our nearest city: a site further away is not planned
 CORRUPTION_PER_MOVE = 0.02           # share of a city's value lost per move from the capital
 MAX_SITES = 12                       # sites planned at a time
-FOUNDS_MORE_SITES = 24               # ... and by a realm that founds more (H239, `plan`'s `most`): with land to spare the
-                                     # list of twelve is full and each open site on it has its yard already
 NEAR_FIRST = 0.95                    # a site's gain counts this much less per move from our nearest city
 CAPITAL_NEAR = 0.8                   # ... and per move from the settler before the first city: a clearly better place
 OVERLAP = 4                          # a city whose centre is this near shares radius tiles with a site (radius 2 each)
@@ -223,12 +221,10 @@ class _Realm:
 
 def plan(belief: Belief, weights: Weights, previous: SettlementPlan | None = None,
          excluded: frozenset[Position] = frozenset(), outlook: SuperOutlook = SuperOutlook(),
-         starved: Mapping[Position, Starved] | None = None, most: int | None = None) -> SettlementPlan:
+         starved: Mapping[Position, Starved] | None = None) -> SettlementPlan:
     """The sites worth founding on the continents where we have cities, best gain first; a site where a city of
     ours starved (`starved`) is believed to bring that much less (Starved.keep). A site must bring MIN_GAIN a turn -
-    FIRST_CITY_GAIN while we have no city: the capital is founded on poor land rather than not at all. `most`: the
-    sites listed at the most, MAX_SITES where nothing is said."""
-    most = MAX_SITES if most is None else most
+    FIRST_CITY_GAIN while we have no city: the capital is founded on poor land rather than not at all."""
     own = [c.position for c in belief.world.cities]
     foreign = [c.position for c in belief.world.known_cities]
     # before the first city the settlers themselves are where the realm starts - and so on a continent where a
@@ -326,7 +322,7 @@ def plan(belief: Belief, weights: Weights, previous: SettlementPlan | None = Non
     heap = [(-(realm.centre_value(p) + _best_tiles(realm, p)) * near(p), p) for p in candidates
             if all(p != s.position for s in chosen)]
     heapq.heapify(heap)
-    while heap and len(chosen) < most:
+    while heap and len(chosen) < MAX_SITES:
         bound, p = heapq.heappop(heap)
         if -bound < floor:
             break

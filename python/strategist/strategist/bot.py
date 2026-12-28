@@ -3023,7 +3023,7 @@ class StrategistBot(BotBase[Topic]):
         self._read_refusal_wars()
         before = self.strategy
         # the defence picture first: the posture is chosen from the risk of losing a city, and so are the garrisons
-        weights = (before or GrandStrategy(Posture.EXPAND, world.clock.turn, persona=self.priorities())).weights
+        weights = (before or GrandStrategy(Posture.EXPAND, world.clock.turn, persona=self.persona)).weights
         self.landings = {at: t for at, t in self.landings.items() if world.clock.turn - t < defence.LANDING_TURNS}
         self.threat = self.realm_threat()
         self.standings = defence.standings(self.belief, self.walled_cities(), weights,
@@ -3093,7 +3093,7 @@ class StrategistBot(BotBase[Topic]):
                                           f"{self.belief.turn - high} turn(s), its hold x{defend_fade(self.belief.turn - high):.2f} "
                                           f"(arm {'on' if fades else 'off'})", danger=round(situation.danger, 3),
                           turns=self.belief.turn - high, arm="on" if fades else "off")
-        self.strategy = reconsider(self.strategy, situation, self.triggered, high if fades else None, self.priorities())
+        self.strategy = reconsider(self.strategy, situation, self.triggered, high if fades else None, self.persona)
         # the calendar into the weights: a city, a building, a road is worth the turns the game has left at most
         try:
             self.strategy = replace(self.strategy, turns_left=float(self.deadline(world).turns))
@@ -3183,8 +3183,7 @@ class StrategistBot(BotBase[Topic]):
         for c in world.cities:
             self.city_since.setdefault(c.position, since)
         self.settlement = settlement.plan(self.belief, self.strategy.weights, self.settlement, frozenset(self.bad_sites),
-                                          self.super_outlook(world), self.starved_sites,
-                                          settlement.FOUNDS_MORE_SITES if self.founds_more else None)
+                                          self.super_outlook(world), self.starved_sites)
         realm = self.p.realm.inspect()
         self.treasury = realm.gold
         self.strike_bribes_short(world.clock.turn)
@@ -7021,17 +7020,6 @@ class StrategistBot(BotBase[Topic]):
         else:
             self.log.info(Topic.STRATEGY, line, persona=p.encode() or "standard", expansion=p.expansion,
                           research=p.research, peace=p.peace, anger=p.anger, memory=p.memory)
-
-    @property
-    def founds_more(self) -> bool:
-        """H239 (CIV2BOT_FOUND_MORE): a standard seat that lists settlement.FOUNDS_MORE_SITES sites on its plan and weighs a
-        new city personas.FOUNDS_MORE_EXPANSION times as high. A seat with a persona of its own keeps that."""
-        return self.persona.standard and self.experiments.plays(Experiment.H239)
-
-    def priorities(self) -> Persona:
-        """The persona the posture and its weights are made with: the seat's, or the standard with a new city's worth a
-        step up (`founds_more`). The seat stays a standard one, in its log too."""
-        return replace(self.persona, expansion=personas.FOUNDS_MORE_EXPANSION) if self.founds_more else self.persona
 
     @property
     def attack_all(self) -> bool:
