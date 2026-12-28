@@ -278,6 +278,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   unit read as barred. (A correction.)
 - `Spaceship.fusion_powered` (the report's fuel line, "Fusion Powered!") and `space.flight_years(mass, pairs,
   fusion)`: a ship whose people lacks Fusion Power flies 7.5 years a ton per unit of thrust, not 5.6.
+- The example ExpansionBot no longer orders a settler to found a city again on the tile where the order gave nothing, as when the
+  world holds the game's 255 cities: it asked without end, and the turn never closed. The settler is automated instead.
 
 ### The arena
 - `tools/arena.py suspend` pauses a match to go on with it later: the referee saves the turn standing (asked on its

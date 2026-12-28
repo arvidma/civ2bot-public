@@ -57,6 +57,7 @@ class ExpansionBot(SimpleBot):
         self.max_cities = max_cities
         self._unreachable: set[Position] = set()
         self._failures: dict[int, int] = {}
+        self._founding: dict[int, Position] = {}               # where each settler was last ordered to found a city
 
     # --- cities ------------------------------------------------------------------
     def govern(self, world: World) -> None:
@@ -158,7 +159,11 @@ class ExpansionBot(SimpleBot):
         if len(world.cities) >= self.max_cities:
             self._order(active, UnitAction.AUTOMATE, UnitAction.FORTIFY)
             return
+        if self._founding.get(u.id) == u.position:             # ordered here before and still standing: the order gave nothing,
+            self._order(active, UnitAction.AUTOMATE, UnitAction.FORTIFY)     # as when the world holds the game's 255 cities
+            return
         if active.can(UnitAction.FOUND_CITY) and self._is_site(u.position, world):
+            self._founding[u.id] = u.position
             self.log.info(BotTopic.UNITS, f"{u.kind} #{u.id} {u.position}: Build New City")
             self.p.units.commit(self.p.units.plan().order(UnitAction.FOUND_CITY))
             return
